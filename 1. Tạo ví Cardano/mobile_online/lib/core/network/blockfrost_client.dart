@@ -52,6 +52,7 @@ class BlockfrostClient {
   CardanoNetwork network;
   String? customApiKey;
   bool allowMockFallback;
+  bool allowKoiosFallback;
 
   // Metadata cache
   final Map<String, Map<String, dynamic>> _assetMetadataCache = {};
@@ -60,6 +61,7 @@ class BlockfrostClient {
     this.network = CardanoNetwork.preprod,
     this.customApiKey,
     this.allowMockFallback = false,
+    this.allowKoiosFallback = true,
   });
 
   String get baseUrl {
@@ -277,7 +279,8 @@ class BlockfrostClient {
       }
     } catch (_) {}
 
-    if (allowMockFallback || apiKey.contains("DemoApiKey")) {
+    // Chỉ trả về dữ liệu giả lập khi chạy trong môi trường Unit Test bật allowMockFallback tường minh
+    if (allowMockFallback) {
       return network == CardanoNetwork.mainnet
           ? "stake1uxuru4u5twhwjxq5na0xtczckl85fgyxhplnn4jdmqrsaq22j65p"
           : "stake_test1upxuru4u5twhwjxq5na0xtczckl85fgyxhplnn4jdmqrsaqm46y5m";
@@ -346,8 +349,8 @@ class BlockfrostClient {
       }
     } catch (_) {}
 
-    // Fallback sang Koios REST API (Miễn phí, không cần key, truy vấn trực tiếp Node Cardano Mainnet)
-    if (network == CardanoNetwork.mainnet) {
+    // Fallback sang Koios REST API trên Mainnet (CHỈ khi người dùng bật cho phép dự phòng bên thứ 3)
+    if (network == CardanoNetwork.mainnet && allowKoiosFallback) {
       try {
         final koiosUrl = Uri.parse("https://api.koios.rest/api/v1/account_info");
         final koiosResp = await http.post(
@@ -374,8 +377,8 @@ class BlockfrostClient {
       } catch (_) {}
     }
 
-    if (allowMockFallback || apiKey.contains("DemoApiKey")) {
-      // Mock fallback when offline or demo key: returns realistic active stake with rewards
+    // TUYỆT ĐỐI KHÔNG trả về phần thưởng giả 15.8 ADA trên bản chạy thật (chỉ bật khi Unit Test đặt allowMockFallback = true)
+    if (allowMockFallback) {
       return {
         "stake_address": stakeAddress,
         "active": true,
@@ -383,7 +386,7 @@ class BlockfrostClient {
         "controlled_amount": "75000000",
         "rewards_sum": "15800000",
         "withdrawals_sum": "0",
-        "withdrawable_amount": "15800000", // 15.8 ADA
+        "withdrawable_amount": "15800000",
         "pool_id": StakeAccountInfo.preprodPoolId,
       };
     }

@@ -81,6 +81,22 @@ class CardanoCoreBridge {
     throw StateError(res['error']?.toString() ?? 'Failed to create wallet: Auxiliary service unreachable.');
   }
 
+  static XpubDerivedAddresses deriveAddressesFromXpub(
+    String accountXpubHex, {
+    int addressIndex = 0,
+    bool isTestnet = true,
+  }) {
+    final res = _post('/api/derive_from_xpub', {
+      'account_xpub_hex': accountXpubHex,
+      'address_index': addressIndex,
+      'is_testnet': isTestnet,
+    });
+    if (res['success'] == true && res['data'] != null) {
+      return XpubDerivedAddresses.fromJson(res['data'] as Map<String, dynamic>);
+    }
+    throw StateError(res['error']?.toString() ?? 'Failed to derive from xpub.');
+  }
+
   static ParsedTransaction parseTransaction(
     String cborHex, {
     String? accountXpubHex,

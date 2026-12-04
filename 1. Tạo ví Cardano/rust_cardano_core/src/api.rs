@@ -78,6 +78,17 @@ impl CardanoApi {
         }
     }
 
+    pub fn derive_addresses_from_xpub(
+        account_xpub_hex: &str,
+        address_index: u32,
+        is_testnet: bool,
+    ) -> String {
+        match KeyDerivator::derive_addresses_from_xpub(account_xpub_hex, address_index, is_testnet) {
+            Ok(info) => ApiResult::ok(info).to_json(),
+            Err(e) => ApiResult::<crate::key_derivation::XpubDerivedAddresses>::err(e).to_json(),
+        }
+    }
+
     pub fn parse_transaction(cbor_hex: &str, account_xpub_hex: Option<&str>, is_testnet: bool) -> String {
         match TransactionParser::parse_raw_cbor(cbor_hex, account_xpub_hex, is_testnet) {
             Ok(parsed) => ApiResult::ok(parsed).to_json(),
@@ -278,6 +289,16 @@ pub extern "C" fn cardano_core_create_wallet_ext(
     let ph = unsafe { c_char_to_str(phrase) };
     let pass = unsafe { c_char_to_str(passphrase) };
     catch_to_json(move || CardanoApi::create_wallet_ext(ph, pass, is_testnet, account_index, address_index, use_icarus))
+}
+
+#[no_mangle]
+pub extern "C" fn cardano_core_derive_from_xpub(
+    account_xpub_hex: *const c_char,
+    address_index: u32,
+    is_testnet: bool,
+) -> *mut c_char {
+    let xpub = unsafe { c_char_to_str(account_xpub_hex) };
+    catch_to_json(move || CardanoApi::derive_addresses_from_xpub(xpub, address_index, is_testnet))
 }
 
 #[no_mangle]

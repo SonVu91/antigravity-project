@@ -3,4 +3,5 @@ export 'src/models.dart';
 export 'src/multipart_qr.dart';
 export 'src/wallet_grouping.dart';
 export 'src/bip39_pure.dart';
+export 'src/tx_body_hash.dart';
 

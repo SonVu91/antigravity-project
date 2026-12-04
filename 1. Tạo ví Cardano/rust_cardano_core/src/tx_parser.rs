@@ -1,9 +1,14 @@
-use cml_chain::transaction::TransactionBody;
+use cml_chain::transaction::{Transaction, TransactionBody};
 use cml_chain::certs::Certificate;
 use cml_core::serialization::{Deserialize, Serialize as CmlSerialize};
 use serde::{Serialize, Deserialize as SerdeDeserialize};
 use crate::change_guard::ChangeGuard;
 use cml_crypto::{blake2b256, Bip32PublicKey, RawBytesEncoding};
+
+/// Ngưỡng cảnh báo vàng phí mạng cao bất thường: 0.50 ADA (500,000 Lovelace)
+pub const WARN_FEE_LOVELACE: u64 = 500_000;
+/// Ngưỡng KHÓA CỨNG (Fail-Closed) chống tấn công đốt phí (Fee Burn Attack): 2.00 ADA (2,000,000 Lovelace)
+pub const MAX_SAFE_FEE_LOVELACE: u64 = 2_000_000;
 
 #[derive(Debug, Serialize, SerdeDeserialize, Clone)]
 pub struct ParsedTokenItem {
@@ -35,6 +40,12 @@ pub struct ParsedTransaction {
     pub is_change_safe: bool,
     pub security_warning: Option<String>,
     #[serde(default)]
+    pub security_warnings: Vec<String>,
+    #[serde(default)]
+    pub is_fee_warning: bool,
+    #[serde(default)]
+    pub fee_warning: Option<String>,
+    #[serde(default)]
     pub tx_hash_hex: String,
     #[serde(default)]
     pub has_certs: bool,
@@ -50,6 +61,8 @@ pub struct ParsedTransaction {
     pub withdrawals_summary: Vec<String>,
     #[serde(default)]
     pub requires_stake_signing: bool,
+    #[serde(default)]
+    pub requires_drep_signing: bool,
 }
 
 pub struct TransactionParser;
@@ -75,19 +88,24 @@ impl TransactionParser {
             None => (trimmed_input, None),
         };
 
-        let is_withdrawal_prefix = cbor_part.starts_with("TxBodyConwayWithdrawal:");
-        let is_delegation_prefix = cbor_part.starts_with("TxBodyConwayDelegation:");
-
         let clean_hex = cbor_part
             .trim_start_matches("TxBodyConway:")
             .trim_start_matches("TxBodyConwayWithdrawal:")
             .trim_start_matches("TxBodyConwayDelegation:")
+            .trim_start_matches("TxConwayEra:")
+            .trim_start_matches("TxConway:")
             .trim();
 
         let bytes = hex::decode(clean_hex).map_err(|e| format!("Lỗi giải mã CBOR Hex: {}", e))?;
 
-        let tx_body = TransactionBody::from_cbor_bytes(&bytes)
-            .map_err(|e| format!("Lỗi phân tích cú pháp TransactionBody Conway: {}", e))?;
+        // Hỗ trợ phân tích cả TransactionBody (txRaw) lẫn full Transaction (txSigned đối chiếu trước phát sóng)
+        let (tx_body, has_tx_auxiliary_data) = match TransactionBody::from_cbor_bytes(&bytes) {
+            Ok(body) => (body, false),
+            Err(body_err) => match Transaction::from_cbor_bytes(&bytes) {
+                Ok(full_tx) => (full_tx.body, full_tx.auxiliary_data.is_some()),
+                Err(_) => return Err(format!("Lỗi phân tích cú pháp TransactionBody Conway: {}", body_err)),
+            },
+        };
 
         // Đồng bộ hóa tx_hash chuẩn xác với TransactionBody canonical bytes
         let canonical_body_bytes = tx_body.to_cbor_bytes();
@@ -119,6 +137,34 @@ impl TransactionParser {
 
         let mut is_change_safe = true;
         let mut security_warnings: Vec<String> = Vec::new();
+        let mut is_fee_warning = false;
+        let mut fee_warning: Option<String> = None;
+
+        // 0. Chốt chặn Phí mạng bất thường (Fee Guard - Chống tấn công đốt phí Fee Burn Attack)
+        if fee_lovelace > MAX_SAFE_FEE_LOVELACE {
+            is_change_safe = false;
+            is_fee_warning = true;
+            let msg = format!(
+                "SECURITY_ALERT_EXCESSIVE_FEE: Phí mạng bất thường ({:.6} ADA) vượt trần an toàn tối đa 2.000000 ADA! Đã khóa ký để chống tấn công đốt phí.",
+                fee_lovelace as f64 / 1_000_000.0
+            );
+            fee_warning = Some(msg.clone());
+            security_warnings.push(msg);
+        } else if fee_lovelace > WARN_FEE_LOVELACE {
+            is_fee_warning = true;
+            fee_warning = Some(format!(
+                "CẢNH BÁO PHÍ MẠNG CAO: Phí giao dịch hiện tại là {:.6} ADA (> 0.50 ADA). Vui lòng kiểm tra kỹ trước khi ký duyệt!",
+                fee_lovelace as f64 / 1_000_000.0
+            ));
+        }
+
+        // Chốt chặn giao dịch không có đầu ra
+        if tx_body.outputs.is_empty() {
+            is_change_safe = false;
+            security_warnings.push(
+                "SECURITY_ALERT_EMPTY_OUTPUTS: Giao dịch không có bất kỳ đầu ra (Outputs) nào!".to_string(),
+            );
+        }
 
         // 1. Phân tích toàn diện Certificates (Chống ký mù chứng chỉ Conway)
         let mut has_certs = false;
@@ -285,14 +331,16 @@ impl TransactionParser {
             }
         }
 
-        let requires_stake_signing = has_certs || has_withdrawals || is_delegation_prefix || is_withdrawal_prefix;
+        // TUYỆT ĐỐI KHÔNG tin tưởng tiền tố văn bản QR: chỉ xác định từ nội dung CBOR mật mã thực tế
+        let requires_stake_signing = has_certs || has_withdrawals;
+        let requires_drep_signing = tx_body.voting_procedures.is_some() || tx_body.proposal_procedures.is_some();
 
         let mut outputs = Vec::new();
         let mut recipient_address = String::new();
         let mut send_lovelace = 0u64;
         let mut change_lovelace = 0u64;
 
-        // 3. Kiểm tra các trường Conway nhạy cảm chống Blind Signing (Mint, Treasury Donation, Collateral, Scripts)
+        // 3. Kiểm tra các trường Conway nhạy cảm chống Blind Signing (Mint, Treasury Donation, Collateral, Scripts, AuxData, RefInputs)
         if let Some(donation) = tx_body.donation {
             let donation_val: u64 = donation.into();
             if donation_val > 0 {
@@ -327,6 +375,18 @@ impl TransactionParser {
                 "SECURITY_ALERT_BLIND_SIGNING: Giao dịch chứa mã băm Plutus ScriptDataHash không được phép!".to_string(),
             );
         }
+        if tx_body.auxiliary_data_hash.is_some() || has_tx_auxiliary_data {
+            is_change_safe = false;
+            security_warnings.push(
+                "SECURITY_ALERT_BLIND_SIGNING: Giao dịch đính kèm dữ liệu phụ ẩn (AuxiliaryData / Metadata) không được phép!".to_string(),
+            );
+        }
+        if tx_body.reference_inputs.as_ref().map_or(false, |r| !r.is_empty()) {
+            is_change_safe = false;
+            security_warnings.push(
+                "SECURITY_ALERT_BLIND_SIGNING: Giao dịch chứa đầu vào tham chiếu (ReferenceInputs) không được phép!".to_string(),
+            );
+        }
         if tx_body.proposal_procedures.is_some() {
             is_change_safe = false;
             security_warnings.push(
@@ -346,11 +406,21 @@ impl TransactionParser {
             );
         }
 
-        let is_single_output_self_tx = tx_body.outputs.len() == 1 && (has_certs || has_withdrawals || is_delegation_prefix || is_withdrawal_prefix);
+        let is_single_output_self_tx = tx_body.outputs.len() == 1 && (has_certs || has_withdrawals);
 
         for (idx, out) in tx_body.outputs.iter().enumerate() {
             let addr_str = out.address().to_bech32(None).unwrap_or_else(|_| "Unknown Address".to_string());
             let coin = out.amount().coin;
+
+            // Chốt chặn Output chứa Datum hoặc ScriptRef gây nguy cơ khóa kẹt ADA vĩnh viễn
+            if out.datum().is_some() || out.script_ref().is_some() {
+                is_change_safe = false;
+                security_warnings.push(format!(
+                    "SECURITY_ALERT_OUTPUT_SCRIPT_LOCK: Đầu ra #{} ('{}') đính kèm Datum hoặc ScriptRef có nguy cơ khóa kẹt tài sản!",
+                    idx + 1,
+                    addr_str
+                ));
+            }
 
             // Kiểm tra Network Tag của địa chỉ đầu ra (Mainnet = addr1, Testnet = addr_test1)
             let addr_is_testnet = addr_str.starts_with("addr_test1") || addr_str.starts_with("stake_test1");
@@ -445,6 +515,9 @@ impl TransactionParser {
             change_lovelace,
             is_change_safe,
             security_warning,
+            security_warnings,
+            is_fee_warning,
+            fee_warning,
             tx_hash_hex,
             has_certs,
             certs_count,
@@ -453,6 +526,7 @@ impl TransactionParser {
             withdrawals_total_lovelace,
             withdrawals_summary,
             requires_stake_signing,
+            requires_drep_signing,
         })
     }
 }

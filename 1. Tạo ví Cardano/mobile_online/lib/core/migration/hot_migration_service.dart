@@ -5,7 +5,7 @@ import '../models/watched_wallet_entry.dart';
 
 class HotMigrationService {
   static const int currentSchemaVersion = 3;
-  static const String appVersion = "2.0.18";
+  static const String appVersion = "2.0.19";
 
   static const String keySchemaVersion = 'hot_schema_version';
   static const String keyAppVersion = 'hot_app_version';
@@ -18,6 +18,7 @@ class HotMigrationService {
   static const String keyApiKeyPreprod = 'hot_custom_api_key_preprod';
   static const String keyApiKeyPreview = 'hot_custom_api_key_preview';
   static const String keyApiKeyMainnet = 'hot_custom_api_key_mainnet';
+  static const String keyAllowKoiosFallback = 'hot_allow_koios_fallback';
   static const String keyCachedBalance = 'hot_cached_balance';
   static const String keyTxHistory = 'hot_tx_history';
   static const String keyUpdatedAt = 'hot_updated_at';
@@ -192,6 +193,7 @@ class HotMigrationService {
     } catch (_) {}
 
     final activeWalletId = prefs.getString(keyActiveWalletId);
+    final allowKoiosFallback = prefs.getBool(keyAllowKoiosFallback) ?? true;
 
     return {
       'watchedAddress': address ?? (walletEntries.isNotEmpty ? walletEntries.first.address : null),
@@ -200,6 +202,7 @@ class HotMigrationService {
       'activeWalletId': activeWalletId,
       'network': network,
       'apiKey': apiKey,
+      'allowKoiosFallback': allowKoiosFallback,
       'cachedBalance': balance,
       'txHistory': txHistory,
     };
@@ -212,10 +215,14 @@ class HotMigrationService {
     List<String>? watchedWallets,
     CardanoNetwork? network,
     String? apiKey,
+    bool? allowKoiosFallback,
     double? balanceAda,
     List<Map<String, dynamic>>? txHistory,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    if (allowKoiosFallback != null) {
+      await prefs.setBool(keyAllowKoiosFallback, allowKoiosFallback);
+    }
     if (watchedAddress != null) {
       await prefs.setString(keyWatchedAddress, watchedAddress);
     }
@@ -246,7 +253,8 @@ class HotMigrationService {
     await prefs.setString(keyUpdatedAt, DateTime.now().toIso8601String());
   }
 
-  Future<String> exportBackup({bool includeApiKey = true}) async {
+  /// Bảo vệ khóa API: Mặc định KHÔNG xuất kèm Blockfrost API Key dạng rõ khi sao lưu Ví Nóng
+  Future<String> exportBackup({bool includeApiKey = false}) async {
     final state = await loadSavedState();
     final entries = state['watchedWalletsEntries'] as List<WatchedWalletEntry>? ?? [];
     final payload = {

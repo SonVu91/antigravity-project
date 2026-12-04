@@ -71,8 +71,10 @@ impl ChangeGuard {
         let clean_change = change_address.trim();
 
         // 1. FAST-PATH O(1): Xác thực tức thì với địa chỉ hiện hành của phiên làm việc
+        // Bắt buộc kiểm tra đồng thời: khớp chuỗi known, khớp Network ID, Payment là PubKey (chống Franken-Script), và khớp Stake Key
         if let Some(known) = known_active_address {
             let clean_known = known.trim();
+            let expected_net_id = if is_testnet { 0u8 } else { 1u8 };
             if !clean_known.is_empty() && clean_known == clean_change {
                 if let Ok(stake_pub) = account_xpub.derive(2).and_then(|r| r.derive(0)) {
                     let expected_stake_hash = stake_pub.to_raw_key().hash();
@@ -80,7 +82,11 @@ impl ChangeGuard {
 
                     if let Ok(addr) = Address::from_bech32(clean_change) {
                         if let Some(base_addr) = BaseAddress::from_address(&addr) {
-                            if base_addr.stake == expected_stake_cred {
+                            let is_pubkey_payment = matches!(base_addr.payment, StakeCredential::PubKey { .. });
+                            if base_addr.network == expected_net_id
+                                && is_pubkey_payment
+                                && base_addr.stake == expected_stake_cred
+                            {
                                 return Ok(true);
                             }
                         }

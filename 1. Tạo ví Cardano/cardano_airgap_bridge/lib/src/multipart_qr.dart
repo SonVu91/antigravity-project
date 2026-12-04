@@ -1,6 +1,31 @@
 import 'dart:convert';
 import 'package:archive/archive.dart';
 
+/// OutputStream giới hạn cứng dung lượng giải nén ngay trong luồng (Streaming Guard),
+/// chặn đứng tức thì tấn công Zlib Decompression Bomb trước khi cấp phát tràn RAM (OOM).
+class _BoundedOutputStream extends OutputStream {
+  final int maxBytes;
+
+  _BoundedOutputStream(this.maxBytes) : super(size: 4096);
+
+  @override
+  void writeByte(int value) {
+    if (length + 1 > maxBytes) {
+      throw FormatException('Decompressed payload exceeds safety limit ($maxBytes bytes)');
+    }
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, [int? len]) {
+    final writeLen = len ?? bytes.length;
+    if (length + writeLen > maxBytes) {
+      throw FormatException('Decompressed payload exceeds safety limit ($maxBytes bytes)');
+    }
+    super.writeBytes(bytes, writeLen);
+  }
+}
+
 class MultipartQrEncoder {
   final int chunkSize;
 
@@ -27,16 +52,48 @@ class MultipartQrEncoder {
     return base64.encode(compressedBytes);
   }
 
-  /// Giải nén chuỗi Base64 Zlib Inflate về chuỗi UTF-8 gốc (Giới hạn tối đa 64 KB ngăn chặn Decompression Bomb)
+  /// Giải nén chuỗi Base64 Zlib Inflate theo luồng giới hạn cứng (mặc định 64 KB) chống Decompression Bomb
   static String decompressZlibBase64(String b64Input, {int maxDecompressedBytes = 65536}) {
     if (b64Input.length > 131072) {
       throw FormatException('Base64 input exceeds safety limit (128 KB)');
     }
     final compressedBytes = base64.decode(b64Input);
-    final decompressedBytes = ZLibDecoder().decodeBytes(compressedBytes);
+    if (compressedBytes.length < 6) {
+      throw const FormatException('Invalid Zlib stream: too short');
+    }
+
+    // Kiểm tra header Zlib RFC 1950 (2 bytes CMF + FLG)
+    final cmf = compressedBytes[0];
+    final flg = compressedBytes[1];
+    if ((cmf & 0x0f) != 8 || ((cmf << 8) + flg) % 31 != 0) {
+      throw const FormatException('Invalid Zlib header');
+    }
+    final hasDict = (flg & 0x20) != 0;
+    final headerLen = hasDict ? 6 : 2;
+    if (compressedBytes.length <= headerLen + 4) {
+      throw const FormatException('Invalid Zlib payload length');
+    }
+
+    // Cắt phần Deflate raw (bỏ 2/6 byte header Zlib và 4 byte Adler-32 cuối)
+    final deflateSlice = compressedBytes.sublist(headerLen, compressedBytes.length - 4);
+    final boundedOut = _BoundedOutputStream(maxDecompressedBytes);
+    Inflate.stream(InputStream(deflateSlice), boundedOut);
+
+    final decompressedBytes = boundedOut.getBytes();
     if (decompressedBytes.length > maxDecompressedBytes) {
       throw FormatException('Decompressed payload exceeds safety limit ($maxDecompressedBytes bytes)');
     }
+
+    // Xác minh checksum Adler-32 của Zlib RFC 1950
+    final expectedAdler = (compressedBytes[compressedBytes.length - 4] << 24) |
+        (compressedBytes[compressedBytes.length - 3] << 16) |
+        (compressedBytes[compressedBytes.length - 2] << 8) |
+        compressedBytes[compressedBytes.length - 1];
+    final actualAdler = getAdler32(decompressedBytes);
+    if ((expectedAdler & 0xFFFFFFFF) != (actualAdler & 0xFFFFFFFF)) {
+      throw const FormatException('Zlib Adler-32 integrity check failed');
+    }
+
     return utf8.decode(decompressedBytes);
   }
 
@@ -121,37 +178,41 @@ class MultipartQrDecoder {
 
     if (seq == null || total == null || chunkData == null) return null;
     if (seq < 1 || total < 1 || seq > total || total > 500) return null;
+    if (chunkData.length > 4096) return null; // Chặn frame đơn quá khổ bất thường
 
-    // Tách Session ID (8 ký tự hex + ':') nếu có
-    String? frameSessionId;
-    if (chunkData.length > 9 && chunkData[8] == ':') {
-      final candidate = chunkData.substring(0, 8);
-      if (RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(candidate)) {
-        frameSessionId = candidate;
-        chunkData = chunkData.substring(9);
-      }
+    // BẮT BUỘC phải có Session ID (8 ký tự hex CRC-32 + ':') trên mọi frame QR động để chống giả mạo/trộn gói
+    if (chunkData.length <= 9 || chunkData[8] != ':') {
+      return null;
     }
+    final candidate = chunkData.substring(0, 8);
+    if (!RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(candidate)) {
+      return null;
+    }
+    final String frameSessionId = candidate.toLowerCase();
+    chunkData = chunkData.substring(9);
 
     // Chống Frame Collision: Reset nếu đổi giao dịch khác hoặc đổi chế độ nén
     if (_totalChunks != 0 && (
       _totalChunks != total ||
       _isZlib != frameIsZlib ||
-      (frameSessionId != null && _currentSessionId != null && _currentSessionId != frameSessionId)
+      (_currentSessionId != null && _currentSessionId != frameSessionId)
     )) {
       reset();
     }
 
     _totalChunks = total;
     _isZlib = frameIsZlib;
-    if (frameSessionId != null) {
-      _currentSessionId = frameSessionId;
-    }
+    _currentSessionId = frameSessionId;
     _receivedChunks[seq] = chunkData;
 
     if (isComplete) {
       final buffer = StringBuffer();
       for (int i = 1; i <= _totalChunks; i++) {
         buffer.write(_receivedChunks[i] ?? '');
+        if (buffer.length > 131072) {
+          reset();
+          return null;
+        }
       }
       final assembledStream = buffer.toString();
 
@@ -164,17 +225,18 @@ class MultipartQrDecoder {
           return null;
         }
       } else {
-        fullPayload = assembledStream;
-      }
-
-      // Xác thực tính toàn vẹn (Checksum / Session Verification)
-      if (_currentSessionId != null) {
-        final calculatedChecksum = MultipartQrEncoder.computeChecksum(fullPayload);
-        if (calculatedChecksum.toLowerCase() != _currentSessionId!.toLowerCase()) {
-          // Bị lỗi toàn vẹn hoặc mất gói -> hủy dữ liệu hỏng để quét lại an toàn
+        if (assembledStream.length > 65536) {
           reset();
           return null;
         }
+        fullPayload = assembledStream;
+      }
+
+      // Xác thực tính toàn vẹn bắt buộc (Mandatory Checksum / Session Verification)
+      final calculatedChecksum = MultipartQrEncoder.computeChecksum(fullPayload).toLowerCase();
+      if (_currentSessionId == null || calculatedChecksum != _currentSessionId!) {
+        reset();
+        return null;
       }
 
       return fullPayload;

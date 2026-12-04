@@ -5,7 +5,6 @@ use cml_chain::certs::StakeCredential;
 use cml_core::serialization::{Deserialize, Serialize};
 use cml_crypto::{blake2b256, RawBytesEncoding};
 use crate::key_derivation::KeyDerivator;
-use crate::secure_zeroize;
 use std::collections::HashMap;
 
 pub struct TransactionSigner;
@@ -102,9 +101,6 @@ impl TransactionSigner {
             None => (trimmed, None),
         };
 
-        let is_stake_prefix = cbor_part.starts_with("TxBodyConwayWithdrawal:")
-            || cbor_part.starts_with("TxBodyConwayDelegation:");
-
         let clean_hex = cbor_part
             .trim_start_matches("TxBodyConway:")
             .trim_start_matches("TxBodyConwayWithdrawal:")
@@ -120,12 +116,15 @@ impl TransactionSigner {
         let canonical_body_bytes = tx_body.to_cbor_bytes();
         let tx_hash = blake2b256(&canonical_body_bytes);
 
-        // Kiểm tra ủy quyền hoạt động Staking / Chứng chỉ / Rút thưởng (Anti-Blind Stake Signing Guard)
-        let has_stake_operations = tx_body.certs.is_some() || tx_body.withdrawals.is_some();
-        if has_stake_operations && !sign_stake && !is_stake_prefix {
+        // Chốt chặn Anti-Blind Stake Signing (Strict Fail-Closed):
+        // TUYỆT ĐỐI KHÔNG tin vào tiền tố văn bản QR (TxBodyConwayDelegation/Withdrawal).
+        // Bắt buộc người dùng phải xác nhận tường minh (sign_stake = true) khi có Certs hoặc Withdrawals.
+        let has_stake_operations = tx_body.certs.as_ref().map_or(false, |c| !c.is_empty())
+            || tx_body.withdrawals.as_ref().map_or(false, |w| !w.is_empty());
+        if has_stake_operations && !sign_stake {
             return Err("SECURITY_BLOCKED_UNAUTHORIZED_STAKE_SIGNING: Giao dịch chứa thao tác Chứng chỉ/Ủy thác/Rút thưởng nhưng không được người dùng cấp quyền ký Stake Key!".to_string());
         }
-        let should_sign_stake = sign_stake || is_stake_prefix;
+        let should_sign_stake = sign_stake;
 
         // Tự động nhận diện hoạt động Biểu quyết Quản trị / DRep (Role 3)
         let has_drep_operations = tx_body.voting_procedures.is_some() || tx_body.proposal_procedures.is_some();
@@ -146,8 +145,7 @@ impl TransactionSigner {
             }
         }
 
-        // Dẫn xuất khóa ký từ mnemonic theo account_index & address_index
-        // Hỗ trợ chế độ use_icarus và cơ chế thích ứng an toàn
+        // Dẫn xuất khóa ký nghiêm ngặt theo chuẩn đã cấu hình của ví (KHÔNG tự động chuyển đổi ngầm BIP-39 <-> Icarus)
         let (root, account) = if use_icarus {
             let root_key = KeyDerivator::derive_root_key_icarus(mnemonic, passphrase)?;
             let acc_key = KeyDerivator::derive_account_key(&root_key, account_index)?;
@@ -156,50 +154,21 @@ impl TransactionSigner {
             let seed = KeyDerivator::mnemonic_to_seed(mnemonic, passphrase)?;
             let bip39_root = KeyDerivator::derive_root_key(&seed)?;
             let bip39_account = KeyDerivator::derive_account_key(&bip39_root, account_index)?;
-
-            // Kiểm tra thích ứng: nếu ví được tạo bằng chuẩn Icarus (CIP-0003), tự động khớp với địa chỉ
-            let mut selected_root = bip39_root;
-            let mut selected_account = bip39_account;
-
-            let bip39_xpub = selected_account.to_public();
-            let parsed_bip39 = crate::tx_parser::TransactionParser::parse_raw_cbor(
-                cbor_hex,
-                Some(&bip39_xpub.to_raw_hex()),
-                is_testnet,
-            );
-
-            let bip39_passed = parsed_bip39.as_ref().map(|p| p.is_change_safe).unwrap_or(false);
-            if !bip39_passed {
-                if let Ok(icarus_root) = KeyDerivator::derive_root_key_icarus(mnemonic, passphrase) {
-                    if let Ok(icarus_account) = KeyDerivator::derive_account_key(&icarus_root, account_index) {
-                        let icarus_xpub = icarus_account.to_public();
-                        if let Ok(parsed_icarus) = crate::tx_parser::TransactionParser::parse_raw_cbor(
-                            cbor_hex,
-                            Some(&icarus_xpub.to_raw_hex()),
-                            is_testnet,
-                        ) {
-                            if parsed_icarus.is_change_safe {
-                                selected_root = icarus_root;
-                                selected_account = icarus_account;
-                            }
-                        }
-                    }
-                }
-            }
-
-            (selected_root, selected_account)
+            (bip39_root, bip39_account)
         };
 
-        // Chốt chặn bảo vệ Change Guard chống Ký Mù / Đánh Tráo Tiền Thừa (Anti-Change Hijacking Guard):
+        // Chốt chặn bảo vệ Change Guard & Fee Guard chống Ký Mù / Đánh Tráo Tiền Thừa / Đốt Phí:
         let account_xpub = account.to_public();
 
-        let payment_key = KeyDerivator::derive_payment_key(&account, address_index)?;
-        let stake_key_temp = KeyDerivator::derive_stake_key(&account, 0)?;
-        let expected_payment_addr = KeyDerivator::build_base_address(
-            &payment_key.to_public(),
-            &stake_key_temp.to_public(),
-            is_testnet,
-        ).ok();
+        let expected_payment_addr = {
+            let payment_key = KeyDerivator::derive_payment_key(&account, address_index)?;
+            let stake_key_temp = KeyDerivator::derive_stake_key(&account, 0)?;
+            KeyDerivator::build_base_address(
+                &payment_key.to_public(),
+                &stake_key_temp.to_public(),
+                is_testnet,
+            ).ok()
+        };
 
         // Áp dụng nguyên tắc Fail-Closed: Bắt buộc parse_raw_cbor_dynamic thành công và is_change_safe = true
         let parsed = crate::tx_parser::TransactionParser::parse_raw_cbor_dynamic(
@@ -211,12 +180,13 @@ impl TransactionSigner {
 
         if !parsed.is_change_safe {
             let warning = parsed.security_warning.unwrap_or_else(|| {
-                "SECURITY_ALERT_CHANGE_HIJACKING: Giao dịch bị chặn do vi phạm quy tắc bảo vệ tiền thừa!".to_string()
+                "SECURITY_ALERT_CHANGE_HIJACKING: Giao dịch bị chặn do vi phạm quy tắc bảo vệ an ninh!".to_string()
             });
             return Err(format!("SECURITY_BLOCKED_BY_CHANGE_GUARD: {}", warning));
         }
 
         // Tự động nhận diện danh sách các khóa UTXO cần ký từ inputs_part (Multi-Branch UTXO Signing)
+        // Hỗ trợ cả dải chuẩn 0..101 LẪN mọi address_index động (lên tới 2,147,483,647)
         let mut keys_to_sign: Vec<(u32, u32)> = Vec::new();
 
         if let Some(inputs_str) = inputs_part {
@@ -238,7 +208,7 @@ impl TransactionSigner {
 
                 for role in [0u32, 1u32] {
                     if let Ok(role_pub) = account_xpub.derive(role) {
-                        for idx in 0..20 {
+                        for idx in 0..101 {
                             if let Ok(k_pub) = role_pub.derive(idx) {
                                 let pay_hash = k_pub.to_raw_key().hash();
                                 let base = BaseAddress::new(
@@ -248,6 +218,20 @@ impl TransactionSigner {
                                 );
                                 if let Ok(bech) = base.to_address().to_bech32(None) {
                                     addr_map.insert(bech, (role, idx));
+                                }
+                            }
+                        }
+                        // Bổ sung O(1) cho address_index động bất kỳ (>= 101, tối đa 2^31 - 1)
+                        if address_index >= 101 {
+                            if let Ok(k_pub) = role_pub.derive(address_index) {
+                                let pay_hash = k_pub.to_raw_key().hash();
+                                let base = BaseAddress::new(
+                                    network_id,
+                                    StakeCredential::new_pub_key(pay_hash),
+                                    StakeCredential::new_pub_key(stake_key_hash),
+                                );
+                                if let Ok(bech) = base.to_address().to_bech32(None) {
+                                    addr_map.insert(bech, (role, address_index));
                                 }
                             }
                         }
@@ -286,8 +270,6 @@ impl TransactionSigner {
 
             // Chốt chặn chống Fault Injection / Rowhammer (FIPS 140-3 Self-Verification)
             if !raw_public.verify(&tx_hash, &sig) {
-                let mut prv_bytes = raw_private.to_raw_bytes().to_vec();
-                secure_zeroize(&mut prv_bytes);
                 return Err("CRITICAL_CRYPTO_FAULT: Chữ ký Ed25519 không hợp lệ khi tự kiểm tra (Fault Injection Guard)!".to_string());
             }
 
@@ -296,14 +278,9 @@ impl TransactionSigner {
                 sig,
             );
             vkeys.push(witness);
-
-            let mut prv_bytes = raw_private.to_raw_bytes().to_vec();
-            secure_zeroize(&mut prv_bytes);
-            let mut key_bytes = derived_key.to_raw_bytes().to_vec();
-            secure_zeroize(&mut key_bytes);
         }
 
-        // 1. Ký thêm bằng Stake Key nếu là giao dịch ủy thác (Delegation) hoặc rút thưởng (Withdrawal)
+        // 1. Ký thêm bằng Stake Key nếu được cấp quyền rõ ràng (sign_stake = true)
         if should_sign_stake {
             let stake_key = KeyDerivator::derive_stake_key(&account, 0)?;
             let raw_stake_private = stake_key.to_raw_key();
@@ -313,8 +290,6 @@ impl TransactionSigner {
 
             // Chốt chặn chống Fault Injection cho Stake Signature
             if !raw_stake_public.verify(&tx_hash, &stake_sig) {
-                let mut stk_prv_bytes = raw_stake_private.to_raw_bytes().to_vec();
-                secure_zeroize(&mut stk_prv_bytes);
                 return Err("CRITICAL_CRYPTO_FAULT: Chữ ký Stake Ed25519 không hợp lệ khi tự kiểm tra (Fault Injection Guard)!".to_string());
             }
 
@@ -323,12 +298,6 @@ impl TransactionSigner {
                 stake_sig,
             );
             vkeys.push(stake_witness);
-
-            // Deep Zeroize stake key buffers
-            let mut stake_bytes = stake_key.to_raw_bytes().to_vec();
-            secure_zeroize(&mut stake_bytes);
-            let mut raw_stake_bytes = raw_stake_private.to_raw_bytes().to_vec();
-            secure_zeroize(&mut raw_stake_bytes);
         }
 
         // 2. Ký thêm bằng DRep Key (Role 3: m/1852'/1815'/account'/3/0) nếu giao dịch chứa hoạt động Quản trị / DRep
@@ -340,8 +309,6 @@ impl TransactionSigner {
             let drep_sig = raw_drep_private.sign(&tx_hash);
 
             if !raw_drep_public.verify(&tx_hash, &drep_sig) {
-                let mut drp_prv_bytes = raw_drep_private.to_raw_bytes().to_vec();
-                secure_zeroize(&mut drp_prv_bytes);
                 return Err("CRITICAL_CRYPTO_FAULT: Chữ ký DRep Ed25519 không hợp lệ khi tự kiểm tra (Fault Injection Guard)!".to_string());
             }
 
@@ -350,12 +317,11 @@ impl TransactionSigner {
                 drep_sig,
             );
             vkeys.push(drep_witness);
-
-            let mut drep_bytes = drep_key.to_raw_bytes().to_vec();
-            secure_zeroize(&mut drep_bytes);
-            let mut raw_drep_bytes = raw_drep_private.to_raw_bytes().to_vec();
-            secure_zeroize(&mut raw_drep_bytes);
         }
+
+        drop(account);
+        drop(root);
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 
         // 3. Khử trùng lặp chữ ký nhân chứng Vkeywitness (chống lỗi DuplicateWitnesses)
         let mut unique_vkeys: Vec<Vkeywitness> = Vec::new();
@@ -365,14 +331,6 @@ impl TransactionSigner {
                 unique_vkeys.push(w);
             }
         }
-
-        // Deep Zeroize toàn bộ các bộ đệm khóa trung gian (Root, Account, Payment)
-        let mut root_bytes = root.to_raw_bytes().to_vec();
-        secure_zeroize(&mut root_bytes);
-        let mut account_bytes = account.to_raw_bytes().to_vec();
-        secure_zeroize(&mut account_bytes);
-        let mut payment_bytes = payment_key.to_raw_bytes().to_vec();
-        secure_zeroize(&mut payment_bytes);
 
         let mut witness_set = TransactionWitnessSet::new();
         witness_set.vkeywitnesses = Some(unique_vkeys.into());

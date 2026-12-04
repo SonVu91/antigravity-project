@@ -504,33 +504,78 @@ class TransactionBuilder {
     // Gồm 1 input, 1 output, 1 withdrawal entry, chứng chỉ DRep và chữ ký xác thực
     // Kích thước ước tính ~430 bytes -> fee = 44 * 430 + 155381 = ~174,301 Lovelace.
     // Biên độ an toàn Conway: 195,000 Lovelace (~0.195 ADA).
-    const int estimatedFee = 195000;
+    const int minWithdrawalFeeFloor = 195000;
 
-    if (withdrawLovelace <= estimatedFee) {
+    if (withdrawLovelace <= minWithdrawalFeeFloor) {
       throw Exception(
-        "Số phần thưởng (${(withdrawLovelace / 1000000).toStringAsFixed(6)} ADA) không đủ chi trả phí rút (${(estimatedFee / 1000000).toStringAsFixed(6)} ADA)!",
+        "Số phần thưởng (${(withdrawLovelace / 1000000).toStringAsFixed(6)} ADA) không đủ chi trả phí rút (${(minWithdrawalFeeFloor / 1000000).toStringAsFixed(6)} ADA)!",
       );
     }
 
-    // Chọn 1 UTXO thuần ADA nhỏ nhất đủ điều kiện để làm input mồi
-    final sortedUtxos = List<Map<String, dynamic>>.from(utxos);
-    sortedUtxos.sort((a, b) {
+    // Ưu tiên chọn UTXO thuần ADA nhỏ nhất (>= 1 ADA) để không ảnh hưởng Native Tokens
+    final pureAdaUtxos = utxos.where((u) {
+      final amounts = u['amount'] as List<dynamic>? ?? [];
+      return amounts.every((a) => a['unit'] == 'lovelace');
+    }).toList();
+
+    final candidatePool = pureAdaUtxos.isNotEmpty ? pureAdaUtxos : List<Map<String, dynamic>>.from(utxos);
+    candidatePool.sort((a, b) {
       final qA = int.parse(a['amount'][0]['quantity']);
       final qB = int.parse(b['amount'][0]['quantity']);
       return qA.compareTo(qB);
     });
 
-    final selectedInput = sortedUtxos.first;
+    final selectedInput = candidatePool.first;
     final inputLovelace = int.parse(selectedInput['amount'][0]['quantity']);
     final inputsUsed = ["${selectedInput['tx_hash']}#${selectedInput['tx_index']}"];
 
-    // Công thức cân bằng ngân sách giao dịch:
-    // Tổng vào (Inputs + Withdrawals) = Tổng ra (Outputs + Fee)
-    // Phí được khấu trừ trực tiếp vào tiền thưởng:
-    final int netWithdrawal = withdrawLovelace - estimatedFee;
-    final int outputLovelace = inputLovelace + netWithdrawal;
+    // Bảo toàn 100% Native Tokens có trong UTXO đầu vào (chống lỗi ValueNotConservedUTxO)
+    final returnedTokens = <TokenTransferItem>[];
+    final amounts = selectedInput['amount'] as List<dynamic>? ?? [];
+    for (final a in amounts) {
+      final unit = a['unit'] as String;
+      final q = BigInt.tryParse(a['quantity'].toString()) ?? BigInt.zero;
+      if (unit != 'lovelace' && q > BigInt.zero) {
+        returnedTokens.add(TokenTransferItem(
+          asset: TokenAsset.fromUnit(unit: unit, quantity: q),
+          sendQuantity: q,
+        ));
+      }
+    }
 
-    // Tuần tự hóa CBOR Transaction Body Conway
+    final effectiveTtl = ttl ?? calculateDefaultTtl(address: senderAddress);
+
+    // Lượt 1: Dựng CBOR nháp để đo kích thước thực tế (đặc biệt khi UTXO có nhiều Native Tokens)
+    final draftHex = _generateConwayWithdrawalCborHex(
+      selectedInputs: [selectedInput],
+      destinationAddress: targetDestination,
+      outputLovelace: inputLovelace + (withdrawLovelace - minWithdrawalFeeFloor),
+      outputTokens: returnedTokens,
+      stakeAddress: stakeAddress,
+      withdrawLovelace: withdrawLovelace,
+      fee: minWithdrawalFeeFloor,
+      ttl: effectiveTtl,
+      includeDRepDelegation: autoDelegateDRep,
+      drepId: drepId,
+    );
+
+    final draftBytesLen = hex.decode(draftHex).length;
+    final int dynamicFee = calculateExactFee(txBodyBytesLength: draftBytesLen, witnessCount: 2);
+    final int finalFee = dynamicFee > minWithdrawalFeeFloor ? dynamicFee : minWithdrawalFeeFloor;
+
+    if (withdrawLovelace <= finalFee) {
+      throw Exception(
+        "Số phần thưởng (${(withdrawLovelace / 1000000).toStringAsFixed(6)} ADA) không đủ chi trả phí rút (${(finalFee / 1000000).toStringAsFixed(6)} ADA)!",
+      );
+    }
+
+    final int netWithdrawal = withdrawLovelace - finalFee;
+    final int outputLovelace = inputLovelace + netWithdrawal;
+    final int minRequiredOut = calculateMinUtxoLovelace(returnedTokens.length);
+    if (outputLovelace < minRequiredOut) {
+      throw Exception("Số dư đầu ra sau khi trừ phí không đủ mức Min-UTXO quy định cho số lượng Token đi kèm.");
+    }
+
     final buffer = StringBuffer();
     buffer.write("TxBodyConwayWithdrawal:");
 
@@ -538,10 +583,11 @@ class TransactionBuilder {
       selectedInputs: [selectedInput],
       destinationAddress: targetDestination,
       outputLovelace: outputLovelace,
+      outputTokens: returnedTokens,
       stakeAddress: stakeAddress,
       withdrawLovelace: withdrawLovelace,
-      fee: estimatedFee,
-      ttl: ttl ?? calculateDefaultTtl(address: senderAddress),
+      fee: finalFee,
+      ttl: effectiveTtl,
       includeDRepDelegation: autoDelegateDRep,
       drepId: drepId,
     );
@@ -554,10 +600,11 @@ class TransactionBuilder {
 
     return BuiltTxResult(
       rawCborHex: buffer.toString(),
-      feeLovelace: estimatedFee,
+      feeLovelace: finalFee,
       sendLovelace: outputLovelace,
       changeLovelace: 0,
       inputsUsed: inputsUsed,
+      sentTokens: returnedTokens,
       withdrawLovelace: withdrawLovelace,
       delegatedDRepId: autoDelegateDRep ? drepId : null,
     );
@@ -582,21 +629,26 @@ class TransactionBuilder {
         : senderAddress;
 
     const int depositRefundLovelace = 2000000; // 2 ADA hoàn cọc
-    const int estimatedFee = 195000; // Phí mạng Conway ước tính
+    const int minDeregFeeFloor = 195000;
 
-    // Chọn 1 UTXO nhỏ nhất để làm input mồi
-    final sortedUtxos = List<Map<String, dynamic>>.from(utxos);
-    sortedUtxos.sort((a, b) {
+    // Ưu tiên chọn UTXO thuần ADA nhỏ nhất để giảm kích thước giao dịch
+    final pureAdaUtxos = utxos.where((u) {
+      final amounts = u['amount'] as List<dynamic>? ?? [];
+      return amounts.every((a) => a['unit'] == 'lovelace');
+    }).toList();
+
+    final candidatePool = pureAdaUtxos.isNotEmpty ? pureAdaUtxos : List<Map<String, dynamic>>.from(utxos);
+    candidatePool.sort((a, b) {
       final qA = int.parse(a['amount'][0]['quantity']);
       final qB = int.parse(b['amount'][0]['quantity']);
       return qA.compareTo(qB);
     });
 
-    final selectedInput = sortedUtxos.first;
+    final selectedInput = candidatePool.first;
     final inputLovelace = int.parse(selectedInput['amount'][0]['quantity']);
     final inputsUsed = ["${selectedInput['tx_hash']}#${selectedInput['tx_index']}"];
 
-    // Giữ lại các token có trong UTXO input nếu có
+    // Giữ lại toàn bộ các token có trong UTXO input nếu có
     final returnedTokens = <TokenTransferItem>[];
     final amounts = selectedInput['amount'] as List<dynamic>? ?? [];
     for (final a in amounts) {
@@ -610,13 +662,31 @@ class TransactionBuilder {
       }
     }
 
-    // Công thức cân bằng ngân sách:
-    // Tổng vào (Inputs + Withdrawals + DepositRefund) = Tổng ra (Outputs + Fee)
     final int safeWithdraw = withdrawLovelace > 0 ? withdrawLovelace : 0;
-    final int outputLovelace = inputLovelace + safeWithdraw + depositRefundLovelace - estimatedFee;
+    final int effectiveTtl = ttl ?? calculateDefaultTtl(address: senderAddress);
 
-    if (outputLovelace < 1000000) {
-      throw Exception("Số dư sau khi hoàn cọc và trừ phí không đủ mức tối thiểu 1 ADA (Min-UTXO).");
+    // Lượt 1: Dựng CBOR nháp để tính phí động 2 lượt nếu có nhiều Native Tokens
+    final draftOut = inputLovelace + safeWithdraw + depositRefundLovelace - minDeregFeeFloor;
+    final draftHex = _generateConwayDeregistrationCborHex(
+      selectedInputs: [selectedInput],
+      destinationAddress: targetDestination,
+      outputLovelace: draftOut > 0 ? draftOut : 1000000,
+      outputTokens: returnedTokens,
+      stakeAddress: stakeAddress,
+      withdrawLovelace: safeWithdraw,
+      depositRefundLovelace: depositRefundLovelace,
+      fee: minDeregFeeFloor,
+      ttl: effectiveTtl,
+    );
+    final draftBytesLen = hex.decode(draftHex).length;
+    final int dynamicFee = calculateExactFee(txBodyBytesLength: draftBytesLen, witnessCount: 2);
+    final int finalFee = dynamicFee > minDeregFeeFloor ? dynamicFee : minDeregFeeFloor;
+
+    final int outputLovelace = inputLovelace + safeWithdraw + depositRefundLovelace - finalFee;
+    final int minRequiredOut = calculateMinUtxoLovelace(returnedTokens.length);
+
+    if (outputLovelace < minRequiredOut) {
+      throw Exception("Số dư sau khi hoàn cọc và trừ phí không đủ mức tối thiểu Min-UTXO.");
     }
 
     final buffer = StringBuffer();
@@ -630,8 +700,8 @@ class TransactionBuilder {
       stakeAddress: stakeAddress,
       withdrawLovelace: safeWithdraw,
       depositRefundLovelace: depositRefundLovelace,
-      fee: estimatedFee,
-      ttl: ttl ?? calculateDefaultTtl(address: senderAddress),
+      fee: finalFee,
+      ttl: effectiveTtl,
     );
 
     buffer.write(hexPayload);
@@ -642,7 +712,7 @@ class TransactionBuilder {
 
     return BuiltTxResult(
       rawCborHex: buffer.toString(),
-      feeLovelace: estimatedFee,
+      feeLovelace: finalFee,
       sendLovelace: outputLovelace,
       changeLovelace: 0,
       inputsUsed: inputsUsed,
@@ -927,6 +997,7 @@ class TransactionBuilder {
     required List<Map<String, dynamic>> selectedInputs,
     required String destinationAddress,
     required int outputLovelace,
+    List<TokenTransferItem> outputTokens = const [],
     required String stakeAddress,
     required int withdrawLovelace,
     required int fee,
@@ -960,14 +1031,14 @@ class TransactionBuilder {
       _writeCborUint(bytes, (inp['tx_index'] as num).toInt());
     }
 
-    // Key 1: outputs (1 output duy nhất chuyển toàn bộ về địa chỉ đích)
+    // Key 1: outputs (1 output duy nhất chuyển toàn bộ ADA + Native Tokens về địa chỉ đích)
     bytes.add(0x01);
     _writeCborArrayHeader(bytes, 1);
     _writeOutputEntry(
       bytes: bytes,
       address: destinationAddress,
       lovelace: outputLovelace,
-      tokens: [],
+      tokens: outputTokens,
     );
 
     // Key 2: fee
@@ -1319,45 +1390,16 @@ class TransactionBuilder {
   static List<int> _addressToBechBytes(String addr) {
     final cleanAddr = addr.trim().toLowerCase();
 
-    // 1. Ưu tiên giải mã và xác thực đa thức kiểm tra lỗi Bech32 Polymod Checksum (BIP-173 / CIP-19)
+    // STRICT CHECKSUM GUARD (Đã xóa bỏ hoàn toàn nhánh bypass '...' gây nguy cơ gửi tiền vào địa chỉ hố đen 0x00)
+    if (cleanAddr.contains('...')) {
+      throw Exception("Địa chỉ bị cắt rút gọn ('...') không hợp lệ! Vui lòng sao chép đầy đủ địa chỉ Bech32 nguyên vẹn: $addr");
+    }
+
     final verified = CardanoAddressHelper.decodeBech32(cleanAddr);
     if (verified != null && verified['bytes'] != null) {
       return List<int>.from(verified['bytes'] as List<int>);
     }
 
-    // Nếu là địa chỉ thực (không phải địa chỉ rút gọn '...' trong unit test) mà sai Checksum -> Chặn cứng ngay lập tức!
-    if (!cleanAddr.contains('...')) {
-      throw Exception("Địa chỉ Bech32 không hợp lệ hoặc sai mã kiểm tra Checksum: $addr");
-    }
-
-    const charset = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-    final pos = cleanAddr.lastIndexOf('1');
-    if (pos == -1 || pos + 7 > cleanAddr.length) {
-      return List<int>.filled(57, 0);
-    }
-
-    final data = <int>[];
-    for (int i = pos + 1; i < cleanAddr.length; i++) {
-      final idx = charset.indexOf(cleanAddr[i]);
-      if (idx == -1) return List<int>.filled(57, 0);
-      data.add(idx);
-    }
-
-    if (data.length < 6) return List<int>.filled(57, 0);
-    final payload = data.sublist(0, data.length - 6);
-
-    int acc = 0;
-    int bits = 0;
-    final result = <int>[];
-    for (final val in payload) {
-      acc = (acc << 5) | val;
-      bits += 5;
-      while (bits >= 8) {
-        bits -= 8;
-        result.add((acc >> bits) & 0xff);
-      }
-    }
-
-    return result;
+    throw Exception("Địa chỉ Bech32 không hợp lệ hoặc sai mã kiểm tra Checksum: $addr");
   }
 }

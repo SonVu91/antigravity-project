@@ -27,6 +27,7 @@ class HotWalletState {
   final bool isRefreshingAll;
   final String? errorMessage;
   final CardanoNetwork network;
+  final bool allowKoiosFallback;
   final BuiltTxResult? lastBuiltTx;
   final String? lastSubmittedTxId;
   final List<Map<String, dynamic>> txHistory;
@@ -50,6 +51,7 @@ class HotWalletState {
     this.isRefreshingAll = false,
     this.errorMessage,
     this.network = CardanoNetwork.preprod,
+    this.allowKoiosFallback = true,
     this.lastBuiltTx,
     this.lastSubmittedTxId,
     this.txHistory = const [],
@@ -100,6 +102,7 @@ class HotWalletState {
     bool? isRefreshingAll,
     String? errorMessage,
     CardanoNetwork? network,
+    bool? allowKoiosFallback,
     BuiltTxResult? lastBuiltTx,
     String? lastSubmittedTxId,
     List<Map<String, dynamic>>? txHistory,
@@ -123,6 +126,7 @@ class HotWalletState {
       isRefreshingAll: isRefreshingAll ?? this.isRefreshingAll,
       errorMessage: errorMessage,
       network: network ?? this.network,
+      allowKoiosFallback: allowKoiosFallback ?? this.allowKoiosFallback,
       lastBuiltTx: lastBuiltTx ?? this.lastBuiltTx,
       lastSubmittedTxId: lastSubmittedTxId ?? this.lastSubmittedTxId,
       txHistory: txHistory ?? this.txHistory,
@@ -148,10 +152,12 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
       final walletEntries = saved['watchedWalletsEntries'] as List<WatchedWalletEntry>? ?? [];
       final net = saved['network'] as CardanoNetwork? ?? CardanoNetwork.preprod;
       final apiKey = saved['apiKey'] as String?;
+      final allowKoios = saved['allowKoiosFallback'] as bool? ?? true;
       final balance = saved['cachedBalance'] as double? ?? 0.0;
       final history = saved['txHistory'] as List<Map<String, dynamic>>? ?? [];
 
       _client.network = net;
+      _client.allowKoiosFallback = allowKoios;
       if (apiKey != null && apiKey.isNotEmpty) {
         _client.customApiKey = apiKey;
       }
@@ -176,6 +182,7 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
         watchedWallets: walletEntries,
         activeWalletId: effActiveId,
         network: net,
+        allowKoiosFallback: allowKoios,
         balanceAda: balance,
         txHistory: history,
       );
@@ -641,6 +648,12 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
     return result;
   }
 
+  Future<void> setAllowKoiosFallback(bool enabled) async {
+    _client.allowKoiosFallback = enabled;
+    state = state.copyWith(allowKoiosFallback: enabled);
+    await _migration.saveState(allowKoiosFallback: enabled);
+  }
+
   Future<String> submitSignedTx(String signedCborHex) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
@@ -649,42 +662,58 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
           .replaceAll(RegExp(r'^TxConway:|^TxConwayEra:'), '')
           .trim();
 
-      if (cleanHex.length < 64 || !RegExp(r'^[0-9a-fA-F]+$').hasMatch(cleanHex)) {
+      if (cleanHex.length < 64 || cleanHex.length.isOdd || !RegExp(r'^[0-9a-fA-F]+$').hasMatch(cleanHex)) {
         throw Exception("LỖI ĐỊNH DẠNG: Chuỗi giao dịch đã ký không phải là chuỗi CBOR Hex hợp lệ!");
       }
 
-      // Kiểm tra cấu trúc canonical CBOR của Cardano Transaction:
-      // Phải bắt đầu bằng Array 4 phần tử (0x84) hoặc Array 3 phần tử (0x83) hoặc indefinite array (0x9f)
       if (!cleanHex.startsWith('84') && !cleanHex.startsWith('83') && !cleanHex.startsWith('9f')) {
         throw Exception("LỖI CẤU TRÚC GIAO DỊCH: Chuỗi đã ký không phải là mảng CBOR Transaction hợp lệ của Cardano (Header không khớp mảng 0x84/0x83)!");
       }
 
-      // 1. Xác minh chữ ký Ed25519 độc lập nếu môi trường có thư viện native FFI
-      if (CardanoCoreBridge.isNativeAvailable) {
-        try {
-          final isValid = CardanoCoreBridge.verifySignedTransaction(cleanHex);
-          if (!isValid) {
-            throw Exception("LỖI XÁC THỰC MẬT MÃ: Chữ ký Ed25519 trong giao dịch không hợp lệ hoặc đã bị can thiệp!");
-          }
-        } catch (e) {
-          if (e.toString().contains("LỖI XÁC THỰC MẬT MÃ")) rethrow;
+      // 1. CHỐT CHẶN MẬT MÃ ĐA NỀN TẢNG (Hoạt động 100% trên cả Web PWA lẫn Android APK):
+      // Bóc tách TransactionBody từ txSigned và băm Blake2b-256 đối chiếu từng bit với giao dịch gốc lastBuiltTx!
+      if (state.lastBuiltTx != null) {
+        final expectedBodyHash = CardanoTxBodyHasher.computeTxBodyHashHex(state.lastBuiltTx!.rawCborHex);
+        final signedBodyHash = CardanoTxBodyHasher.computeTxBodyHashHex(cleanHex);
+        if (signedBodyHash.toLowerCase() != expectedBodyHash.toLowerCase()) {
+          throw Exception(
+            "CẢNH BÁO AN NINH NGHIÊM TRỌNG: Nội dung giao dịch đã ký (TxHash: ${signedBodyHash.substring(0, 12)}...) KHÔNG KHỚP với giao dịch gốc bạn vừa tạo (${expectedBodyHash.substring(0, 12)}...)! Phát hiện sai lệch người nhận, số tiền hoặc phí mạng. Đã chặn phát sóng!",
+          );
         }
+      } else {
+        // Ngay cả khi quét độc lập không có lastBuiltTx, vẫn xác thực cấu trúc CBOR TransactionBody hợp lệ
+        CardanoTxBodyHasher.extractTxBodyBytesFromCborHex(cleanHex);
       }
 
-      // 2. Chốt chặn đối chiếu với giao dịch vừa lập trên Ví Nóng nếu có native core parser
-      if (CardanoCoreBridge.isNativeAvailable && state.lastBuiltTx != null) {
-        try {
-          final parsed = CardanoCoreBridge.parseTransaction(
-            cleanHex,
-            isTestnet: state.network != CardanoNetwork.mainnet,
+      // 2. Xác minh chữ ký Ed25519 độc lập & đối chiếu sâu qua nhân Rust (Android APK & Desktop)
+      if (CardanoCoreBridge.isNativeAvailable) {
+        final isValid = CardanoCoreBridge.verifySignedTransaction(cleanHex);
+        if (!isValid) {
+          throw Exception("LỖI XÁC THỰC MẬT MÃ: Chữ ký Ed25519 trong giao dịch không hợp lệ hoặc đã bị can thiệp!");
+        }
+
+        final parsed = CardanoCoreBridge.parseTransaction(
+          cleanHex,
+          isTestnet: state.network != CardanoNetwork.mainnet,
+        );
+        if (parsed.feeLovelace > 2000000) {
+          throw Exception(
+            "CẢNH BÁO AN NINH: Phí mạng trong giao dịch đã ký (${parsed.feeAda.toStringAsFixed(6)} ADA) vượt trần an toàn 2.0 ADA! Đã chặn phát sóng!",
           );
-          if (state.lastBuiltTx!.sendLovelace > 0 && parsed.sendLovelace != state.lastBuiltTx!.sendLovelace) {
+        }
+        if (state.lastBuiltTx != null) {
+          if (parsed.feeLovelace != state.lastBuiltTx!.feeLovelace) {
             throw Exception(
-              "CẢNH BÁO AN NINH: Số lượng ADA gửi trong giao dịch đã ký (${(parsed.sendLovelace / 1000000).toStringAsFixed(6)} ADA) không khớp với giao dịch bạn vừa lập (${state.lastBuiltTx!.sendAda.toStringAsFixed(6)} ADA)!",
+              "CẢNH BÁO AN NINH: Mức phí trong giao dịch đã ký (${parsed.feeAda.toStringAsFixed(6)} ADA) không khớp với giao dịch vừa lập (${state.lastBuiltTx!.feeAda.toStringAsFixed(6)} ADA)!",
             );
           }
-        } catch (e) {
-          if (e.toString().contains("CẢNH BÁO AN NINH")) rethrow;
+          final expectedSend = state.lastBuiltTx!.sendLovelace;
+          final actualOut0 = parsed.outputs.isNotEmpty ? parsed.outputs.first.lovelace : 0;
+          if (expectedSend > 0 && actualOut0 != expectedSend) {
+            throw Exception(
+              "CẢNH BÁO AN NINH: Số lượng ADA đầu ra trong giao dịch đã ký (${(actualOut0 / 1000000).toStringAsFixed(6)} ADA) không khớp với giao dịch vừa lập (${state.lastBuiltTx!.sendAda.toStringAsFixed(6)} ADA)!",
+            );
+          }
         }
       }
 

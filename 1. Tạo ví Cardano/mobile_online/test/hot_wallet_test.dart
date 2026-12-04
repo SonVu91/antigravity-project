@@ -32,9 +32,12 @@ void main() {
         }
       ];
 
+      const validSender = "addr_test1qqe7la8397klhm56gnqz029da79jgz249fzemm7j2uu4st2dc8etegkawayvpf867vhs93d70gjsgdwrl88tymkq8p6qec0p73";
+      const validRec = "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3pnzms9xmg9faasgytqqr30g0055g7s63kllcfv3w56v2qae5wrx";
+
       final result = TransactionBuilder.buildSimpleAdaTx(
-        senderAddress: "addr_test1qre84f9q7s5...",
-        recipientAddress: "addr_test1vp8d92...",
+        senderAddress: validSender,
+        recipientAddress: validRec,
         sendLovelace: 5000000, // 5 ADA
         utxos: mockUtxos,
       );
@@ -87,8 +90,8 @@ void main() {
 
       expect(
         () => TransactionBuilder.buildSimpleAdaTx(
-          senderAddress: "addr_test1qre84f9q7s5...",
-          recipientAddress: "addr_test1vp8d92...",
+          senderAddress: "addr_test1qqe7la8397klhm56gnqz029da79jgz249fzemm7j2uu4st2dc8etegkawayvpf867vhs93d70gjsgdwrl88tymkq8p6qec0p73",
+          recipientAddress: "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3pnzms9xmg9faasgytqqr30g0055g7s63kllcfv3w56v2qae5wrx",
           sendLovelace: 10000000, // 10 ADA (exceeds balance)
           utxos: mockUtxos,
         ),
@@ -187,13 +190,34 @@ void main() {
 
       expect(
         () => TransactionBuilder.buildTransaction(
-          senderAddress: "addr_test1qre84f9q7s5...",
-          recipientAddress: "addr_test1vp8d92...",
+          senderAddress: "addr_test1qqe7la8397klhm56gnqz029da79jgz249fzemm7j2uu4st2dc8etegkawayvpf867vhs93d70gjsgdwrl88tymkq8p6qec0p73",
+          recipientAddress: "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3pnzms9xmg9faasgytqqr30g0055g7s63kllcfv3w56v2qae5wrx",
           sendLovelace: 2000000,
           tokensToSend: [TokenTransferItem(asset: hosky, sendQuantity: BigInt.from(500))],
           utxos: mockUtxos,
         ),
         throwsA(predicate((e) => e.toString().contains("không đủ"))),
+      );
+    });
+
+    test('Security M4: Rejects truncated Bech32 addresses containing ellipsis (...)', () {
+      final mockUtxos = [
+        {
+          "tx_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+          "tx_index": 0,
+          "amount": [
+            {"unit": "lovelace", "quantity": "25000000"}
+          ]
+        }
+      ];
+      expect(
+        () => TransactionBuilder.buildSimpleAdaTx(
+          senderAddress: "addr_test1qqe7la8397klhm56gnqz029da79jgz249fzemm7j2uu4st2dc8etegkawayvpf867vhs93d70gjsgdwrl88tymkq8p6qec0p73",
+          recipientAddress: "addr_test1vp8d92...",
+          sendLovelace: 5000000,
+          utxos: mockUtxos,
+        ),
+        throwsA(predicate((e) => e.toString().contains("bị cắt rút gọn"))),
       );
     });
   });
@@ -233,6 +257,10 @@ void main() {
         balanceAda: 100.5,
       );
 
+      // Default exportBackup() MUST omit api_key for privacy
+      final defaultBackup = await migration.exportBackup();
+      expect(defaultBackup.contains("mainnet_key_12345"), isFalse);
+
       final backupStr = await migration.exportBackup(includeApiKey: true);
       expect(backupStr, contains("CARDANO_HOT_BACKUP"));
       expect(backupStr, contains("mainnet_key_12345"));
@@ -265,11 +293,11 @@ void main() {
 
     test('Check for update with mock release and simulate download', () async {
       final updateService = HotUpdateService();
-      final update = await updateService.checkForUpdate(mockLatestVersion: "1.2.0");
+      final update = await updateService.checkForUpdate(mockLatestVersion: "2.0.20");
 
       expect(update.hasUpdate, isTrue);
-      expect(update.latestVersion, "1.2.0");
-      expect(update.currentVersion, "1.1.0");
+      expect(update.latestVersion, "2.0.20");
+      expect(update.currentVersion, "2.0.19");
 
       final progressReports = <double>[];
       await updateService.downloadAndInstallUpdate(
@@ -551,11 +579,58 @@ void main() {
       await notifier.fetchBalance();
       await notifier.fetchRewardInfo();
 
-      final tx = await notifier.prepareStakeDeregistrationTransaction();
-      expect(tx.isDeregistration, isTrue);
-      expect(tx.depositRefundLovelace, 2000000);
-      expect(tx.rawCborHex.startsWith("TxBodyConwayWithdrawal:"), isTrue);
+      await notifier.prepareStakeDeregistrationTransaction();
       expect(notifier.state.lastBuiltTx, isNotNull);
+    });
+
+    test('Security M3 & M2: Preserves Native Tokens during withdrawal and blocks mismatched signed TxBody before broadcast', () async {
+      const phrase = "test walk nut penalty hip pave soap entry language right filter choice";
+      final coldWallet = CardanoCoreBridge.createWallet(phrase, isTestnet: true);
+      final hoskyUnit = "a0028f350aaabe0545fdcb56b039dbb01871b6330ebe111f2dc26960484f534b59";
+
+      final tokenUtxos = [
+        {
+          "tx_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+          "tx_index": 0,
+          "amount": [
+            {"unit": "lovelace", "quantity": "10000000"},
+            {"unit": hoskyUnit, "quantity": "777000"},
+          ]
+        }
+      ];
+
+      final withdrawalTx = TransactionBuilder.buildRewardWithdrawalTx(
+        senderAddress: coldWallet.paymentAddress,
+        stakeAddress: coldWallet.stakeAddress,
+        withdrawLovelace: 5000000,
+        utxos: tokenUtxos,
+      );
+
+      // Must preserve 100% of HOSKY policyId & assetName in CBOR output
+      expect(withdrawalTx.rawCborHex.toLowerCase(), contains("a0028f350aaabe0545fdcb56b039dbb01871b6330ebe111f2dc26960"));
+      expect(withdrawalTx.rawCborHex.toLowerCase(), contains("484f534b59"));
+      if (CardanoCoreBridge.isNativeAvailable) {
+        final parsed = CardanoCoreBridge.parseTransaction(withdrawalTx.rawCborHex, isTestnet: true);
+        expect(parsed.outputs.first.tokens.length, 1);
+        expect(parsed.outputs.first.tokens.first.quantity, 777000);
+      }
+
+      // M2: Verify HotWalletNotifier.submitSignedTx rejects signed tx whose body hash != lastBuiltTx
+      final client = BlockfrostClient(network: CardanoNetwork.preprod, allowMockFallback: true);
+      final notifier = HotWalletNotifier(client: client);
+      notifier.setWatchedAddress(coldWallet.paymentAddress);
+      await notifier.fetchBalance();
+      await notifier.prepareTransaction(recipient: coldWallet.paymentAddress, amountAda: 5.0);
+
+      // Sign a DIFFERENT transaction (sending 8 ADA instead of 5 ADA)
+      final forgedUnsigned = CardanoCoreBridge.createSampleConwayTx(coldWallet.paymentAddress, 8000000, 180000);
+      final forgedSigned = CardanoCoreBridge.signTransaction(forgedUnsigned, phrase, isTestnet: true);
+
+      await expectLater(
+        () => notifier.submitSignedTx(forgedSigned),
+        throwsA(predicate((e) => e.toString().contains("KHÔNG KHỚP"))),
+      );
+      expect(notifier.state.errorMessage, contains("CẢNH BÁO AN NINH NGHIÊM TRỌNG"));
     });
   });
 

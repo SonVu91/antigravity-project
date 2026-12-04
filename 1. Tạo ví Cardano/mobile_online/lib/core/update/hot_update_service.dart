@@ -27,8 +27,8 @@ class UpdateInfo {
 }
 
 class HotUpdateService {
-  static const String currentAppVersion = "1.1.0";
-  static const String defaultReleaseUrl = "https://github.com/cardano-airgap/wallet/releases";
+  static const String currentAppVersion = "2.0.19";
+  static const String defaultReleaseUrl = "https://github.com/SonVu91/antigravity-project/releases";
 
   /// So sánh hai phiên bản Semantic Versioning (vX.Y.Z)
   static bool isNewerVersion(String latest, String current) {
@@ -58,21 +58,21 @@ class HotUpdateService {
         releaseNotes: "• Bổ sung tính năng Cập nhật an toàn và Schema Migration v2.\n"
             "• Hỗ trợ tải APK trực tiếp và đối chiếu mã SHA-256.\n"
             "• Lưu trữ bền vững ví theo dõi và danh sách UTXO.",
-        downloadUrl: "https://github.com/cardano-airgap/wallet/releases/download/v$mockLatestVersion/cardano-hot-wallet.apk",
+        downloadUrl: "https://github.com/SonVu91/antigravity-project/releases/download/v$mockLatestVersion/cardano-hot-wallet-v$mockLatestVersion-universal.apk",
         releasePageUrl: defaultReleaseUrl,
         sha256Checksum: "9b1c7a8d5e3f20461829bcdef1234567890abcdef1234567890abcdef1234567",
         publishDate: DateTime.now().toIso8601String().substring(0, 10),
-        byteSize: 34500000,
+        byteSize: 23500000,
       );
     }
 
     try {
-      final url = Uri.parse("https://api.github.com/repos/cardano-airgap/wallet/releases/latest");
+      final url = Uri.parse("https://api.github.com/repos/SonVu91/antigravity-project/releases/latest");
       final response = await http.get(url).timeout(const Duration(seconds: 4));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final tagName = (data["tag_name"] as String? ?? "v1.1.0").replaceAll('v', '');
+        final tagName = (data["tag_name"] as String? ?? "v$currentAppVersion").replaceAll('v', '');
         final hasUp = isNewerVersion(tagName, currentAppVersion);
         final assets = (data["assets"] as List<dynamic>?) ?? [];
 

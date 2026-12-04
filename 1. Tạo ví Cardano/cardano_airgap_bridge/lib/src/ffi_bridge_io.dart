@@ -18,6 +18,9 @@ typedef _CardanoCreateWalletDart = Pointer<Utf8> Function(Pointer<Utf8> phrase, 
 typedef _CardanoCreateWalletExtC = Pointer<Utf8> Function(Pointer<Utf8> phrase, Pointer<Utf8> passphrase, Bool isTestnet, Uint32 accountIndex, Uint32 addressIndex, Bool useIcarus);
 typedef _CardanoCreateWalletExtDart = Pointer<Utf8> Function(Pointer<Utf8> phrase, Pointer<Utf8> passphrase, bool isTestnet, int accountIndex, int addressIndex, bool useIcarus);
 
+typedef _CardanoDeriveFromXpubC = Pointer<Utf8> Function(Pointer<Utf8> accountXpubHex, Uint32 addressIndex, Bool isTestnet);
+typedef _CardanoDeriveFromXpubDart = Pointer<Utf8> Function(Pointer<Utf8> accountXpubHex, int addressIndex, bool isTestnet);
+
 typedef _CardanoParseTxC = Pointer<Utf8> Function(Pointer<Utf8> cborHex, Pointer<Utf8> accountXpubHex, Bool isTestnet);
 typedef _CardanoParseTxDart = Pointer<Utf8> Function(Pointer<Utf8> cborHex, Pointer<Utf8> accountXpubHex, bool isTestnet);
 
@@ -218,6 +221,49 @@ class CardanoCoreBridge {
     );
   }
 
+  /// Dẫn xuất lại Payment & Stake Address thuần từ Account XPub (KHÔNG cần Mnemonic hay PIN)
+  static XpubDerivedAddresses deriveAddressesFromXpub(
+    String accountXpubHex, {
+    int addressIndex = 0,
+    bool isTestnet = true,
+  }) {
+    init();
+    if (_lib != null) {
+      final freeFn = _lib!.lookupFunction<_CardanoFreeStrC, _CardanoFreeStrDart>('cardano_core_free_string');
+      final pXpub = accountXpubHex.trim().toNativeUtf8();
+      Pointer<Utf8> ptr = nullptr;
+      String jsonStr = '';
+      try {
+        final _CardanoDeriveFromXpubDart fn;
+        try {
+          fn = _lib!.lookupFunction<_CardanoDeriveFromXpubC, _CardanoDeriveFromXpubDart>('cardano_core_derive_from_xpub');
+        } catch (_) {
+          return CardanoPure.deriveAddressesFromXpub(
+            accountXpubHex,
+            addressIndex: addressIndex,
+            isTestnet: isTestnet,
+          );
+        }
+        ptr = fn(pXpub, addressIndex, isTestnet);
+        jsonStr = ptr.toDartString();
+      } finally {
+        if (ptr != nullptr) freeFn(ptr);
+        _secureFreeUtf8(pXpub);
+      }
+      final map = jsonDecode(jsonStr);
+      if (map['success'] == true) {
+        return XpubDerivedAddresses.fromJson(Map<String, dynamic>.from(map['data'] as Map));
+      } else {
+        throw Exception(map['error']);
+      }
+    }
+    return CardanoPure.deriveAddressesFromXpub(
+      accountXpubHex,
+      addressIndex: addressIndex,
+      isTestnet: isTestnet,
+    );
+  }
+
   static ParsedTransaction parseTransaction(
     String cborHex, {
     String? accountXpubHex,
@@ -232,13 +278,14 @@ class CardanoCoreBridge {
           .replaceAll("TxBodyConwayWithdrawal:", "")
           .replaceAll("TxBodyConwayDelegation:", "")
           .replaceAll("TxBodyConway:", "")
+          .replaceAll("TxConwayEra:", "")
+          .replaceAll("TxConway:", "")
           .trim();
       final pCbor = cleanHex.toNativeUtf8();
       final pXpub = (accountXpubHex ?? '').toNativeUtf8();
       Pointer<Utf8> ptr = nullptr;
       String jsonStr = '';
 
-      // Thử tìm hàm mở rộng cardano_core_parse_transaction_ext
       _CardanoParseTxExtDart? fnExt;
       try {
         fnExt = _lib!.lookupFunction<_CardanoParseTxExtC, _CardanoParseTxExtDart>('cardano_core_parse_transaction_ext');
@@ -266,28 +313,9 @@ class CardanoCoreBridge {
 
       final map = jsonDecode(jsonStr);
       if (map['success'] == true) {
-        var result = ParsedTransaction.fromJson(map['data'] as Map<String, dynamic>);
-
-        // DUAL-LAYER FAST-PATH PROTECTION:
-        // Hỗ trợ mọi Account Index & Address Index lên tới 2.147.483.647 trên mọi phiên bản native .so
-        // Nếu change output trùng khớp với knownAddress của ví đang mở:
-        if (!result.isChangeSafe && knownAddress != null && knownAddress.trim().isNotEmpty) {
-          final cleanKnown = knownAddress.trim();
-          final matchingChangeOutput = result.outputs.any((out) => out.isChange && out.address == cleanKnown);
-          if (matchingChangeOutput) {
-            final cleanedWarnings = (result.securityWarnings)
-                .where((w) => !w.contains("SECURITY_ALERT_CHANGE_HIJACKING") || !w.contains(cleanKnown))
-                .toList();
-            final hasOtherCriticalWarnings = cleanedWarnings.any((w) => w.contains("SECURITY_ALERT_"));
-            result = result.copyWith(
-              isChangeSafe: !hasOtherCriticalWarnings,
-              securityWarning: cleanedWarnings.isNotEmpty ? cleanedWarnings.first : null,
-              securityWarnings: cleanedWarnings,
-            );
-          }
-        }
-
-        return result;
+        // STRICT FAIL-CLOSED (Đã xóa hoàn toàn bộ lọc chuỗi cảnh báo phía Dart gây lỗ hổng C2;
+        // mọi kiểm định Fast-Path O(1) & Change Guard đều thực thi độc lập trên từng Output trong nhân Rust)
+        return ParsedTransaction.fromJson(map['data'] as Map<String, dynamic>);
       } else {
         throw Exception(map['error']);
       }

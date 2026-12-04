@@ -459,3 +459,165 @@ fn test_unauthorized_stake_signing_blocked() {
         err_msg
     );
 }
+
+#[test]
+fn test_qr_prefix_spoofing_cannot_bypass_stake_signing_guard() {
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    // Kẻ tấn công gắn tiền tố TxBodyConwayDelegation: nhằm ép ký Stake Key khi sign_stake = false
+    let spoofed_delegation_raw = "TxBodyConwayDelegation:a50081825820a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef00001818258390033eff4f12fadfbee9a44c027a8adef8b2409552a459defd25739582d4dc1f2bca2dd7748c0a4faf32f02c5be7a250435c3f9ceb26ec038741a02faf688021a0002f9b8031a042c1d800481840a8200581c4dc1f2bca2dd7748c0a4faf32f02c5be7a250435c3f9ceb26ec03874581cabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef008200581c98765432109876543210987654321098765432109876543210987654";
+
+    let sign_attempt = TransactionSigner::sign_raw_transaction_v2(
+        spoofed_delegation_raw,
+        test_mnemonic,
+        "",
+        false, // người dùng KHÔNG cấp quyền ký Stake
+        0,
+        0,
+        true,
+        false,
+    );
+
+    assert!(sign_attempt.is_err(), "QR prefix spoofing MUST NOT bypass stake signing authorization!");
+    assert!(sign_attempt.unwrap_err().contains("SECURITY_BLOCKED_UNAUTHORIZED_STAKE_SIGNING"));
+}
+
+#[test]
+fn test_fee_guard_warns_over_0_5_ada_and_blocks_over_2_ada() {
+    use rust_cardano_core::tx_parser::TransactionParser;
+
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    let wallet_json = CardanoApi::create_wallet(test_mnemonic, "", true, 0, 0);
+    let parsed_wallet: serde_json::Value = serde_json::from_str(&wallet_json).unwrap();
+    let payment_addr = parsed_wallet["data"]["payment_address"].as_str().unwrap();
+    let own_xpub = parsed_wallet["data"]["account_xpub_hex"].as_str().unwrap();
+
+    // 1. Phí 0.80 ADA (800,000 Lovelace): Cảnh báo vàng (is_fee_warning = true) nhưng vẫn cho phép ký
+    let warn_tx_json = CardanoApi::create_sample_conway_tx(payment_addr, 5_000_000, 800_000);
+    let warn_cbor = serde_json::from_str::<serde_json::Value>(&warn_tx_json).unwrap()["data"].as_str().unwrap().to_string();
+    let parsed_warn = TransactionParser::parse_raw_cbor(&warn_cbor, Some(own_xpub), true).unwrap();
+    assert!(parsed_warn.is_fee_warning);
+    assert!(parsed_warn.is_change_safe);
+
+    // 2. Phí 5.00 ADA (5,000,000 Lovelace > 2.00 ADA): Khóa cứng Fail-Closed (Fee Burn Attack)
+    let burn_tx_json = CardanoApi::create_sample_conway_tx(payment_addr, 5_000_000, 5_000_000);
+    let burn_cbor = serde_json::from_str::<serde_json::Value>(&burn_tx_json).unwrap()["data"].as_str().unwrap().to_string();
+    let parsed_burn = TransactionParser::parse_raw_cbor(&burn_cbor, Some(own_xpub), true).unwrap();
+    assert!(!parsed_burn.is_change_safe, "Excessive fee > 2 ADA MUST set is_change_safe = false");
+    assert!(parsed_burn.security_warnings.iter().any(|w| w.contains("SECURITY_ALERT_EXCESSIVE_FEE")));
+
+    let sign_burn = TransactionSigner::sign_raw_transaction_v2(&burn_cbor, test_mnemonic, "", false, 0, 0, true, false);
+    assert!(sign_burn.is_err(), "TransactionSigner MUST block fee > 2.0 ADA");
+    assert!(sign_burn.unwrap_err().contains("SECURITY_ALERT_EXCESSIVE_FEE"));
+}
+
+#[test]
+fn test_blind_signing_guards_datum_auxdata_refinputs_and_multi_output_hijack() {
+    use cml_chain::transaction::{DatumOption, TransactionBody, TransactionInput, TransactionOutput};
+    use cml_chain::address::Address;
+    use cml_crypto::{AuxiliaryDataHash, DatumHash, TransactionHash};
+    use cml_core::serialization::Serialize;
+    use rust_cardano_core::tx_parser::TransactionParser;
+
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    let wallet_json = CardanoApi::create_wallet(test_mnemonic, "", true, 0, 0);
+    let parsed_wallet: serde_json::Value = serde_json::from_str(&wallet_json).unwrap();
+    let own_addr = parsed_wallet["data"]["payment_address"].as_str().unwrap();
+    let own_xpub = parsed_wallet["data"]["account_xpub_hex"].as_str().unwrap();
+
+    let hacker_json = CardanoApi::create_wallet(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "",
+        true,
+        0,
+        0,
+    );
+    let hacker_addr = serde_json::from_str::<serde_json::Value>(&hacker_json).unwrap()["data"]["payment_address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let input = TransactionInput::new(TransactionHash::from([0x11; 32]), 0);
+    let own_cml_addr = Address::from_bech32(own_addr).unwrap();
+    let hacker_cml_addr = Address::from_bech32(&hacker_addr).unwrap();
+
+    // 1. Output có gắn DatumHash khóa tiền -> Bị chặn cứng
+    let datum_opt = DatumOption::new_hash(DatumHash::from([0xdd; 32]));
+    let out_with_datum = TransactionOutput::new(own_cml_addr.clone(), 2_000_000u64.into(), Some(datum_opt), None);
+    let tx_datum = TransactionBody::new(vec![input.clone()].into(), vec![out_with_datum], 180_000u64);
+    let parsed_datum = TransactionParser::parse_raw_cbor(&hex::encode(tx_datum.to_cbor_bytes()), Some(own_xpub), true).unwrap();
+    assert!(!parsed_datum.is_change_safe);
+    assert!(parsed_datum.security_warnings.iter().any(|w| w.contains("SECURITY_ALERT_OUTPUT_SCRIPT_LOCK")));
+
+    // 2. Giao dịch đính kèm AuxiliaryDataHash ẩn -> Bị chặn cứng
+    let normal_out = TransactionOutput::new(own_cml_addr.clone(), 2_000_000u64.into(), None, None);
+    let mut tx_aux = TransactionBody::new(vec![input.clone()].into(), vec![normal_out], 180_000u64);
+    tx_aux.auxiliary_data_hash = Some(AuxiliaryDataHash::from([0xee; 32]));
+    let parsed_aux = TransactionParser::parse_raw_cbor(&hex::encode(tx_aux.to_cbor_bytes()), Some(own_xpub), true).unwrap();
+    assert!(!parsed_aux.is_change_safe);
+    assert!(parsed_aux.security_warnings.iter().any(|w| w.contains("AuxiliaryData")));
+
+    // 3. Kịch bản Multi-Output Hijacking (C2): Output 0 (người nhận), Output 1 (ví chủ knownAddress), Output 2 (ví hacker)
+    let out0 = TransactionOutput::new(hacker_cml_addr.clone(), 5_000_000u64.into(), None, None);
+    let out1_own = TransactionOutput::new(own_cml_addr, 1_000_000u64.into(), None, None);
+    let out2_hijack = TransactionOutput::new(hacker_cml_addr, 90_000_000u64.into(), None, None);
+    let tx_multi = TransactionBody::new(vec![input].into(), vec![out0, out1_own, out2_hijack], 180_000u64);
+    let multi_hex = hex::encode(tx_multi.to_cbor_bytes());
+
+    let parsed_multi = TransactionParser::parse_raw_cbor_dynamic(&multi_hex, Some(own_xpub), true, Some(own_addr)).unwrap();
+    assert!(!parsed_multi.is_change_safe, "Multi-output hijacking MUST be blocked even when Output 1 matches known_active_address!");
+    assert!(parsed_multi.outputs[1].is_change_verified);
+    assert!(!parsed_multi.outputs[2].is_change_verified);
+}
+
+#[test]
+fn test_high_address_index_multi_branch_signing_and_xpub_derivation() {
+    use rust_cardano_core::tx_parser::TransactionParser;
+
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    // Address Index rất cao (>= 101, ví dụ 25000)
+    let w_high_json = CardanoApi::create_wallet_ext(test_mnemonic, "", true, 3, 25000, true);
+    let w_high: serde_json::Value = serde_json::from_str(&w_high_json).unwrap();
+    let addr_high = w_high["data"]["payment_address"].as_str().unwrap();
+    let stake_high = w_high["data"]["stake_address"].as_str().unwrap();
+    let xpub_high = w_high["data"]["account_xpub_hex"].as_str().unwrap();
+    let fp_high = w_high["data"]["wallet_fingerprint"].as_str().unwrap();
+
+    // Kiểm tra wallet_fingerprint đồng nhất với Account 0, Address 0 cùng seed + use_icarus
+    let w_zero_json = CardanoApi::create_wallet_ext(test_mnemonic, "", true, 0, 0, true);
+    let w_zero: serde_json::Value = serde_json::from_str(&w_zero_json).unwrap();
+    assert_eq!(fp_high, w_zero["data"]["wallet_fingerprint"].as_str().unwrap());
+    assert!(!fp_high.is_empty());
+
+    // Kiểm tra derive_addresses_from_xpub khớp 100% mà không cần mnemonic
+    let derived_testnet_json = CardanoApi::derive_addresses_from_xpub(xpub_high, 25000, true);
+    let derived_testnet: serde_json::Value = serde_json::from_str(&derived_testnet_json).unwrap();
+    assert_eq!(derived_testnet["data"]["payment_address"].as_str().unwrap(), addr_high);
+    assert_eq!(derived_testnet["data"]["stake_address"].as_str().unwrap(), stake_high);
+
+    let derived_mainnet_json = CardanoApi::derive_addresses_from_xpub(xpub_high, 25000, false);
+    let derived_mainnet: serde_json::Value = serde_json::from_str(&derived_mainnet_json).unwrap();
+    assert!(derived_mainnet["data"]["payment_address"].as_str().unwrap().starts_with("addr1"));
+
+    // Kiểm tra ký giao dịch kèm |inputs:<addr_high> tại index 25000 thành công (không bị lỗi giả FOREIGN_INPUT)
+    let tx_json = CardanoApi::create_sample_conway_tx(addr_high, 4_000_000, 180_000);
+    let raw_cbor = serde_json::from_str::<serde_json::Value>(&tx_json).unwrap()["data"].as_str().unwrap().to_string();
+    let payload_with_inputs = format!("TxBodyConway:{}|inputs:{}", raw_cbor, addr_high);
+
+    let signed_hex = TransactionSigner::sign_raw_transaction_v2(
+        &payload_with_inputs,
+        test_mnemonic,
+        "",
+        false,
+        3,
+        25000,
+        true,
+        true,
+    ).expect("Must sign high address_index=25000 with |inputs: cleanly");
+
+    assert!(TransactionSigner::verify_signed_transaction(&signed_hex).unwrap());
+
+    // Đồng thời kiểm tra parse_raw_cbor nhận diện được cả full signed Transaction (hỗ trợ đối chiếu M2 trên Ví Nóng)
+    let parsed_signed = TransactionParser::parse_raw_cbor(&signed_hex, None, true).unwrap();
+    assert_eq!(parsed_signed.send_lovelace, 4_000_000);
+    assert_eq!(parsed_signed.fee_lovelace, 180_000);
+}

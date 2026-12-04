@@ -54,6 +54,7 @@ class WalletKeysInfo {
   final int addressIndex;
   final String derivationPath;
   final bool useIcarus;
+  final String walletFingerprint;
 
   WalletKeysInfo({
     required this.mnemonic,
@@ -64,6 +65,7 @@ class WalletKeysInfo {
     this.addressIndex = 0,
     this.derivationPath = "m/1852'/1815'/0'/0/0",
     this.useIcarus = false,
+    this.walletFingerprint = '',
   });
 
   factory WalletKeysInfo.fromJson(Map<String, dynamic> json) {
@@ -78,6 +80,7 @@ class WalletKeysInfo {
       addressIndex: addrIdx,
       derivationPath: json['derivation_path'] as String? ?? "m/1852'/1815'/$accIdx'/0/$addrIdx",
       useIcarus: json['use_icarus'] as bool? ?? false,
+      walletFingerprint: json['wallet_fingerprint'] as String? ?? '',
     );
   }
 
@@ -90,7 +93,25 @@ class WalletKeysInfo {
     'address_index': addressIndex,
     'derivation_path': derivationPath,
     'use_icarus': useIcarus,
+    'wallet_fingerprint': walletFingerprint,
   };
+}
+
+class XpubDerivedAddresses {
+  final String paymentAddress;
+  final String stakeAddress;
+
+  const XpubDerivedAddresses({
+    required this.paymentAddress,
+    required this.stakeAddress,
+  });
+
+  factory XpubDerivedAddresses.fromJson(Map<String, dynamic> json) {
+    return XpubDerivedAddresses(
+      paymentAddress: json['payment_address'] as String? ?? '',
+      stakeAddress: json['stake_address'] as String? ?? '',
+    );
+  }
 }
 
 class ParsedTokenItem {
@@ -163,6 +184,8 @@ class ParsedTransaction {
   final bool isChangeSafe;
   final String? securityWarning;
   final List<String> securityWarnings;
+  final bool isFeeWarning;
+  final String? feeWarning;
   final String txHashHex;
   final bool hasCerts;
   final int certsCount;
@@ -171,6 +194,7 @@ class ParsedTransaction {
   final int withdrawalsTotalLovelace;
   final List<String> withdrawalsSummary;
   final bool requiresStakeSigning;
+  final bool requiresDRepSigning;
 
   ParsedTransaction({
     required this.feeLovelace,
@@ -183,6 +207,8 @@ class ParsedTransaction {
     required this.isChangeSafe,
     this.securityWarning,
     this.securityWarnings = const [],
+    this.isFeeWarning = false,
+    this.feeWarning,
     this.txHashHex = '',
     this.hasCerts = false,
     this.certsCount = 0,
@@ -191,6 +217,7 @@ class ParsedTransaction {
     this.withdrawalsTotalLovelace = 0,
     this.withdrawalsSummary = const [],
     this.requiresStakeSigning = false,
+    this.requiresDRepSigning = false,
   });
 
   ParsedTransaction copyWith({
@@ -204,6 +231,8 @@ class ParsedTransaction {
     bool? isChangeSafe,
     String? securityWarning,
     List<String>? securityWarnings,
+    bool? isFeeWarning,
+    String? feeWarning,
     String? txHashHex,
     bool? hasCerts,
     int? certsCount,
@@ -212,6 +241,7 @@ class ParsedTransaction {
     int? withdrawalsTotalLovelace,
     List<String>? withdrawalsSummary,
     bool? requiresStakeSigning,
+    bool? requiresDRepSigning,
   }) {
     return ParsedTransaction(
       feeLovelace: feeLovelace ?? this.feeLovelace,
@@ -224,6 +254,8 @@ class ParsedTransaction {
       isChangeSafe: isChangeSafe ?? this.isChangeSafe,
       securityWarning: securityWarning ?? this.securityWarning,
       securityWarnings: securityWarnings ?? this.securityWarnings,
+      isFeeWarning: isFeeWarning ?? this.isFeeWarning,
+      feeWarning: feeWarning ?? this.feeWarning,
       txHashHex: txHashHex ?? this.txHashHex,
       hasCerts: hasCerts ?? this.hasCerts,
       certsCount: certsCount ?? this.certsCount,
@@ -232,6 +264,7 @@ class ParsedTransaction {
       withdrawalsTotalLovelace: withdrawalsTotalLovelace ?? this.withdrawalsTotalLovelace,
       withdrawalsSummary: withdrawalsSummary ?? this.withdrawalsSummary,
       requiresStakeSigning: requiresStakeSigning ?? this.requiresStakeSigning,
+      requiresDRepSigning: requiresDRepSigning ?? this.requiresDRepSigning,
     );
   }
 
@@ -240,16 +273,34 @@ class ParsedTransaction {
   double get changeAda => changeLovelace / 1000000.0;
   double get withdrawalsTotalAda => withdrawalsTotalLovelace / 1000000.0;
 
-  List<ParsedTokenItem> get recipientTokens => outputs.isNotEmpty ? outputs[0].tokens : [];
-  List<ParsedTokenItem> get changeTokens => outputs.length > 1 ? outputs[1].tokens : [];
-  bool get hasTokens => recipientTokens.isNotEmpty || changeTokens.isNotEmpty;
+  /// Gom toàn bộ token thuộc các đầu ra người nhận (không phải change)
+  List<ParsedTokenItem> get recipientTokens =>
+      outputs.where((o) => !o.isChange).expand((o) => o.tokens).toList();
+
+  /// Gom toàn bộ token thuộc TẤT CẢ các đầu ra tiền thừa (bao gồm cả Output 2, 3... và giao dịch Self-Tx)
+  List<ParsedTokenItem> get changeTokens =>
+      outputs.where((o) => o.isChange).expand((o) => o.tokens).toList();
+
+  bool get hasTokens => outputs.any((o) => o.tokens.isNotEmpty);
 
   factory ParsedTransaction.fromJson(Map<String, dynamic> json) {
     final rawOutputs = json['outputs'] as List<dynamic>? ?? [];
     final rawCertsSummary = json['certificates_summary'] as List<dynamic>? ?? [];
     final rawWithdrawalsSummary = json['withdrawals_summary'] as List<dynamic>? ?? [];
+    final feeLove = (json['fee_lovelace'] as num?)?.toInt() ?? 0;
+    final rawWarnings = (json['security_warnings'] as List<dynamic>?)
+        ?.map((e) => e.toString())
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final fallbackSingle = json['security_warning'] as String?;
+    final resolvedWarnings = (rawWarnings != null && rawWarnings.isNotEmpty)
+        ? rawWarnings
+        : (fallbackSingle != null && fallbackSingle.trim().isNotEmpty
+            ? fallbackSingle.split('; ').map((s) => s.trim()).where((s) => s.isNotEmpty).toList()
+            : const <String>[]);
+
     return ParsedTransaction(
-      feeLovelace: (json['fee_lovelace'] as num?)?.toInt() ?? 0,
+      feeLovelace: feeLove,
       ttl: (json['ttl'] as num?)?.toInt(),
       inputsCount: (json['inputs_count'] as num?)?.toInt() ?? 0,
       outputs: rawOutputs.map((e) => ParsedOutput.fromJson(e as Map<String, dynamic>)).toList(),
@@ -257,9 +308,10 @@ class ParsedTransaction {
       sendLovelace: (json['send_lovelace'] as num?)?.toInt() ?? 0,
       changeLovelace: (json['change_lovelace'] as num?)?.toInt() ?? 0,
       isChangeSafe: json['is_change_safe'] as bool? ?? true,
-      securityWarning: json['security_warning'] as String?,
-      securityWarnings: (json['security_warnings'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
-          (json['security_warning'] != null ? [json['security_warning'] as String] : const []),
+      securityWarning: fallbackSingle ?? (resolvedWarnings.isNotEmpty ? resolvedWarnings.join('; ') : null),
+      securityWarnings: resolvedWarnings,
+      isFeeWarning: json['is_fee_warning'] as bool? ?? (feeLove > 500000),
+      feeWarning: json['fee_warning'] as String?,
       txHashHex: json['tx_hash_hex'] as String? ?? '',
       hasCerts: json['has_certs'] as bool? ?? false,
       certsCount: (json['certs_count'] as num?)?.toInt() ?? 0,
@@ -268,6 +320,7 @@ class ParsedTransaction {
       withdrawalsTotalLovelace: (json['withdrawals_total_lovelace'] as num?)?.toInt() ?? 0,
       withdrawalsSummary: rawWithdrawalsSummary.map((e) => e.toString()).toList(),
       requiresStakeSigning: json['requires_stake_signing'] as bool? ?? false,
+      requiresDRepSigning: json['requires_drep_signing'] as bool? ?? false,
     );
   }
 }

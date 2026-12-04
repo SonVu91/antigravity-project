@@ -130,55 +130,83 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
   }
 
   void _showExportBackupDialog() async {
-    final jsonStr = await _migrationService.exportBackup();
+    bool includeApiKey = false;
+    String jsonStr = await _migrationService.exportBackup(includeApiKey: false);
     if (!mounted) return;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.backup, color: HotTheme.accent),
-            SizedBox(width: 8),
-            Text("Sao Lưu Cấu Hình Ví Nóng"),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Row(
             children: [
-              const Text("Mã QR cấu hình Watch-Only & Mạng:", style: TextStyle(fontSize: 13)),
-              const SizedBox(height: 12),
-              Container(
-                alignment: Alignment.center,
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                  child: QrImageView(
-                    data: jsonStr,
-                    size: 160,
-                    version: QrVersions.auto,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.copy, size: 16),
-                label: const Text("Sao chép tệp .hotbackup"),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: jsonStr));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Đã sao chép nội dung sao lưu ví nóng!")),
-                  );
-                },
-              ),
+              Icon(Icons.backup, color: HotTheme.accent),
+              SizedBox(width: 8),
+              Expanded(child: Text("Sao Lưu Cấu Hình Ví Nóng")),
             ],
           ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text("Mã QR cấu hình Watch-Only & Mạng:", style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 12),
+                Container(
+                  alignment: Alignment.center,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                    child: QrImageView(
+                      data: jsonStr,
+                      size: 160,
+                      version: QrVersions.auto,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: Colors.amber,
+                  value: includeApiKey,
+                  title: const Text(
+                    "Đính kèm Blockfrost API Key (Không khuyến nghị)",
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    "Mặc định tắt để tránh lộ khóa API cá nhân khi quét/chia sẻ bản sao lưu.",
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  onChanged: (val) async {
+                    final next = val ?? false;
+                    final updated = await _migrationService.exportBackup(includeApiKey: next);
+                    if (ctx.mounted) {
+                      setDlgState(() {
+                        includeApiKey = next;
+                        jsonStr = updated;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.copy, size: 16),
+                  label: const Text("Sao chép tệp .hotbackup"),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: jsonStr));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("Đã sao chép nội dung sao lưu ví nóng!")),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Đóng")),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Đóng")),
-        ],
       ),
     );
   }
@@ -251,7 +279,11 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("Phiên bản v2.0.5 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              Text("Phiên bản v2.0.19 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              SizedBox(height: 6),
+              Text("• Xác thực chữ ký Ed25519 và đối khớp mã băm Blake2b-256 của TransactionBody trước khi phát tán lên chuỗi.\n• Chặn tuyệt đối địa chỉ rút gọn ('...') thiếu Bech32 checksum; bảo toàn 100% Native Token và tính phí động 2 bước khi rút thưởng / hủy ủy thác.\n• Bảo vệ quyền riêng tư: ẩn Blockfrost API Key mặc định khi sao lưu, tùy chọn bật/tắt dự phòng Koios REST API và loại bỏ dữ liệu giả lập khi lỗi mạng.\n• Chống tấn công Zlib Bomb (giới hạn 64 KB) & kiểm định CRC-32 phiên ghép QR đa khung."),
+              Divider(height: 24),
+              Text("Phiên bản v2.0.5 - v2.0.18", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.cyanAccent)),
               const SizedBox(height: 6),
               const Text("• Tích hợp Camera Quét QR Nội Tuyến (ZXing Native) cho Android 32-bit/64-bit cùng thanh tiến độ ghép QR Động (Multipart QR).\n• Tinh gọn thao tác quét QR 1-chạm (loại bỏ nút tải ảnh QR)."),
               const Divider(height: 24),
@@ -312,7 +344,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                           children: [
                             Text("Phiên Bản Ứng Dụng", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                             Chip(
-                              label: const Text("v2.0.18 (Build 19)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              label: Text("v2.0.19 (Build 20)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                               backgroundColor: HotTheme.primary,
                             ),
                           ],
@@ -371,8 +403,8 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                             ),
                             const SizedBox(width: 8),
                             OutlinedButton(
-                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "1.2.0"),
-                              child: const Text("Thử Bản Mới (Demo v1.2.0)", style: TextStyle(fontSize: 12)),
+                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "2.0.20"),
+                              child: const Text("Thử Bản Mới (Demo v2.0.20)", style: TextStyle(fontSize: 12)),
                             ),
                           ],
                         ),
@@ -399,7 +431,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                                     Text(
                                       _updateInfo!.hasUpdate
                                           ? "PHÁT HIỆN BẢN MỚI: v${_updateInfo!.latestVersion}"
-                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v1.1.0)",
+                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.19)",
                                       style: TextStyle(
                                         color: _updateInfo!.hasUpdate ? Colors.green : Colors.blue,
                                         fontWeight: FontWeight.bold,
@@ -490,6 +522,24 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                 ),
                 const SizedBox(height: 16),
 
+                // Card: Quyền riêng tư & Dự phòng Koios REST API
+                Card(
+                  child: SwitchListTile(
+                    secondary: const Icon(Icons.privacy_tip_outlined, color: Colors.tealAccent),
+                    title: const Text("Dự phòng Koios REST API (Mainnet)"),
+                    subtitle: const Text(
+                      "Tự động chuyển sang api.koios.rest khi Blockfrost gián đoạn. Tắt nếu chỉ muốn truy vấn qua máy chủ Blockfrost riêng.",
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    activeColor: HotTheme.accent,
+                    value: state.allowKoiosFallback,
+                    onChanged: (val) {
+                      ref.read(hotWalletProvider.notifier).setAllowKoiosFallback(val);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 16),
+
                 // Card 4: Backup & Restore Watch Config
                 Card(
                   child: Padding(
@@ -541,7 +591,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.history_edu, color: Colors.amberAccent),
                     title: const Text("Nhật Ký Thay Đổi (Changelog)"),
-                    subtitle: const Text("Xem chi tiết các tính năng của v1.1.0"),
+                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.19"),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _showChangelogDialog,
                   ),

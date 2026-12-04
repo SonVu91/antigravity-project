@@ -184,6 +184,218 @@ class CardanoPure {
     return _bech32Encode(hrp, payload);
   }
 
+  /// Dẫn xuất lại Payment & Stake Address từ Account XPub (64 bytes = 32B pubkey + 32B chainCode)
+  static XpubDerivedAddresses deriveAddressesFromXpub(
+    String accountXpubHex, {
+    int addressIndex = 0,
+    bool isTestnet = true,
+  }) {
+    final clean = accountXpubHex.trim();
+    if (clean.length != 128) {
+      throw FormatException('Invalid accountXpubHex length: expected 128 hex chars, got ${clean.length}');
+    }
+    final xpubBytes = _fromHex(clean);
+    final role0 = _derivePublicNonHardenedChild(xpubBytes, 0);
+    final payPub = _derivePublicNonHardenedChild(role0, addressIndex).sublist(0, 32);
+    final role2 = _derivePublicNonHardenedChild(xpubBytes, 2);
+    final stakePub = _derivePublicNonHardenedChild(role2, 0).sublist(0, 32);
+
+    return XpubDerivedAddresses(
+      paymentAddress: _buildBaseAddress(payPub, stakePub, isTestnet),
+      stakeAddress: _buildStakeAddress(stakePub, isTestnet),
+    );
+  }
+
+  /// Non-hardened public key derivation theo chuẩn BIP32-Ed25519 V2: A_child = A_parent + [8 * z_L[0..28]] * B
+  static Uint8List _derivePublicNonHardenedChild(Uint8List parentXpub, int index) {
+    final parentPub = parentXpub.sublist(0, 32);
+    final chainCode = parentXpub.sublist(32, 64);
+    final idxBytes = ByteData(4)..setUint32(0, index, Endian.little);
+
+    final data = Uint8List.fromList([0x02, ...parentPub, ...idxBytes.buffer.asUint8List()]);
+    final z = _hmacSha512(chainCode, data);
+
+    final dataCc = Uint8List.fromList([0x03, ...parentPub, ...idxBytes.buffer.asUint8List()]);
+    final nextCc = _hmacSha512(chainCode, dataCc).sublist(32, 64);
+
+    final zl28 = _bytesToBigIntLE(z.sublist(0, 28)) * BigInt.from(8);
+    final zPoint = _edwardsMul(zl28, _basePoint);
+    final parentPoint = _bytesToPoint(parentPub);
+    final childPoint = _edwardsAdd(parentPoint, zPoint);
+    final childPub = _pointToBytes(childPoint);
+
+    return Uint8List.fromList([...childPub, ...nextCc]);
+  }
+
+  static List<BigInt> _bytesToPoint(Uint8List bytes) {
+    final copy = Uint8List.fromList(bytes);
+    final sign = (copy[31] >> 7) & 1;
+    copy[31] &= 0x7f;
+    final y = _bytesToBigIntLE(copy);
+    final y2 = (y * y) % _p;
+    final u = (y2 - BigInt.one + _p) % _p;
+    final v = (_d * y2 + BigInt.one) % _p;
+    final v3 = (v * v % _p) * v % _p;
+    final v7 = (v3 * v3 % _p) * v % _p;
+    final uv7 = (u * v7) % _p;
+    var x = (u * v3 % _p) * uv7.modPow((_p - BigInt.from(5)) ~/ BigInt.from(8), _p) % _p;
+    final vx2 = (v * ((x * x) % _p)) % _p;
+    if (vx2 == (_p - u) % _p) {
+      final sqrtM1 = BigInt.from(2).modPow((_p - BigInt.one) ~/ BigInt.from(4), _p);
+      x = (x * sqrtM1) % _p;
+    } else if (vx2 != u) {
+      throw const FormatException('Invalid Ed25519 public key point');
+    }
+    if ((x & BigInt.one).toInt() != sign) {
+      x = (_p - x) % _p;
+    }
+    return [x, y];
+  }
+
+  static Uint8List _fromHex(String hexStr) {
+    final out = Uint8List(hexStr.length ~/ 2);
+    for (int i = 0; i < out.length; i++) {
+      out[i] = int.parse(hexStr.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
+  /// Băm Blake2b-256 (32 bytes = 64 hex chars) thuần Dart dùng để đối chiếu TxHash trên cả Web PWA và Android
+  static String blake2b256Hex(Uint8List data) {
+    return _toHex(_blake2bDigest(data, 32));
+  }
+
+  /// Bóc tách bytes của TransactionBody từ chuỗi CBOR của Transaction đầy đủ ([body, witness_set, ...]) hoặc TransactionBody
+  static Uint8List extractTxBodyBytesFromCborHex(String cborHex) {
+    final cborPart = cborHex.contains('|inputs:') ? cborHex.split('|inputs:').first : cborHex;
+    final clean = cborPart
+        .trim()
+        .replaceAll('TxBodyConwayWithdrawal:', '')
+        .replaceAll('TxBodyConwayDelegation:', '')
+        .replaceAll('TxBodyConway:', '')
+        .replaceAll('TxConwayEra:', '')
+        .replaceAll('TxConway:', '')
+        .trim();
+    if (clean.isEmpty || clean.length.isOdd || !RegExp(r'^[0-9a-fA-F]+$').hasMatch(clean)) {
+      throw const FormatException('Chuỗi CBOR Hex không hợp lệ.');
+    }
+    final bytes = _fromHex(clean);
+    if (bytes.isEmpty) throw const FormatException('Dữ liệu CBOR rỗng.');
+
+    final first = bytes[0];
+    final major = first >> 5;
+    // Nếu đã là CBOR Map (major type 5: 0xa0..0xbf), toàn bộ bytes chính là TransactionBody
+    if (major == 5) {
+      return bytes;
+    }
+    // Nếu là CBOR Array (major type 4: 0x83, 0x84, 0x9f), phần tử thứ 0 chính là TransactionBody
+    if (major == 4) {
+      int offset = 1;
+      if ((first & 0x1f) == 24) {
+        offset = 2;
+      } else if ((first & 0x1f) == 25) {
+        offset = 3;
+      }
+      if (offset >= bytes.length) {
+        throw const FormatException('Cấu trúc mảng Transaction CBOR bị cắt cụt.');
+      }
+      final bodyEnd = _skipCborItem(bytes, offset);
+      return bytes.sublist(offset, bodyEnd);
+    }
+    throw const FormatException('Header CBOR không phải Transaction hoặc TransactionBody hợp lệ.');
+  }
+
+  /// Tính mã băm chuẩn Blake2b-256 (64 hex chars) của TransactionBody từ cả txRaw hoặc txSigned
+  static String computeTxBodyHashHex(String cborHex) {
+    final bodyBytes = extractTxBodyBytesFromCborHex(cborHex);
+    return blake2b256Hex(bodyBytes);
+  }
+
+  static int _skipCborItem(Uint8List bytes, int offset) {
+    if (offset >= bytes.length) throw const FormatException('Unexpected EOF in CBOR');
+    final initial = bytes[offset];
+    final major = initial >> 5;
+    final info = initial & 0x1f;
+    int pos = offset + 1;
+
+    if (major == 7 && info == 31) {
+      return pos; // break code
+    }
+
+    int length = 0;
+    bool indefinite = false;
+    if (info < 24) {
+      length = info;
+    } else if (info == 24) {
+      if (pos >= bytes.length) throw const FormatException('EOF reading uint8');
+      length = bytes[pos++];
+    } else if (info == 25) {
+      if (pos + 2 > bytes.length) throw const FormatException('EOF reading uint16');
+      length = (bytes[pos] << 8) | bytes[pos + 1];
+      pos += 2;
+    } else if (info == 26) {
+      if (pos + 4 > bytes.length) throw const FormatException('EOF reading uint32');
+      length = (bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+      pos += 4;
+    } else if (info == 27) {
+      if (pos + 8 > bytes.length) throw const FormatException('EOF reading uint64');
+      length = 0;
+      for (int i = 0; i < 8; i++) {
+        length = (length << 8) | bytes[pos + i];
+      }
+      pos += 8;
+    } else if (info == 31) {
+      indefinite = true;
+    } else {
+      throw const FormatException('Unsupported CBOR additional info');
+    }
+
+    switch (major) {
+      case 0: // unsigned int
+      case 1: // negative int
+      case 7: // simple / float
+        return pos;
+      case 2: // byte string
+      case 3: // text string
+        if (indefinite) {
+          while (pos < bytes.length && bytes[pos] != 0xff) {
+            pos = _skipCborItem(bytes, pos);
+          }
+          return pos + 1;
+        }
+        if (pos + length > bytes.length) throw const FormatException('EOF in CBOR string');
+        return pos + length;
+      case 4: // array
+        if (indefinite) {
+          while (pos < bytes.length && bytes[pos] != 0xff) {
+            pos = _skipCborItem(bytes, pos);
+          }
+          return pos + 1;
+        }
+        for (int i = 0; i < length; i++) {
+          pos = _skipCborItem(bytes, pos);
+        }
+        return pos;
+      case 5: // map
+        if (indefinite) {
+          while (pos < bytes.length && bytes[pos] != 0xff) {
+            pos = _skipCborItem(bytes, pos);
+            pos = _skipCborItem(bytes, pos);
+          }
+          return pos + 1;
+        }
+        for (int i = 0; i < length; i++) {
+          pos = _skipCborItem(bytes, pos);
+          pos = _skipCborItem(bytes, pos);
+        }
+        return pos;
+      case 6: // semantic tag
+        return _skipCborItem(bytes, pos);
+      default:
+        throw const FormatException('Unknown CBOR major type');
+    }
+  }
+
   /// Stake Reward Address: 0xe0 (testnet) / 0xe1 (mainnet) + stake_hash (28B)
   static String _buildStakeAddress(Uint8List stakeVkey, bool isTestnet) {
     final stakeHash = _blake2b224(stakeVkey);
@@ -400,7 +612,10 @@ class CardanoPure {
   static int _rotr64(int x, int n) => ((x >>> n) | (x << (64 - n))) & 0xFFFFFFFFFFFFFFFF;
 
   /// Pure-Dart Blake2b-224 (28 bytes output digest)
-  static Uint8List _blake2b224(Uint8List data) {
+  static Uint8List _blake2b224(Uint8List data) => _blake2bDigest(data, 28);
+
+  /// Pure-Dart Blake2b với độ dài digest tùy chọn (28 hoặc 32 bytes)
+  static Uint8List _blake2bDigest(Uint8List data, int digestLength) {
     const iv = [
       0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
       0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179
@@ -421,10 +636,9 @@ class CardanoPure {
     ];
 
     var h = List<int>.from(iv);
-    // Parameter block: digest length = 28 (0x1c)
-    h[0] ^= 0x01010000 ^ 28;
+    h[0] ^= 0x01010000 ^ digestLength;
 
-    final blockLen = 128;
+    const blockLen = 128;
     int offset = 0;
     int remaining = data.length;
     var t0 = 0;
@@ -445,15 +659,12 @@ class CardanoPure {
     final m = _bytesToUint64ListLE(lastBlock);
     h = _compressBlake2b(h, m, t0, 0, f0, 0, sigma, iv);
 
-    final out = Uint8List(28);
-    final outBd = ByteData.view(out.buffer);
-    for (int i = 0; i < 3; i++) {
-      outBd.setUint64(i * 8, h[i], Endian.little);
+    final full64 = Uint8List(64);
+    final fullBd = ByteData.view(full64.buffer);
+    for (int i = 0; i < 8; i++) {
+      fullBd.setUint64(i * 8, h[i], Endian.little);
     }
-    // Last 4 bytes
-    final lastWord = ByteData(8)..setUint64(0, h[3], Endian.little);
-    out.setRange(24, 28, lastWord.buffer.asUint8List().sublist(0, 4));
-    return out;
+    return full64.sublist(0, digestLength);
   }
 
   static List<int> _bytesToUint64ListLE(Uint8List bytes) {

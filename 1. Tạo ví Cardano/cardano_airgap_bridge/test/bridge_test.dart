@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cardano_airgap_bridge/cardano_airgap_bridge.dart';
 import 'package:cardano_airgap_bridge/src/cardano_pure.dart';
@@ -199,6 +201,108 @@ void main() {
       }
       expect(result, largePayload);
       expect(decoder.isZlibCompressed, isTrue);
+    });
+
+    test('Security M5: Rejects multipart QR without CRC-32 session ID, forged checksum, or mismatched session frames', () {
+      final decoder = MultipartQrDecoder();
+      // Frame missing 8-hex CRC-32 session ID is ignored (fail-closed)
+      expect(decoder.feed('UR:CARDANO-TX/1OF2/QUJDRA=='), isNull);
+      expect(decoder.receivedCount, 0);
+
+      // Frame with forged CRC-32 session ID fails integrity check and resets
+      expect(decoder.feed('UR:CARDANO-TX/1OF1/deadbeef:FORGED_PAYLOAD_DATA'), isNull);
+      expect(decoder.receivedCount, 0);
+
+      final encoder = MultipartQrEncoder(chunkSize: 80);
+      final framesA = encoder.encode('PAYLOAD_A_' * 40);
+      final framesB = encoder.encode('PAYLOAD_B_' * 40);
+
+      final decMix = MultipartQrDecoder();
+      decMix.feed(framesA.first);
+      // Feeding frame from session B resets session instead of corrupting buffer
+      final res = decMix.feed(framesB.first);
+      expect(res, isNull);
+      expect(decMix.receivedCount, 1);
+    });
+
+    test('Security M5: Blocks Zlib decompression bomb (> 64 KB) in-stream', () {
+      // Compress 200 KB of repeated 'A' -> tiny Zlib payload (~280 bytes), expands > 64 KB
+      final bombRaw = 'A' * 200000;
+      final compressedB64 = MultipartQrEncoder.compressZlibBase64(bombRaw);
+      expect(
+        () => MultipartQrEncoder.decompressZlibBase64(compressedB64),
+        throwsA(isA<FormatException>()),
+      );
+
+      final encoder = MultipartQrEncoder(chunkSize: 200);
+      final frames = encoder.encode(bombRaw);
+      final decoder = MultipartQrDecoder();
+      String? assembled;
+      for (final f in frames) {
+        assembled = decoder.feed(f);
+      }
+      // Decoder catches bomb in-stream, resets state, and refuses to emit payload
+      expect(assembled, isNull);
+      expect(decoder.receivedCount, 0);
+    });
+
+    test('Security H2 & H3: deriveAddressesFromXpub parity and Fee Guard thresholds', () {
+      const phrase = 'test walk nut penalty hip pave soap entry language right filter choice';
+      final wTest = CardanoCoreBridge.createWallet(phrase, isTestnet: true, accountIndex: 2, addressIndex: 7);
+      final wMain = CardanoCoreBridge.createWallet(phrase, isTestnet: false, accountIndex: 2, addressIndex: 7);
+
+      final fromXpubTest = CardanoCoreBridge.deriveAddressesFromXpub(
+        wTest.accountXpubHex,
+        addressIndex: 7,
+        isTestnet: true,
+      );
+      final fromXpubMain = CardanoCoreBridge.deriveAddressesFromXpub(
+        wTest.accountXpubHex,
+        addressIndex: 7,
+        isTestnet: false,
+      );
+
+      expect(fromXpubTest.paymentAddress, wTest.paymentAddress);
+      expect(fromXpubTest.stakeAddress, wTest.stakeAddress);
+      expect(fromXpubMain.paymentAddress, wMain.paymentAddress);
+      expect(fromXpubMain.stakeAddress, wMain.stakeAddress);
+
+      if (CardanoCoreBridge.isNativeAvailable) {
+        // Yellow Warning: 0.8 ADA fee (800,000 lovelace)
+        final warnTx = CardanoCoreBridge.createSampleConwayTx(wTest.paymentAddress, 5000000, 800000);
+        final parsedWarn = CardanoCoreBridge.parseTransaction(
+          warnTx,
+          accountXpubHex: wTest.accountXpubHex,
+          isTestnet: true,
+          knownAddress: wTest.paymentAddress,
+        );
+        expect(parsedWarn.isChangeSafe, isTrue);
+        expect(parsedWarn.isFeeWarning, isTrue);
+
+        // Verify Web-safe BigInt CardanoTxBodyHasher matches RFC 7693 vector AND Rust cml_chain txHashHex 1-for-1
+        expect(
+          CardanoTxBodyHasher.blake2b256Hex(Uint8List.fromList(utf8.encode('abc'))),
+          'bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319',
+        );
+        expect(
+          CardanoTxBodyHasher.computeTxBodyHashHex(warnTx),
+          parsedWarn.txHashHex,
+        );
+
+        // Hard Lock: 2.5 ADA fee (2,500,000 lovelace)
+        final lockTx = CardanoCoreBridge.createSampleConwayTx(wTest.paymentAddress, 5000000, 2500000);
+        final parsedLock = CardanoCoreBridge.parseTransaction(
+          lockTx,
+          accountXpubHex: wTest.accountXpubHex,
+          isTestnet: true,
+          knownAddress: wTest.paymentAddress,
+        );
+        expect(parsedLock.isChangeSafe, isFalse);
+        expect(
+          parsedLock.securityWarnings.any((w) => w.contains('SECURITY_ALERT_EXCESSIVE_FEE')),
+          isTrue,
+        );
+      }
     });
   });
 

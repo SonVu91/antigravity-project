@@ -129,6 +129,33 @@ impl TransactionSigner {
         // Tự động nhận diện hoạt động Biểu quyết Quản trị / DRep (Role 3)
         let has_drep_operations = tx_body.voting_procedures.is_some() || tx_body.proposal_procedures.is_some();
 
+        // Chốt chặn Pre-Derivation Defense-in-Depth:
+        // Từ chối NGAY LẬP TỨC trước khi dẫn xuất bất kỳ khóa riêng tư nào vào RAM nếu giao dịch vi phạm trần phí hoặc chứa trường ký mù!
+        if tx_body.fee > crate::tx_parser::MAX_SAFE_FEE_LOVELACE {
+            return Err(format!(
+                "SECURITY_ALERT_EXCESSIVE_FEE: Phí mạng ({} Lovelace) vượt trần an toàn tối đa 2.0 ADA!",
+                tx_body.fee
+            ));
+        }
+        if tx_body.outputs.is_empty() {
+            return Err("SECURITY_BLOCKED_EMPTY_OUTPUTS: Giao dịch không có đầu ra hợp lệ!".to_string());
+        }
+        if tx_body.mint.is_some()
+            || tx_body.donation.map_or(false, |d| { let v: u64 = d.into(); v > 0 })
+            || tx_body.collateral_inputs.is_some()
+            || tx_body.collateral_return.is_some()
+            || tx_body.total_collateral.is_some()
+            || tx_body.script_data_hash.is_some()
+            || tx_body.auxiliary_data_hash.is_some()
+            || tx_body.reference_inputs.as_ref().map_or(false, |r| !r.is_empty())
+            || tx_body.required_signers.is_some()
+            || tx_body.proposal_procedures.is_some()
+            || tx_body.voting_procedures.is_some()
+            || tx_body.outputs.iter().any(|o| o.datum().is_some() || o.script_ref().is_some())
+        {
+            return Err("SECURITY_BLOCKED_BLIND_SIGNING: Giao dịch chứa trường Smart Contract/Mint/Donation/Datum/Metadata bị cấm!".to_string());
+        }
+
         // Chốt chặn Anti-Cross-Network Signing: Kiểm tra toàn bộ outputs với mạng đang chạy
         for o in tx_body.outputs.iter() {
             if let Ok(bech) = o.address().to_bech32(None) {

@@ -9,6 +9,7 @@
         android:label="Cardano Hot Wallet"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false"
         android:allowBackup="false"
         android:fullBackupContent="false">
         <activity

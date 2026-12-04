@@ -621,3 +621,20 @@ fn test_high_address_index_multi_branch_signing_and_xpub_derivation() {
     assert_eq!(parsed_signed.send_lovelace, 4_000_000);
     assert_eq!(parsed_signed.fee_lovelace, 180_000);
 }
+
+#[test]
+fn test_v2022_signer_pre_derivation_fee_and_blind_sign_guard() {
+    use rust_cardano_core::tx_signer::TransactionSigner;
+
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    let w_json = CardanoApi::create_wallet(test_mnemonic, "", true, 0, 0);
+    let addr = serde_json::from_str::<serde_json::Value>(&w_json).unwrap()["data"]["payment_address"].as_str().unwrap().to_string();
+
+    // Giao dịch đốt phí 3.0 ADA (> 2.0 ADA) phải bị nhân ký từ chối TRƯỚC cả bước dẫn xuất khóa riêng tư
+    let high_fee_tx = CardanoApi::create_sample_conway_tx(&addr, 5_000_000, 3_000_000);
+    let raw_cbor = serde_json::from_str::<serde_json::Value>(&high_fee_tx).unwrap()["data"].as_str().unwrap().to_string();
+
+    let res = TransactionSigner::sign_raw_transaction_v2(&raw_cbor, test_mnemonic, "", false, 0, 0, true, false);
+    assert!(res.is_err());
+    assert!(res.unwrap_err().contains("SECURITY_ALERT_EXCESSIVE_FEE"));
+}

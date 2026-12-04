@@ -2,16 +2,16 @@
 
 $repoOwner = "SonVu91"
 $repoName = "antigravity-project"
-$tag = "v2.0.20"
+$tag = "v2.0.21"
 $apksToDownload = @(
-    "cardano-cold-wallet-v2.0.20-universal.apk",
-    "cardano-cold-wallet-v2.0.20-armv7.apk",
-    "cardano-cold-wallet-v2.0.20-arm64.apk",
-    "cardano-hot-wallet-v2.0.20-universal.apk",
-    "cardano-hot-wallet-v2.0.20-armv7.apk",
-    "cardano-hot-wallet-v2.0.20-arm64.apk",
-    "cardano-hot-wallet-web-v2.0.20.zip",
-    "SHA256SUMS-v2.0.20.txt"
+    "cardano-cold-wallet-v2.0.21-universal.apk",
+    "cardano-cold-wallet-v2.0.21-armv7.apk",
+    "cardano-cold-wallet-v2.0.21-arm64.apk",
+    "cardano-hot-wallet-v2.0.21-universal.apk",
+    "cardano-hot-wallet-v2.0.21-armv7.apk",
+    "cardano-hot-wallet-v2.0.21-arm64.apk",
+    "cardano-hot-wallet-web-v2.0.21.zip",
+    "SHA256SUMS-v2.0.21.txt"
 )
 
 $outputDir = Join-Path $PSScriptRoot "..\output"
@@ -27,7 +27,7 @@ foreach ($dir in @($outputDir, $versionDir, $versionApkDir)) {
 $apiUrl = "https://api.github.com/repos/$repoOwner/$repoName/releases/tags/$tag"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "   KIEM TRA VA TAI VE APK VI CARDANO v2.0.20 TU GITHUB     " -ForegroundColor Cyan
+Write-Host "   KIEM TRA VA TAI VE APK VI CARDANO v2.0.21 TU GITHUB     " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Dang kiem tra GitHub Release ($tag)..." -ForegroundColor Yellow
 
@@ -61,30 +61,30 @@ if ($releaseInfo -and $releaseInfo.assets) {
         }
     }
     
-    $universalCold = Join-Path $outputDir "cardano-cold-wallet-v2.0.20-universal.apk"
-    $standardCold = Join-Path $outputDir "cardano-cold-wallet-v2.0.20.apk"
+    $universalCold = Join-Path $outputDir "cardano-cold-wallet-v2.0.21-universal.apk"
+    $standardCold = Join-Path $outputDir "cardano-cold-wallet-v2.0.21.apk"
     if (Test-Path $universalCold) {
         Copy-Item -Path $universalCold -Destination $standardCold -Force
-        Copy-Item -Path $universalCold -Destination (Join-Path $versionDir "cardano-cold-wallet-v2.0.20.apk") -Force
-        Copy-Item -Path $universalCold -Destination (Join-Path $versionApkDir "cardano-cold-wallet-v2.0.20.apk") -Force
-        Write-Host "[v] Da tao ban Universal mac dinh: cardano-cold-wallet-v2.0.20.apk" -ForegroundColor Green
+        Copy-Item -Path $universalCold -Destination (Join-Path $versionDir "cardano-cold-wallet-v2.0.21.apk") -Force
+        Copy-Item -Path $universalCold -Destination (Join-Path $versionApkDir "cardano-cold-wallet-v2.0.21.apk") -Force
+        Write-Host "[v] Da tao ban Universal mac dinh: cardano-cold-wallet-v2.0.21.apk" -ForegroundColor Green
     }
 
-    $universalHot = Join-Path $outputDir "cardano-hot-wallet-v2.0.20-universal.apk"
-    $standardHot = Join-Path $outputDir "cardano-hot-wallet-v2.0.20.apk"
+    $universalHot = Join-Path $outputDir "cardano-hot-wallet-v2.0.21-universal.apk"
+    $standardHot = Join-Path $outputDir "cardano-hot-wallet-v2.0.21.apk"
     if (Test-Path $universalHot) {
         Copy-Item -Path $universalHot -Destination $standardHot -Force
-        Copy-Item -Path $universalHot -Destination (Join-Path $versionDir "cardano-hot-wallet-v2.0.20.apk") -Force
-        Copy-Item -Path $universalHot -Destination (Join-Path $versionApkDir "cardano-hot-wallet-v2.0.20.apk") -Force
-        Write-Host "[v] Da tao ban Universal mac dinh: cardano-hot-wallet-v2.0.20.apk" -ForegroundColor Green
+        Copy-Item -Path $universalHot -Destination (Join-Path $versionDir "cardano-hot-wallet-v2.0.21.apk") -Force
+        Copy-Item -Path $universalHot -Destination (Join-Path $versionApkDir "cardano-hot-wallet-v2.0.21.apk") -Force
+        Write-Host "[v] Da tao ban Universal mac dinh: cardano-hot-wallet-v2.0.21.apk" -ForegroundColor Green
     }
 
     # Extract Web Bundle if present
-    $hotWebZip = Join-Path $outputDir "cardano-hot-wallet-web-v2.0.20.zip"
+    $hotWebZip = Join-Path $outputDir "cardano-hot-wallet-web-v2.0.21.zip"
     if (Test-Path $hotWebZip) {
         $hotWebDest = Join-Path $outputDir "web_hot_wallet"
         Expand-Archive -Path $hotWebZip -DestinationPath $hotWebDest -Force
-        Write-Host "[v] Da giai nen Web Hot Wallet v2.0.20 vao output\web_hot_wallet" -ForegroundColor Green
+        Write-Host "[v] Da giai nen Web Hot Wallet v2.0.21 vao output\web_hot_wallet" -ForegroundColor Green
     }
     
     Write-Host "Toan bo file da duoc luu tai thu muc: $outputDir va $versionDir" -ForegroundColor Cyan

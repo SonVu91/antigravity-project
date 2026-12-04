@@ -279,7 +279,11 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("Phiên bản v2.0.20 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              Text("Phiên bản v2.0.21 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              SizedBox(height: 6),
+              Text("• Bổ sung huy hiệu Quantum Hygiene phát hiện địa chỉ đã từng chi tiêu (lộ khóa công khai vkey trên chuỗi) giúp tối ưu chiến lược lưu trữ kháng lượng tử.\n• Đồng bộ bản vá bảo mật v2.0.21 cùng Ví Lạnh Air-Gap."),
+              Divider(height: 24),
+              Text("Phiên bản v2.0.20", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.cyanAccent)),
               SizedBox(height: 6),
               Text("• Đồng bộ bản phát hành bảo mật v2.0.20 cùng Ví Lạnh Air-Gap (tự động di chuyển kho khóa Android Keystore v2.0.18 -> v2.0.20 & chống rò rỉ bàn phím IME)."),
               Divider(height: 24),
@@ -348,7 +352,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                           children: [
                             Text("Phiên Bản Ứng Dụng", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                             Chip(
-                              label: Text("v2.0.20 (Build 21)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              label: Text("v2.0.21 (Build 22)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                               backgroundColor: HotTheme.primary,
                             ),
                           ],
@@ -407,8 +411,8 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                             ),
                             const SizedBox(width: 8),
                             OutlinedButton(
-                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "2.0.21"),
-                              child: const Text("Thử Bản Mới (Demo v2.0.21)", style: TextStyle(fontSize: 12)),
+                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "2.0.22"),
+                              child: const Text("Thử Bản Mới (Demo v2.0.22)", style: TextStyle(fontSize: 12)),
                             ),
                           ],
                         ),
@@ -435,7 +439,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                                     Text(
                                       _updateInfo!.hasUpdate
                                           ? "PHÁT HIỆN BẢN MỚI: v${_updateInfo!.latestVersion}"
-                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.20)",
+                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.21)",
                                       style: TextStyle(
                                         color: _updateInfo!.hasUpdate ? Colors.green : Colors.blue,
                                         fontWeight: FontWeight.bold,
@@ -595,7 +599,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.history_edu, color: Colors.amberAccent),
                     title: const Text("Nhật Ký Thay Đổi (Changelog)"),
-                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.20"),
+                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.21"),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _showChangelogDialog,
                   ),

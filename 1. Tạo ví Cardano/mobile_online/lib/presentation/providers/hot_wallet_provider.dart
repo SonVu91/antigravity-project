@@ -28,6 +28,7 @@ class HotWalletState {
   final String? errorMessage;
   final CardanoNetwork network;
   final bool allowKoiosFallback;
+  final bool? isPaymentVkeyExposed;
   final BuiltTxResult? lastBuiltTx;
   final String? lastSubmittedTxId;
   final List<Map<String, dynamic>> txHistory;
@@ -52,6 +53,7 @@ class HotWalletState {
     this.errorMessage,
     this.network = CardanoNetwork.preprod,
     this.allowKoiosFallback = true,
+    this.isPaymentVkeyExposed,
     this.lastBuiltTx,
     this.lastSubmittedTxId,
     this.txHistory = const [],
@@ -103,6 +105,8 @@ class HotWalletState {
     String? errorMessage,
     CardanoNetwork? network,
     bool? allowKoiosFallback,
+    bool? isPaymentVkeyExposed,
+    bool clearVkeyExposed = false,
     BuiltTxResult? lastBuiltTx,
     String? lastSubmittedTxId,
     List<Map<String, dynamic>>? txHistory,
@@ -127,6 +131,7 @@ class HotWalletState {
       errorMessage: errorMessage,
       network: network ?? this.network,
       allowKoiosFallback: allowKoiosFallback ?? this.allowKoiosFallback,
+      isPaymentVkeyExposed: clearVkeyExposed ? null : (isPaymentVkeyExposed ?? this.isPaymentVkeyExposed),
       lastBuiltTx: lastBuiltTx ?? this.lastBuiltTx,
       lastSubmittedTxId: lastSubmittedTxId ?? this.lastSubmittedTxId,
       txHistory: txHistory ?? this.txHistory,
@@ -441,6 +446,7 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
       loadedTokens.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
 
       final balanceAda = totalLove / 1000000.0;
+      final vkeyExposed = await _client.hasAddressSpent(addr);
 
       // Cập nhật lại số dư trong cache của active wallet trong danh sách
       final updatedList = state.watchedWallets.map((w) {
@@ -453,6 +459,8 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
       state = state.copyWith(
         isLoading: false,
         utxos: utxos,
+        isPaymentVkeyExposed: vkeyExposed,
+        clearVkeyExposed: vkeyExposed == null,
         tokens: loadedTokens,
         totalLovelace: totalLove,
         balanceAda: balanceAda,
@@ -729,6 +737,7 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
         isLoading: false,
         lastSubmittedTxId: txid,
         txHistory: newHistory,
+        isPaymentVkeyExposed: true,
       );
       _migration.saveState(txHistory: newHistory);
       fetchBalance();

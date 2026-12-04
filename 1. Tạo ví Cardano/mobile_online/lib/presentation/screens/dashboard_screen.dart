@@ -256,7 +256,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Ví Nóng Cardano v2.0.20"),
+        title: const Text("Ví Nóng Cardano v2.0.21"),
         actions: [
           IconButton(
             tooltip: "Quản lý danh sách ví & Portfolio",
@@ -400,6 +400,81 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                             ],
                                           ],
                                         ),
+                                        if (state.watchedAddress != null && state.isPaymentVkeyExposed != null) ...[
+                                          const SizedBox(height: 5),
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(6),
+                                            onTap: () {
+                                              final exposed = state.isPaymentVkeyExposed == true;
+                                              showDialog(
+                                                context: context,
+                                                builder: (ctx) => AlertDialog(
+                                                  backgroundColor: HotTheme.surface,
+                                                  title: Row(
+                                                    children: [
+                                                      Icon(
+                                                        exposed ? Icons.warning_amber_rounded : Icons.verified_user_outlined,
+                                                        color: exposed ? Colors.amber : Colors.greenAccent,
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: Text(
+                                                          exposed
+                                                              ? "Cảnh Báo Quantum Hygiene"
+                                                              : "Trạng Thái An Toàn Lượng Tử",
+                                                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  content: Text(
+                                                    exposed
+                                                        ? "Địa chỉ này ĐÃ TỪNG CHI TIÊU nên khóa công khai thô (vkey) đã xuất hiện trên blockchain Cardano.\n\n• Hiện tại vẫn an toàn bình thường.\n• Khuyến nghị phòng thủ dài hạn trước máy tính lượng tử: khi trữ tài sản lớn dài hạn, hãy chuyển toàn bộ số dư sang một Address Index / Account Index mới CHƯA TỪNG CHI TIÊU để ẩn khóa công khai sau lớp băm Blake2b-224."
+                                                        : "Địa chỉ này CHƯA TỪNG CHI TIÊU lần nào.\n\nKhóa công khai Ed25519 (vkey) của bạn chưa từng xuất hiện trên blockchain — chỉ có mã băm Blake2b-224 là công khai, đạt mức phòng thủ cao nhất trước tấn công lượng tử trên Cardano.",
+                                                    style: const TextStyle(fontSize: 12.5, height: 1.45, color: Colors.white70),
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                      onPressed: () => Navigator.pop(ctx),
+                                                      child: const Text("Đã Hiểu"),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: (state.isPaymentVkeyExposed! ? Colors.amber : Colors.greenAccent).withOpacity(0.14),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(
+                                                  color: (state.isPaymentVkeyExposed! ? Colors.amber : Colors.greenAccent).withOpacity(0.5),
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    state.isPaymentVkeyExposed! ? Icons.warning_amber_rounded : Icons.shield_outlined,
+                                                    size: 11.5,
+                                                    color: state.isPaymentVkeyExposed! ? Colors.amber : Colors.greenAccent,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    state.isPaymentVkeyExposed!
+                                                        ? "Đã lộ vkey (Quantum Hygiene)"
+                                                        : "Chưa lộ vkey (An toàn Lượng tử)",
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: state.isPaymentVkeyExposed! ? Colors.amber : Colors.greenAccent,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),

@@ -148,6 +148,28 @@ class BlockfrostClient {
     return [];
   }
 
+  /// Kiểm tra Quantum Hygiene: Địa chỉ thanh toán đã từng phát sinh giao dịch chi tiêu (lộ khóa công khai vkey trên chuỗi) hay chưa.
+  /// Trả về `true` nếu đã từng chi tiêu (sent_sum > 0), `false` nếu chưa từng chi tiêu (chỉ nhận tiền -> khóa công khai ẩn sau Blake2b-224),
+  /// hoặc `null` nếu không thể truy vấn mạng.
+  Future<bool?> hasAddressSpent(String address) async {
+    final url = Uri.parse("$baseUrl/addresses/$address/total");
+    try {
+      final response = await http.get(url, headers: _headers);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final sentSum = data['sent_sum'] as List<dynamic>? ?? [];
+        for (final item in sentSum) {
+          final qty = BigInt.tryParse(item['quantity']?.toString() ?? '0') ?? BigInt.zero;
+          if (qty > BigInt.zero) return true;
+        }
+        return false;
+      } else if (response.statusCode == 404) {
+        return false;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Lấy toàn bộ UTXO thuộc mọi nhánh địa chỉ của tài khoản (Gom UTXO đa nhánh)
   Future<List<Map<String, dynamic>>> getAllAccountUtxos(String paymentAddress, {String? stakeAddress}) async {
     final Set<String> addressesToQuery = {paymentAddress};

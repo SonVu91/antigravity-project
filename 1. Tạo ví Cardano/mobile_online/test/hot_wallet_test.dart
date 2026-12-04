@@ -293,11 +293,11 @@ void main() {
 
     test('Check for update with mock release and simulate download', () async {
       final updateService = HotUpdateService();
-      final update = await updateService.checkForUpdate(mockLatestVersion: "2.0.20");
+      final update = await updateService.checkForUpdate(mockLatestVersion: "2.0.21");
 
       expect(update.hasUpdate, isTrue);
-      expect(update.latestVersion, "2.0.20");
-      expect(update.currentVersion, "2.0.19");
+      expect(update.latestVersion, "2.0.21");
+      expect(update.currentVersion, "2.0.20");
 
       final progressReports = <double>[];
       await updateService.downloadAndInstallUpdate(

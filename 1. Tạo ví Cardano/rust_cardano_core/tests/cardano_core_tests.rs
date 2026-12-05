@@ -638,3 +638,64 @@ fn test_v2022_signer_pre_derivation_fee_and_blind_sign_guard() {
     assert!(res.is_err());
     assert!(res.unwrap_err().contains("SECURITY_ALERT_EXCESSIVE_FEE"));
 }
+
+#[test]
+fn test_v2024_required_signing_inputs_and_rotated_change_guard() {
+    use cml_chain::address::Address;
+    use cml_chain::transaction::{TransactionBody, TransactionInput, TransactionOutput};
+    use cml_core::serialization::Serialize;
+    use cml_crypto::TransactionHash;
+    use rust_cardano_core::tx_parser::TransactionParser;
+
+    let test_mnemonic = "test walk nut penalty hip pave soap entry language right filter choice";
+    let w0: serde_json::Value = serde_json::from_str(&CardanoApi::create_wallet_ext(test_mnemonic, "", true, 0, 0, true)).unwrap();
+    let w2: serde_json::Value = serde_json::from_str(&CardanoApi::create_wallet_ext(test_mnemonic, "", true, 0, 2, true)).unwrap();
+    let w5: serde_json::Value = serde_json::from_str(&CardanoApi::create_wallet_ext(test_mnemonic, "", true, 0, 5, true)).unwrap();
+
+    let addr0 = w0["data"]["payment_address"].as_str().unwrap();
+    let addr2 = w2["data"]["payment_address"].as_str().unwrap();
+    let addr5_clean_change = w5["data"]["payment_address"].as_str().unwrap();
+    let xpub = w0["data"]["account_xpub_hex"].as_str().unwrap();
+
+    let hacker: serde_json::Value = serde_json::from_str(&CardanoApi::create_wallet_ext(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "",
+        true,
+        0,
+        0,
+        true,
+    )).unwrap();
+    let foreign_addr = hacker["data"]["payment_address"].as_str().unwrap();
+
+    // 1. Giao dịch gom 2 nhánh 0/0 + 0/2 và xoay tiền thừa sang địa chỉ sạch 0/5
+    let in0 = TransactionInput::new(TransactionHash::from([0x21; 32]), 0);
+    let in2 = TransactionInput::new(TransactionHash::from([0x22; 32]), 1);
+    let out_recipient = TransactionOutput::new(Address::from_bech32(foreign_addr).unwrap(), 5_000_000u64.into(), None, None);
+    let out_rotated_change = TransactionOutput::new(Address::from_bech32(addr5_clean_change).unwrap(), 14_800_000u64.into(), None, None);
+    let tx_body = TransactionBody::new(vec![in0, in2].into(), vec![out_recipient, out_rotated_change], 200_000u64);
+    let payload = format!("TxBodyConway:{}|inputs:{},{}", hex::encode(tx_body.to_cbor_bytes()), addr0, addr2);
+
+    let parsed = TransactionParser::parse_raw_cbor_dynamic(&payload, Some(xpub), true, Some(addr0)).unwrap();
+    assert!(parsed.is_change_safe, "Rotated clean change address 0/5 MUST pass ChangeGuard: {:?}", parsed.security_warnings);
+    assert_eq!(parsed.required_signing_inputs.len(), 2);
+    assert_eq!(parsed.required_signing_inputs[0].role, Some(0));
+    assert_eq!(parsed.required_signing_inputs[0].address_index, Some(0));
+    assert!(parsed.required_signing_inputs[0].is_owned);
+    assert_eq!(parsed.required_signing_inputs[1].role, Some(0));
+    assert_eq!(parsed.required_signing_inputs[1].address_index, Some(2));
+    assert!(parsed.required_signing_inputs[1].is_owned);
+
+    // Ký gộp thành công và tự xác minh Ed25519
+    let signed_hex = TransactionSigner::sign_raw_transaction_v2(&payload, test_mnemonic, "", false, 0, 0, true, true)
+        .expect("Multi-branch signing with rotated change must succeed");
+    assert!(TransactionSigner::verify_signed_transaction(&signed_hex).unwrap());
+
+    // 2. Nếu |inputs: chứa 1 địa chỉ lạ không thuộc Account -> parser phải gắn is_owned=false và khóa is_change_safe=false
+    let bad_payload = format!("TxBodyConway:{}|inputs:{},{}", hex::encode(tx_body.to_cbor_bytes()), addr0, foreign_addr);
+    let parsed_bad = TransactionParser::parse_raw_cbor_dynamic(&bad_payload, Some(xpub), true, Some(addr0)).unwrap();
+    assert!(!parsed_bad.is_change_safe, "Foreign input in |inputs: MUST fail-closed");
+    assert_eq!(parsed_bad.required_signing_inputs.len(), 2);
+    assert!(parsed_bad.required_signing_inputs[0].is_owned);
+    assert!(!parsed_bad.required_signing_inputs[1].is_owned);
+    assert!(parsed_bad.security_warnings.iter().any(|w| w.contains("SECURITY_BLOCKED_FOREIGN_INPUT")));
+}

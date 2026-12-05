@@ -7,6 +7,22 @@ import 'cardano_address_helper.dart';
 import 'package:cardano_airgap_bridge/cardano_airgap_bridge.dart';
 export 'package:cardano_airgap_bridge/cardano_airgap_bridge.dart' show CardanoNetwork, CardanoNetworkExtension;
 
+class AccountBranchSummary {
+  final String address;
+  final int totalLovelace;
+  final List<Map<String, dynamic>> utxos;
+  final bool? isVkeyExposed;
+
+  const AccountBranchSummary({
+    required this.address,
+    required this.totalLovelace,
+    required this.utxos,
+    this.isVkeyExposed,
+  });
+
+  double get balanceAda => totalLovelace / 1000000.0;
+}
+
 class BlockfrostClient {
   static const String definedPreprodKey = String.fromEnvironment('BLOCKFROST_PREPROD_KEY', defaultValue: '');
   static const String definedPreviewKey = String.fromEnvironment('BLOCKFROST_PREVIEW_KEY', defaultValue: '');
@@ -168,6 +184,65 @@ class BlockfrostClient {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// Lấy UTXO cô lập CHỈ của đúng 1 địa chỉ thanh toán (Quantum Hygiene Single-Address UTxO)
+  Future<List<Map<String, dynamic>>> getSingleAddressUtxos(String paymentAddress) async {
+    final utxos = await getUtxos(paymentAddress);
+    return utxos.map((u) {
+      final copy = Map<String, dynamic>.from(u);
+      copy['source_address'] = paymentAddress;
+      return copy;
+    }).toList();
+  }
+
+  /// Lấy danh sách tóm tắt các địa chỉ cùng Account đang có UTXO (kèm trạng thái Quantum Hygiene vkey)
+  /// Dùng cho chế độ "Gom đa địa chỉ (tích chọn từng địa chỉ muốn ký gộp)" trên màn hình Tạo giao dịch.
+  Future<List<AccountBranchSummary>> getAccountBranchSummaries(
+    String paymentAddress, {
+    String? stakeAddress,
+  }) async {
+    final Set<String> addressesToQuery = {paymentAddress};
+    final effStake = stakeAddress ?? CardanoAddressHelper.deriveStakeAddress(paymentAddress);
+    if (effStake != null && effStake.isNotEmpty) {
+      final branchAddrs = await getAccountAddresses(effStake);
+      addressesToQuery.addAll(branchAddrs);
+    }
+
+    final futures = addressesToQuery.map((addr) async {
+      try {
+        final utxos = await getSingleAddressUtxos(addr);
+        int totalLove = 0;
+        for (final u in utxos) {
+          final amounts = u['amount'] as List<dynamic>? ?? [];
+          for (final a in amounts) {
+            if ((a['unit'] as String? ?? 'lovelace') == 'lovelace') {
+              totalLove += int.tryParse(a['quantity'].toString()) ?? 0;
+            }
+          }
+        }
+        if (utxos.isEmpty && addr != paymentAddress) {
+          return null;
+        }
+        final exposed = await hasAddressSpent(addr);
+        return AccountBranchSummary(
+          address: addr,
+          totalLovelace: totalLove,
+          utxos: utxos,
+          isVkeyExposed: exposed,
+        );
+      } catch (_) {
+        return null;
+      }
+    });
+
+    final results = (await Future.wait(futures)).whereType<AccountBranchSummary>().toList();
+    results.sort((a, b) {
+      if (a.address == paymentAddress && b.address != paymentAddress) return -1;
+      if (b.address == paymentAddress && a.address != paymentAddress) return 1;
+      return b.totalLovelace.compareTo(a.totalLovelace);
+    });
+    return results;
   }
 
   /// Lấy toàn bộ UTXO thuộc mọi nhánh địa chỉ của tài khoản (Gom UTXO đa nhánh)

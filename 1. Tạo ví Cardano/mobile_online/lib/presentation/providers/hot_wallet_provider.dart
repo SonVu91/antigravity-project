@@ -359,8 +359,8 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
       final updatedList = <WatchedWalletEntry>[];
       for (final w in state.watchedWallets) {
         try {
-          final derivedStake = CardanoAddressHelper.deriveStakeAddress(w.address);
-          final utxos = await _client.getAllAccountUtxos(w.address, stakeAddress: derivedStake);
+          // Quantum Hygiene: Cô lập từng địa chỉ (Single-Address UTxO) để không cộng trùng số dư cùng Account
+          final utxos = await _client.getSingleAddressUtxos(w.address);
           int love = 0;
           for (final u in utxos) {
             final amounts = u['amount'] as List<dynamic>? ?? [];
@@ -397,7 +397,8 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
 
     try {
-      final utxos = await _client.getAllAccountUtxos(addr, stakeAddress: state.stakeAddress);
+      // Quantum Hygiene: Mặc định chỉ tải UTxO của đúng địa chỉ đang chọn (Single-Address UTxO)
+      final utxos = await _client.getSingleAddressUtxos(addr);
       int totalLove = 0;
       final Map<String, BigInt> tokenTotals = {};
 
@@ -624,17 +625,41 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
     return result;
   }
 
+  /// Tải danh sách các địa chỉ cùng Account đang có số dư (kèm trạng thái vkey) để người dùng tích chọn gom đa địa chỉ
+  Future<List<AccountBranchSummary>> fetchAccountBranchesForConsolidation() async {
+    final addr = state.watchedAddress;
+    if (addr == null || addr.isEmpty) return [];
+    final effStake = state.stakeAddress ?? CardanoAddressHelper.deriveStakeAddress(addr);
+    return await _client.getAccountBranchSummaries(addr, stakeAddress: effStake);
+  }
+
   Future<BuiltTxResult> prepareTransaction({
     required String recipient,
     required double amountAda,
     List<TokenTransferItem> tokensToSend = const [],
     bool sendMax = false,
+    List<Map<String, dynamic>>? customUtxos,
+    String? changeAddress,
   }) async {
     if (state.watchedAddress == null) {
       throw Exception("Chưa cài đặt địa chỉ ví theo dõi.");
     }
 
-    final int sendLovelace = sendMax ? state.totalLovelace : (amountAda * 1000000).round();
+    final effectiveUtxos = customUtxos ?? state.utxos;
+    int effectiveTotalLovelace = state.totalLovelace;
+    if (customUtxos != null) {
+      effectiveTotalLovelace = 0;
+      for (final u in effectiveUtxos) {
+        final amounts = u['amount'] as List<dynamic>? ?? [];
+        for (final a in amounts) {
+          if ((a['unit'] as String? ?? 'lovelace') == 'lovelace') {
+            effectiveTotalLovelace += int.tryParse(a['quantity'].toString()) ?? 0;
+          }
+        }
+      }
+    }
+
+    final int sendLovelace = sendMax ? effectiveTotalLovelace : (amountAda * 1000000).round();
 
     int? liveTtl;
     try {
@@ -647,9 +672,10 @@ class HotWalletNotifier extends StateNotifier<HotWalletState> {
       recipientAddress: recipient,
       sendLovelace: sendLovelace,
       tokensToSend: tokensToSend,
-      utxos: state.utxos,
+      utxos: effectiveUtxos,
       ttl: liveTtl,
       sendMax: sendMax,
+      changeAddress: changeAddress,
     );
 
     state = state.copyWith(lastBuiltTx: result);

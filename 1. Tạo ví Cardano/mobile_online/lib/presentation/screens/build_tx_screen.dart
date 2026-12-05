@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/blockfrost_client.dart';
 import '../../core/network/token_asset.dart';
 import '../../core/network/cardano_address_helper.dart';
+import 'package:cardano_airgap_bridge/cardano_airgap_bridge.dart';
 import '../../core/theme/hot_theme.dart';
 import '../../core/tx/tx_builder.dart';
 import '../../core/qr/qr_scanner_helper.dart';
@@ -32,8 +34,14 @@ class BuildTxScreen extends ConsumerStatefulWidget {
 class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
   final TextEditingController _recipientController = TextEditingController();
   final TextEditingController _amountController = TextEditingController();
+  final TextEditingController _changeAddressController = TextEditingController();
   final List<SelectedTokenItem> _selectedTokens = [];
   bool _isSendMax = false;
+  bool _enableMultiAddress = false;
+  bool _isLoadingBranches = false;
+  List<AccountBranchSummary> _accountBranches = [];
+  final Set<String> _selectedSourceAddresses = {};
+  bool _useCustomChangeAddress = false;
   String? _error;
 
   @override
@@ -41,10 +49,118 @@ class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
     WebQrScannerBridge.stopLiveCamera();
     _recipientController.dispose();
     _amountController.dispose();
+    _changeAddressController.dispose();
     for (final item in _selectedTokens) {
       item.amountController.dispose();
     }
     super.dispose();
+  }
+
+  List<Map<String, dynamic>> _effectiveUtxos(HotWalletState state) {
+    if (!_enableMultiAddress) return state.utxos;
+    final list = <Map<String, dynamic>>[];
+    for (final b in _accountBranches) {
+      if (_selectedSourceAddresses.contains(b.address)) {
+        list.addAll(b.utxos);
+      }
+    }
+    return list;
+  }
+
+  int _effectiveTotalLovelace(HotWalletState state) {
+    if (!_enableMultiAddress) return state.totalLovelace;
+    int sum = 0;
+    for (final b in _accountBranches) {
+      if (_selectedSourceAddresses.contains(b.address)) {
+        sum += b.totalLovelace;
+      }
+    }
+    return sum;
+  }
+
+  Future<void> _toggleMultiAddress(bool enabled) async {
+    final state = ref.read(hotWalletProvider);
+    setState(() {
+      _enableMultiAddress = enabled;
+      _isSendMax = false;
+      _error = null;
+    });
+    if (enabled && _accountBranches.isEmpty) {
+      setState(() => _isLoadingBranches = true);
+      try {
+        final branches = await ref.read(hotWalletProvider.notifier).fetchAccountBranchesForConsolidation();
+        if (!mounted) return;
+        setState(() {
+          _accountBranches = branches;
+          _selectedSourceAddresses.clear();
+          if (state.watchedAddress != null && state.watchedAddress!.isNotEmpty) {
+            _selectedSourceAddresses.add(state.watchedAddress!);
+          } else if (branches.isNotEmpty) {
+            _selectedSourceAddresses.add(branches.first.address);
+          }
+          _isLoadingBranches = false;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isLoadingBranches = false;
+          _error = "Không thể tải danh sách địa chỉ cùng Account: ${e.toString().replaceAll('Exception: ', '')}";
+        });
+      }
+    } else if (enabled && _selectedSourceAddresses.isEmpty && state.watchedAddress != null) {
+      setState(() => _selectedSourceAddresses.add(state.watchedAddress!));
+    }
+  }
+
+  String _shortAddr(String addr) {
+    if (addr.length <= 24) return addr;
+    return "${addr.substring(0, 14)}...${addr.substring(addr.length - 8)}";
+  }
+
+  void _onScanAddressIntoController(TextEditingController ctrl, String fieldName) {
+    FocusScope.of(context).unfocus();
+    WebQrScannerBridge.startLiveCamera((scanned) {
+      WebQrScannerBridge.stopLiveCamera();
+      String clean = scanned.trim();
+      try {
+        if (clean.startsWith('{') && clean.endsWith('}')) {
+          final decoded = jsonDecode(clean);
+          if (decoded is Map) {
+            final possible = decoded['address'] ?? decoded['addr'] ?? decoded['target'] ?? decoded['recipient'];
+            if (possible != null && possible is String) {
+              clean = possible.trim();
+            }
+          }
+        }
+      } catch (_) {}
+      if (clean.toLowerCase().startsWith('web+cardano:')) {
+        clean = clean.substring('web+cardano:'.length);
+      } else if (clean.toLowerCase().startsWith('cardano://')) {
+        clean = clean.substring('cardano://'.length);
+      } else if (clean.toLowerCase().startsWith('cardano:')) {
+        clean = clean.substring('cardano:'.length);
+      }
+      final queryIdx = clean.indexOf('?');
+      if (queryIdx != -1) {
+        clean = clean.substring(0, queryIdx);
+      }
+      clean = clean.trim();
+      final match = RegExp(r'(addr_test1[a-z0-9]+|addr1[a-z0-9]+)', caseSensitive: false).firstMatch(clean);
+      if (match != null) {
+        clean = match.group(0)!;
+      }
+      final isValidBech = CardanoAddressHelper.decodeBech32(clean) != null;
+      if (mounted) {
+        setState(() {
+          ctrl.text = clean;
+          _error = isValidBech ? null : "Cảnh báo: Chuỗi vừa quét cho $fieldName có thể không phải địa chỉ Cardano hợp lệ!";
+        });
+      }
+    }, onError: (err) {
+      if (mounted) {
+        setState(() => _error = "Không thể mở camera: $err");
+      }
+    });
   }
 
   void _onScanRecipientQr() {
@@ -130,12 +246,14 @@ class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
 
   void _onSendMaxChecked() {
     final state = ref.read(hotWalletProvider);
-    if (state.totalLovelace <= 0) return;
+    final totalLove = _effectiveTotalLovelace(state);
+    final utxoList = _effectiveUtxos(state);
+    if (totalLove <= 0 || utxoList.isEmpty) return;
     final int estFee = TransactionBuilder.estimateSendMaxFee(
-      utxosCount: state.utxos.length,
+      utxosCount: utxoList.length,
       hasTokens: _selectedTokens.isNotEmpty,
     );
-    final maxLovelace = state.totalLovelace - estFee;
+    final maxLovelace = totalLove - estFee;
     if (maxLovelace > 0) {
       setState(() {
         _isSendMax = true;
@@ -261,12 +379,36 @@ class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
       transferItems.add(TokenTransferItem(asset: item.asset, sendQuantity: qty));
     }
 
+    final state = ref.read(hotWalletProvider);
+    if (_enableMultiAddress && _selectedSourceAddresses.isEmpty) {
+      setState(() => _error = "Vui lòng tích chọn ít nhất 1 địa chỉ nguồn để gom UTxO!");
+      return;
+    }
+
+    String? customChangeAddr;
+    if (_useCustomChangeAddress) {
+      final cleanChange = _changeAddressController.text.trim();
+      if (cleanChange.isEmpty) {
+        setState(() => _error = "Vui lòng nhập hoặc chọn Địa chỉ nhận tiền thừa (Change Address)!");
+        return;
+      }
+      final isMainnet = state.network == CardanoNetwork.mainnet;
+      final validPrefix = isMainnet ? cleanChange.startsWith('addr1') : cleanChange.startsWith('addr_test1');
+      if (!validPrefix || CardanoAddressHelper.decodeBech32(cleanChange) == null) {
+        setState(() => _error = "Địa chỉ nhận tiền thừa không hợp lệ hoặc sai mạng lưới ${state.network.displayName}!");
+        return;
+      }
+      customChangeAddr = cleanChange;
+    }
+
     try {
       final built = await ref.read(hotWalletProvider.notifier).prepareTransaction(
             recipient: recipient,
             amountAda: amount,
             tokensToSend: transferItems,
             sendMax: _isSendMax && transferItems.isEmpty,
+            customUtxos: _enableMultiAddress ? _effectiveUtxos(state) : null,
+            changeAddress: customChangeAddr,
           );
 
       Navigator.push(
@@ -307,18 +449,120 @@ class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
               stepTitle: "Bước 1/3: Khởi Tạo Giao Dịch Thô (txRaw)",
               subtitle: "Nhập địa chỉ đích và số lượng ADA/Token để đóng gói lệnh gửi sang Ví Lạnh.",
             ),
-            // Thẻ số dư khả dụng
+            // Thẻ số dư khả dụng (tự động cập nhật theo Single-Address hoặc tập địa chỉ đã tích gom)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text("Số dư ADA khả dụng:", style: TextStyle(color: HotTheme.textMuted)),
-                    Text(
-                      "${state.balanceAda.toStringAsFixed(6)} ADA",
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: HotTheme.textPrimary, fontSize: 15),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _enableMultiAddress
+                              ? "Số dư khả dụng (${_selectedSourceAddresses.length} địa chỉ):"
+                              : "Số dư khả dụng (Địa chỉ hiện tại):",
+                          style: const TextStyle(color: HotTheme.textMuted, fontSize: 13),
+                        ),
+                        Text(
+                          "${(_effectiveTotalLovelace(state) / 1000000.0).toStringAsFixed(6)} ADA",
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: HotTheme.textPrimary, fontSize: 15),
+                        ),
+                      ],
                     ),
+                    const Divider(height: 20, color: Colors.white12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      activeColor: HotTheme.accent,
+                      title: const Text(
+                        "Gom đa địa chỉ (cùng Account)",
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text(
+                        "Mặc định chỉ tiêu UTxO của đúng địa chỉ đang mở để bảo vệ vkey các địa chỉ ngủ đông.",
+                        style: TextStyle(fontSize: 11.5, color: HotTheme.textMuted),
+                      ),
+                      value: _enableMultiAddress,
+                      onChanged: _toggleMultiAddress,
+                    ),
+                    if (_enableMultiAddress) ...[
+                      const SizedBox(height: 8),
+                      if (_isLoadingBranches)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                        )
+                      else if (_accountBranches.isEmpty)
+                        const Text(
+                          "Không tìm thấy thêm địa chỉ nào có UTxO trong Account này.",
+                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                        )
+                      else ...[
+                        const Text(
+                          "Tích chọn chính xác các địa chỉ bạn muốn gom ký:",
+                          style: TextStyle(fontSize: 12, color: HotTheme.accent, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        for (final b in _accountBranches)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            activeColor: HotTheme.accent,
+                            value: _selectedSourceAddresses.contains(b.address),
+                            onChanged: (checked) {
+                              setState(() {
+                                if (checked == true) {
+                                  _selectedSourceAddresses.add(b.address);
+                                } else {
+                                  _selectedSourceAddresses.remove(b.address);
+                                }
+                                _isSendMax = false;
+                                _error = null;
+                              });
+                            },
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    "${_shortAddr(b.address)}${b.address == state.watchedAddress ? ' (Hiện tại)' : ''}",
+                                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: (b.isVkeyExposed == false
+                                            ? HotTheme.safeGreen
+                                            : (b.isVkeyExposed == true ? Colors.amber : Colors.grey))
+                                        .withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    b.isVkeyExposed == false
+                                        ? "Sạch"
+                                        : (b.isVkeyExposed == true ? "Đã lộ vkey" : "Chưa rõ"),
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: b.isVkeyExposed == false
+                                          ? HotTheme.safeGreen
+                                          : (b.isVkeyExposed == true ? Colors.amber : Colors.grey),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              "${b.balanceAda.toStringAsFixed(6)} ADA • ${b.utxos.length} UTxO",
+                              style: const TextStyle(fontSize: 11.5, color: HotTheme.textMuted),
+                            ),
+                          ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -437,6 +681,96 @@ class _BuildTxScreenState extends ConsumerState<BuildTxScreen> {
                         child: const Text("GỬI TẤT CẢ", style: TextStyle(color: HotTheme.accent, fontWeight: FontWeight.bold)),
                       )
                     : null,
+              ),
+            ),
+            const SizedBox(height: 16),
+            // MỤC XOAY VÒNG ĐỊA CHỈ TIỀN THỪA (QUANTUM HYGIENE CHANGE ADDRESS)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      activeColor: HotTheme.safeGreen,
+                      title: const Text(
+                        "Xoay địa chỉ nhận tiền thừa (Quantum Hygiene)",
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text(
+                        "Chuyển toàn bộ tiền thừa sang một địa chỉ sạch khác cùng Account để tránh để lại ADA trên địa chỉ vừa lộ vkey.",
+                        style: TextStyle(fontSize: 11.5, color: HotTheme.textMuted),
+                      ),
+                      value: _useCustomChangeAddress,
+                      onChanged: (val) => setState(() {
+                        _useCustomChangeAddress = val;
+                        _error = null;
+                      }),
+                    ),
+                    if (_useCustomChangeAddress) ...[
+                      const SizedBox(height: 8),
+                      if (state.watchedWallets.where((w) => w.address != state.watchedAddress).isNotEmpty) ...[
+                        const Text(
+                          "Chọn nhanh từ danh sách ví đã lưu:",
+                          style: TextStyle(fontSize: 11.5, color: HotTheme.textMuted),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: state.watchedWallets
+                              .where((w) => w.address != state.watchedAddress)
+                              .map((w) => ActionChip(
+                                    label: Text("${w.name} (${_shortAddr(w.address)})", style: const TextStyle(fontSize: 11.5)),
+                                    onPressed: () => setState(() {
+                                      _changeAddressController.text = w.address;
+                                      _error = null;
+                                    }),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      TextField(
+                        controller: _changeAddressController,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: "Địa chỉ nhận tiền thừa (Change Address)",
+                          hintText: "Dán hoặc quét địa chỉ mới cùng Account từ Ví Lạnh...",
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          isDense: true,
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: "Dán địa chỉ tiền thừa",
+                                icon: const Icon(Icons.paste_rounded, size: 18, color: HotTheme.accent),
+                                onPressed: () async {
+                                  await ClipboardHelper.paste(
+                                    context,
+                                    targetController: _changeAddressController,
+                                    fieldName: "Địa chỉ nhận tiền thừa",
+                                  );
+                                  setState(() {});
+                                },
+                              ),
+                              IconButton(
+                                tooltip: "Quét QR địa chỉ tiền thừa",
+                                icon: const Icon(Icons.qr_code_scanner, size: 18, color: HotTheme.accent),
+                                onPressed: () => _onScanAddressIntoController(
+                                  _changeAddressController,
+                                  "Địa chỉ nhận tiền thừa",
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 20),

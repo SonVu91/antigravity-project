@@ -280,7 +280,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("Phiên bản v2.0.23 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              Text("Phiên bản v2.0.24 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
               SizedBox(height: 6),
               Text("• Bổ sung tiện ích Lưu Ảnh PNG QR Sao Lưu (Mù / Zero-Knowledge): quét gom Animated QR từ Ví Lạnh → xuất ảnh PNG lưới QR ẩn danh (không chữ Cardano) để lưu Zalo/Drive & phát lại QR khi khôi phục.\n• Đồng bộ chuẩn sao lưu v4 Argon2id 64 MiB chống GPU cùng Ví Lạnh Air-Gap."),
               Divider(height: 24),
@@ -361,7 +361,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                           children: [
                             Text("Phiên Bản Ứng Dụng", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                             Chip(
-                              label: Text("v2.0.23 (Build 24)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              label: Text("v2.0.24 (Build 25)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                               backgroundColor: HotTheme.primary,
                             ),
                           ],
@@ -420,8 +420,8 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                             ),
                             const SizedBox(width: 8),
                             OutlinedButton(
-                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "2.0.23"),
-                              child: const Text("Thử Bản Mới (Demo v2.0.23)", style: TextStyle(fontSize: 12)),
+                              onPressed: _isCheckingUpdate ? null : () => _checkUpdate(mockVersion: "2.0.24"),
+                              child: const Text("Thử Bản Mới (Demo v2.0.24)", style: TextStyle(fontSize: 12)),
                             ),
                           ],
                         ),
@@ -448,7 +448,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                                     Text(
                                       _updateInfo!.hasUpdate
                                           ? "PHÁT HIỆN BẢN MỚI: v${_updateInfo!.latestVersion}"
-                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.23)",
+                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.24)",
                                       style: TextStyle(
                                         color: _updateInfo!.hasUpdate ? Colors.green : Colors.blue,
                                         fontWeight: FontWeight.bold,
@@ -626,7 +626,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.history_edu, color: Colors.amberAccent),
                     title: const Text("Nhật Ký Thay Đổi (Changelog)"),
-                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.23"),
+                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.24"),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _showChangelogDialog,
                   ),

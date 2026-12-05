@@ -173,6 +173,46 @@ class ParsedOutput {
   }
 }
 
+class ParsedSigningInput {
+  final String address;
+  final int? role;
+  final int? addressIndex;
+  final bool isOwned;
+
+  const ParsedSigningInput({
+    required this.address,
+    this.role,
+    this.addressIndex,
+    required this.isOwned,
+  });
+
+  String formatPath({int? accountIndex}) {
+    if (!isOwned) return 'KHÔNG THUỘC VÍ';
+    final r = role ?? 0;
+    final idxStr = addressIndex != null ? '$addressIndex' : 'dynamic';
+    if (accountIndex != null) {
+      return "m/1852'/1815'/$accountIndex'/$r/$idxStr";
+    }
+    return "$r/$idxStr";
+  }
+
+  factory ParsedSigningInput.fromJson(Map<String, dynamic> json) {
+    return ParsedSigningInput(
+      address: json['address'] as String? ?? '',
+      role: (json['role'] as num?)?.toInt(),
+      addressIndex: (json['address_index'] as num?)?.toInt(),
+      isOwned: json['is_owned'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'address': address,
+    'role': role,
+    'address_index': addressIndex,
+    'is_owned': isOwned,
+  };
+}
+
 class ParsedTransaction {
   final int feeLovelace;
   final int? ttl;
@@ -195,6 +235,7 @@ class ParsedTransaction {
   final List<String> withdrawalsSummary;
   final bool requiresStakeSigning;
   final bool requiresDRepSigning;
+  final List<ParsedSigningInput> requiredSigningInputs;
 
   ParsedTransaction({
     required this.feeLovelace,
@@ -218,6 +259,7 @@ class ParsedTransaction {
     this.withdrawalsSummary = const [],
     this.requiresStakeSigning = false,
     this.requiresDRepSigning = false,
+    this.requiredSigningInputs = const [],
   });
 
   ParsedTransaction copyWith({
@@ -242,6 +284,7 @@ class ParsedTransaction {
     List<String>? withdrawalsSummary,
     bool? requiresStakeSigning,
     bool? requiresDRepSigning,
+    List<ParsedSigningInput>? requiredSigningInputs,
   }) {
     return ParsedTransaction(
       feeLovelace: feeLovelace ?? this.feeLovelace,
@@ -265,6 +308,7 @@ class ParsedTransaction {
       withdrawalsSummary: withdrawalsSummary ?? this.withdrawalsSummary,
       requiresStakeSigning: requiresStakeSigning ?? this.requiresStakeSigning,
       requiresDRepSigning: requiresDRepSigning ?? this.requiresDRepSigning,
+      requiredSigningInputs: requiredSigningInputs ?? this.requiredSigningInputs,
     );
   }
 
@@ -287,6 +331,7 @@ class ParsedTransaction {
     final rawOutputs = json['outputs'] as List<dynamic>? ?? [];
     final rawCertsSummary = json['certificates_summary'] as List<dynamic>? ?? [];
     final rawWithdrawalsSummary = json['withdrawals_summary'] as List<dynamic>? ?? [];
+    final rawSigningInputs = json['required_signing_inputs'] as List<dynamic>? ?? [];
     final feeLove = (json['fee_lovelace'] as num?)?.toInt() ?? 0;
     final rawWarnings = (json['security_warnings'] as List<dynamic>?)
         ?.map((e) => e.toString())
@@ -321,6 +366,9 @@ class ParsedTransaction {
       withdrawalsSummary: rawWithdrawalsSummary.map((e) => e.toString()).toList(),
       requiresStakeSigning: json['requires_stake_signing'] as bool? ?? false,
       requiresDRepSigning: json['requires_drep_signing'] as bool? ?? false,
+      requiredSigningInputs: rawSigningInputs
+          .map((e) => ParsedSigningInput.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
     );
   }
 }

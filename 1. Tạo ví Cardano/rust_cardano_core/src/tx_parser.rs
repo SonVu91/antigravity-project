@@ -1,7 +1,9 @@
 use cml_chain::transaction::{Transaction, TransactionBody};
-use cml_chain::certs::Certificate;
+use cml_chain::address::BaseAddress;
+use cml_chain::certs::{Certificate, StakeCredential};
 use cml_core::serialization::{Deserialize, Serialize as CmlSerialize};
 use serde::{Serialize, Deserialize as SerdeDeserialize};
+use std::collections::HashMap;
 use crate::change_guard::ChangeGuard;
 use cml_crypto::{blake2b256, Bip32PublicKey, RawBytesEncoding};
 
@@ -26,6 +28,14 @@ pub struct ParsedOutput {
     pub is_change_verified: bool,
     #[serde(default)]
     pub tokens: Vec<ParsedTokenItem>,
+}
+
+#[derive(Debug, Serialize, SerdeDeserialize, Clone)]
+pub struct ParsedSigningInput {
+    pub address: String,
+    pub role: Option<u32>,
+    pub address_index: Option<u32>,
+    pub is_owned: bool,
 }
 
 #[derive(Debug, Serialize, SerdeDeserialize, Clone)]
@@ -63,6 +73,8 @@ pub struct ParsedTransaction {
     pub requires_stake_signing: bool,
     #[serde(default)]
     pub requires_drep_signing: bool,
+    #[serde(default)]
+    pub required_signing_inputs: Vec<ParsedSigningInput>,
 }
 
 pub struct TransactionParser;
@@ -83,7 +95,7 @@ impl TransactionParser {
         known_active_address: Option<&str>,
     ) -> Result<ParsedTransaction, String> {
         let trimmed_input = cbor_hex.trim();
-        let (cbor_part, _inputs_part) = match trimmed_input.split_once("|inputs:") {
+        let (cbor_part, inputs_part) = match trimmed_input.split_once("|inputs:") {
             Some((cbor, inputs)) => (cbor, Some(inputs)),
             None => (trimmed_input, None),
         };
@@ -499,6 +511,88 @@ impl TransactionParser {
             });
         }
 
+        // 4. Phân tích & Xác minh danh sách địa chỉ nguồn sắp ký (|inputs:addr1,addr2,...) cho Quantum Hygiene & Per-Key Approval
+        let mut required_signing_inputs: Vec<ParsedSigningInput> = Vec::new();
+        if let Some(inputs_str) = inputs_part {
+            let mut seen_addrs: Vec<String> = Vec::new();
+            for raw_addr in inputs_str.split(',') {
+                let clean_addr = raw_addr.trim();
+                if !clean_addr.is_empty() && !seen_addrs.iter().any(|a| a == clean_addr) {
+                    seen_addrs.push(clean_addr.to_string());
+                }
+            }
+
+            if !seen_addrs.is_empty() {
+                if let (Some(ref xpub), Some(stake_hash)) = (&account_xpub, expected_stake_hash) {
+                    let network_id = if is_testnet { 0u8 } else { 1u8 };
+                    let mut addr_map: HashMap<String, (u32, u32)> = HashMap::new();
+                    for role in [0u32, 1u32] {
+                        if let Ok(role_pub) = xpub.derive(role) {
+                            for idx in 0..101 {
+                                if let Ok(k_pub) = role_pub.derive(idx) {
+                                    let pay_hash = k_pub.to_raw_key().hash();
+                                    let base = BaseAddress::new(
+                                        network_id,
+                                        StakeCredential::new_pub_key(pay_hash),
+                                        StakeCredential::new_pub_key(stake_hash),
+                                    );
+                                    if let Ok(bech) = base.to_address().to_bech32(None) {
+                                        addr_map.insert(bech, (role, idx));
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    for in_addr in seen_addrs {
+                        if let Some(&(role, idx)) = addr_map.get(&in_addr) {
+                            required_signing_inputs.push(ParsedSigningInput {
+                                address: in_addr,
+                                role: Some(role),
+                                address_index: Some(idx),
+                                is_owned: true,
+                            });
+                        } else if known_active_address.map(|k| k.trim() == in_addr).unwrap_or(false)
+                            && ChangeGuard::verify_change_address_dynamic(
+                                &in_addr,
+                                xpub,
+                                is_testnet,
+                                known_active_address,
+                            ).unwrap_or(false)
+                        {
+                            required_signing_inputs.push(ParsedSigningInput {
+                                address: in_addr,
+                                role: Some(0),
+                                address_index: None,
+                                is_owned: true,
+                            });
+                        } else {
+                            is_change_safe = false;
+                            security_warnings.push(format!(
+                                "SECURITY_BLOCKED_FOREIGN_INPUT: Địa chỉ đầu vào '{}' KHÔNG thuộc tài khoản ví này!",
+                                in_addr
+                            ));
+                            required_signing_inputs.push(ParsedSigningInput {
+                                address: in_addr,
+                                role: None,
+                                address_index: None,
+                                is_owned: false,
+                            });
+                        }
+                    }
+                } else {
+                    for in_addr in seen_addrs {
+                        required_signing_inputs.push(ParsedSigningInput {
+                            address: in_addr,
+                            role: None,
+                            address_index: None,
+                            is_owned: false,
+                        });
+                    }
+                }
+            }
+        }
+
         let security_warning = if security_warnings.is_empty() {
             None
         } else {
@@ -527,6 +621,7 @@ impl TransactionParser {
             withdrawals_summary,
             requires_stake_signing,
             requires_drep_signing,
+            required_signing_inputs,
         })
     }
 }

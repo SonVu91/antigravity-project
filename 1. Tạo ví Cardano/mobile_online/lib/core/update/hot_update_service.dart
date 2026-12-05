@@ -27,7 +27,7 @@ class UpdateInfo {
 }
 
 class HotUpdateService {
-  static const String currentAppVersion = "2.0.23";
+  static const String currentAppVersion = "2.0.24";
   static const String defaultReleaseUrl = "https://github.com/SonVu91/antigravity-project/releases";
 
   /// So sánh hai phiên bản Semantic Versioning (vX.Y.Z)

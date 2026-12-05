@@ -157,6 +157,7 @@ class TransactionBuilder {
     required List<Map<String, dynamic>> utxos,
     int? ttl,
     bool sendMax = false,
+    String? changeAddress,
   }) {
     return buildTransaction(
       senderAddress: senderAddress,
@@ -166,10 +167,11 @@ class TransactionBuilder {
       utxos: utxos,
       ttl: ttl,
       sendMax: sendMax,
+      changeAddress: changeAddress,
     );
   }
 
-  /// Xây dựng giao dịch Cardano Conway hoàn chỉnh hỗ trợ Multi-Asset
+  /// Xây dựng giao dịch Cardano Conway hoàn chỉnh hỗ trợ Multi-Asset & Change Address xoay vòng (Quantum Hygiene)
   static BuiltTxResult buildTransaction({
     required String senderAddress,
     required String recipientAddress,
@@ -178,11 +180,15 @@ class TransactionBuilder {
     required List<Map<String, dynamic>> utxos,
     int? ttl,
     bool sendMax = false,
+    String? changeAddress,
   }) {
     if (utxos.isEmpty) {
       throw Exception("Ví không có UTXO khả dụng để tạo giao dịch.");
     }
 
+    final effectiveChangeAddress = (changeAddress != null && changeAddress.trim().isNotEmpty)
+        ? changeAddress.trim()
+        : senderAddress;
     final effectiveTtl = ttl ?? calculateDefaultTtl(address: senderAddress);
 
     // Gom UTXO chọn lọc (Multi-Asset Coin Selection)
@@ -255,7 +261,7 @@ class TransactionBuilder {
         recipientAddress: recipientAddress,
         sendLovelace: draftSend,
         sentTokens: const [],
-        changeAddress: senderAddress,
+        changeAddress: effectiveChangeAddress,
         changeLovelace: 0,
         changeTokens: const [],
         fee: draftFee,
@@ -281,7 +287,7 @@ class TransactionBuilder {
         recipientAddress: recipientAddress,
         sendLovelace: finalSendLovelace,
         sentTokens: const [],
-        changeAddress: senderAddress,
+        changeAddress: effectiveChangeAddress,
         changeLovelace: 0,
         changeTokens: const [],
         fee: exactFee,
@@ -431,7 +437,7 @@ class TransactionBuilder {
       recipientAddress: recipientAddress,
       sendLovelace: effectiveSendLovelace,
       sentTokens: tokensToSend,
-      changeAddress: senderAddress,
+      changeAddress: effectiveChangeAddress,
       changeLovelace: changeLovelace,
       changeTokens: changeTokensList,
       fee: estimatedFee,
@@ -456,7 +462,7 @@ class TransactionBuilder {
       recipientAddress: recipientAddress,
       sendLovelace: effectiveSendLovelace,
       sentTokens: tokensToSend,
-      changeAddress: senderAddress,
+      changeAddress: effectiveChangeAddress,
       changeLovelace: finalChangeLovelace,
       changeTokens: changeTokensList,
       fee: finalFee,

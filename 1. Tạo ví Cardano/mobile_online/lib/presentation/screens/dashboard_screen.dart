@@ -256,7 +256,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Ví Nóng Cardano v2.0.23"),
+        title: const Text("Ví Nóng Cardano v2.0.24"),
         actions: [
           IconButton(
             tooltip: "Quản lý danh sách ví & Portfolio",
@@ -793,7 +793,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     const Text(
-                                      "Thưởng Khả Dụng:",
+                                      "Thưởng Khả Dụng (Chung Account):",
                                       style: TextStyle(fontSize: 11, color: HotTheme.textMuted),
                                     ),
                                     Text(

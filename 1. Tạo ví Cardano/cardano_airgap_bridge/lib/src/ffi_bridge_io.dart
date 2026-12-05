@@ -291,6 +291,7 @@ class CardanoCoreBridge {
     if (_lib != null) {
       final freeFn = _lib!.lookupFunction<_CardanoFreeStrC, _CardanoFreeStrDart>('cardano_core_free_string');
       final cborPart = cborHex.contains("|inputs:") ? cborHex.split("|inputs:").first : cborHex;
+      final inputsSuffix = cborHex.contains("|inputs:") ? "|inputs:${cborHex.split("|inputs:").last}" : "";
       final cleanHex = cborPart
           .replaceAll("TxBodyConwayWithdrawal:", "")
           .replaceAll("TxBodyConwayDelegation:", "")
@@ -298,7 +299,8 @@ class CardanoCoreBridge {
           .replaceAll("TxConwayEra:", "")
           .replaceAll("TxConway:", "")
           .trim();
-      final pCbor = cleanHex.toNativeUtf8();
+      final payloadForCore = "$cleanHex$inputsSuffix";
+      final pCbor = payloadForCore.toNativeUtf8();
       final pXpub = (accountXpubHex ?? '').toNativeUtf8();
       Pointer<Utf8> ptr = nullptr;
       String jsonStr = '';

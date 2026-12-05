@@ -7,6 +7,7 @@ import '../../core/migration/hot_migration_service.dart';
 import '../../core/update/hot_update_service.dart';
 import '../../core/utils/cardanoscan_helper.dart';
 import '../providers/hot_wallet_provider.dart';
+import 'blind_qr_backup_screen.dart';
 import 'setup_watch_screen.dart';
 
 class HotSettingsScreen extends ConsumerStatefulWidget {
@@ -279,7 +280,11 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("Phiên bản v2.0.22 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              Text("Phiên bản v2.0.23 (Hiện tại)", style: TextStyle(fontWeight: FontWeight.bold, color: HotTheme.accent)),
+              SizedBox(height: 6),
+              Text("• Bổ sung tiện ích Lưu Ảnh PNG QR Sao Lưu (Mù / Zero-Knowledge): quét gom Animated QR từ Ví Lạnh → xuất ảnh PNG lưới QR ẩn danh (không chữ Cardano) để lưu Zalo/Drive & phát lại QR khi khôi phục.\n• Đồng bộ chuẩn sao lưu v4 Argon2id 64 MiB chống GPU cùng Ví Lạnh Air-Gap."),
+              Divider(height: 24),
+              Text("Phiên bản v2.0.22", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.cyanAccent)),
               SizedBox(height: 6),
               Text("• Cưỡng chế 100% kết nối HTTPS ở tầng hệ điều hành Android (usesCleartextTraffic=false).\n• Đồng bộ bản hoàn thiện Defense-in-Depth v2.0.22 cùng Ví Lạnh Air-Gap."),
               Divider(height: 24),
@@ -356,7 +361,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                           children: [
                             Text("Phiên Bản Ứng Dụng", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                             Chip(
-                              label: Text("v2.0.22 (Build 23)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              label: Text("v2.0.23 (Build 24)", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                               backgroundColor: HotTheme.primary,
                             ),
                           ],
@@ -443,7 +448,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                                     Text(
                                       _updateInfo!.hasUpdate
                                           ? "PHÁT HIỆN BẢN MỚI: v${_updateInfo!.latestVersion}"
-                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.22)",
+                                          : "BẠN ĐANG DÙNG BẢN MỚI NHẤT (v2.0.23)",
                                       style: TextStyle(
                                         color: _updateInfo!.hasUpdate ? Colors.green : Colors.blue,
                                         fontWeight: FontWeight.bold,
@@ -509,6 +514,24 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(builder: (_) => const SetupWatchScreen()),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Card: Blind QR Backup PNG Saver (Zero-Knowledge)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.qr_code_2_rounded, color: HotTheme.accent),
+                    title: const Text("Lưu Ảnh QR Sao Lưu Ví Lạnh (Mù)"),
+                    subtitle: const Text(
+                      "Quét gom Animated QR từ Ví Lạnh → xuất ảnh PNG lưới QR ẩn danh lưu Zalo/Drive & phát lại QR khi khôi phục",
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const BlindQrBackupScreen()),
                     ),
                   ),
                 ),
@@ -603,7 +626,7 @@ class _HotSettingsScreenState extends ConsumerState<HotSettingsScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.history_edu, color: Colors.amberAccent),
                     title: const Text("Nhật Ký Thay Đổi (Changelog)"),
-                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.22"),
+                    subtitle: const Text("Xem chi tiết các tính năng bảo mật của v2.0.23"),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _showChangelogDialog,
                   ),

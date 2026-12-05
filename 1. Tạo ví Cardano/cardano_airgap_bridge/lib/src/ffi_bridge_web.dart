@@ -173,4 +173,16 @@ class CardanoCoreBridge {
     }
     throw StateError(res['error']?.toString() ?? 'Failed to create sample Conway tx: Auxiliary service unreachable.');
   }
+
+  /// Trên Web không có Native FFI Argon2id -> trả về null để caller dùng Pure Dart Argon2id
+  static String? deriveArgon2idHex(
+    String password,
+    String saltHex, {
+    int memoryKiB = 65536,
+    int iterations = 3,
+    int parallelism = 1,
+    int outputLength = 32,
+  }) {
+    return null;
+  }
 }

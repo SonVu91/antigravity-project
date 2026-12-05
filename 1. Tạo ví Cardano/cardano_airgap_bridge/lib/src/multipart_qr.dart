@@ -245,3 +245,142 @@ class MultipartQrDecoder {
     return null;
   }
 }
+
+/// Bộ tách mã QR ẩn danh (Stealth Multipart QR) dành riêng cho bản sao lưu mã hóa.
+/// Định dạng khung: `<seq>/<total>:<crc8>:<chunk>` (Ví dụ: `1/4:a1b2c3d4:AbCd...`)
+/// - Hoàn toàn trung tính, KHÔNG chứa bất kỳ từ khóa nào như CARDANO, WALLET, BACKUP, UR:.
+/// - Xác thực toàn vẹn bằng CRC-32 (8 ký tự hex) làm Session ID & Checksum tổng.
+class StealthMultipartQrEncoder {
+  final int chunkSize;
+
+  StealthMultipartQrEncoder({this.chunkSize = 170});
+
+  List<String> encode(String payload, {bool forceMultipart = false}) {
+    final cleanPayload = payload.trim();
+    if (cleanPayload.isEmpty) return [];
+    if (!forceMultipart && cleanPayload.length <= chunkSize) {
+      return [cleanPayload];
+    }
+
+    final sessionId = MultipartQrEncoder.computeChecksum(cleanPayload).toLowerCase();
+    final List<String> chunks = [];
+    for (int i = 0; i < cleanPayload.length; i += chunkSize) {
+      final end = (i + chunkSize < cleanPayload.length) ? i + chunkSize : cleanPayload.length;
+      chunks.add(cleanPayload.substring(i, end));
+    }
+
+    final total = chunks.length;
+    final List<String> frames = [];
+    for (int i = 0; i < total; i++) {
+      final seq = i + 1;
+      frames.add('$seq/$total:$sessionId:${chunks[i]}');
+    }
+    return frames;
+  }
+}
+
+/// Bộ gom mã QR ẩn danh (Stealth Multipart QR Decoder).
+/// - Hỗ trợ quét các mảnh theo thứ tự bất kỳ.
+/// - Tự động nhận diện cả định dạng nhiều mảnh `<seq>/<total>:<crc8>:<chunk>`,
+///   mã QR đơn lẻ v4 Base64url, và mã QR JSON cũ `{...}`.
+class StealthMultipartQrDecoder {
+  static final RegExp _frameRegex = RegExp(r'^(\d+)/(\d+):([0-9a-fA-F]{8}):(.+)$', dotAll: true);
+
+  final Map<int, String> _receivedChunks = {};
+  int _totalChunks = 0;
+  String? _currentSessionId;
+
+  bool get isComplete => _totalChunks > 0 && _receivedChunks.length == _totalChunks;
+  int get receivedCount => _receivedChunks.length;
+  int get totalCount => _totalChunks;
+  double get progress => _totalChunks == 0 ? 0.0 : (_receivedChunks.length / _totalChunks);
+  String? get currentSessionId => _currentSessionId;
+  Set<int> get receivedIndices => Set.unmodifiable(_receivedChunks.keys);
+
+  void reset() {
+    _receivedChunks.clear();
+    _totalChunks = 0;
+    _currentSessionId = null;
+  }
+
+  /// Kiểm tra xem một chuỗi có đúng định dạng mảnh Stealth Multipart QR hay không
+  static bool isStealthFrame(String raw) => _frameRegex.hasMatch(raw.trim());
+
+  /// Tiếp nhận 1 mảnh vừa quét qua camera.
+  /// Trả về chuỗi payload hoàn chỉnh nếu đã gom đủ 100%, hoặc null nếu cần quét tiếp.
+  String? feed(String rawScanned) {
+    final trimmed = rawScanned.trim();
+    if (trimmed.isEmpty) return null;
+
+    final match = _frameRegex.firstMatch(trimmed);
+    if (match == null) {
+      // Không phải frame nhiều mảnh: xử lý như 1 mã QR đơn lẻ (v4 Base64url hoặc JSON cũ)
+      if (trimmed.length > 131072) return null;
+      reset();
+      _totalChunks = 1;
+      _receivedChunks[1] = trimmed;
+      return trimmed;
+    }
+
+    final seq = int.tryParse(match.group(1) ?? '');
+    final total = int.tryParse(match.group(2) ?? '');
+    final frameSessionId = (match.group(3) ?? '').toLowerCase();
+    final chunkData = match.group(4) ?? '';
+
+    if (seq == null || total == null) return null;
+    if (seq < 1 || total < 1 || seq > total || total > 200) return null;
+    if (chunkData.isEmpty || chunkData.length > 2048) return null;
+
+    // Chống trộn mảnh từ 2 bản sao lưu khác nhau
+    if (_totalChunks != 0 && (_totalChunks != total || _currentSessionId != frameSessionId)) {
+      reset();
+    }
+
+    _totalChunks = total;
+    _currentSessionId = frameSessionId;
+    _receivedChunks[seq] = chunkData;
+
+    if (isComplete) {
+      final buffer = StringBuffer();
+      for (int i = 1; i <= _totalChunks; i++) {
+        buffer.write(_receivedChunks[i] ?? '');
+        if (buffer.length > 131072) {
+          reset();
+          return null;
+        }
+      }
+      final fullPayload = buffer.toString();
+      final calculatedChecksum = MultipartQrEncoder.computeChecksum(fullPayload).toLowerCase();
+      if (_currentSessionId == null || calculatedChecksum != _currentSessionId!) {
+        reset();
+        return null;
+      }
+      return fullPayload;
+    }
+
+    return null;
+  }
+
+  /// Tiện ích ghép tự động khi người dùng dán nhiều dòng `<seq>/<total>:<crc8>:<chunk>` (ví dụ copy từng mảnh từ Zalo)
+  static String? tryAssembleFromText(String multilineText) {
+    final lines = multilineText
+        .split(RegExp(r'[\r\n]+'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return null;
+
+    // Nếu không có dòng nào mang định dạng stealth frame thì trả nguyên bản
+    if (!lines.any(isStealthFrame)) {
+      return multilineText.trim();
+    }
+
+    final decoder = StealthMultipartQrDecoder();
+    for (final line in lines) {
+      if (!isStealthFrame(line)) continue;
+      final assembled = decoder.feed(line);
+      if (assembled != null) return assembled;
+    }
+    return null;
+  }
+}

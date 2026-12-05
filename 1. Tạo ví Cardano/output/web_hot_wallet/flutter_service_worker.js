@@ -7,7 +7,7 @@ const RESOURCES = {"assets/AssetManifest.bin": "0b0a3415aad49b6e9bf965ff578614f9
 "assets/AssetManifest.bin.json": "a1fee2517bf598633e2f67fcf3e26c94",
 "assets/AssetManifest.json": "99914b932bd37a50b983c5e7c90ae93b",
 "assets/FontManifest.json": "7b2a36307916a9721811788013e65289",
-"assets/fonts/MaterialIcons-Regular.otf": "fb25449992c0e2b5841420f5ff03b18b",
+"assets/fonts/MaterialIcons-Regular.otf": "fb80a8cd199bd25432e3ccb2c060b37c",
 "assets/NOTICES": "133714ae2529f1cbbe9c026271abbab7",
 "assets/shaders/ink_sparkle.frag": "ecc85a2e95f5e9f53123dcaf8cb9b6ce",
 "canvaskit/canvaskit.js": "66177750aff65a66cb07bb44b8c6422b",
@@ -22,17 +22,17 @@ const RESOURCES = {"assets/AssetManifest.bin": "0b0a3415aad49b6e9bf965ff578614f9
 "canvaskit/skwasm.worker.js": "89990e8c92bcb123999aa81f7e203b1c",
 "favicon.png": "5dcef449791fa27946b3d35ad8803796",
 "flutter.js": "f393d3c16b631f36852323de8e583132",
-"flutter_bootstrap.js": "58c5aeb7bf2d404b1f481303f154ada4",
+"flutter_bootstrap.js": "d90d839d383d3a9f52ea3de09c493582",
 "html5-qrcode.min.js": "d88d3200cb547c9e86ee972975561dcd",
 "icons/Icon-192.png": "ac9a721a12bbc803b44f645561ecb1e1",
 "icons/Icon-512.png": "96e752610906ba2a93c65f8abe1645f1",
 "icons/Icon-maskable-192.png": "c457ef57daa1d16f64b27b786ec2ea3c",
 "icons/Icon-maskable-512.png": "301a7604d45b3e739efc881eb04896ea",
-"index.html": "d59d88b24a6488c0b8ff4b49b7cd92d1",
-"/": "d59d88b24a6488c0b8ff4b49b7cd92d1",
-"main.dart.js": "31e4d86d7b61c7bff887f889d30f8917",
+"index.html": "42cadeb1adf4ce80f965a98aa3e53326",
+"/": "42cadeb1adf4ce80f965a98aa3e53326",
+"main.dart.js": "74c2df73c58bbc9c77efdfa8e28d8502",
 "manifest.json": "e1f7b05dff7c28244b5a1e26738b71ee",
-"version.json": "0fcac6647cf4be8c96e3235df24fe0f9"};
+"version.json": "4d1b24e786770eab7b4363d307490b48"};
 // The application shell files that are downloaded before a service worker can
 // start.
 const CORE = ["main.dart.js",

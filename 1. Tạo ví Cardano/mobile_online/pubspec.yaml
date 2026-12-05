@@ -1,7 +1,7 @@
 name: mobile_online
 description: "Cardano Hot Watch-Only Wallet v2.0.19"
 publish_to: 'none'
-version: 2.0.22+23
+version: 2.0.23+24
 
 environment:
   sdk: ^3.5.0

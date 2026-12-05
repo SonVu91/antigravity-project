@@ -45,6 +45,23 @@ typedef _CardanoVerifyChangeDart = Pointer<Utf8> Function(Pointer<Utf8> changeAd
 typedef _CardanoSampleTxC = Pointer<Utf8> Function(Pointer<Utf8> recipientAddr, Uint64 sendLovelace, Uint64 feeLovelace);
 typedef _CardanoSampleTxDart = Pointer<Utf8> Function(Pointer<Utf8> recipientAddr, int sendLovelace, int feeLovelace);
 
+typedef _CardanoArgon2idDeriveC = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+  Pointer<Utf8> saltHex,
+  Uint32 mCostKib,
+  Uint32 tCost,
+  Uint32 pCost,
+  Uint32 outputLen,
+);
+typedef _CardanoArgon2idDeriveDart = Pointer<Utf8> Function(
+  Pointer<Utf8> password,
+  Pointer<Utf8> saltHex,
+  int mCostKib,
+  int tCost,
+  int pCost,
+  int outputLen,
+);
+
 typedef _CardanoFreeStrC = Void Function(Pointer<Utf8> ptr);
 typedef _CardanoFreeStrDart = void Function(Pointer<Utf8> ptr);
 
@@ -463,5 +480,47 @@ class CardanoCoreBridge {
       }
     }
     throw UnimplementedError('Native library not loaded for createSampleConwayTx');
+  }
+
+  /// Dẫn xuất khóa Argon2id (RFC 9106 v0x13) qua lõi Rust Native FFI.
+  /// Trả về chuỗi hex 64 ký tự (32 bytes) nếu thư viện native sẵn sàng, ngược lại trả về null để caller dùng fallback Pure Dart.
+  static String? deriveArgon2idHex(
+    String password,
+    String saltHex, {
+    int memoryKiB = 65536,
+    int iterations = 3,
+    int parallelism = 1,
+    int outputLength = 32,
+  }) {
+    init();
+    if (_lib == null) return null;
+
+    _CardanoArgon2idDeriveDart fn;
+    _CardanoFreeStrDart freeFn;
+    try {
+      fn = _lib!.lookupFunction<_CardanoArgon2idDeriveC, _CardanoArgon2idDeriveDart>('cardano_core_argon2id_derive');
+      freeFn = _lib!.lookupFunction<_CardanoFreeStrC, _CardanoFreeStrDart>('cardano_core_free_string');
+    } catch (_) {
+      return null;
+    }
+
+    final pPass = password.toNativeUtf8();
+    final pSalt = saltHex.toNativeUtf8();
+    Pointer<Utf8> ptr = nullptr;
+    String jsonStr = '';
+    try {
+      ptr = fn(pPass, pSalt, memoryKiB, iterations, parallelism, outputLength);
+      jsonStr = ptr.toDartString();
+    } finally {
+      if (ptr != nullptr) freeFn(ptr);
+      _secureFreeUtf8(pPass);
+      _secureFreeUtf8(pSalt);
+    }
+
+    final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+    if (map['success'] == true && map['data'] is String) {
+      return map['data'] as String;
+    }
+    throw Exception(map['error'] ?? 'Argon2id native derivation failed');
   }
 }

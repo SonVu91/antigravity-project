@@ -225,6 +225,81 @@ impl CardanoApi {
         let cbor_bytes = tx_body.to_cbor_bytes();
         ApiResult::ok(hex::encode(cbor_bytes)).to_json()
     }
+
+    /// Dẫn xuất khóa chống GPU bằng Argon2id (RFC 9106 v0x13) với zeroize bộ nhớ sau khi dùng
+    pub fn argon2id_derive(
+        password: &str,
+        salt_hex: &str,
+        m_cost_kib: u32,
+        t_cost: u32,
+        p_cost: u32,
+        output_len: u32,
+    ) -> String {
+        use argon2::{Algorithm, Argon2, Params, Version};
+
+        if !(1024..=262144).contains(&m_cost_kib) {
+            return ApiResult::<String>::err(format!(
+                "Argon2id m_cost_kib ({}) nằm ngoài giới hạn an toàn (1024..=262144)",
+                m_cost_kib
+            ))
+            .to_json();
+        }
+        if !(1..=20).contains(&t_cost) {
+            return ApiResult::<String>::err(format!(
+                "Argon2id t_cost ({}) nằm ngoài giới hạn an toàn (1..=20)",
+                t_cost
+            ))
+            .to_json();
+        }
+        if !(1..=8).contains(&p_cost) {
+            return ApiResult::<String>::err(format!(
+                "Argon2id p_cost ({}) nằm ngoài giới hạn an toàn (1..=8)",
+                p_cost
+            ))
+            .to_json();
+        }
+        if !(16..=64).contains(&output_len) {
+            return ApiResult::<String>::err(format!(
+                "Argon2id output_len ({}) nằm ngoài giới hạn an toàn (16..=64)",
+                output_len
+            ))
+            .to_json();
+        }
+
+        let salt = match hex::decode(salt_hex) {
+            Ok(s) if s.len() >= 8 && s.len() <= 64 => s,
+            Ok(_) => {
+                return ApiResult::<String>::err("Salt phải có độ dài từ 8 đến 64 bytes".to_string())
+                    .to_json()
+            }
+            Err(e) => {
+                return ApiResult::<String>::err(format!("Salt hex không hợp lệ: {}", e)).to_json()
+            }
+        };
+
+        let params = match Params::new(m_cost_kib, t_cost, p_cost, Some(output_len as usize)) {
+            Ok(p) => p,
+            Err(e) => {
+                return ApiResult::<String>::err(format!("Tham số Argon2id không hợp lệ: {}", e))
+                    .to_json()
+            }
+        };
+
+        let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+        let mut out_key = vec![0u8; output_len as usize];
+        let res = argon2.hash_password_into(password.as_bytes(), &salt, &mut out_key);
+        match res {
+            Ok(()) => {
+                let hex_key = hex::encode(&out_key);
+                crate::secure_zeroize(&mut out_key);
+                ApiResult::ok(hex_key).to_json()
+            }
+            Err(e) => {
+                crate::secure_zeroize(&mut out_key);
+                ApiResult::<String>::err(format!("Lỗi dẫn xuất Argon2id: {}", e)).to_json()
+            }
+        }
+    }
 }
 
 // ==========================================
@@ -406,6 +481,22 @@ pub extern "C" fn cardano_core_verify_signed_tx(
 }
 
 #[no_mangle]
+pub extern "C" fn cardano_core_argon2id_derive(
+    password: *const c_char,
+    salt_hex: *const c_char,
+    m_cost_kib: u32,
+    t_cost: u32,
+    p_cost: u32,
+    output_len: u32,
+) -> *mut c_char {
+    let pass = unsafe { c_char_to_str(password) };
+    let salt = unsafe { c_char_to_str(salt_hex) };
+    catch_to_json(move || {
+        CardanoApi::argon2id_derive(pass, salt, m_cost_kib, t_cost, p_cost, output_len)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn cardano_core_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {
@@ -413,5 +504,35 @@ pub extern "C" fn cardano_core_free_string(ptr: *mut c_char) {
             let mut vec = c_str.into_bytes_with_nul();
             crate::secure_zeroize(&mut vec);
         }
+    }
+}
+
+#[cfg(test)]
+mod argon2_tests {
+    use super::*;
+
+    #[test]
+    fn test_argon2id_rfc9106_compatible_and_bounds() {
+        // Test valid derivation (m=1024 KiB, t=1, p=1, len=32 for fast unit test)
+        let salt_hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+        let res_json = CardanoApi::argon2id_derive("TestPassphrase!123", salt_hex, 1024, 1, 1, 32);
+        let parsed: ApiResult<String> = serde_json::from_str(&res_json).unwrap();
+        assert!(parsed.success, "Argon2id should succeed: {:?}", parsed.error);
+        let key_hex = parsed.data.unwrap();
+        assert_eq!(key_hex.len(), 64);
+
+        // Deterministic check
+        let res_json2 = CardanoApi::argon2id_derive("TestPassphrase!123", salt_hex, 1024, 1, 1, 32);
+        let parsed2: ApiResult<String> = serde_json::from_str(&res_json2).unwrap();
+        assert_eq!(key_hex, parsed2.data.unwrap());
+
+        // Reject out-of-bounds memory (DoS guard)
+        let bad_mem = CardanoApi::argon2id_derive("TestPassphrase!123", salt_hex, 512, 1, 1, 32);
+        let parsed_bad: ApiResult<String> = serde_json::from_str(&bad_mem).unwrap();
+        assert!(!parsed_bad.success);
+
+        let huge_mem = CardanoApi::argon2id_derive("TestPassphrase!123", salt_hex, 999999, 1, 1, 32);
+        let parsed_huge: ApiResult<String> = serde_json::from_str(&huge_mem).unwrap();
+        assert!(!parsed_huge.success);
     }
 }

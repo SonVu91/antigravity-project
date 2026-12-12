@@ -1,0 +1,592 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Phone,
+  PhoneOff,
+  Mic,
+  MicOff,
+  Subtitles,
+  Languages,
+  LogOut,
+  ShieldCheck,
+  AlertCircle,
+} from "lucide-react";
+import {
+  getAgeGroupProfile,
+  getAvatarsForAgeGroup,
+  resolveAvatarForAccount,
+} from "@/lib/avatars";
+import { getQuickTopicsForAgeGroup } from "@/lib/topics";
+import {
+  GeminiLiveClient,
+  type LiveConnectionState,
+} from "@/lib/live/gemini-live-client";
+import type {
+  Account,
+  AvatarId,
+  QuickTopic,
+  SessionSummary,
+  TranscriptTurn,
+} from "@/lib/types";
+import { AnimalAvatar3D } from "./avatars/AnimalAvatar3D";
+import { TeacherAvatar } from "./avatars/TeacherAvatar";
+import { SessionSummaryCard } from "./SessionSummaryCard";
+
+interface LiveRoomProps {
+  account: Account;
+  onLogout: () => void;
+}
+
+export function LiveRoom({ account, onLogout }: LiveRoomProps) {
+  const ageProfile = getAgeGroupProfile(account.ageGroup);
+  const allowedAvatars = getAvatarsForAgeGroup(account.ageGroup);
+  const topics = getQuickTopicsForAgeGroup(account.ageGroup);
+  const isPlayful = ageProfile.uiTheme === "playful";
+  const isToddler = account.ageGroup === "2-3";
+
+  const [selectedAvatarId, setSelectedAvatarId] = useState<AvatarId>(
+    resolveAvatarForAccount(account.ageGroup, account.defaultAvatar).id
+  );
+  const currentAvatar = resolveAvatarForAccount(
+    account.ageGroup,
+    selectedAvatarId
+  );
+
+  const [liveState, setLiveState] = useState<LiveConnectionState>("idle");
+  const [muted, setMuted] = useState(false);
+  const [showSubtitles, setShowSubtitles] = useState(
+    ageProfile.showSubtitlesByDefault
+  );
+  const [transcript, setTranscript] = useState<TranscriptTurn[]>([]);
+  const [liveDraft, setLiveDraft] = useState<{
+    role: "user" | "assistant";
+    text: string;
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [speakerAmp, setSpeakerAmp] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [activeTopic, setActiveTopic] = useState<string | undefined>(undefined);
+  const [summary, setSummary] = useState<SessionSummary | null>(null);
+  const [savingSession, setSavingSession] = useState(false);
+  const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
+
+  const clientRef = useRef<GeminiLiveClient | null>(null);
+  const startedAtRef = useRef<string | null>(null);
+  const transcriptRef = useRef<TranscriptTurn[]>([]);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
+
+  // 60fps amplitude loop for lip-sync & voice aura
+  useEffect(() => {
+    function tick() {
+      const amp = clientRef.current?.getSpeakerAmplitude() ?? 0;
+      setSpeakerAmp(amp);
+      rafRef.current = requestAnimationFrame(tick);
+    }
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      clientRef.current?.disconnect();
+    };
+  }, []);
+
+  const isInCall =
+    liveState === "connecting" ||
+    liveState === "listening" ||
+    liveState === "thinking" ||
+    liveState === "speaking";
+
+  async function handleStartCall() {
+    setErrorMsg(null);
+    setSummary(null);
+    setTranscript([]);
+    setLiveDraft(null);
+    setMuted(false);
+    setLiveState("connecting");
+    startedAtRef.current = new Date().toISOString();
+
+    try {
+      const tokenRes = await fetch("/api/live-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarId: currentAvatar.id }),
+      });
+
+      const tokenData = (await tokenRes.json()) as {
+        token?: string;
+        model?: string;
+        error?: string;
+      };
+
+      if (!tokenRes.ok || !tokenData.token || !tokenData.model) {
+        setLiveState("error");
+        setErrorMsg(
+          tokenData.error || "Unable to connect to Gemini Live right now."
+        );
+        return;
+      }
+
+      const client = new GeminiLiveClient({
+        onStateChange: (next) => setLiveState(next),
+        onMicLevel: (lvl) => setMicLevel(lvl),
+        onError: (msg) => setErrorMsg(msg),
+        onUserTranscript: (text, isFinal) => {
+          if (isFinal) {
+            setLiveDraft(null);
+            setTranscript((prev) => [
+              ...prev,
+              { role: "user", text, timestamp: new Date().toISOString() },
+            ]);
+          } else {
+            setLiveDraft({ role: "user", text });
+          }
+        },
+        onAssistantTranscript: (text, isFinal) => {
+          if (isFinal) {
+            setLiveDraft(null);
+            setTranscript((prev) => [
+              ...prev,
+              { role: "assistant", text, timestamp: new Date().toISOString() },
+            ]);
+          } else {
+            setLiveDraft({ role: "assistant", text });
+          }
+        },
+      });
+
+      clientRef.current = client;
+      await client.connect({
+        ephemeralToken: tokenData.token,
+        model: tokenData.model,
+      });
+    } catch (err) {
+      console.error(err);
+      setLiveState("error");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Microphone or connection error. Please allow microphone access."
+      );
+    }
+  }
+
+  async function handleEndCall() {
+    const client = clientRef.current;
+    clientRef.current = null;
+    client?.disconnect();
+    setMicLevel(0);
+    setSpeakerAmp(0);
+
+    const endedAt = new Date().toISOString();
+    const startedAt = startedAtRef.current || endedAt;
+    const durationSec = Math.max(
+      1,
+      Math.round(
+        (new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000
+      )
+    );
+    const finalTranscript = transcriptRef.current;
+
+    if (finalTranscript.length === 0 && durationSec < 5) {
+      return;
+    }
+
+    setSavingSession(true);
+    try {
+      let generatedSummary: SessionSummary | undefined;
+      if (finalTranscript.length > 0) {
+        const sumRes = await fetch("/api/summarize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: finalTranscript }),
+        });
+        if (sumRes.ok) {
+          const sumData = (await sumRes.json()) as {
+            summary?: SessionSummary;
+          };
+          generatedSummary = sumData.summary;
+        }
+      }
+
+      await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          avatarId: currentAvatar.id,
+          startedAt,
+          endedAt,
+          durationSec,
+          topicSelected: activeTopic,
+          transcript: finalTranscript,
+          summary: generatedSummary,
+        }),
+      });
+
+      if (ageProfile.showSummaryAtEnd && generatedSummary) {
+        setSummary(generatedSummary);
+      }
+    } catch (err) {
+      console.error("Failed to save session:", err);
+    } finally {
+      setSavingSession(false);
+    }
+  }
+
+  function handleToggleMute() {
+    const next = !muted;
+    setMuted(next);
+    clientRef.current?.setMuted(next);
+  }
+
+  function handleSelectTopic(topic: QuickTopic) {
+    setActiveTopic(topic.title);
+    if (isInCall && clientRef.current) {
+      clientRef.current.sendTextCue(topic.promptCue);
+    } else {
+      void handleStartCall().then(() => {
+        setTimeout(() => {
+          clientRef.current?.sendTextCue(topic.promptCue);
+        }, 1200);
+      });
+    }
+  }
+
+  async function handleTranslateTurn(index: number) {
+    const turn = transcript[index];
+    if (!turn) return;
+    if (turn.viTranslation) {
+      setTranscript((prev) =>
+        prev.map((item, i) =>
+          i === index ? { ...item, viTranslation: undefined } : item
+        )
+      );
+      return;
+    }
+    setTranslatingIdx(index);
+    try {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: turn.text }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { translation?: string };
+        setTranscript((prev) =>
+          prev.map((item, i) =>
+            i === index
+              ? { ...item, viTranslation: data.translation || "" }
+              : item
+          )
+        );
+      }
+    } finally {
+      setTranslatingIdx(null);
+    }
+  }
+
+  async function handleSwitchAvatar(nextId: AvatarId) {
+    if (nextId === selectedAvatarId) return;
+    if (isInCall) {
+      await handleEndCall();
+    }
+    setSelectedAvatarId(nextId);
+  }
+
+  return (
+    <div
+      className={`min-h-screen bg-gradient-to-br ${currentAvatar.bgGradient} transition-colors duration-500`}
+      style={{
+        fontFamily: isPlayful
+          ? "var(--font-nunito), sans-serif"
+          : "var(--font-jakarta), sans-serif",
+      }}
+    >
+      {/* Top Header */}
+      <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/90 text-lg font-extrabold text-indigo-600 shadow-sm">
+            {account.name.slice(0, 1).toUpperCase()}
+          </div>
+          <div>
+            <p className="text-base font-extrabold text-slate-900">
+              Hi, {account.name}!
+            </p>
+            <p className="text-xs font-medium text-slate-500">
+              {currentAvatar.name} · {ageProfile.shortLabel}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!isToddler && (
+            <button
+              onClick={() => setShowSubtitles((s) => !s)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold shadow-sm transition ${
+                showSubtitles
+                  ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                  : "border-slate-200 bg-white/90 text-slate-600 hover:bg-white"
+              }`}
+              title="Toggle English Subtitles"
+            >
+              <Subtitles className="h-4 w-4" />
+              <span className="hidden sm:inline">
+                {showSubtitles ? "Subtitles On" : "Subtitles Off"}
+              </span>
+            </button>
+          )}
+
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-white hover:text-indigo-600"
+            title="Parents Portal"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span className="hidden sm:inline">Parents</span>
+          </Link>
+
+          <button
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-rose-50 hover:text-rose-600"
+            title="Switch Account"
+          >
+            <LogOut className="h-4 w-4" />
+            <span className="hidden sm:inline">Switch</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto flex max-w-5xl flex-col items-center px-4 pb-12 pt-2 sm:px-6">
+        {/* On-screen Avatar Switcher (within age group tier) */}
+        <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur">
+          {allowedAvatars.map((av) => {
+            const active = av.id === currentAvatar.id;
+            return (
+              <button
+                key={av.id}
+                onClick={() => handleSwitchAvatar(av.id)}
+                className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition ${
+                  active
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-white hover:text-slate-900"
+                }`}
+              >
+                {av.imagePath && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={av.imagePath}
+                    alt={av.name}
+                    className="h-6 w-6 rounded-full object-cover ring-1 ring-white/80"
+                  />
+                )}
+                <span>{av.name}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Avatar Stage */}
+        <div className="flex flex-col items-center">
+          {currentAvatar.category === "animal" ? (
+            <AnimalAvatar3D
+              avatar={currentAvatar}
+              state={liveState}
+              amplitude={speakerAmp}
+              micLevel={micLevel}
+              size={isToddler ? 276 : 250}
+            />
+          ) : (
+            <TeacherAvatar
+              avatar={currentAvatar}
+              state={liveState}
+              amplitude={speakerAmp}
+              micLevel={micLevel}
+              size={250}
+            />
+          )}
+
+          {currentAvatar.category === "animal" && (
+            <p className="mt-1 text-sm font-bold text-slate-600">
+              {liveState === "connecting"
+                ? `Waking up ${currentAvatar.name}...`
+                : liveState === "speaking"
+                ? `${currentAvatar.name} is talking!`
+                : liveState === "listening"
+                ? `${currentAvatar.name} is listening to you!`
+                : `Tap the green button to talk to ${currentAvatar.name}!`}
+            </p>
+          )}
+        </div>
+
+        {/* Error banner */}
+        {errorMsg && (
+          <div className="mt-4 flex max-w-md items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+            <AlertCircle className="h-5 w-5 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Primary Call Controls */}
+        <div className="mt-6 flex items-center justify-center gap-4">
+          {!isInCall ? (
+            <button
+              onClick={handleStartCall}
+              disabled={savingSession}
+              className={`group relative flex items-center justify-center gap-3 rounded-full bg-emerald-500 font-extrabold text-white shadow-xl transition hover:scale-105 hover:bg-emerald-600 active:scale-95 disabled:opacity-60 ${
+                isToddler
+                  ? "h-24 px-10 text-2xl"
+                  : "h-16 px-9 text-lg"
+              }`}
+            >
+              <Phone className={isToddler ? "h-9 w-9" : "h-6 w-6"} />
+              <span>{savingSession ? "Saving..." : "Start Talking"}</span>
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={handleToggleMute}
+                className={`flex items-center justify-center rounded-full border-2 shadow-md transition ${
+                  isToddler ? "h-20 w-20" : "h-16 w-16"
+                } ${
+                  muted
+                    ? "border-amber-400 bg-amber-100 text-amber-800"
+                    : "border-white bg-white/95 text-slate-700 hover:bg-slate-50"
+                }`}
+                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                title={muted ? "Unmute" : "Mute"}
+              >
+                {muted ? (
+                  <MicOff className="h-7 w-7" />
+                ) : (
+                  <Mic className="h-7 w-7" />
+                )}
+              </button>
+
+              <button
+                onClick={handleEndCall}
+                className={`flex items-center justify-center gap-2.5 rounded-full bg-rose-500 font-extrabold text-white shadow-xl transition hover:scale-105 hover:bg-rose-600 active:scale-95 ${
+                  isToddler
+                    ? "h-20 px-8 text-xl"
+                    : "h-16 px-8 text-base"
+                }`}
+              >
+                <PhoneOff className="h-6 w-6" />
+                <span>End Call</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Daily Quick Topics */}
+        <section className="mt-8 w-full max-w-3xl">
+          <p className="mb-3 text-center text-xs font-bold uppercase tracking-wider text-slate-500">
+            {isPlayful ? "Pick a fun topic!" : "Quick Daily Topics"}
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {topics.map((topic) => (
+              <button
+                key={topic.id}
+                onClick={() => handleSelectTopic(topic)}
+                className={`flex flex-col items-center justify-center gap-2 rounded-3xl border-2 px-4 py-4 text-center shadow-sm transition hover:-translate-y-0.5 hover:shadow-md active:scale-95 ${topic.colorClass} ${
+                  isToddler ? "min-h-[104px]" : "min-h-[84px]"
+                }`}
+              >
+                <span className={isToddler ? "text-4xl" : "text-2xl"}>
+                  {topic.emoji}
+                </span>
+                <span className="text-sm font-bold leading-tight">
+                  {topic.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Live English Subtitles (with on-demand VI translation) */}
+        {showSubtitles && (transcript.length > 0 || liveDraft) && (
+          <section className="mt-8 w-full max-w-3xl rounded-3xl border border-white/80 bg-white/85 p-5 shadow-md backdrop-blur">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Live English Subtitles
+              </h2>
+              <span className="text-xs text-slate-400">
+                Tap VI only if you need Vietnamese
+              </span>
+            </div>
+
+            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+              {transcript.map((turn, idx) => (
+                <div
+                  key={idx}
+                  className={`flex flex-col ${
+                    turn.role === "user" ? "items-end" : "items-start"
+                  }`}
+                >
+                  <div
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-xs ${
+                      turn.role === "user"
+                        ? "bg-indigo-600 text-white"
+                        : "border border-slate-200 bg-white text-slate-800"
+                    }`}
+                  >
+                    <p className="leading-relaxed">{turn.text}</p>
+                    {turn.viTranslation && (
+                      <p className="mt-1.5 border-t border-slate-200/60 pt-1.5 text-xs italic opacity-90">
+                        VI: {turn.viTranslation}
+                      </p>
+                    )}
+                  </div>
+                  {turn.role === "assistant" && (
+                    <button
+                      onClick={() => handleTranslateTurn(idx)}
+                      disabled={translatingIdx === idx}
+                      className="mt-1 inline-flex items-center gap-1 px-2 text-[11px] font-semibold text-slate-400 hover:text-indigo-600"
+                    >
+                      <Languages className="h-3 w-3" />
+                      {translatingIdx === idx
+                        ? "..."
+                        : turn.viTranslation
+                        ? "Hide VI"
+                        : "VI"}
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              {liveDraft && (
+                <div
+                  className={`flex ${
+                    liveDraft.role === "user" ? "justify-end" : "justify-start"
+                  }`}
+                >
+                  <div className="max-w-[85%] rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-2 text-sm italic text-slate-600">
+                    {liveDraft.text}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* End-of-session summary modal for 9-12 & 13+ */}
+      {summary && (
+        <SessionSummaryCard
+          summary={summary}
+          onClose={() => setSummary(null)}
+        />
+      )}
+    </div>
+  );
+}

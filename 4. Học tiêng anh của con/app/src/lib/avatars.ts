@@ -1,0 +1,186 @@
+import type {
+  AgeGroup,
+  AgeGroupProfile,
+  AvatarCategory,
+  AvatarDefinition,
+  AvatarId,
+  GeminiVoiceName,
+} from "./types";
+
+export const AGE_GROUPS: AgeGroupProfile[] = [
+  {
+    id: "2-3",
+    label: "2–3 Years (Toddler Immersion)",
+    shortLabel: "2–3 yrs",
+    avatarCategory: "animal",
+    defaultAvatar: "puppy",
+    showSubtitlesByDefault: false,
+    showSummaryAtEnd: false,
+    uiTheme: "playful",
+    description:
+      "Slow, cheerful voice, 2–4 word phrases, animal sounds, zero-reading giant buttons.",
+  },
+  {
+    id: "4-5",
+    label: "4–5 Years (Kindergarten)",
+    shortLabel: "4–5 yrs",
+    avatarCategory: "animal",
+    defaultAvatar: "kitty",
+    showSubtitlesByDefault: false,
+    showSummaryAtEnd: false,
+    uiTheme: "playful",
+    description:
+      "Short 3–5 word sentences, either-or choices, playful riddles & visual topic cards.",
+  },
+  {
+    id: "6-8",
+    label: "6–8 Years (Primary Starters)",
+    shortLabel: "6–8 yrs",
+    avatarCategory: "animal",
+    defaultAvatar: "dino",
+    showSubtitlesByDefault: true,
+    showSummaryAtEnd: false,
+    uiTheme: "playful",
+    description:
+      "Complete simple sentences, daily Q&A, mini roleplay, gentle recasting.",
+  },
+  {
+    id: "9-12",
+    label: "9–12 Years (Daily Speaking Mentor)",
+    shortLabel: "9–12 yrs",
+    avatarCategory: "teacher",
+    defaultAvatar: "teacher_emma",
+    showSubtitlesByDefault: true,
+    showSummaryAtEnd: true,
+    uiTheme: "modern",
+    description:
+      "Friendly young teacher, school stories, roleplay adventures, end-of-session takeaways.",
+  },
+  {
+    id: "13+",
+    label: "13+ & Adults (Fluency Partner)",
+    shortLabel: "13+ / Adult",
+    avatarCategory: "teacher",
+    defaultAvatar: "teacher_leo",
+    showSubtitlesByDefault: true,
+    showSummaryAtEnd: true,
+    uiTheme: "modern",
+    description:
+      "Natural daily English fluency partner, native phrasing tips & end-of-session review.",
+  },
+];
+
+export const AVATARS: Record<AvatarId, AvatarDefinition> = {
+  puppy: {
+    id: "puppy",
+    name: "Buddy",
+    displayRole: "Playful Puppy",
+    category: "animal",
+    defaultVoice: "Puck",
+    accentColor: "#F59E0B",
+    bgGradient: "from-amber-100 via-orange-50 to-yellow-100",
+    personalityNote:
+      "You are Buddy the cheerful puppy! You love high-fives, wagging your tail, and playful woofs.",
+    imagePath: "/avatars/animal-puppy.png",
+  },
+  kitty: {
+    id: "kitty",
+    name: "Mimi",
+    displayRole: "Sweet Kitty",
+    category: "animal",
+    defaultVoice: "Zephyr",
+    accentColor: "#EC4899",
+    bgGradient: "from-pink-100 via-rose-50 to-amber-50",
+    personalityNote:
+      "You are Mimi the gentle, curious kitty! You are warm, encouraging, and occasionally add a cute soft meow.",
+    imagePath: "/avatars/animal-kitty.png",
+  },
+  bear: {
+    id: "bear",
+    name: "Bobo",
+    displayRole: "Cozy Bear",
+    category: "animal",
+    defaultVoice: "Charon",
+    accentColor: "#B45309",
+    bgGradient: "from-orange-100 via-amber-50 to-emerald-50",
+    personalityNote:
+      "You are Bobo the friendly teddy bear! You speak calmly, patiently, and give big cozy encouragement.",
+    imagePath: "/avatars/animal-bear.png",
+  },
+  dino: {
+    id: "dino",
+    name: "Pip",
+    displayRole: "Funny Dino",
+    category: "animal",
+    defaultVoice: "Fenrir",
+    accentColor: "#10B981",
+    bgGradient: "from-emerald-100 via-teal-50 to-sky-100",
+    personalityNote:
+      "You are Pip the silly baby dinosaur! You love fun facts, adventures, and giggling with kids.",
+    imagePath: "/avatars/animal-dino.png",
+  },
+  teacher_emma: {
+    id: "teacher_emma",
+    name: "Teacher Emma",
+    displayRole: "English Teacher",
+    category: "teacher",
+    defaultVoice: "Aoede",
+    accentColor: "#4F46E5",
+    bgGradient: "from-slate-50 via-indigo-50/70 to-sky-50",
+    personalityNote:
+      "You are Teacher Emma, a warm, modern, encouraging young English teacher who makes daily conversation feel effortless and fun.",
+    imagePath: "/avatars/teacher-emma.png",
+  },
+  teacher_leo: {
+    id: "teacher_leo",
+    name: "Teacher Leo",
+    displayRole: "English Coach",
+    category: "teacher",
+    defaultVoice: "Orus",
+    accentColor: "#0284C7",
+    bgGradient: "from-slate-50 via-sky-50/80 to-indigo-50",
+    personalityNote:
+      "You are Teacher Leo, an energetic, approachable young English speaking coach who keeps conversations lively, natural, and confidence-building.",
+    imagePath: "/avatars/teacher-leo.png",
+  },
+};
+
+export const GEMINI_VOICES: { id: GeminiVoiceName; label: string }[] = [
+  { id: "Puck", label: "Puck (Upbeat & Playful)" },
+  { id: "Zephyr", label: "Zephyr (Bright & Clear)" },
+  { id: "Charon", label: "Charon (Warm & Calm)" },
+  { id: "Fenrir", label: "Fenrir (Excitable & Fun)" },
+  { id: "Aoede", label: "Aoede (Warm Female Teacher)" },
+  { id: "Orus", label: "Orus (Energetic Male Coach)" },
+  { id: "Kore", label: "Kore (Clear & Firm)" },
+  { id: "Leda", label: "Leda (Soft & Friendly)" },
+];
+
+export function getAgeGroupProfile(ageGroup: AgeGroup): AgeGroupProfile {
+  return AGE_GROUPS.find((g) => g.id === ageGroup) ?? AGE_GROUPS[3];
+}
+
+export function getAvatarsForAgeGroup(ageGroup: AgeGroup): AvatarDefinition[] {
+  const category: AvatarCategory = getAgeGroupProfile(ageGroup).avatarCategory;
+  return Object.values(AVATARS).filter((a) => a.category === category);
+}
+
+export function resolveAvatarForAccount(
+  ageGroup: AgeGroup,
+  requestedAvatar?: AvatarId | null
+): AvatarDefinition {
+  const allowed = getAvatarsForAgeGroup(ageGroup);
+  if (requestedAvatar) {
+    const match = allowed.find((a) => a.id === requestedAvatar);
+    if (match) return match;
+  }
+  const defaultId = getAgeGroupProfile(ageGroup).defaultAvatar;
+  return AVATARS[defaultId] ?? allowed[0];
+}
+
+export function resolveVoiceForAvatar(
+  avatar: AvatarDefinition,
+  voiceOverride?: GeminiVoiceName | null
+): GeminiVoiceName {
+  return voiceOverride ?? avatar.defaultVoice;
+}

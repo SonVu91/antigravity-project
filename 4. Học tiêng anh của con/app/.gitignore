@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment & Secrets (NEVER commit real keys!)
+.env
+.env.local
+.env.*.local
+
+# Local dev fallback storage
+.local-data/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

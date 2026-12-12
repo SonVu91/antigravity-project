@@ -1,0 +1,131 @@
+"use client";
+
+import React, { useState } from "react";
+import { Sparkles, CheckCircle2, Languages, X } from "lucide-react";
+import type { SessionSummary } from "@/lib/types";
+
+interface SessionSummaryCardProps {
+  summary: SessionSummary;
+  onClose: () => void;
+}
+
+export function SessionSummaryCard({
+  summary,
+  onClose,
+}: SessionSummaryCardProps) {
+  const [viText, setViText] = useState<string | null>(null);
+  const [translating, setTranslating] = useState(false);
+
+  async function handleTranslate() {
+    if (viText) {
+      setViText(null);
+      return;
+    }
+    setTranslating(true);
+    try {
+      const combined = [
+        ...summary.greatJob,
+        ...summary.tipsAndNewWords,
+      ].join("\n• ");
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: combined }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { translation?: string };
+        setViText(data.translation || "");
+      }
+    } finally {
+      setTranslating(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Session Takeaways
+              </h2>
+              <p className="text-xs text-slate-500">
+                Saved to your daily English log
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close summary"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="mt-5 space-y-4">
+          {summary.greatJob.length > 0 && (
+            <div className="rounded-2xl bg-emerald-50/80 p-4">
+              <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-emerald-800">
+                <CheckCircle2 className="h-4 w-4" /> Great Job Today!
+              </h3>
+              <ul className="space-y-1.5 text-sm text-emerald-950">
+                {summary.greatJob.map((item, i) => (
+                  <li key={i}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {summary.tipsAndNewWords.length > 0 && (
+            <div className="rounded-2xl bg-indigo-50/80 p-4">
+              <h3 className="mb-2 text-sm font-bold text-indigo-900">
+                New Words &amp; Natural Tips
+              </h3>
+              <ul className="space-y-1.5 text-sm text-indigo-950">
+                {summary.tipsAndNewWords.map((item, i) => (
+                  <li key={i}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {viText && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 whitespace-pre-line">
+              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-amber-700">
+                Vietnamese Translation
+              </p>
+              {viText}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-6 flex items-center justify-between gap-3">
+          <button
+            onClick={handleTranslate}
+            disabled={translating}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Languages className="h-4 w-4" />
+            {translating
+              ? "Translating..."
+              : viText
+              ? "Hide VI"
+              : "Translate to VI"}
+          </button>
+
+          <button
+            onClick={onClose}
+            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -56,7 +56,11 @@ class SentinelApplication:
 
         self.executor = StrategyExecutor()
         self.sd_detector = SupplyDemandDetector()
-        self.telegram_bot = TelegramSentinelBot(self.executor, cex_collector=self.cex_collector)
+        self.telegram_bot = TelegramSentinelBot(
+            self.executor,
+            cex_collector=self.cex_collector,
+            dex_collector=self.dex_collector,
+        )
         self.is_running = False
 
         # Arbitrage spam filter state (USD Parity)
@@ -68,9 +72,12 @@ class SentinelApplication:
         self.last_ratio_alert_time: Optional[datetime] = None
 
     async def initialize(self) -> None:
-        """Initialize database and external connections"""
+        """Initialize database, restore persisted balances/open trades, and start Telegram bot"""
         logger.info("Khởi tạo Cơ sở dữ liệu SQLite/Postgres...")
         await init_db()
+
+        logger.info("Khôi phục số dư & lệnh mở từ Cơ sở dữ liệu...")
+        await self.executor.load_state_from_db()
 
         logger.info("Khởi động Telegram Bot với tương tác 2 chiều...")
         await self.telegram_bot.start()
@@ -89,8 +96,8 @@ class SentinelApplication:
         if not is_trading_time:
             logger.info(f"⏳ Ngoài khung giờ giao dịch ({rm.trading_hours}). Chế độ Standby: Chỉ theo dõi bảo vệ TP/SL, không mở lệnh mới.")
 
-        ada_candles = await self.cex_collector.fetch_ohlcv(settings.CEX_ADA_PAIR, timeframe=tf, limit=50)
-        night_candles = await self.cex_collector.fetch_ohlcv(settings.CEX_NIGHT_PAIR, timeframe=tf, limit=50)
+        ada_candles = await self.cex_collector.fetch_ohlcv(settings.CEX_ADA_PAIR, timeframe=tf, limit=100)
+        night_candles = await self.cex_collector.fetch_ohlcv(settings.CEX_NIGHT_PAIR, timeframe=tf, limit=100)
 
         # 2. Thu thập dữ liệu Cardano On-chain & DEX
         latest_block = await self.cardano_collector.get_latest_block()
@@ -203,73 +210,64 @@ class SentinelApplication:
                 await self.telegram_bot.send_alert("TỐI ƯU TỶ GIÁ CẶP NIGHT / ADA", ratio_msg, buttons=ratio_buttons)
 
         # 5. Khởi tạo bảng giá thị trường phục vụ tính toán và giám sát TP/SL
+        # Chỉ dùng giá DEX cho kiểm tra TP/SL khi dữ liệu Minswap là LIVE (tránh chốt ảo theo giá fallback)
         current_prices = {
             settings.CEX_ADA_PAIR: cex_ada_usd,
             settings.CEX_NIGHT_PAIR: cex_night_usd,
-            settings.DEX_NIGHT_PAIR: dex_night_ada_ratio,
         }
+        if is_dex_live and dex_night_ada_ratio > 0:
+            current_prices[settings.DEX_NIGHT_PAIR] = dex_night_ada_ratio
 
-        # 6. Sinh tín hiệu AI cho ADA/USDT (🏦 CEX)
-        if not df_ada.empty and len(df_ada) >= 14:
-            if is_trading_time:
-                ada_signal = self.price_predictor.generate_signal(
-                    asset=settings.CEX_ADA_PAIR,
-                    market_type="CEX",
-                    df=df_ada,
-                    sentiment_score=sentiment_score,
-                    whale_inflow=sum(w["amount"] for w in whale_txs if w["asset"] == "ADA"),
-                )
-                await self._handle_signal_execution(ada_signal, ada_candles, market_data={}, current_prices=current_prices)
+        # 6. Quét & thực thi thuần Supply & Demand đa khung giờ cho ADA/USDT (🏦 CEX)
+        if ada_candles and len(ada_candles) >= 20 and is_trading_time:
+            await self._evaluate_sd_mtf_and_execute(
+                asset=settings.CEX_ADA_PAIR,
+                market_type="CEX",
+                ltf_candles=ada_candles,
+                market_data={},
+                current_prices=current_prices,
+                sentiment_score=sentiment_score,
+            )
 
-        # 7. Sinh tín hiệu AI cho NIGHT/ADA (🥞 Cardano DEX) với tỷ giá nến chuẩn hóa theo ADA và Lead-Lag
-        lead_lag_data = FeatureExtractor.calculate_lead_lag_features(
-            cex_night_df=df_night,
-            cex_ada_df=df_ada,
-            dex_night_ada_price=dex_night_ada_ratio,
-        )
+        # 7. Quét & thực thi thuần Supply & Demand đa khung giờ cho NIGHT/ADA (🥞 Cardano DEX)
         df_night_ada, night_ada_candles = FeatureExtractor.build_night_ada_ratio_candles(
             cex_night_df=df_night,
             cex_ada_df=df_ada,
             dex_night_ada_price=dex_night_ada_ratio,
         )
-        dex_eval_df = df_night_ada if (not df_night_ada.empty and len(df_night_ada) >= 14) else df_night
-        dex_eval_candles = night_ada_candles if night_ada_candles else night_candles
-
-        if not dex_eval_df.empty and len(dex_eval_df) >= 14:
-            if is_trading_time:
-                night_dex_signal = self.price_predictor.generate_signal(
-                    asset=settings.DEX_NIGHT_PAIR,
-                    market_type="DEX",
-                    df=dex_eval_df,
-                    sentiment_score=sentiment_score,
-                    lead_lag_data=lead_lag_data,
-                    whale_inflow=sum(w["amount"] for w in whale_txs if w["asset"] == "NIGHT"),
-                )
-                await self._handle_signal_execution(night_dex_signal, dex_eval_candles, market_data={"pool_reserves": dex_night_res}, current_prices=current_prices)
+        if is_dex_live and night_ada_candles and len(night_ada_candles) >= 20 and is_trading_time:
+            await self._evaluate_sd_mtf_and_execute(
+                asset=settings.DEX_NIGHT_PAIR,
+                market_type="DEX",
+                ltf_candles=night_ada_candles,
+                market_data={"pool_reserves": dex_night_res, "dex_night_ada_ratio": dex_night_ada_ratio},
+                current_prices=current_prices,
+                sentiment_score=sentiment_score,
+            )
 
         # 8. Quét các đồng coin bổ sung trong danh sách theo dõi (Watched Coins)
         for coin_pair in rm.watched_coins:
             if coin_pair in [settings.CEX_ADA_PAIR, settings.CEX_NIGHT_PAIR, settings.DEX_NIGHT_PAIR]:
                 continue
             try:
-                coin_candles = await self.cex_collector.fetch_ohlcv(coin_pair, timeframe=tf, limit=50)
-                if coin_candles and len(coin_candles) >= 14:
-                    df_coin = pd.DataFrame(coin_candles)
-                    current_prices[coin_pair] = float(df_coin["close"].iloc[-1])
+                coin_candles = await self.cex_collector.fetch_ohlcv(coin_pair, timeframe=tf, limit=100)
+                if coin_candles and len(coin_candles) >= 20:
+                    current_prices[coin_pair] = float(coin_candles[-1]["close"])
                     if is_trading_time:
-                        coin_sig = self.price_predictor.generate_signal(
+                        await self._evaluate_sd_mtf_and_execute(
                             asset=coin_pair,
                             market_type="CEX",
-                            df=df_coin,
+                            ltf_candles=coin_candles,
+                            market_data={},
+                            current_prices=current_prices,
                             sentiment_score=sentiment_score,
                         )
-                        await self._handle_signal_execution(coin_sig, coin_candles, market_data={}, current_prices=current_prices)
             except Exception as e:
                 logger.debug(f"Bỏ qua quét phụ cho {coin_pair}: {e}")
 
         # 9. Kiểm tra đóng vị thế TP/SL các lệnh đang mở (Luôn chạy 24/7 để bảo vệ tài sản)
         closed_cex = self.executor.cex_sim.check_open_positions(current_prices)
-        closed_dex = self.executor.dex_sim.check_open_positions(current_prices)
+        closed_dex = self.executor.dex_sim.check_open_positions(current_prices) if is_dex_live else []
 
         for trade in closed_cex + closed_dex:
             await self.executor.reporter.record_closed_trade_in_db(trade)
@@ -286,13 +284,127 @@ class SentinelApplication:
                 f"• Lý do: `{trade.get('close_reason')}`\n"
                 f"• Vốn vào lệnh: `{trade.get('cost_basis', 0.0):,.2f} {fee_unit}`\n"
                 f"• Giá thoát: `{trade.get('exit_price')}`\n"
-                f"• Phí đã trừ: `{trade.get('fee_paid', 0.0):,.4f} {fee_unit}`\n"
+                f"• Tổng phí 2 chiều (MUA + BÁN): `{trade.get('fee_paid', 0.0):,.4f} {fee_unit}`\n"
                 f"• Lời/Lỗ ròng: `{trade.get('pnl'):+,.2f} {fee_unit}` ({trade.get('pnl_pct'):+.2f}%)\n\n"
                 f"{report_block}"
             )
             await self.telegram_bot.send_alert("CHỐT VỊ THẾ PAPER TRADING", pnl_msg)
 
         logger.info("--- HOÀN TẤT CHU KỲ QUÉT THỊ TRƯỜNG ---")
+
+    async def _fetch_htf_candles(self, asset: str, market_type: str, target_tf: str, dex_ratio: float = 0.0) -> list:
+        """Fetch higher timeframe candles for CEX or build synthetic ratio candles for DEX NIGHT/ADA."""
+        try:
+            if market_type == "DEX" and asset == settings.DEX_NIGHT_PAIR:
+                n_c = await self.cex_collector.fetch_ohlcv(settings.CEX_NIGHT_PAIR, timeframe=target_tf, limit=100)
+                a_c = await self.cex_collector.fetch_ohlcv(settings.CEX_ADA_PAIR, timeframe=target_tf, limit=100)
+                if n_c and a_c:
+                    _, ratio_c = FeatureExtractor.build_night_ada_ratio_candles(
+                        cex_night_df=pd.DataFrame(n_c),
+                        cex_ada_df=pd.DataFrame(a_c),
+                        dex_night_ada_price=dex_ratio if dex_ratio > 0 else 0.33,
+                    )
+                    return ratio_c or []
+                return []
+            return await self.cex_collector.fetch_ohlcv(asset, timeframe=target_tf, limit=100) or []
+        except Exception as e:
+            logger.debug(f"Không thể lấy nến HTF {target_tf} cho {asset}: {e}")
+            return []
+
+    async def _evaluate_sd_mtf_and_execute(
+        self,
+        asset: str,
+        market_type: str,
+        ltf_candles: list,
+        market_data: dict,
+        current_prices: dict,
+        sentiment_score: float = 0.0,
+    ) -> None:
+        """
+        Pure Supply & Demand multi-timeframe strategy evaluation:
+        1. Fetch mid & macro Higher Timeframes automatically from configured LTF.
+        2. Classify HTF trend (EMA + Swing Structure) & Range Position (Discount/Equilibrium/Premium).
+        3. Only trigger BUY at Demand Zone or SELL/TP at Supply Zone with Macro Bias rules.
+        """
+        rm = self.executor.risk_manager
+        tf = rm.timeframe
+        mid_tf, macro_tf = self.sd_detector.get_higher_timeframes(tf)
+        dex_ratio = float(market_data.get("dex_night_ada_ratio", 0.0))
+
+        mid_candles = await self._fetch_htf_candles(asset, market_type, mid_tf, dex_ratio=dex_ratio)
+        macro_candles = (
+            mid_candles
+            if macro_tf == mid_tf
+            else await self._fetch_htf_candles(asset, market_type, macro_tf, dex_ratio=dex_ratio)
+        )
+
+        cur_price = float(ltf_candles[-1]["close"])
+        htf_ctx = self.sd_detector.analyze_htf_context(
+            mid_candles=mid_candles,
+            macro_candles=macro_candles,
+            mid_tf=mid_tf,
+            macro_tf=macro_tf,
+            current_price=cur_price,
+            symbol=asset,
+        )
+
+        open_summary = self.executor.get_open_summary_for_asset(asset, market_type)
+        sd_signal = self.sd_detector.analyze_mtf(
+            candles=ltf_candles,
+            symbol=asset,
+            timeframe=tf,
+            htf_context=htf_ctx,
+            macro_bias=rm.macro_bias,
+            has_open_long=open_summary["count"] > 0,
+            open_long_avg_entry=open_summary["avg_entry"],
+            min_rr_ratio=rm.tp_rr_ratio,
+        )
+
+        badge_short = "🏦 CEX" if market_type == "CEX" else "🥞 DEX"
+        logger.info(
+            f"S&D MTF [{badge_short} {asset} | {tf.upper()} -> {mid_tf.upper()}/{macro_tf.upper()}]: "
+            f"Action={sd_signal.action} | HTF={htf_ctx.overall_trend} ({htf_ctx.price_zone} {htf_ctx.range_position_pct:.0f}%) | "
+            f"Bias={rm.macro_bias}"
+        )
+
+        if sd_signal.action not in ["BUY", "SELL"]:
+            return
+
+        # Skip sending duplicate alert if this exact S&D zone was already traded
+        if sd_signal.triggered_zone_id and sd_signal.triggered_zone_id in self.executor.traded_zones:
+            logger.info(f"Bỏ qua vùng S&D đã vào lệnh: {sd_signal.triggered_zone_id}")
+            return
+        if sd_signal.action == "SELL" and open_summary["count"] == 0:
+            return
+        if sd_signal.action == "BUY" and open_summary["count"] >= rm.max_open_per_pair:
+            return
+
+        sig_payload = {
+            "signal_id": f"sd_{asset.replace('/', '_').lower()}_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+            "timestamp": datetime.now(timezone.utc),
+            "asset": asset,
+            "market_type": market_type,
+            "action": sd_signal.action,
+            "confidence_score": 0.85,
+            "current_price": sd_signal.current_price,
+            "zone_id": sd_signal.triggered_zone_id,
+            "sell_ratio": sd_signal.sell_ratio,
+            "sd_signal": sd_signal,
+            "htf_context": htf_ctx,
+            "reasoning": {
+                "technical_score": 0.85 if sd_signal.action == "BUY" else 0.15,
+                "sentiment_score": sentiment_score,
+                "lead_lag_score": 0.0,
+                "summary": sd_signal.reason,
+            },
+            "suggested_params": {
+                "entry_price": sd_signal.entry_price,
+                "stop_loss": sd_signal.stop_loss,
+                "take_profit": sd_signal.take_profit,
+                "position_size_pct": rm.max_risk_pct,
+            },
+        }
+        await self._handle_signal_execution(sig_payload, ltf_candles, market_data=market_data, current_prices=current_prices)
 
     async def _handle_signal_execution(self, signal: dict, candles: list, market_data: dict, current_prices: Optional[dict] = None) -> None:
         action = signal.get("action")
@@ -303,12 +415,11 @@ class SentinelApplication:
         market_badge = "🏦 SÀN TẬP TRUNG (CEX: Binance)" if market_type == "CEX" else "🥞 SÀN PHI TẬP TRUNG (CARDANO DEX: Minswap eUTxO)"
         badge_short = "🏦 CEX" if market_type == "CEX" else "🥞 DEX"
 
-        logger.info(f"Tín hiệu AI [{badge_short}]: {asset} => {action} (Độ tin cậy: {confidence*100:.0f}%)")
-
         if action in ["BUY", "SELL"] and confidence >= 0.60:
             tf = self.executor.risk_manager.timeframe
-            # Phân tích Vùng Cung - Cầu (Supply & Demand Confluence)
-            sd_signal = self.sd_detector.analyze(candles, symbol=asset, timeframe=tf)
+            sd_signal = signal.get("sd_signal") or self.sd_detector.analyze(candles, symbol=asset, timeframe=tf)
+            htf_ctx = signal.get("htf_context") or getattr(sd_signal, "htf_context", None)
+
             if sd_signal.active_zones:
                 chart_file = generate_sd_chart(
                     candles=candles,
@@ -317,15 +428,6 @@ class SentinelApplication:
                     zones=sd_signal.active_zones,
                     signal=sd_signal,
                 )
-                # Tối ưu hóa SL và TP theo Vùng S&D nếu có
-                if action == "BUY" and sd_signal.nearest_demand and sd_signal.stop_loss > 0:
-                    signal["suggested_params"]["stop_loss"] = sd_signal.stop_loss
-                    if sd_signal.take_profit > 0:
-                        signal["suggested_params"]["take_profit"] = sd_signal.take_profit
-                elif action == "SELL" and sd_signal.nearest_supply and sd_signal.stop_loss > 0:
-                    signal["suggested_params"]["stop_loss"] = sd_signal.stop_loss
-                    if sd_signal.take_profit > 0:
-                        signal["suggested_params"]["take_profit"] = sd_signal.take_profit
             else:
                 chart_file = generate_mini_chart(
                     candles=candles,
@@ -337,33 +439,39 @@ class SentinelApplication:
                 )
 
             sd_extra = ""
+            if htf_ctx:
+                sd_extra += (
+                    f"• 🧭 Xu hướng khung lớn ({htf_ctx.mid_timeframe.upper()}/{htf_ctx.macro_timeframe.upper()}): "
+                    f"`{htf_ctx.overall_trend}` | Vùng giá: `{htf_ctx.price_zone}` (`{htf_ctx.range_position_pct:.0f}%`)\n"
+                    f"• 🎯 Thiên hướng dài hạn (Macro Bias): `{self.executor.risk_manager.macro_bias}`\n"
+                )
             if sd_signal.nearest_demand:
                 d = sd_signal.nearest_demand
-                sd_extra += f"• 🟢 Vùng Cầu (Demand): `[{d.distal:.4f} - {d.proximal:.4f}]` ({d.status.value})\n"
+                sd_extra += f"• 🟢 Vùng Cầu (Demand): `[{d.distal:.4f} - {d.proximal:.4f}]` ({d.status.value}, Điểm: {d.score:.0f})\n"
             if sd_signal.nearest_supply:
                 s = sd_signal.nearest_supply
-                sd_extra += f"• 🔴 Vùng Cung (Supply): `[{s.proximal:.4f} - {s.distal:.4f}]` ({s.status.value})\n"
+                sd_extra += f"• 🔴 Vùng Cung (Supply): `[{s.proximal:.4f} - {s.distal:.4f}]` ({s.status.value}, Điểm: {s.score:.0f})\n"
 
+            action_label = action if action == "BUY" else f"SELL ({int(signal.get('sell_ratio', 1.0) * 100)}% vị thế)"
             alert_text = (
                 f"• Nền tảng thực thi: `{market_badge}`\n"
-                f"• Cặp giao dịch: `{asset}`\n"
-                f"• Hành động: *{action}*\n"
-                f"• Độ tin cậy AI: `{confidence*100:.1f}%`\n"
+                f"• Cặp giao dịch: `{asset}` (Khung `{tf.upper()}`)\n"
+                f"• Hành động S&D: *{action_label}*\n"
                 f"• Giá vào gợi ý: `{signal['suggested_params']['entry_price']}`\n"
                 f"• Stop-Loss: `{signal['suggested_params']['stop_loss']}`\n"
                 f"• Take-Profit: `{signal['suggested_params']['take_profit']}`\n"
                 f"{sd_extra}\n"
-                f"💡 _Phân tích:_ {signal['reasoning']['summary']}"
+                f"💡 _Phân tích S&D:_ {signal['reasoning']['summary']}"
             )
 
             action_buttons = [
                 [
-                    InlineKeyboardButton(f"✅ MUA THEO AI ({badge_short})", callback_data=f"order_prep:{asset}:{action}:{market_type}"),
+                    InlineKeyboardButton(f"✅ {action} THEO S&D ({badge_short})", callback_data=f"order_prep:{asset}:{action}:{market_type}"),
                     InlineKeyboardButton("❌ BỎ QUA", callback_data="cancel"),
                 ]
             ]
             await self.telegram_bot.send_alert(
-                f"TÍN HIỆU GIAO DỊCH AI [{asset}]",
+                f"TÍN HIỆU SUPPLY & DEMAND [{asset}]",
                 alert_text,
                 image_path=chart_file,
                 buttons=action_buttons,
@@ -377,24 +485,56 @@ class SentinelApplication:
                 cur_prices = dict(current_prices or {})
                 if asset not in cur_prices and "suggested_params" in signal:
                     cur_prices[asset] = signal["suggested_params"].get("entry_price", 0.0)
-                report_block = await self.executor.reporter.format_telegram_report(
-                    trigger_type="EXECUTE",
-                    trade_info=trade,
-                    current_prices=cur_prices,
-                )
-                cost_val = trade.get('cost_basis', 0.0)
-                qty_str = f"{trade['quantity']:,.6f}" if trade['entry_price'] > 1000 else f"{trade['quantity']:,.2f}"
-                exec_msg = (
-                    f"✅ Khớp lệnh Giả lập thành công trên {exec_badge}:\n"
-                    f"• Mã lệnh: `{trade['trade_id']}`\n"
-                    f"• {trade['side']} `{qty_str} {asset.split('/')[0]}`\n"
-                    f"• Vốn vào lệnh: `{cost_val:,.2f} {fee_unit}`\n"
-                    f"• Giá khớp: `{trade['entry_price']}`\n"
-                    f"• Phí đã trừ: `{trade['fee_paid']} {fee_unit}`\n"
-                    f"• Trượt giá: `{trade['slippage']}%\n\n`"
-                    f"{report_block}"
-                )
-                await self.telegram_bot.send_alert("KHỚP LỆNH PAPER TRADING", exec_msg)
+
+                if exec_result.get("is_fifo_close"):
+                    closed_list = exec_result.get("closed_trades", [trade])
+                    total_qty = sum(t.get("quantity", 0.0) for t in closed_list)
+                    total_cost = sum(t.get("cost_basis", 0.0) for t in closed_list)
+                    total_fee = sum(t.get("fee_paid", 0.0) for t in closed_list)
+                    total_pnl = sum(t.get("pnl", 0.0) for t in closed_list)
+                    total_pnl_pct = (total_pnl / total_cost * 100.0) if total_cost > 0 else 0.0
+                    agg_trade = {
+                        **trade,
+                        "cost_basis": total_cost,
+                        "fee_paid": total_fee,
+                        "pnl": total_pnl,
+                        "pnl_pct": round(total_pnl_pct, 2),
+                    }
+                    report_block = await self.executor.reporter.format_telegram_report(
+                        trigger_type="CLOSE",
+                        trade_info=agg_trade,
+                        current_prices=cur_prices,
+                    )
+                    qty_str = f"{total_qty:,.6f}" if trade['entry_price'] > 1000 else f"{total_qty:,.2f}"
+                    close_msg = (
+                        f"Đã chốt vị thế {asset} theo tín hiệu SELL (Spot FIFO — {len(closed_list)} lệnh) trên {exec_badge}:\n"
+                        f"• Khối lượng chốt: `{qty_str} {asset.split('/')[0]}`\n"
+                        f"• Vốn vào lệnh: `{total_cost:,.2f} {fee_unit}`\n"
+                        f"• Giá thoát: `{trade.get('exit_price', 0.0):.4f}`\n"
+                        f"• Tổng phí 2 chiều (MUA + BÁN): `{total_fee:,.4f} {fee_unit}`\n"
+                        f"• Lời/Lỗ ròng: `{total_pnl:+,.2f} {fee_unit}` (`{total_pnl_pct:+.2f}%`)\n\n"
+                        f"{report_block}"
+                    )
+                    await self.telegram_bot.send_alert("CHỐT VỊ THẾ PAPER TRADING (FIFO SELL)", close_msg)
+                else:
+                    report_block = await self.executor.reporter.format_telegram_report(
+                        trigger_type="EXECUTE",
+                        trade_info=trade,
+                        current_prices=cur_prices,
+                    )
+                    cost_val = trade.get('cost_basis', 0.0)
+                    qty_str = f"{trade['quantity']:,.6f}" if trade['entry_price'] > 1000 else f"{trade['quantity']:,.2f}"
+                    exec_msg = (
+                        f"✅ Khớp lệnh Giả lập thành công trên {exec_badge}:\n"
+                        f"• Mã lệnh: `{trade['trade_id']}`\n"
+                        f"• {trade['side']} `{qty_str} {asset.split('/')[0]}`\n"
+                        f"• Vốn vào lệnh: `{cost_val:,.2f} {fee_unit}`\n"
+                        f"• Giá khớp: `{trade['entry_price']:.4f}`\n"
+                        f"• Phí chiều mua: `{trade['fee_paid']:.4f} {fee_unit}`\n"
+                        f"• Trượt giá: `{trade['slippage']}%`\n\n"
+                        f"{report_block}"
+                    )
+                    await self.telegram_bot.send_alert("KHỚP LỆNH PAPER TRADING", exec_msg)
 
     async def start_loop(self, interval_seconds: int = 60) -> None:
         """Run continuous monitoring loop"""

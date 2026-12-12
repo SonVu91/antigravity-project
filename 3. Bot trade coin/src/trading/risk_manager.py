@@ -30,9 +30,11 @@ class RiskManager:
         self.is_circuit_breaker_active = False
         self.breaker_reason = ""
 
-        # Timeframe, trading hours & watched assets
+        # Timeframe, trading hours, macro bias & watched assets
         self.timeframe: str = "1h"
         self.trading_hours: str = "24/7"  # e.g. "24/7" or "07:00-23:00"
+        self.macro_bias: str = "BULLISH"  # BULLISH, NEUTRAL, BEARISH
+        self.max_open_per_pair: int = 3   # Max concurrent open positions per pair
         self.watched_coins: List[str] = [
             settings.CEX_ADA_PAIR,
             settings.CEX_NIGHT_PAIR,
@@ -90,6 +92,8 @@ class RiskManager:
             "arbitrage_threshold_pct": self.arbitrage_threshold_pct,
             "timeframe": self.timeframe,
             "trading_hours": self.trading_hours,
+            "macro_bias": self.macro_bias,
+            "max_open_per_pair": self.max_open_per_pair,
             "watched_coins": self.watched_coins,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -118,6 +122,8 @@ class RiskManager:
             self.arbitrage_threshold_pct = float(data.get("arbitrage_threshold_pct", self.arbitrage_threshold_pct))
             self.timeframe = data.get("timeframe", self.timeframe)
             self.trading_hours = data.get("trading_hours", self.trading_hours)
+            self.macro_bias = str(data.get("macro_bias", self.macro_bias)).upper()
+            self.max_open_per_pair = int(data.get("max_open_per_pair", self.max_open_per_pair))
             if "watched_coins" in data and isinstance(data["watched_coins"], list):
                 self.watched_coins = data["watched_coins"]
             logger.info("Đã nạp thành công cấu hình tham số tùy chỉnh từ bot_settings.json.")
@@ -253,9 +259,25 @@ class RiskManager:
                 self.save_settings_to_file()
                 return True, f"Đã cập nhật Vốn vào mỗi lệnh DEX: {self.dex_order_size_ada:,.2f} ADA."
 
+            elif key_lower in ["bias", "macro_bias", "xu_huong"]:
+                val_str = str(value).upper().strip()
+                if val_str not in ["BULLISH", "NEUTRAL", "BEARISH"]:
+                    return False, "Thiên hướng dài hạn hợp lệ: BULLISH, NEUTRAL hoặc BEARISH."
+                self.macro_bias = val_str
+                self.save_settings_to_file()
+                return True, f"Đã cập nhật Thiên hướng dài hạn (Macro Bias): `{self.macro_bias}`."
+
+            elif key_lower in ["max_orders", "max_open", "max_open_per_pair"]:
+                val = int(float(value))
+                if val < 1 or val > 10:
+                    return False, "Số lệnh mở tối đa mỗi cặp phải từ 1 đến 10."
+                self.max_open_per_pair = val
+                self.save_settings_to_file()
+                return True, f"Đã cập nhật giới hạn lệnh mở tối đa mỗi cặp: `{self.max_open_per_pair}` lệnh."
+
             return False, (
                 f"Không tìm thấy thông số '{key}'.\n"
-                "Các thông số hợp lệ: order_size, dex_order_size, tf, hours, coins, add_coin, remove_coin, risk, sl, tp, breaker, spread, mode."
+                "Các thông số hợp lệ: order_size, dex_order_size, tf, hours, bias, max_orders, coins, add_coin, remove_coin, risk, sl, tp, breaker, spread, mode."
             )
         except Exception as e:
             return False, f"Lỗi định dạng giá trị: {e}"
@@ -274,6 +296,8 @@ class RiskManager:
             "is_circuit_breaker_active": self.is_circuit_breaker_active,
             "timeframe": self.timeframe,
             "trading_hours": self.trading_hours,
+            "macro_bias": self.macro_bias,
+            "max_open_per_pair": self.max_open_per_pair,
             "watched_coins": self.watched_coins,
             "is_trading_active_now": self.is_within_trading_hours(),
         }

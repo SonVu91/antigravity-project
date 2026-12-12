@@ -25,14 +25,45 @@ class TelegramSentinelBot:
     - Dynamic Parameter Tuning: /settings and /set
     """
 
-    def __init__(self, strategy_executor=None, cex_collector=None):
+    def __init__(self, strategy_executor=None, cex_collector=None, dex_collector=None):
         self.token = settings.TELEGRAM_BOT_TOKEN
         self.chat_id = settings.TELEGRAM_CHAT_ID
         self.executor = strategy_executor
         self.cex_collector = cex_collector or CEXCollector(settings.DEFAULT_CEX_EXCHANGE)
+        self.dex_collector = dex_collector
         self.sd_detector = SupplyDemandDetector()
         self.app = None
         self._is_running = False
+
+    async def _fetch_live_execution_quote(self, symbol: str, market_type: str) -> tuple:
+        """
+        Fetch REAL live market price (and live pool reserves for DEX).
+        Never falls back to hardcoded stale prices (prevents fake +158% PnL fills).
+        Returns: (live_price, pool_reserves_or_None, error_msg_or_None)
+        """
+        sym_upper = symbol.upper().strip()
+        if market_type == "DEX":
+            pair = "NIGHT/ADA" if sym_upper in ["NIGHT", "NIGHT/ADA"] else sym_upper
+            try:
+                if not self.dex_collector:
+                    from src.collectors.dex_collector import DEXCollector
+                    self.dex_collector = DEXCollector()
+                res = await self.dex_collector.fetch_pool_reserves(pair)
+                if res and res.get("is_live", False) and float(res.get("price", 0.0)) > 0:
+                    return float(res["price"]), res, None
+                return 0.0, None, f"Không lấy được giá LIVE từ Minswap DEX cho `{pair}` (tạm từ chối khớp để tránh sai lệch giá)."
+            except Exception as e:
+                return 0.0, None, f"Lỗi lấy giá LIVE DEX `{pair}`: {e}"
+        else:
+            pair = sym_upper if "/" in sym_upper else f"{sym_upper}/USDT"
+            try:
+                ticker = await self.cex_collector.get_latest_ticker(pair)
+                price = float(ticker.get("last", 0.0)) if ticker else 0.0
+                if price > 0:
+                    return price, None, None
+                return 0.0, None, f"Không lấy được giá LIVE CEX cho `{pair}`."
+            except Exception as e:
+                return 0.0, None, f"Lỗi lấy giá LIVE CEX `{pair}`: {e}"
 
     async def start(self) -> None:
         """Start Telegram bot listener if token is provided"""
@@ -67,6 +98,8 @@ class TelegramSentinelBot:
             self.app.add_handler(CommandHandler("sell", self.cmd_sell))
             self.app.add_handler(CommandHandler("close", self.cmd_close))
             self.app.add_handler(CommandHandler("stop_all", self.cmd_stop_all))
+            self.app.add_handler(CommandHandler("reset", self.cmd_reset_capital))
+            self.app.add_handler(CommandHandler("reset_capital", self.cmd_reset_capital))
 
             # Callback Query Handler for Inline Buttons
             self.app.add_handler(CallbackQueryHandler(self.handle_callback))
@@ -197,6 +230,9 @@ class TelegramSentinelBot:
                 InlineKeyboardButton("🏛️ S&D ADA/USDT", callback_data="menu:sd_ada"),
                 InlineKeyboardButton("🏛️ S&D NIGHT/ADA", callback_data="menu:sd_night"),
             ],
+            [
+                InlineKeyboardButton("🔄 RESET VỐN GỐC", callback_data="menu:reset_prompt"),
+            ],
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
         if update.message:
@@ -223,6 +259,7 @@ class TelegramSentinelBot:
             "• `/buy <cặp> [số_lượng]`: Đặt lệnh mua\n"
             "• `/sell <cặp> [số_lượng]`: Đặt lệnh bán\n"
             "• `/close all`: Đóng toàn bộ các vị thế đang mở\n"
+            "• `/reset [usdt] [ada]`: Đặt lại vốn gốc & xóa lịch sử Paper Trading để bắt đầu lại từ đầu\n"
             "• `/stop_all`: Ngắt mạch an toàn khẩn cấp"
         )
         await update.message.reply_text(msg, parse_mode="Markdown")
@@ -490,6 +527,8 @@ class TelegramSentinelBot:
             "⚙️ *BẢNG CẤU HÌNH HỆ THỐNG & THAM SỐ GIAO DỊCH*\n\n"
             "⏱️ *KHUNG THỜI GIAN & THỊ TRƯỜNG:*\n"
             f"• Khung nến quét (Timeframe): `{s.get('timeframe', '1h').upper()}`\n"
+            f"• Thiên hướng dài hạn (Macro Bias): `{s.get('macro_bias', 'BULLISH')}`\n"
+            f"• Tối đa lệnh mở / cặp: `{s.get('max_open_per_pair', 3)} lệnh`\n"
             f"• Khung giờ hoạt động: `{s.get('trading_hours', '24/7')}` (UTC+7) ➔ _{hours_status}_\n"
             f"• Danh sách Coin theo dõi: `{coins_display}`\n\n"
             "🛡️ *QUẢN LÝ VỐN & THÔNG SỐ LỆNH:*\n"
@@ -505,6 +544,8 @@ class TelegramSentinelBot:
             "• `/set order_size <tiền>` : Vốn vào lệnh CEX (ví dụ: `/set order_size 100`)\n"
             "• `/set dex_order_size <ADA>` : Vốn vào lệnh DEX (ví dụ: `/set dex_order_size 200`)\n"
             "• `/set tf <khung>` : Đổi khung nến (ví dụ: `/set tf 4h`, `15m`, `1h`, `1d`)\n"
+            "• `/set bias <bullish|neutral|bearish>` : Đổi Thiên hướng dài hạn (mặc định: `BULLISH`)\n"
+            "• `/set max_orders <số>` : Giới hạn số lệnh mở tối đa / cặp (mặc định: `3`)\n"
             "• `/set hours <giờ>` : Đổi giờ chạy (ví dụ: `/set hours 08:00-23:00` hoặc `/set hours 24/7`)\n"
             "• `/set coins <danh_sách>` : Đặt lại coin (ví dụ: `/set coins BTC,ETH,ADA,SOL`)\n"
             "• `/set add_coin <mã>` : Thêm coin (ví dụ: `/set add_coin SOL`)\n"
@@ -528,6 +569,11 @@ class TelegramSentinelBot:
                 InlineKeyboardButton("⏱️ TF 1d", callback_data="set:tf:1d"),
             ],
             [
+                InlineKeyboardButton("📈 Bias: BULLISH", callback_data="set:bias:BULLISH"),
+                InlineKeyboardButton("⚖️ Bias: NEUTRAL", callback_data="set:bias:NEUTRAL"),
+                InlineKeyboardButton("📉 Bias: BEARISH", callback_data="set:bias:BEARISH"),
+            ],
+            [
                 InlineKeyboardButton("⏰ Giờ: 24/7", callback_data="set:hours:24/7"),
                 InlineKeyboardButton("⏰ Giờ: 08:00-23:00", callback_data="set:hours:08:00-23:00"),
             ],
@@ -547,6 +593,7 @@ class TelegramSentinelBot:
                 InlineKeyboardButton("Chốt lời 1:3.0", callback_data="set:tp:3.0"),
             ],
             [
+                InlineKeyboardButton("🔄 RESET VỐN GỐC", callback_data="menu:reset_prompt"),
                 InlineKeyboardButton("❌ ĐÓNG MENU", callback_data="cancel"),
             ],
         ]
@@ -686,17 +733,75 @@ class TelegramSentinelBot:
             await target.reply_text("Chưa khởi tạo Strategy Executor.")
             return
 
-        msg = (
-            "💰 *SỐ DƯ TÀI KHOẢN GIẢ LẬP PHÂN ĐỊNH*\n\n"
-            "🏦 *SÀN TẬP TRUNG (CEX ACCOUNT):*\n"
-            f"• USDT Khả dụng: `${self.executor.cex_sim.usdt_balance:,.2f}`\n"
-            f"• ADA Nắm giữ: `{self.executor.cex_sim.holdings.get('ADA', 0.0):,.2f} ADA`\n"
-            f"• NIGHT Nắm giữ: `{self.executor.cex_sim.holdings.get('NIGHT', 0.0):,.2f} NIGHT`\n\n"
-            "🥞 *CARDANO NATIVE WALLET (DEX):*\n"
-            f"• ADA Khả dụng: `{self.executor.dex_sim.ada_balance:,.2f} ADA`\n"
-            f"• NIGHT Nắm giữ: `{self.executor.dex_sim.night_balance:,.2f} NIGHT`"
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+        current_prices = await self.get_live_market_prices()
+        report_block = await self.executor.reporter.format_telegram_report(
+            trigger_type="BALANCE",
+            current_prices=current_prices,
         )
-        await target.reply_text(msg, parse_mode="Markdown")
+        msg = f"💰 *SỐ DƯ TÀI KHOẢN GIẢ LẬP PHÂN ĐỊNH*\n\n{report_block}"
+        keyboard = [
+            [
+                InlineKeyboardButton("📋 SỔ LỆNH ĐANG CHẠY", callback_data="menu:orders"),
+                InlineKeyboardButton("🔄 RESET VỐN GỐC", callback_data="menu:reset_prompt"),
+            ],
+            [InlineKeyboardButton("🔙 MENU CHÍNH", callback_data="main_menu")],
+        ]
+        await target.reply_text(msg, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
+
+    async def cmd_reset_capital(self, update, context) -> None:
+        """Prompt confirmation to reset paper trading capital and clear history: /reset [usdt] [ada]"""
+        target = update.message or (update.callback_query.message if update.callback_query else None)
+        if not target:
+            return
+        if not self.executor:
+            await target.reply_text("Chưa khởi tạo Strategy Executor.")
+            return
+
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+        args = getattr(context, "args", None) or []
+        target_usdt = settings.PAPER_INITIAL_USDT
+        target_ada = settings.PAPER_INITIAL_ADA
+
+        try:
+            if len(args) >= 1:
+                target_usdt = float(args[0])
+                if target_usdt <= 0:
+                    raise ValueError("USDT phải > 0")
+            if len(args) >= 2:
+                target_ada = float(args[1])
+                if target_ada <= 0:
+                    raise ValueError("ADA phải > 0")
+        except Exception:
+            await target.reply_text(
+                "❌ Sai cú pháp! Dùng `/reset` (mặc định 10,000 USDT & 10,000 ADA) "
+                "hoặc `/reset <usdt> <ada>` (ví dụ: `/reset 5000 5000`).",
+                parse_mode="Markdown",
+            )
+            return
+
+        msg = (
+            "⚠️ *XÁC NHẬN RESET VỐN GỐC PAPER TRADING*\n\n"
+            "Thao tác này sẽ:\n"
+            "• Xóa toàn bộ lịch sử lệnh cũ (`paper_trades`) và đóng sạch các vị thế đang mở.\n"
+            "• Đặt lại số dư ví về vốn gốc sạch sẽ:\n"
+            f"  - 🏦 *CEX:* `${target_usdt:,.2f} USDT` (0 coin nắm giữ)\n"
+            f"  - 🥞 *Cardano DEX:* `{target_ada:,.2f} ADA` (0 NIGHT)\n"
+            "• Đưa Realized PnL, Unrealized PnL và Win Rate về `0` để bắt đầu lại từ đầu.\n\n"
+            "Bạn có chắc chắn muốn thực hiện không?"
+        )
+        keyboard = [
+            [
+                InlineKeyboardButton(
+                    "✅ XÁC NHẬN RESET VỐN",
+                    callback_data=f"confirm_reset:{target_usdt:.2f}:{target_ada:.2f}",
+                ),
+                InlineKeyboardButton("❌ HỦY", callback_data="cancel"),
+            ]
+        ]
+        await target.reply_text(msg, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
     async def cmd_buy(self, update, context) -> None:
         """Command to buy: /buy <symbol> [amount]"""
@@ -788,8 +893,12 @@ class TelegramSentinelBot:
         market_type = "DEX" if ("NIGHT" in symbol_upper and "USDT" not in symbol_upper) else "CEX"
         market_badge = "🥞 CARDANO DEX (Minswap)" if market_type == "DEX" else "🏦 CEX (Binance)"
 
-        ref_price = 0.150 if "ADA" in symbol_upper else (0.125 if market_type == "DEX" else 0.10)
-        cost_desc = f"{amount:,.0f} đơn vị" if amount else "Tự động tính theo Kelly 1.5% NAV"
+        ref_price, _, quote_err = await self._fetch_live_execution_quote(symbol_upper, market_type)
+        if quote_err:
+            await update.message.reply_text(f"❌ {quote_err}", parse_mode="Markdown")
+            return
+
+        cost_desc = f"{amount:,.2f} đơn vị" if amount else (f"{self.executor.risk_manager.dex_order_size_ada:,.0f} ADA" if market_type == "DEX" else f"${self.executor.risk_manager.cex_order_size_usdt:,.0f} USDT")
 
         msg = (
             "⚠️ *XÁC NHẬN ĐẶT LỆNH PAPER TRADING*\n\n"
@@ -797,7 +906,7 @@ class TelegramSentinelBot:
             f"• Cặp giao dịch: `{symbol_upper}`\n"
             f"• Hành động: *{side}*\n"
             f"• Khối lượng: `{cost_desc}`\n"
-            f"• Giá tham chiếu: `{ref_price}`\n"
+            f"• Giá thị trường LIVE: `{ref_price:.6f}`\n"
             f"• Phí dự kiến: `{'2.20 ADA (Batcher+Tx)' if market_type == 'DEX' else '0.075% Taker'}`\n\n"
             "Chạm xác nhận để bot thực thi ngay:"
         )
@@ -861,6 +970,35 @@ class TelegramSentinelBot:
 
         if data == "menu:sd_night":
             await self.process_supply_demand_request(update, symbol="NIGHT", quote="ADA", timeframe="4h")
+            return
+
+        if data == "menu:reset_prompt":
+            await self.cmd_reset_capital(update, context)
+            return
+
+        if data.startswith("confirm_reset:") and self.executor:
+            parts = data.split(":")
+            try:
+                req_usdt = float(parts[1]) if len(parts) > 1 else settings.PAPER_INITIAL_USDT
+                req_ada = float(parts[2]) if len(parts) > 2 else settings.PAPER_INITIAL_ADA
+            except Exception:
+                req_usdt = settings.PAPER_INITIAL_USDT
+                req_ada = settings.PAPER_INITIAL_ADA
+
+            reset_info = await self.executor.reset_capital(initial_usdt=req_usdt, initial_ada=req_ada)
+            current_prices = await self.get_live_market_prices()
+            report_block = await self.executor.reporter.format_telegram_report(
+                trigger_type="RESET",
+                current_prices=current_prices,
+            )
+            done_msg = (
+                "🔄 *ĐÃ RESET VỐN GỐC THÀNH CÔNG!*\n\n"
+                f"• Vốn gốc CEX mới: `${reset_info['initial_usdt']:,.2f} USDT`\n"
+                f"• Vốn gốc Cardano DEX mới: `{reset_info['initial_ada']:,.2f} ADA`\n"
+                "• Toàn bộ lịch sử lệnh cũ và vị thế mở đã được xóa sạch.\n\n"
+                f"{report_block}"
+            )
+            await query.edit_message_text(done_msg, parse_mode="Markdown")
             return
 
         # 2. Cancel
@@ -940,14 +1078,17 @@ class TelegramSentinelBot:
             parts = data.split(":")
             symbol, side, market = parts[1], parts[2], parts[3]
             badge = "🥞 CARDANO DEX (Minswap)" if market == "DEX" else "🏦 CEX (Binance)"
-            ref_price = 0.150 if "ADA" in symbol else (0.125 if market == "DEX" else 0.10)
+            ref_price, _, quote_err = await self._fetch_live_execution_quote(symbol, market)
+            if quote_err:
+                await query.edit_message_text(f"❌ {quote_err}", parse_mode="Markdown")
+                return
 
             confirm_msg = (
                 "⚠️ *XÁC NHẬN THỰC THI LỆNH TÍN HIỆU*\n\n"
                 f"• Nền tảng: `{badge}`\n"
                 f"• Cặp giao dịch: `{symbol}`\n"
                 f"• Chiều: *{side}*\n"
-                f"• Giá tham chiếu: `{ref_price}`\n"
+                f"• Giá thị trường LIVE: `{ref_price:.6f}`\n"
                 f"• Quản lý vốn: `Kelly {self.executor.risk_manager.max_risk_pct}% NAV`\n"
                 f"• SL/TP: `ATR {self.executor.risk_manager.atr_sl_multiplier}x / R:R 1:{self.executor.risk_manager.tp_rr_ratio}`\n\n"
                 "Bạn có muốn thực thi lệnh giả lập ngay bây giờ?"
@@ -968,31 +1109,69 @@ class TelegramSentinelBot:
             amount_str = parts[4] if len(parts) > 4 else "auto"
             amount = float(amount_str) if amount_str != "auto" else None
 
+            live_price, live_reserves, quote_err = await self._fetch_live_execution_quote(symbol, market)
+            if quote_err:
+                await query.edit_message_text(f"❌ Khớp lệnh thất bại: {quote_err}", parse_mode="Markdown")
+                return
+
             res = await self.executor.execute_manual_trade(
                 symbol=symbol,
                 side=side,
                 amount=amount,
                 market_type=market,
+                current_price=live_price,
+                pool_reserves=live_reserves,
             )
 
             if res.get("status") == "EXECUTED":
                 t = res["trade"]
                 badge = "🥞 CARDANO DEX" if t["market_type"] == "DEX" else "🏦 CEX"
                 fee_unit = "ADA" if t["market_type"] == "DEX" else "USDT"
-                report_block = await self.executor.reporter.format_telegram_report(
-                    trigger_type="EXECUTE",
-                    trade_info=t,
-                )
-                fill_msg = (
-                    f"✅ *KHỚP LỆNH THÀNH CÔNG TRÊN {badge}*\n\n"
-                    f"• Mã lệnh: `{t['trade_id']}`\n"
-                    f"• {t['side']} `{t['quantity']:,.2f} {t['asset']}`\n"
-                    f"• Giá khớp: `{t['entry_price']}`\n"
-                    f"• Stop-Loss: `{t['stop_loss']}` | Take-Profit: `{t['take_profit']}`\n"
-                    f"• Phí đã trừ: `{t['fee_paid']} {fee_unit}`\n"
-                    f"• Trượt giá: `{t['slippage']}%\n\n`"
-                    f"{report_block}"
-                )
+                live_prices = await self.get_live_market_prices()
+
+                if res.get("is_fifo_close"):
+                    closed_list = res.get("closed_trades", [t])
+                    total_qty = sum(item.get("quantity", 0.0) for item in closed_list)
+                    total_cost = sum(item.get("cost_basis", 0.0) for item in closed_list)
+                    total_fee = sum(item.get("fee_paid", 0.0) for item in closed_list)
+                    total_pnl = sum(item.get("pnl", 0.0) for item in closed_list)
+                    total_pnl_pct = (total_pnl / total_cost * 100.0) if total_cost > 0 else 0.0
+                    agg_trade = {
+                        **t,
+                        "cost_basis": total_cost,
+                        "fee_paid": total_fee,
+                        "pnl": total_pnl,
+                        "pnl_pct": round(total_pnl_pct, 2),
+                    }
+                    report_block = await self.executor.reporter.format_telegram_report(
+                        trigger_type="CLOSE",
+                        trade_info=agg_trade,
+                        current_prices=live_prices,
+                    )
+                    fill_msg = (
+                        f"✅ *CHỐT VỊ THẾ THÀNH CÔNG (SPOT FIFO) TRÊN {badge}*\n\n"
+                        f"• Đã đóng `{len(closed_list)}` lệnh ({total_qty:,.2f} `{t['asset'].split('/')[0]}`)\n"
+                        f"• Giá thoát: `{t.get('exit_price', 0.0):.4f}`\n"
+                        f"• Tổng phí 2 chiều: `{total_fee:,.4f} {fee_unit}`\n"
+                        f"• Lời/Lỗ ròng: `{total_pnl:+,.2f} {fee_unit}` (`{total_pnl_pct:+.2f}%`)\n\n"
+                        f"{report_block}"
+                    )
+                else:
+                    report_block = await self.executor.reporter.format_telegram_report(
+                        trigger_type="EXECUTE",
+                        trade_info=t,
+                        current_prices=live_prices,
+                    )
+                    fill_msg = (
+                        f"✅ *KHỚP LỆNH THÀNH CÔNG TRÊN {badge}*\n\n"
+                        f"• Mã lệnh: `{t['trade_id']}`\n"
+                        f"• {t['side']} `{t['quantity']:,.2f} {t['asset']}`\n"
+                        f"• Giá khớp: `{t['entry_price']:.4f}`\n"
+                        f"• Stop-Loss: `{t['stop_loss']}` | Take-Profit: `{t['take_profit']}`\n"
+                        f"• Phí chiều mua: `{t['fee_paid']:.4f} {fee_unit}`\n"
+                        f"• Trượt giá: `{t['slippage']}%`\n\n"
+                        f"{report_block}"
+                    )
                 await query.edit_message_text(fill_msg, parse_mode="Markdown")
             else:
                 await query.edit_message_text(f"❌ Khớp lệnh thất bại: `{res.get('error') or res.get('reason')}`", parse_mode="Markdown")

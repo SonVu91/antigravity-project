@@ -59,13 +59,16 @@ class PortfolioReporter:
                         break
 
         # 1. CEX Assets & Dynamic Holdings
+        cex_initial_usdt = getattr(cex, "initial_usdt", settings.PAPER_INITIAL_USDT)
         cex_usdt_avail = cex.usdt_balance
         cex_nav_usdt = cex.get_portfolio_nav(full_prices)
+        cex_net_change_usdt = cex_nav_usdt - cex_initial_usdt
+        cex_net_change_pct = (cex_net_change_usdt / cex_initial_usdt * 100.0) if cex_initial_usdt > 0 else 0.0
 
         cex_holdings_display = []
         for asset, qty in sorted(cex.holdings.items()):
             if qty > 1e-6:
-                if qty == int(qty):
+                if abs(qty - round(qty)) < 1e-6:
                     cex_holdings_display.append(f"{qty:,.1f} {asset}")
                 elif qty >= 1.0:
                     cex_holdings_display.append(f"{qty:,.2f} {asset}")
@@ -74,14 +77,17 @@ class PortfolioReporter:
         cex_holdings_str = ", ".join(cex_holdings_display) if cex_holdings_display else "Trống"
 
         # 2. DEX Assets
+        dex_initial_ada = getattr(dex, "initial_ada", settings.PAPER_INITIAL_ADA)
         dex_ada_avail = dex.ada_balance
         dex_night_holding = dex.night_balance
         dex_nav_ada = dex.get_portfolio_nav_in_ada({"NIGHT/ADA": night_ada})
         dex_nav_usd = dex_nav_ada * ada_usd
+        dex_net_change_ada = dex_nav_ada - dex_initial_ada
+        dex_net_change_pct = (dex_net_change_ada / dex_initial_ada * 100.0) if dex_initial_ada > 0 else 0.0
 
         dex_holdings_display = []
         if dex_night_holding > 1e-4:
-            dex_holdings_display.append(f"{dex_night_holding:,.0f} NIGHT")
+            dex_holdings_display.append(f"{dex_night_holding:,.2f} NIGHT")
         dex_holdings_str = ", ".join(dex_holdings_display) if dex_holdings_display else "Trống"
 
         # 3. Total Combined Portfolio Value
@@ -106,6 +112,7 @@ class PortfolioReporter:
         # 5. Database performance history (Realized PnL & Win Rate)
         win_count = 0
         loss_count = 0
+        breakeven_count = 0
         total_closed = 0
         realized_cex_usdt = 0.0
         realized_dex_ada = 0.0
@@ -119,10 +126,12 @@ class PortfolioReporter:
                 total_closed = len(closed_trades)
                 for t in closed_trades:
                     pnl = t.pnl or 0.0
-                    if pnl > 0:
+                    if pnl > 1e-9:
                         win_count += 1
-                    elif pnl < 0:
+                    elif pnl < -1e-9:
                         loss_count += 1
+                    else:
+                        breakeven_count += 1
 
                     if t.market_type == "CEX":
                         realized_cex_usdt += pnl
@@ -132,28 +141,35 @@ class PortfolioReporter:
             logger.warning(f"Không thể đọc lịch sử paper_trades từ DB: {e}")
 
         realized_usd = realized_cex_usdt + (realized_dex_ada * ada_usd)
-        win_rate = (win_count / total_closed * 100.0) if total_closed > 0 else 0.0
+        decided_trades = win_count + loss_count
+        win_rate = (win_count / decided_trades * 100.0) if decided_trades > 0 else 0.0
 
         return {
             "ada_usd_price": ada_usd,
             "night_ada_price": night_ada,
             "cex": {
+                "initial_usdt": cex_initial_usdt,
                 "usdt_available": cex_usdt_avail,
                 "ada_holding": cex.holdings.get("ADA", 0.0),
                 "night_holding": cex.holdings.get("NIGHT", 0.0),
                 "holdings_str": cex_holdings_str,
                 "holdings": dict(cex.holdings),
                 "nav_usdt": cex_nav_usdt,
+                "net_change_usdt": cex_net_change_usdt,
+                "net_change_pct": cex_net_change_pct,
                 "open_count": len(cex_open),
                 "unrealized_usdt": unrealized_cex_usdt,
                 "realized_usdt": realized_cex_usdt,
             },
             "dex": {
+                "initial_ada": dex_initial_ada,
                 "ada_available": dex_ada_avail,
                 "holdings_str": dex_holdings_str,
                 "night_holding": dex_night_holding,
                 "nav_ada": dex_nav_ada,
                 "nav_usd": dex_nav_usd,
+                "net_change_ada": dex_net_change_ada,
+                "net_change_pct": dex_net_change_pct,
                 "open_count": len(dex_open),
                 "unrealized_ada": unrealized_dex_ada,
                 "realized_ada": realized_dex_ada,
@@ -166,6 +182,7 @@ class PortfolioReporter:
                 "win_rate": win_rate,
                 "win_count": win_count,
                 "loss_count": loss_count,
+                "breakeven_count": breakeven_count,
                 "total_closed": total_closed,
             },
         }
@@ -200,20 +217,22 @@ class PortfolioReporter:
             reason = trade_info.get("close_reason", "MANUAL")
             lines.append(
                 f"{pnl_icon} *Lệnh vừa chốt ({reason}):*\n"
-                f"  • Vốn vào lệnh: `{cost_b:,.2f} {unit}` | Phí: `{fee_p:,.4f} {unit}`\n"
+                f"  • Vốn vào lệnh: `{cost_b:,.2f} {unit}` | Tổng phí 2 chiều: `{fee_p:,.4f} {unit}`\n"
                 f"  • Lời/Lỗ ròng: `{pnl_val:+,.2f} {unit}` (`{pnl_pct:+.2f}%`)"
             )
 
-        # CEX overview
+        # CEX overview with delta vs initial capital
         lines.append(
             f"• 🏦 *CEX:* `${cex['nav_usdt']:,.2f} USDT` "
-            f"(Rảnh: `${cex['usdt_available']:,.2f}` | Giữ: `{cex['holdings_str']}`)"
+            f"(`{cex['net_change_usdt']:+,.2f}` / `{cex['net_change_pct']:+.2f}%` vs vốn gốc `${cex['initial_usdt']:,.0f}`)\n"
+            f"  └ Rảnh: `${cex['usdt_available']:,.2f}` | Giữ: `{cex['holdings_str']}`"
         )
 
-        # Cardano DEX overview
+        # Cardano DEX overview with delta vs initial capital
         lines.append(
             f"• 🥞 *Cardano DEX:* `{dex['nav_ada']:,.2f} ADA` (~`${dex['nav_usd']:,.2f}`) "
-            f"(Rảnh: `{dex['ada_available']:,.2f} ADA` | Giữ: `{dex['holdings_str']}`)"
+            f"(`{dex['net_change_ada']:+,.2f} ADA` / `{dex['net_change_pct']:+.2f}%` vs vốn gốc `{dex['initial_ada']:,.0f} ADA`)\n"
+            f"  └ Rảnh: `{dex['ada_available']:,.2f} ADA` | Giữ: `{dex['holdings_str']}`"
         )
 
         # Combined Total NAV
@@ -227,21 +246,30 @@ class PortfolioReporter:
 
         realized_sign = "+" if comb["realized_usd"] >= 0 else ""
         lines.append(
-            f"• 🎯 *Lãi/Lỗ đã chốt (Realized):* `{realized_sign}${comb['realized_usd']:,.2f}` | "
-            f"Win Rate: `{comb['win_rate']:.1f}%` ({comb['win_count']}W - {comb['loss_count']}L)"
+            f"• 🎯 *Lãi/Lỗ đã chốt (Realized):* CEX `{cex['realized_usdt']:+,.2f} USDT` | "
+            f"DEX `{dex['realized_ada']:+,.2f} ADA` (Quy đổi: `{realized_sign}${comb['realized_usd']:,.2f}`)"
+        )
+        be_note = f" - {comb['breakeven_count']}H" if comb.get("breakeven_count", 0) > 0 else ""
+        lines.append(
+            f"• 🏆 *Win Rate:* `{comb['win_rate']:.1f}%` ({comb['win_count']}W - {comb['loss_count']}L{be_note})"
         )
 
         return "\n".join(lines)
 
     async def sync_database(self, current_prices: Optional[Dict[str, float]] = None) -> None:
         """
-        Persist current CEX and DEX cash & coin balances into PortfolioBalance table.
+        Persist current CEX and DEX cash, coin balances, and initial capital config into PortfolioBalance table.
         """
         cex = self.executor.cex_sim
         dex = self.executor.dex_sim
         now = datetime.now(timezone.utc)
 
+        cex_initial = getattr(cex, "initial_usdt", settings.PAPER_INITIAL_USDT)
+        dex_initial = getattr(dex, "initial_ada", settings.PAPER_INITIAL_ADA)
+
         balances_to_sync = [
+            ("CONFIG", "INITIAL_USDT", cex_initial, cex_initial, 0.0),
+            ("CONFIG", "INITIAL_ADA", dex_initial, dex_initial, 0.0),
             ("CEX", "USDT", cex.usdt_balance, cex.usdt_balance, 0.0),
             ("DEX", "ADA", dex.ada_balance, dex.ada_balance, 0.0),
             ("DEX", "NIGHT", dex.night_balance, dex.night_balance, 0.0),
@@ -303,6 +331,7 @@ class PortfolioReporter:
                     db_trade.exit_price = exit_price
                     db_trade.exit_time = now
                     db_trade.status = "CLOSED"
+                    db_trade.fee_paid = trade.get("fee_paid", db_trade.fee_paid)
                     db_trade.pnl = pnl
                     db_trade.pnl_pct = pnl_pct
                     db_trade.close_reason = reason

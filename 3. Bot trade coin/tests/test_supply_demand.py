@@ -213,6 +213,106 @@ class TestSupplyDemandEngine(unittest.TestCase):
         self.assertIsNotNone(m3)
         self.assertEqual(m3.groups(), ("ADA", "USDT", "1h"))
 
+    def test_08_htf_mapping_and_context_classification(self):
+        """Test automatic higher timeframe mapping and HTF trend / Discount-Premium classification"""
+        self.assertEqual(self.detector.get_higher_timeframes("15m"), ("1h", "4h"))
+        self.assertEqual(self.detector.get_higher_timeframes("1h"), ("4h", "1d"))
+        self.assertEqual(self.detector.get_higher_timeframes("4h"), ("1d", "1w"))
+
+        bull_candles = self._generate_synthetic_candles(60, base_price=100.0, trend="bull")
+        ctx_high = self.detector.analyze_htf_context(
+            mid_candles=bull_candles,
+            macro_candles=bull_candles,
+            mid_tf="4h",
+            macro_tf="1d",
+            current_price=bull_candles[-1]["close"],
+            symbol="ADA/USDT",
+        )
+        self.assertEqual(ctx_high.overall_trend, "BULLISH")
+        self.assertEqual(ctx_high.price_zone, "PREMIUM")
+
+        # Price near bottom of macro range -> DEEP_DISCOUNT
+        ctx_low = self.detector.analyze_htf_context(
+            mid_candles=bull_candles,
+            macro_candles=bull_candles,
+            mid_tf="4h",
+            macro_tf="1d",
+            current_price=105.0,
+            symbol="ADA/USDT",
+        )
+        self.assertEqual(ctx_low.price_zone, "DEEP_DISCOUNT")
+
+    def test_09_bullish_biased_asymmetric_sd_rules(self):
+        """Verify Bullish-Biased S&D: extended TP >= 1:3 in Discount, 50% partial sell in Discount, 100% in Premium"""
+        from src.ai.supply_demand import HTFContext
+
+        # Build candles with a fresh Supply Zone at ~101.8 - 102.8 and current price retesting it
+        candles = self._generate_synthetic_candles(25, base_price=100.0)
+        candles[15]["open"], candles[15]["close"], candles[15]["high"], candles[15]["low"] = 95.0, 102.0, 102.5, 94.5
+        candles[16]["open"], candles[16]["close"], candles[16]["high"], candles[16]["low"] = 102.0, 101.8, 102.8, 101.2
+        candles[17]["open"], candles[17]["close"], candles[17]["high"], candles[17]["low"] = 101.8, 94.0, 102.0, 93.5
+        candles[17]["volume"] = 85000.0
+        for k in range(18, 24):
+            candles[k]["open"], candles[k]["close"], candles[k]["high"], candles[k]["low"] = 94.0, 94.5, 95.0, 93.5
+        # Last candle enters Supply Zone with bearish rejection
+        candles[24]["open"], candles[24]["close"], candles[24]["high"], candles[24]["low"] = 101.9, 101.5, 102.7, 101.4
+
+        discount_ctx = HTFContext(
+            mid_timeframe="4h",
+            macro_timeframe="1d",
+            mid_trend="SIDEWAY",
+            macro_trend="BULLISH",
+            overall_trend="BULLISH",
+            range_position_pct=25.0,
+            price_zone="DEEP_DISCOUNT",
+        )
+        # 1) At Supply in Discount + BULLISH bias, when at a loss -> HOLD (no panic sell)
+        sig_loss = self.detector.analyze_mtf(
+            candles=candles,
+            symbol="ADA/USDT",
+            timeframe="1h",
+            htf_context=discount_ctx,
+            macro_bias="BULLISH",
+            has_open_long=True,
+            open_long_avg_entry=105.0,
+        )
+        self.assertEqual(sig_loss.action, "HOLD")
+
+        # 2) At Supply in Discount + BULLISH bias, when in profit -> SELL 50% partial
+        sig_profit = self.detector.analyze_mtf(
+            candles=candles,
+            symbol="ADA/USDT",
+            timeframe="1h",
+            htf_context=discount_ctx,
+            macro_bias="BULLISH",
+            has_open_long=True,
+            open_long_avg_entry=95.0,
+        )
+        self.assertEqual(sig_profit.action, "SELL")
+        self.assertEqual(sig_profit.sell_ratio, 0.5)
+
+        # 3) At Supply in PREMIUM -> SELL 100%
+        premium_ctx = HTFContext(
+            mid_timeframe="4h",
+            macro_timeframe="1d",
+            mid_trend="BULLISH",
+            macro_trend="BULLISH",
+            overall_trend="BULLISH",
+            range_position_pct=82.0,
+            price_zone="PREMIUM",
+        )
+        sig_prem = self.detector.analyze_mtf(
+            candles=candles,
+            symbol="ADA/USDT",
+            timeframe="1h",
+            htf_context=premium_ctx,
+            macro_bias="BULLISH",
+            has_open_long=True,
+            open_long_avg_entry=95.0,
+        )
+        self.assertEqual(sig_prem.action, "SELL")
+        self.assertEqual(sig_prem.sell_ratio, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

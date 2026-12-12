@@ -9,11 +9,13 @@
   "arbitrage_threshold_pct": 3.0,
   "timeframe": "1h",
   "trading_hours": "24/7",
+  "macro_bias": "BULLISH",
+  "max_open_per_pair": 3,
   "watched_coins": [
     "ADA/USDT",
     "NIGHT/USDT",
     "BTC/USDT",
     "NIGHT/ADA"
   ],
-  "updated_at": "2026-11-27T01:23:52.703805+00:00"
+  "updated_at": "2026-12-07T09:54:24.767847+00:00"
 }

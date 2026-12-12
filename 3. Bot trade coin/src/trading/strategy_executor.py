@@ -2,9 +2,10 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
+from sqlalchemy import select, text
 from config.settings import settings
 from src.database.db_session import get_session
-from src.database.models import AISignal, PaperTrade
+from src.database.models import AISignal, PaperTrade, PortfolioBalance
 from src.trading.risk_manager import RiskManager
 from src.trading.paper_cex import PaperCEXSimulator
 from src.trading.paper_dex import PaperDEXSimulator
@@ -31,6 +32,202 @@ class StrategyExecutor:
         from src.trading.portfolio_reporter import PortfolioReporter
         self.reporter = PortfolioReporter(self)
         self.last_closed_trade: Optional[Dict[str, Any]] = None
+        self.traded_zones: set = set()  # Deduplication: max 1 execution per S&D zone_id
+
+    def get_open_summary_for_asset(self, asset: str, market_type: str) -> Dict[str, Any]:
+        """Return open count, total quantity, and weighted avg entry price for an asset."""
+        positions = self.cex_sim.open_trades.values() if market_type == "CEX" else self.dex_sim.open_positions.values()
+        matching = [t for t in positions if t.get("asset") == asset and t.get("side") == "BUY" and t.get("quantity", 0.0) > 1e-10]
+        total_qty = sum(t["quantity"] for t in matching)
+        total_cost = sum(t["cost_basis"] for t in matching)
+        avg_entry = (total_cost / total_qty) if total_qty > 1e-10 else 0.0
+        return {
+            "count": len(matching),
+            "total_qty": total_qty,
+            "total_cost": total_cost,
+            "avg_entry": avg_entry,
+        }
+
+    async def load_state_from_db(self) -> Dict[str, Any]:
+        """
+        Restore paper trading balances and all OPEN trades from database on startup.
+        Ensures 100% consistency between RAM simulators and SQLite/PostgreSQL across restarts.
+        """
+        loaded_cex_open = 0
+        loaded_dex_open = 0
+        try:
+            async with get_session() as session:
+                # 1. Restore balances & initial capital config
+                bal_res = await session.execute(select(PortfolioBalance))
+                bal_rows = bal_res.scalars().all()
+                has_cex_usdt = False
+                has_dex_ada = False
+
+                for row in bal_rows:
+                    if row.account_type == "CONFIG":
+                        if row.currency == "INITIAL_USDT" and row.total_balance > 0:
+                            self.cex_sim.initial_usdt = float(row.total_balance)
+                        elif row.currency == "INITIAL_ADA" and row.total_balance > 0:
+                            self.dex_sim.initial_ada = float(row.total_balance)
+                    elif row.account_type == "CEX":
+                        if row.currency == "USDT":
+                            self.cex_sim.usdt_balance = float(row.total_balance)
+                            has_cex_usdt = True
+                        else:
+                            self.cex_sim.holdings[row.currency] = float(row.total_balance)
+                    elif row.account_type == "DEX":
+                        if row.currency == "ADA":
+                            self.dex_sim.ada_balance = float(row.total_balance)
+                            has_dex_ada = True
+                        elif row.currency == "NIGHT":
+                            self.dex_sim.night_balance = float(row.total_balance)
+
+                # 2. Restore OPEN trades
+                open_res = await session.execute(
+                    select(PaperTrade).where(PaperTrade.status == "OPEN").order_by(PaperTrade.id.asc())
+                )
+                open_rows = open_res.scalars().all()
+
+                self.cex_sim.open_trades.clear()
+                self.dex_sim.open_positions.clear()
+
+                cex_holdings_from_open: Dict[str, float] = {"ADA": 0.0, "NIGHT": 0.0}
+                dex_night_from_open = 0.0
+
+                for t in open_rows:
+                    entry_time = t.entry_time
+                    if entry_time and entry_time.tzinfo is None:
+                        entry_time = entry_time.replace(tzinfo=timezone.utc)
+                    record = {
+                        "trade_id": t.trade_id,
+                        "market_type": t.market_type,
+                        "asset": t.asset,
+                        "side": t.side,
+                        "entry_price": float(t.entry_price),
+                        "quantity": float(t.quantity),
+                        "cost_basis": float(t.cost_basis),
+                        "stop_loss": float(t.stop_loss),
+                        "take_profit": float(t.take_profit),
+                        "fee_paid": float(t.fee_paid or 0.0),
+                        "slippage": float(t.slippage or 0.0),
+                        "status": "OPEN",
+                        "entry_time": entry_time or datetime.now(timezone.utc),
+                    }
+                    if t.market_type == "CEX":
+                        self.cex_sim.open_trades[t.trade_id] = record
+                        base_asset = t.asset.split("/")[0]
+                        cex_holdings_from_open[base_asset] = cex_holdings_from_open.get(base_asset, 0.0) + record["quantity"]
+                        loaded_cex_open += 1
+                    else:
+                        self.dex_sim.open_positions[t.trade_id] = record
+                        dex_night_from_open += record["quantity"]
+                        loaded_dex_open += 1
+
+                # 3. Reconcile coin holdings strictly with open positions to prevent dust/drift
+                self.cex_sim.holdings = cex_holdings_from_open
+                self.dex_sim.night_balance = dex_night_from_open
+
+                if not has_cex_usdt:
+                    self.cex_sim.usdt_balance = self.cex_sim.initial_usdt
+                if not has_dex_ada:
+                    self.dex_sim.ada_balance = self.dex_sim.initial_ada
+
+                self.peak_nav_cex = max(self.cex_sim.initial_usdt, self.cex_sim.usdt_balance)
+                self.peak_nav_dex = max(self.dex_sim.initial_ada, self.dex_sim.ada_balance)
+
+            logger.info(
+                f"Đã khôi phục trạng thái từ DB: CEX=${self.cex_sim.usdt_balance:,.2f} USDT ({loaded_cex_open} lệnh mở), "
+                f"DEX={self.dex_sim.ada_balance:,.2f} ADA ({loaded_dex_open} lệnh mở)."
+            )
+        except Exception as e:
+            logger.warning(f"Lỗi khi khôi phục trạng thái từ DB: {e}")
+
+        return {
+            "cex_usdt": self.cex_sim.usdt_balance,
+            "dex_ada": self.dex_sim.ada_balance,
+            "cex_open": loaded_cex_open,
+            "dex_open": loaded_dex_open,
+        }
+
+    async def reset_capital(
+        self,
+        initial_usdt: Optional[float] = None,
+        initial_ada: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Reset all paper trading state (RAM + Database) back to clean initial capital.
+        Clears paper_trades and portfolio_balances, resets circuit breaker and peak NAV.
+        """
+        target_usdt = float(initial_usdt) if (initial_usdt is not None and initial_usdt > 0) else settings.PAPER_INITIAL_USDT
+        target_ada = float(initial_ada) if (initial_ada is not None and initial_ada > 0) else settings.PAPER_INITIAL_ADA
+
+        self.cex_sim.reset(target_usdt)
+        self.dex_sim.reset(target_ada)
+        self.peak_nav_cex = target_usdt
+        self.peak_nav_dex = target_ada
+        self.last_closed_trade = None
+        self.traded_zones.clear()
+        self.risk_manager.is_circuit_breaker_active = False
+        self.risk_manager.breaker_reason = ""
+
+        now = datetime.now(timezone.utc)
+        async with get_session() as session:
+            await session.execute(text("DELETE FROM paper_trades"))
+            await session.execute(text("DELETE FROM portfolio_balances"))
+            session.add_all([
+                PortfolioBalance(account_type="CONFIG", currency="INITIAL_USDT", total_balance=target_usdt, available_balance=target_usdt, locked_balance=0.0, updated_at=now),
+                PortfolioBalance(account_type="CONFIG", currency="INITIAL_ADA", total_balance=target_ada, available_balance=target_ada, locked_balance=0.0, updated_at=now),
+                PortfolioBalance(account_type="CEX", currency="USDT", total_balance=target_usdt, available_balance=target_usdt, locked_balance=0.0, updated_at=now),
+                PortfolioBalance(account_type="DEX", currency="ADA", total_balance=target_ada, available_balance=target_ada, locked_balance=0.0, updated_at=now),
+                PortfolioBalance(account_type="DEX", currency="NIGHT", total_balance=0.0, available_balance=0.0, locked_balance=0.0, updated_at=now),
+            ])
+
+        logger.info(f"🔄 Đã reset vốn gốc Paper Trading: ${target_usdt:,.2f} USDT (CEX) | {target_ada:,.2f} ADA (DEX).")
+        return {
+            "initial_usdt": target_usdt,
+            "initial_ada": target_ada,
+        }
+
+    async def _persist_execution_result(self, result: Dict[str, Any]) -> None:
+        """Persist either a new OPEN trade or FIFO-closed/partially-closed trades to DB."""
+        if result.get("is_fifo_close"):
+            # 1. Update any partially closed open trades in DB
+            updated_opens = result.get("updated_open_trades", [])
+            if updated_opens:
+                async with get_session() as session:
+                    for open_t in updated_opens:
+                        stmt = select(PaperTrade).where(PaperTrade.trade_id == open_t["trade_id"])
+                        res = await session.execute(stmt)
+                        db_t = res.scalars().first()
+                        if db_t:
+                            db_t.quantity = open_t["quantity"]
+                            db_t.cost_basis = open_t["cost_basis"]
+                            db_t.fee_paid = open_t["fee_paid"]
+
+            # 2. Record all closed trades (full or partial slices)
+            for closed_t in result.get("closed_trades", []):
+                await self.reporter.record_closed_trade_in_db(closed_t)
+                self.last_closed_trade = closed_t
+        else:
+            trade_info = result["trade"]
+            async with get_session() as session:
+                trade_obj = PaperTrade(
+                    trade_id=trade_info["trade_id"],
+                    market_type=trade_info["market_type"],
+                    asset=trade_info["asset"],
+                    side=trade_info["side"],
+                    entry_price=trade_info["entry_price"],
+                    quantity=trade_info["quantity"],
+                    cost_basis=trade_info["cost_basis"],
+                    stop_loss=trade_info["stop_loss"],
+                    take_profit=trade_info["take_profit"],
+                    fee_paid=trade_info.get("fee_paid", 0.0),
+                    slippage=trade_info.get("slippage", 0.0),
+                    status=trade_info["status"],
+                )
+                session.add(trade_obj)
+
+        await self.reporter.sync_database()
 
     async def process_signal(
         self,
@@ -82,73 +279,92 @@ class StrategyExecutor:
         if not self.risk_manager.is_within_trading_hours():
             return {"status": "BLOCKED", "reason": f"Ngoài khung giờ giao dịch ({self.risk_manager.trading_hours})"}
 
+        # 1b. Zone deduplication & max concurrent open positions per pair
+        zone_id = signal.get("zone_id")
+        sell_ratio = float(signal.get("sell_ratio", 1.0))
+        open_summary = self.get_open_summary_for_asset(asset, market_type)
+
+        if zone_id and zone_id in self.traded_zones:
+            return {"status": "SKIPPED", "reason": f"Vùng S&D `{zone_id}` đã được thực thi trước đó (chống mở trùng lệnh)."}
+
+        if action == "BUY" and open_summary["count"] >= self.risk_manager.max_open_per_pair:
+            return {
+                "status": "SKIPPED",
+                "reason": f"Đã đạt giới hạn tối đa {self.risk_manager.max_open_per_pair} lệnh mở cho `{asset}`.",
+            }
+
+        if action == "SELL" and open_summary["count"] == 0:
+            return {"status": "SKIPPED", "reason": f"Không có vị thế BUY `{asset}` nào đang mở để chốt lời tại vùng Supply."}
+
         # 2. Risk check & Execution
         if market_type == "CEX":
             current_prices = {asset: entry_price}
             current_nav = self.cex_sim.get_portfolio_nav(current_prices)
             self.peak_nav_cex = max(self.peak_nav_cex, current_nav)
 
-            is_breaker, breaker_msg = self.risk_manager.check_circuit_breaker(current_nav, self.peak_nav_cex)
-            if is_breaker:
-                return {"status": "BLOCKED", "reason": breaker_msg}
+            if action == "BUY":
+                is_breaker, breaker_msg = self.risk_manager.check_circuit_breaker(current_nav, self.peak_nav_cex)
+                if is_breaker:
+                    return {"status": "BLOCKED", "reason": breaker_msg}
 
-            sizing = self.risk_manager.calculate_position_size(
-                capital=self.cex_sim.usdt_balance,
-                entry_price=entry_price,
-                stop_loss=stop_loss,
-                confidence_score=confidence,
-                fixed_order_size=self.risk_manager.cex_order_size_usdt,
-            )
-            if not sizing["allowed"]:
-                return {"status": "REJECTED", "reason": sizing["reason"]}
+                sizing = self.risk_manager.calculate_position_size(
+                    capital=self.cex_sim.usdt_balance,
+                    entry_price=entry_price,
+                    stop_loss=stop_loss,
+                    confidence_score=confidence,
+                    fixed_order_size=self.risk_manager.cex_order_size_usdt,
+                )
+                if not sizing["allowed"]:
+                    return {"status": "REJECTED", "reason": sizing["reason"]}
+                order_qty = sizing["quantity"]
+            else:
+                # SELL (Spot FIFO Close): sell `sell_ratio` (e.g., 50% or 100%) of open positions
+                order_qty = open_summary["total_qty"] * max(0.0, min(1.0, sell_ratio))
 
             result = self.cex_sim.execute_order(
                 symbol=asset,
                 side=action,
                 price=entry_price,
-                quantity=sizing["quantity"],
+                quantity=order_qty,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
                 orderbook_depth=market_data.get("orderbook"),
+                close_reason="SD_SUPPLY_TP" if zone_id else "AI_SELL_SIGNAL",
             )
 
         else:  # DEX
             current_nav_ada = self.dex_sim.get_portfolio_nav_in_ada({"NIGHT/ADA": entry_price})
             self.peak_nav_dex = max(self.peak_nav_dex, current_nav_ada)
 
-            ada_amount_in = min(self.dex_sim.ada_balance, self.risk_manager.dex_order_size_ada)
+            if action == "BUY":
+                dex_amount_in = min(self.dex_sim.ada_balance, self.risk_manager.dex_order_size_ada)
+            else:
+                # For DEX SELL (Spot FIFO Close), sell `sell_ratio` of open NIGHT positions
+                dex_amount_in = open_summary["total_qty"] * max(0.0, min(1.0, sell_ratio))
+
             pool_reserves = market_data.get("pool_reserves", {})
 
             result = await self.dex_sim.execute_swap(
                 pair=asset,
                 side=action,
-                amount_in=ada_amount_in,
+                amount_in=dex_amount_in,
                 pool_reserves=pool_reserves,
                 stop_loss=stop_loss,
                 take_profit=take_profit,
+                close_reason="SD_SUPPLY_TP" if zone_id else "AI_SELL_SIGNAL",
             )
 
         # 3. Save paper trade to DB if successful
         if result.get("success"):
-            trade_info = result["trade"]
-            async with get_session() as session:
-                trade_obj = PaperTrade(
-                    trade_id=trade_info["trade_id"],
-                    market_type=trade_info["market_type"],
-                    asset=trade_info["asset"],
-                    side=trade_info["side"],
-                    entry_price=trade_info["entry_price"],
-                    quantity=trade_info["quantity"],
-                    cost_basis=trade_info["cost_basis"],
-                    stop_loss=trade_info["stop_loss"],
-                    take_profit=trade_info["take_profit"],
-                    fee_paid=trade_info.get("fee_paid", 0.0),
-                    slippage=trade_info.get("slippage", 0.0),
-                    status=trade_info["status"],
-                )
-                session.add(trade_obj)
-            await self.reporter.sync_database()
-            return {"status": "EXECUTED", "trade": trade_info}
+            if zone_id:
+                self.traded_zones.add(zone_id)
+            await self._persist_execution_result(result)
+            return {
+                "status": "EXECUTED",
+                "trade": result["trade"],
+                "is_fifo_close": result.get("is_fifo_close", False),
+                "closed_trades": result.get("closed_trades", []),
+            }
 
         return {"status": "FAILED", "error": result.get("error")}
 
@@ -159,9 +375,11 @@ class StrategyExecutor:
         amount: Optional[float] = None,
         market_type: Optional[str] = None,
         current_price: Optional[float] = None,
+        pool_reserves: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Execute a user-initiated trade from Telegram chat (/buy, /sell or inline button).
+        Uses live current_price / pool_reserves so fill price always reflects real market price.
         """
         symbol_upper = symbol.upper().strip()
         side_upper = side.upper().strip()
@@ -170,19 +388,20 @@ class StrategyExecutor:
         if symbol_upper in ["ADA", "ADA/USDT"]:
             norm_symbol = "ADA/USDT"
             norm_market = "CEX" if not market_type else market_type.upper()
-            ref_price = current_price or 0.150
+            ref_price = current_price if (current_price and current_price > 0) else 0.150
         elif symbol_upper in ["NIGHT", "NIGHT/ADA"]:
             norm_symbol = "NIGHT/ADA"
             norm_market = "DEX" if not market_type else market_type.upper()
-            ref_price = current_price or 0.125
+            pool_p = float(pool_reserves.get("price", 0.0)) if pool_reserves else 0.0
+            ref_price = current_price if (current_price and current_price > 0) else (pool_p if pool_p > 0 else 0.125)
         elif symbol_upper == "NIGHT/USDT":
             norm_symbol = "NIGHT/USDT"
             norm_market = "CEX" if not market_type else market_type.upper()
-            ref_price = current_price or 0.10
+            ref_price = current_price if (current_price and current_price > 0) else 0.10
         else:
             norm_symbol = symbol_upper
             norm_market = market_type.upper() if market_type else ("DEX" if "ADA" in symbol_upper else "CEX")
-            ref_price = current_price or 1.0
+            ref_price = current_price if (current_price and current_price > 0) else 1.0
 
         # Calculate SL/TP based on dynamic risk settings
         sl_dist = ref_price * (0.015 * self.risk_manager.atr_sl_multiplier)
@@ -210,63 +429,72 @@ class StrategyExecutor:
                 quantity=qty,
                 stop_loss=sl,
                 take_profit=tp,
+                close_reason="MANUAL_SELL",
             )
         else:  # DEX
-            ada_amount = amount if amount and amount > 0 else self.risk_manager.dex_order_size_ada
-            ada_amount = min(self.dex_sim.ada_balance, max(10.0, ada_amount))
+            if side_upper == "BUY":
+                dex_amount = amount if amount and amount > 0 else self.risk_manager.dex_order_size_ada
+                dex_amount = min(self.dex_sim.ada_balance, max(10.0, dex_amount))
+            else:
+                # SELL on DEX: amount is in NIGHT (base token); 0 means close all open positions
+                dex_amount = amount if (amount and amount > 0) else 0.0
+
+            # Use live pool_reserves if provided; otherwise construct consistent reserves matching ref_price!
+            if pool_reserves and pool_reserves.get("reserve_base", 0) > 0 and pool_reserves.get("reserve_quote", 0) > 0:
+                effective_reserves = pool_reserves
+            else:
+                effective_reserves = {
+                    "reserve_base": 2_500_000.0,
+                    "reserve_quote": 2_500_000.0 * ref_price,
+                }
 
             res = await self.dex_sim.execute_swap(
                 pair=norm_symbol,
                 side=side_upper,
-                amount_in=ada_amount,
-                pool_reserves={"reserve_base": 2_500_000.0, "reserve_quote": 312_500.0},
+                amount_in=dex_amount,
+                pool_reserves=effective_reserves,
                 stop_loss=sl,
                 take_profit=tp,
+                close_reason="MANUAL_SELL",
             )
 
         if res.get("success"):
-            trade_info = res["trade"]
-            async with get_session() as session:
-                trade_obj = PaperTrade(
-                    trade_id=trade_info["trade_id"],
-                    market_type=trade_info["market_type"],
-                    asset=trade_info["asset"],
-                    side=trade_info["side"],
-                    entry_price=trade_info["entry_price"],
-                    quantity=trade_info["quantity"],
-                    cost_basis=trade_info["cost_basis"],
-                    stop_loss=trade_info["stop_loss"],
-                    take_profit=trade_info["take_profit"],
-                    fee_paid=trade_info.get("fee_paid", 0.0),
-                    slippage=trade_info.get("slippage", 0.0),
-                    status=trade_info["status"],
-                )
-                session.add(trade_obj)
-            await self.reporter.sync_database()
-            return {"status": "EXECUTED", "trade": trade_info}
+            await self._persist_execution_result(res)
+            return {
+                "status": "EXECUTED",
+                "trade": res["trade"],
+                "is_fifo_close": res.get("is_fifo_close", False),
+                "closed_trades": res.get("closed_trades", []),
+            }
 
         return {"status": "FAILED", "error": res.get("error")}
 
     def close_single_trade(self, trade_id: str, current_price: Optional[float] = None) -> Tuple[bool, str]:
-        """Close a specific open trade on CEX or DEX"""
-        import asyncio
-
+        """Close a specific open trade on CEX or DEX with exact 2-way fee accounting"""
         # Check CEX
         if trade_id in self.cex_sim.open_trades:
             trade = self.cex_sim.open_trades[trade_id]
             symbol = trade["asset"]
             price = current_price or trade.get("entry_price", 0.0)
             qty = trade["quantity"]
-            pnl = (price - trade["entry_price"]) * qty if trade["side"] == "BUY" else (trade["entry_price"] - price) * qty
-            fee = (price * qty) * self.cex_sim.taker_fee_pct
-            net_pnl = pnl - fee - trade["fee_paid"]
-            self.cex_sim.usdt_balance += (price * qty) - fee
+            gross_rev = price * qty
+            exit_fee = gross_rev * self.cex_sim.taker_fee_pct
+            net_rev = gross_rev - exit_fee
+            entry_fee = trade["fee_paid"]
+            total_fee = entry_fee + exit_fee
+            net_pnl = net_rev - (trade["cost_basis"] + entry_fee)
+
+            self.cex_sim.usdt_balance += net_rev
             base_asset = symbol.split("/")[0]
             self.cex_sim.holdings[base_asset] = max(0.0, self.cex_sim.holdings.get(base_asset, 0.0) - qty)
+            if self.cex_sim.holdings[base_asset] < 1e-10:
+                self.cex_sim.holdings[base_asset] = 0.0
+
             trade["exit_price"] = price
             trade["exit_time"] = datetime.now(timezone.utc)
             trade["status"] = "CLOSED"
-            trade["pnl"] = round(net_pnl, 2)
+            trade["fee_paid"] = total_fee
+            trade["pnl"] = net_pnl
             trade["pnl_pct"] = round((net_pnl / trade["cost_basis"]) * 100.0, 2) if trade.get("cost_basis", 0) > 0 else 0.0
             trade["close_reason"] = "MANUAL_CLOSE"
             self.last_closed_trade = trade
@@ -279,14 +507,22 @@ class StrategyExecutor:
             trade = self.dex_sim.open_positions[trade_id]
             price = current_price or trade.get("entry_price", 0.125)
             qty = trade["quantity"]
-            net_ada = (price * qty) - (self.dex_sim.batcher_fee_ada + self.dex_sim.network_fee_ada)
-            pnl_ada = net_ada - trade["cost_basis"]
+            exit_fee = self.dex_sim.batcher_fee_ada + self.dex_sim.network_fee_ada
+            net_ada = (price * qty) - exit_fee
+            entry_fee = trade["fee_paid"]
+            total_fee = entry_fee + exit_fee
+            pnl_ada = net_ada - (trade["cost_basis"] + entry_fee)
+
             self.dex_sim.ada_balance += net_ada
             self.dex_sim.night_balance = max(0.0, self.dex_sim.night_balance - qty)
+            if self.dex_sim.night_balance < 1e-10:
+                self.dex_sim.night_balance = 0.0
+
             trade["exit_price"] = price
             trade["exit_time"] = datetime.now(timezone.utc)
             trade["status"] = "CLOSED"
-            trade["pnl"] = round(pnl_ada, 2)
+            trade["fee_paid"] = total_fee
+            trade["pnl"] = pnl_ada
             trade["pnl_pct"] = round((pnl_ada / trade["cost_basis"]) * 100.0, 2) if trade.get("cost_basis", 0) > 0 else 0.0
             trade["close_reason"] = "MANUAL_CLOSE"
             self.last_closed_trade = trade
@@ -326,17 +562,18 @@ class StrategyExecutor:
         return messages
 
     def get_open_positions_categorized(self, current_prices: Dict[str, float]) -> Dict[str, List[Dict[str, Any]]]:
-        """Return separated open positions for CEX and DEX with live unrealized PnL"""
+        """Return separated open positions for CEX and DEX with exact mark-to-market unrealized PnL"""
         cex_list = []
         for t_id, t in self.cex_sim.open_trades.items():
             sym = t["asset"]
             cur_p = current_prices.get(sym, t["entry_price"])
-            unrealized = (cur_p - t["entry_price"]) * t["quantity"] if t["side"] == "BUY" else (t["entry_price"] - cur_p) * t["quantity"]
+            entry_fee = t.get("fee_paid", 0.0)
+            unrealized = (cur_p * t["quantity"]) - (t["cost_basis"] + entry_fee)
             unrealized_pct = (unrealized / t["cost_basis"]) * 100.0 if t["cost_basis"] > 0 else 0.0
             cex_list.append({
                 **t,
                 "current_price": cur_p,
-                "unrealized_pnl": round(unrealized, 2),
+                "unrealized_pnl": unrealized,
                 "unrealized_pnl_pct": round(unrealized_pct, 2),
             })
 
@@ -344,12 +581,13 @@ class StrategyExecutor:
         for t_id, t in self.dex_sim.open_positions.items():
             sym = t["asset"]
             cur_p = current_prices.get(sym, t["entry_price"])
-            unrealized_ada = (cur_p * t["quantity"]) - t["cost_basis"] - 2.20
+            entry_fee = t.get("fee_paid", 0.0)
+            unrealized_ada = (cur_p * t["quantity"]) - (t["cost_basis"] + entry_fee)
             unrealized_pct = (unrealized_ada / t["cost_basis"]) * 100.0 if t["cost_basis"] > 0 else 0.0
             dex_list.append({
                 **t,
                 "current_price": cur_p,
-                "unrealized_pnl": round(unrealized_ada, 2),
+                "unrealized_pnl": unrealized_ada,
                 "unrealized_pnl_pct": round(unrealized_pct, 2),
             })
 

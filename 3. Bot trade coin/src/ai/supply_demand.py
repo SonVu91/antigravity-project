@@ -60,6 +60,21 @@ class SDZone:
 
 
 @dataclass
+class HTFContext:
+    mid_timeframe: str
+    macro_timeframe: str
+    mid_trend: str           # "BULLISH", "SIDEWAY", "BEARISH"
+    macro_trend: str         # "BULLISH", "SIDEWAY", "BEARISH"
+    overall_trend: str       # "BULLISH", "SIDEWAY", "BEARISH"
+    range_position_pct: float  # 0..100% within macro range
+    price_zone: str          # "DEEP_DISCOUNT", "DISCOUNT", "EQUILIBRIUM", "PREMIUM"
+    range_low: float = 0.0
+    range_high: float = 0.0
+    htf_supply_proximal: Optional[float] = None
+    htf_demand_proximal: Optional[float] = None
+
+
+@dataclass
 class SDSignal:
     symbol: str
     timeframe: str
@@ -73,6 +88,24 @@ class SDSignal:
     risk_reward: float = 0.0
     reason: str = ""
     active_zones: List[SDZone] = field(default_factory=list)
+    triggered_zone_id: Optional[str] = None
+    sell_ratio: float = 1.0  # 0.5 = partial take-profit, 1.0 = full close
+    htf_context: Optional[HTFContext] = None
+
+
+HTF_MAPPING: Dict[str, Tuple[str, str]] = {
+    "1m": ("5m", "15m"),
+    "5m": ("15m", "1h"),
+    "15m": ("1h", "4h"),
+    "30m": ("2h", "1d"),
+    "1h": ("4h", "1d"),
+    "2h": ("6h", "1d"),
+    "4h": ("1d", "1w"),
+    "6h": ("1d", "1w"),
+    "8h": ("1d", "1w"),
+    "12h": ("1d", "1w"),
+    "1d": ("1w", "1w"),
+}
 
 
 class SupplyDemandDetector:
@@ -225,7 +258,11 @@ class SupplyDemandDetector:
                 if base_len == 1:
                     score += 10.0                           # Base 1 nến phản ứng nhanh nhất
 
-                zone_id = f"{symbol}_{timeframe}_{zone_type.value}_{base_start}_{i}"
+                c_time = out_c.get("timestamp", out_c.get("time", ""))
+                if c_time:
+                    zone_id = f"{symbol}_{timeframe}_{zone_type.value}_{c_time}"
+                else:
+                    zone_id = f"{symbol}_{timeframe}_{zone_type.value}_{proximal:.5f}_{distal:.5f}"
                 zone = SDZone(
                     id=zone_id,
                     zone_type=zone_type,
@@ -233,7 +270,7 @@ class SupplyDemandDetector:
                     proximal=float(proximal),
                     distal=float(distal),
                     creation_index=i,
-                    creation_time=out_c.get("time", ""),
+                    creation_time=c_time,
                     base_candle_count=base_len,
                     score=min(score, 100.0),
                     breakout_volume=float(out_c.get("volume", 0)),
@@ -477,3 +514,293 @@ class SupplyDemandDetector:
                 return True, "Bearish Engulfing nhấn chìm giảm"
 
         return False, "Chờ xác nhận"
+
+    @staticmethod
+    def get_higher_timeframes(timeframe: str) -> Tuple[str, str]:
+        """Return (mid_tf, macro_tf) higher timeframes for top-down S&D trend analysis."""
+        return HTF_MAPPING.get(timeframe.lower().strip(), ("4h", "1d"))
+
+    @staticmethod
+    def _calc_ema(values: np.ndarray, period: int) -> np.ndarray:
+        if len(values) == 0:
+            return np.array([])
+        alpha = 2.0 / (period + 1.0)
+        ema = np.zeros(len(values), dtype=float)
+        ema[0] = values[0]
+        for i in range(1, len(values)):
+            ema[i] = alpha * values[i] + (1.0 - alpha) * ema[i - 1]
+        return ema
+
+    def _classify_single_tf_trend(self, candles: List[Dict[str, Any]]) -> str:
+        """
+        Determine trend on a single Higher Timeframe using EMA (50/200 or 20/50)
+        combined with Swing High/Low structure (HH/HL vs LH/LL).
+        """
+        if not candles or len(candles) < 10:
+            return "SIDEWAY"
+
+        closes = np.array([float(c["close"]) for c in candles], dtype=float)
+        highs = np.array([float(c["high"]) for c in candles], dtype=float)
+        lows = np.array([float(c["low"]) for c in candles], dtype=float)
+
+        # 1. EMA Trend
+        fast_p = 50 if len(closes) >= 60 else min(20, max(5, len(closes) // 3))
+        slow_p = 200 if len(closes) >= 210 else min(50, max(10, len(closes) // 2))
+        ema_fast = self._calc_ema(closes, fast_p)
+        ema_slow = self._calc_ema(closes, slow_p)
+
+        cur_close = closes[-1]
+        ef_now = ema_fast[-1]
+        es_now = ema_slow[-1]
+        ef_slope = ef_now - ema_fast[max(0, len(ema_fast) - 4)]
+
+        if cur_close > ef_now and ef_now > es_now:
+            ema_trend = "BULLISH"
+        elif cur_close < ef_now and ef_now < es_now:
+            ema_trend = "BEARISH"
+        elif cur_close > ef_now and ef_slope > 0:
+            ema_trend = "BULLISH"
+        elif cur_close < ef_now and ef_slope < 0:
+            ema_trend = "BEARISH"
+        else:
+            ema_trend = "SIDEWAY"
+
+        # 2. Swing Structure (HH/HL vs LH/LL)
+        w = 2 if len(candles) < 30 else 3
+        swing_highs: List[float] = []
+        swing_lows: List[float] = []
+        for i in range(w, len(candles) - w):
+            if highs[i] == np.max(highs[i - w : i + w + 1]):
+                swing_highs.append(float(highs[i]))
+            if lows[i] == np.min(lows[i - w : i + w + 1]):
+                swing_lows.append(float(lows[i]))
+
+        struct_trend = "SIDEWAY"
+        if len(swing_highs) >= 2 and len(swing_lows) >= 2:
+            hh = swing_highs[-1] > swing_highs[-2]
+            hl = swing_lows[-1] > swing_lows[-2]
+            lh = swing_highs[-1] < swing_highs[-2]
+            ll = swing_lows[-1] < swing_lows[-2]
+            if hh and hl:
+                struct_trend = "BULLISH"
+            elif lh and ll:
+                struct_trend = "BEARISH"
+
+        if ema_trend == struct_trend:
+            return ema_trend
+        if struct_trend == "SIDEWAY":
+            return ema_trend
+        if ema_trend == "SIDEWAY":
+            return struct_trend
+        return "SIDEWAY"
+
+    def analyze_htf_context(
+        self,
+        mid_candles: Optional[List[Dict[str, Any]]],
+        macro_candles: Optional[List[Dict[str, Any]]],
+        mid_tf: str,
+        macro_tf: str,
+        current_price: float,
+        symbol: str = "UNKNOWN",
+    ) -> HTFContext:
+        """
+        Build multi-timeframe Higher Timeframe context:
+        - Mid & Macro trends (EMA + Swing Structure)
+        - Range Position (Deep Discount < 30%, Discount < 40%, Equilibrium 40-60%, Premium > 60%)
+        - Nearest HTF Supply/Demand reference levels
+        """
+        mid_trend = self._classify_single_tf_trend(mid_candles or [])
+        macro_trend = self._classify_single_tf_trend(macro_candles or []) if macro_candles else mid_trend
+
+        if macro_trend == mid_trend:
+            overall = macro_trend
+        elif macro_trend == "BULLISH" and mid_trend == "SIDEWAY":
+            overall = "BULLISH"
+        elif macro_trend == "BEARISH" and mid_trend == "SIDEWAY":
+            overall = "BEARISH"
+        elif macro_trend == "SIDEWAY":
+            overall = mid_trend
+        else:
+            overall = "SIDEWAY"
+
+        ref_candles = macro_candles if (macro_candles and len(macro_candles) >= 10) else (mid_candles or [])
+        range_low = min(float(c["low"]) for c in ref_candles) if ref_candles else current_price
+        range_high = max(float(c["high"]) for c in ref_candles) if ref_candles else current_price
+        span = max(range_high - range_low, 1e-8)
+        pos_pct = max(0.0, min(100.0, ((current_price - range_low) / span) * 100.0))
+
+        if pos_pct < 30.0:
+            price_zone = "DEEP_DISCOUNT"
+        elif pos_pct < 40.0:
+            price_zone = "DISCOUNT"
+        elif pos_pct <= 60.0:
+            price_zone = "EQUILIBRIUM"
+        else:
+            price_zone = "PREMIUM"
+
+        # Optional HTF Supply/Demand proximal references
+        htf_supply_prox = None
+        htf_demand_prox = None
+        if ref_candles and len(ref_candles) >= 20:
+            htf_zones = self.detect_zones(ref_candles, symbol=symbol, timeframe=macro_tf)
+            above_supplies = [z for z in htf_zones if z.zone_type == ZoneType.SUPPLY and z.proximal > current_price * 1.01]
+            below_demands = [z for z in htf_zones if z.zone_type == ZoneType.DEMAND and z.proximal < current_price * 0.99]
+            if above_supplies:
+                htf_supply_prox = min(above_supplies, key=lambda z: z.proximal).proximal
+            if below_demands:
+                htf_demand_prox = max(below_demands, key=lambda z: z.proximal).proximal
+
+        return HTFContext(
+            mid_timeframe=mid_tf,
+            macro_timeframe=macro_tf,
+            mid_trend=mid_trend,
+            macro_trend=macro_trend,
+            overall_trend=overall,
+            range_position_pct=round(pos_pct, 1),
+            price_zone=price_zone,
+            range_low=range_low,
+            range_high=range_high,
+            htf_supply_proximal=htf_supply_prox,
+            htf_demand_proximal=htf_demand_prox,
+        )
+
+    def analyze_mtf(
+        self,
+        candles: List[Dict[str, Any]],
+        symbol: str,
+        timeframe: str = "1h",
+        htf_context: Optional[HTFContext] = None,
+        macro_bias: str = "BULLISH",
+        has_open_long: bool = False,
+        open_long_avg_entry: float = 0.0,
+        min_rr_ratio: float = 2.0,
+    ) -> SDSignal:
+        """
+        Pure Supply & Demand multi-timeframe decision engine with configurable Macro Bias.
+        - ONLY buys at valid Demand Zones; ONLY sells/takes profit at valid Supply Zones.
+        - When `macro_bias == "BULLISH"` (low-price long-term bullish thesis):
+          * Prioritizes buying at Demand in Discount/Deep Discount with extended TP (R:R >= 1:3 or HTF Supply).
+          * At Supply in Discount (< 40%), takes only 50% partial profit (if in profit) to hold core for long-term upside;
+            never panic-sells at a loss in Discount.
+          * Takes 100% profit at Supply in Premium (> 60%) or when HTF turns BEARISH.
+        """
+        base_sig = self.analyze(candles, symbol=symbol, timeframe=timeframe)
+        base_sig.htf_context = htf_context
+
+        if not candles or len(candles) < 20:
+            return base_sig
+
+        bias = (macro_bias or "BULLISH").upper().strip()
+        htf_trend = htf_context.overall_trend if htf_context else "SIDEWAY"
+        price_zone = htf_context.price_zone if htf_context else "DISCOUNT"
+        pos_pct = htf_context.range_position_pct if htf_context else 35.0
+        current_price = base_sig.current_price
+
+        atr_list = self.calculate_atr(candles)
+        curr_atr = atr_list[-1] if atr_list else (current_price * 0.01)
+
+        # ---- CASE 1: BUY AT DEMAND ZONE ----
+        if base_sig.action == "BUY" and base_sig.nearest_demand:
+            zone = base_sig.nearest_demand
+            allow_buy = False
+            filter_note = ""
+
+            if bias == "BULLISH":
+                if htf_trend in ["BULLISH", "SIDEWAY"]:
+                    allow_buy = True
+                    filter_note = f"HTF {htf_trend} | Vùng giá {price_zone} ({pos_pct:.0f}%) — Ưu tiên mua gom theo xu hướng dài hạn"
+                elif htf_trend == "BEARISH" and price_zone in ["DEEP_DISCOUNT", "DISCOUNT"] and zone.status == ZoneStatus.FRESH and zone.score >= 75.0:
+                    allow_buy = True
+                    filter_note = f"HTF hồi giảm nhưng giá ở vùng thấp {price_zone} ({pos_pct:.0f}%) + Demand FRESH (Điểm {zone.score:.0f})"
+                else:
+                    filter_note = f"Bỏ qua BUY: HTF đang BEARISH và vùng Demand chưa đủ điều kiện gom sâu ({price_zone}, {zone.status.value})"
+            elif bias == "NEUTRAL":
+                if htf_trend in ["BULLISH", "SIDEWAY"]:
+                    allow_buy = True
+                    filter_note = f"HTF {htf_trend} ({price_zone} {pos_pct:.0f}%)"
+                else:
+                    filter_note = "Bỏ qua BUY: HTF đang BEARISH (chế độ trung lập)"
+            else:  # BEARISH bias
+                if htf_trend == "BULLISH" or (price_zone == "DEEP_DISCOUNT" and zone.status == ZoneStatus.FRESH and zone.score >= 80.0):
+                    allow_buy = True
+                    filter_note = f"Demand chất lượng cao ({price_zone} {pos_pct:.0f}%)"
+                else:
+                    filter_note = "Bỏ qua BUY: Macro Bias đang BEARISH"
+
+            if not allow_buy:
+                base_sig.action = "HOLD"
+                base_sig.reason = filter_note
+                return base_sig
+
+            # Compute extended TP when in Discount + BULLISH bias
+            entry = current_price
+            sl = zone.distal - (self.zone_buffer_atr_mult * curr_atr)
+            risk = max(entry - sl, entry * 0.005)
+            target_rr = max(min_rr_ratio, 3.0) if (bias == "BULLISH" and price_zone in ["DEEP_DISCOUNT", "DISCOUNT"]) else max(min_rr_ratio, 2.0)
+
+            tp_candidates = [entry + risk * target_rr]
+            if htf_context and htf_context.htf_supply_proximal and htf_context.htf_supply_proximal > entry + risk * 1.5:
+                tp_candidates.append(htf_context.htf_supply_proximal * 0.998)
+            elif base_sig.nearest_supply and base_sig.nearest_supply.proximal > entry + risk * target_rr:
+                tp_candidates.append(base_sig.nearest_supply.proximal * 0.998)
+
+            tp = max(tp_candidates) if (bias == "BULLISH" and price_zone in ["DEEP_DISCOUNT", "DISCOUNT"]) else min(tp_candidates)
+            rr = round((tp - entry) / risk, 2)
+
+            base_sig.entry_price = round(entry, 6)
+            base_sig.stop_loss = round(sl, 6)
+            base_sig.take_profit = round(tp, 6)
+            base_sig.risk_reward = rr
+            base_sig.triggered_zone_id = zone.id
+            base_sig.reason = f"{base_sig.reason} | {filter_note} | R:R mục tiêu {rr}:1"
+            return base_sig
+
+        # ---- CASE 2: SELL / TAKE PROFIT AT SUPPLY ZONE ----
+        if base_sig.action == "SELL" and base_sig.nearest_supply:
+            zone = base_sig.nearest_supply
+            in_profit = has_open_long and open_long_avg_entry > 0 and (current_price > open_long_avg_entry * 1.005)
+
+            if bias == "BULLISH":
+                if price_zone == "PREMIUM" or htf_trend == "BEARISH":
+                    base_sig.sell_ratio = 1.0
+                    base_sig.triggered_zone_id = zone.id
+                    base_sig.reason = (
+                        f"{base_sig.reason} | Giá tại vùng cao {price_zone} ({pos_pct:.0f}%) / HTF {htf_trend} → Chốt 100% vị thế"
+                    )
+                    return base_sig
+                elif price_zone in ["DEEP_DISCOUNT", "DISCOUNT"]:
+                    if in_profit:
+                        base_sig.sell_ratio = 0.5
+                        base_sig.triggered_zone_id = zone.id
+                        base_sig.reason = (
+                            f"{base_sig.reason} | Vùng giá thấp {price_zone} ({pos_pct:.0f}%) + Thiên hướng tăng dài hạn → Chốt 50% bảo vệ lãi, giữ 50% gồng sóng"
+                        )
+                        return base_sig
+                    else:
+                        base_sig.action = "HOLD"
+                        base_sig.sell_ratio = 0.0
+                        base_sig.reason = (
+                            f"Giữ vị thế tại Supply khung {timeframe}: Giá đang ở vùng thấp {price_zone} ({pos_pct:.0f}%) "
+                            f"và xu hướng dài hạn thiên về tăng (không bán tháo ở vùng thấp)."
+                        )
+                        return base_sig
+                else:  # EQUILIBRIUM
+                    if in_profit:
+                        base_sig.sell_ratio = 1.0 if (zone.status == ZoneStatus.FRESH and zone.score >= 80.0) else 0.5
+                        base_sig.triggered_zone_id = zone.id
+                        pct_label = int(base_sig.sell_ratio * 100)
+                        base_sig.reason = (
+                            f"{base_sig.reason} | Vùng cân bằng ({pos_pct:.0f}%) → Chốt {pct_label}% vị thế đang có lãi"
+                        )
+                        return base_sig
+                    else:
+                        base_sig.action = "HOLD"
+                        base_sig.sell_ratio = 0.0
+                        base_sig.reason = f"Giữ vị thế tại Supply ({price_zone}): Chưa có lãi đủ để chốt từng phần."
+                        return base_sig
+            else:
+                base_sig.sell_ratio = 1.0
+                base_sig.triggered_zone_id = zone.id
+                return base_sig
+
+        return base_sig

@@ -155,14 +155,15 @@ class TestPortfolioReporting(unittest.TestCase):
                 current_price=60000.0,
             )
         )
-        # Price increases to 61,000 -> Unrealized profit with slippage = (61,000 - 60,030) * 0.02 = +$19.40
+        # Price increases to 61,000 -> Mark-to-market unrealized profit includes entry fee (~$0.90):
+        # (61,000 - 60,030) * 0.02 - (60,030 * 0.02 * 0.00075) = 19.40 - 0.90045 = +$18.50
         current_prices = {"BTC/USDT": 61000.0, "ADA/USDT": 0.85}
         msg, keyboard = self.executor.format_detailed_orders_report(current_prices)
 
         self.assertIn("SỔ LỆNH CHI TIẾT CÁC VỊ THẾ ĐANG CHẠY", msg)
         self.assertIn("BTC/USDT", msg)
         self.assertIn("0.0200 BTC", msg)
-        self.assertIn("+$19.40", msg)
+        self.assertIn("+$18.50", msg)
         self.assertIn("🟢", msg)
 
         # Check action buttons
@@ -170,6 +171,200 @@ class TestPortfolioReporting(unittest.TestCase):
         self.assertTrue(any("Đóng #1 BTC/USDT" in t for t in btn_texts))
         self.assertTrue(any("ĐÓNG TẤT CẢ VỊ THẾ" in t for t in btn_texts))
         self.assertTrue(any("LÀM MỚI SỔ LỆNH" in t for t in btn_texts))
+
+    def test_07_cex_spot_fifo_close_and_accounting_invariant(self):
+        """Verify CEX Spot FIFO SELL prevents double-selling and maintains exact NAV == Initial + Realized + Unrealized"""
+        # 1. SELL with no open BUY must fail
+        fail_res = self.loop.run_until_complete(
+            self.executor.execute_manual_trade("ADA/USDT", side="SELL", amount=100.0, current_price=0.20)
+        )
+        self.assertEqual(fail_res["status"], "FAILED")
+
+        # 2. Open two BUY positions: 1000 ADA @ 0.20 and 1000 ADA @ 0.22
+        r1 = self.loop.run_until_complete(
+            self.executor.execute_manual_trade("ADA/USDT", side="BUY", amount=1000.0, current_price=0.20)
+        )
+        r2 = self.loop.run_until_complete(
+            self.executor.execute_manual_trade("ADA/USDT", side="BUY", amount=1000.0, current_price=0.22)
+        )
+        self.assertEqual(r1["status"], "EXECUTED")
+        self.assertEqual(r2["status"], "EXECUTED")
+        self.assertEqual(len(self.executor.cex_sim.open_trades), 2)
+
+        # Check invariant while both open
+        prices = {"ADA/USDT": 0.25, "NIGHT/ADA": 0.125}
+        summary = self.loop.run_until_complete(self.reporter.get_portfolio_summary(prices))
+        self.assertAlmostEqual(
+            summary["cex"]["nav_usdt"],
+            10000.0 + summary["cex"]["realized_usdt"] + summary["cex"]["unrealized_usdt"],
+            places=6,
+        )
+
+        # 3. SELL 1500 ADA @ 0.25 -> closes trade 1 fully (1000) + trade 2 partially (500), leaving 500 open
+        sell_res = self.loop.run_until_complete(
+            self.executor.execute_manual_trade("ADA/USDT", side="SELL", amount=1500.0, current_price=0.25)
+        )
+        self.assertEqual(sell_res["status"], "EXECUTED")
+        self.assertTrue(sell_res["is_fifo_close"])
+        self.assertEqual(len(sell_res["closed_trades"]), 2)
+        self.assertEqual(len(self.executor.cex_sim.open_trades), 1)
+        self.assertAlmostEqual(self.executor.cex_sim.holdings["ADA"], 500.0, places=6)
+
+        # Check invariant after partial FIFO close
+        summary = self.loop.run_until_complete(self.reporter.get_portfolio_summary(prices))
+        self.assertAlmostEqual(
+            summary["cex"]["nav_usdt"],
+            10000.0 + summary["cex"]["realized_usdt"] + summary["cex"]["unrealized_usdt"],
+            places=6,
+        )
+
+        # 4. Close remaining 500 ADA at SL (0.15) -> 0 open, 0 holdings, exact NAV == 10000 + Realized
+        rem_id = list(self.executor.cex_sim.open_trades.keys())[0]
+        ok, _ = self.executor.close_single_trade(rem_id, current_price=0.15)
+        self.assertTrue(ok)
+        self.loop.run_until_complete(self.reporter.record_closed_trade_in_db(self.executor.last_closed_trade))
+
+        summary = self.loop.run_until_complete(self.reporter.get_portfolio_summary({"ADA/USDT": 0.15}))
+        self.assertEqual(len(self.executor.cex_sim.open_trades), 0)
+        self.assertEqual(self.executor.cex_sim.holdings["ADA"], 0.0)
+        self.assertAlmostEqual(summary["cex"]["unrealized_usdt"], 0.0, places=6)
+        self.assertAlmostEqual(summary["cex"]["nav_usdt"], 10000.0 + summary["cex"]["realized_usdt"], places=6)
+        # 2 wins (at 0.25) and 1 loss (at 0.15) -> 66.7% win rate
+        self.assertEqual(summary["combined"]["win_count"], 2)
+        self.assertEqual(summary["combined"]["loss_count"], 1)
+        self.assertAlmostEqual(summary["combined"]["win_rate"], 200.0 / 3.0, places=4)
+
+    def test_08_dex_two_way_fee_and_zero_dust(self):
+        """Verify DEX deducts BOTH entry (2.2) & exit (2.2) fees in PnL and leaves 0.0 NIGHT dust"""
+        res = self.loop.run_until_complete(
+            self.executor.execute_manual_trade("NIGHT/ADA", side="BUY", amount=200.0, current_price=0.125)
+        )
+        self.assertEqual(res["status"], "EXECUTED")
+        trade = res["trade"]
+        self.assertEqual(trade["fee_paid"], 2.2)
+
+        # Invariant while open
+        prices = {"ADA/USDT": 0.15, "NIGHT/ADA": 0.130}
+        summary = self.loop.run_until_complete(self.reporter.get_portfolio_summary(prices))
+        self.assertAlmostEqual(
+            summary["dex"]["nav_ada"],
+            10000.0 + summary["dex"]["realized_ada"] + summary["dex"]["unrealized_ada"],
+            places=6,
+        )
+
+        # Trigger SL close via check_open_positions
+        sl_price = trade["stop_loss"] * 0.99
+        closed = self.executor.dex_sim.check_open_positions({"NIGHT/ADA": sl_price})
+        self.assertEqual(len(closed), 1)
+        self.assertAlmostEqual(closed[0]["fee_paid"], 4.4, places=4)  # 2.2 entry + 2.2 exit
+        self.assertEqual(self.executor.dex_sim.night_balance, 0.0)  # Zero dust!
+
+        self.loop.run_until_complete(self.reporter.record_closed_trade_in_db(closed[0]))
+        self.loop.run_until_complete(self.reporter.sync_database())
+
+        summary = self.loop.run_until_complete(self.reporter.get_portfolio_summary({"ADA/USDT": 0.15, "NIGHT/ADA": sl_price}))
+        self.assertEqual(summary["dex"]["nav_ada"], summary["dex"]["ada_available"])  # No dust discrepancy!
+        self.assertAlmostEqual(summary["dex"]["nav_ada"], 10000.0 + summary["dex"]["realized_ada"], places=6)
+
+    def test_09_persistence_across_restart_and_reset_capital(self):
+        """Verify state persists across StrategyExecutor restarts and reset_capital restores clean state"""
+        # Open 1 CEX and 1 DEX trade
+        self.loop.run_until_complete(
+            self.executor.execute_manual_trade("ADA/USDT", side="BUY", amount=500.0, current_price=0.20)
+        )
+        self.loop.run_until_complete(
+            self.executor.execute_manual_trade("NIGHT/ADA", side="BUY", amount=200.0, current_price=0.125)
+        )
+        orig_usdt = self.executor.cex_sim.usdt_balance
+        orig_ada = self.executor.dex_sim.ada_balance
+        orig_night = self.executor.dex_sim.night_balance
+
+        # Simulate bot restart with brand new StrategyExecutor
+        restarted = StrategyExecutor()
+        self.loop.run_until_complete(restarted.load_state_from_db())
+
+        self.assertAlmostEqual(restarted.cex_sim.usdt_balance, orig_usdt, places=6)
+        self.assertAlmostEqual(restarted.dex_sim.ada_balance, orig_ada, places=6)
+        self.assertAlmostEqual(restarted.dex_sim.night_balance, orig_night, places=6)
+        self.assertEqual(len(restarted.cex_sim.open_trades), 1)
+        self.assertEqual(len(restarted.dex_sim.open_positions), 1)
+
+        # Reset capital to custom values (5000 USDT, 8000 ADA)
+        reset_res = self.loop.run_until_complete(restarted.reset_capital(initial_usdt=5000.0, initial_ada=8000.0))
+        self.assertEqual(reset_res["initial_usdt"], 5000.0)
+        self.assertEqual(reset_res["initial_ada"], 8000.0)
+        self.assertEqual(len(restarted.cex_sim.open_trades), 0)
+        self.assertEqual(len(restarted.dex_sim.open_positions), 0)
+
+        # Verify custom capital also persists across another restart
+        restarted2 = StrategyExecutor()
+        self.loop.run_until_complete(restarted2.load_state_from_db())
+        self.assertEqual(restarted2.cex_sim.initial_usdt, 5000.0)
+        self.assertEqual(restarted2.cex_sim.usdt_balance, 5000.0)
+        self.assertEqual(restarted2.dex_sim.initial_ada, 8000.0)
+        self.assertEqual(restarted2.dex_sim.ada_balance, 8000.0)
+
+    def test_10_manual_dex_trade_uses_live_price_no_fake_158pct_tp(self):
+        """Regression test for +158.36% bug: manual DEX trade at 0.326892 must fill near 0.326892, not 0.125"""
+        live_price = 0.326892
+        live_reserves = {
+            "price": live_price,
+            "reserve_base": 5_000_000.0,
+            "reserve_quote": 5_000_000.0 * live_price,
+            "is_live": True,
+        }
+        res = self.loop.run_until_complete(
+            self.executor.execute_manual_trade(
+                symbol="NIGHT/ADA",
+                side="BUY",
+                amount=200.0,
+                market_type="DEX",
+                current_price=live_price,
+                pool_reserves=live_reserves,
+            )
+        )
+        self.assertEqual(res["status"], "EXECUTED")
+        trade = res["trade"]
+        # Fill price must be ~0.327 (NOT 0.125!) and quantity ~610 NIGHT (NOT 1594!)
+        self.assertAlmostEqual(trade["entry_price"], live_price, delta=0.005)
+        self.assertLess(trade["quantity"], 620.0)
+        self.assertGreater(trade["quantity"], 600.0)
+        # Immediate TP/SL check at live_price must NOT trigger instant TAKE_PROFIT
+        closed = self.executor.dex_sim.check_open_positions({"NIGHT/ADA": live_price})
+        self.assertEqual(len(closed), 0)
+
+    def test_11_zone_deduplication_and_max_open_per_pair(self):
+        """Verify max 1 order per S&D zone_id and max 3 concurrent open orders per pair"""
+        import uuid
+        def make_sig(zone_id):
+            return {
+                "signal_id": f"sig_{zone_id}_{uuid.uuid4().hex[:6]}",
+                "asset": "ADA/USDT",
+                "market_type": "CEX",
+                "action": "BUY",
+                "confidence_score": 0.85,
+                "zone_id": zone_id,
+                "reasoning": {"summary": "S&D Demand"},
+                "suggested_params": {"entry_price": 0.20, "stop_loss": 0.19, "take_profit": 0.23},
+            }
+
+        # 1st entry on zone_A -> EXECUTED
+        r1 = self.loop.run_until_complete(self.executor.process_signal(make_sig("zone_A"), {}))
+        self.assertEqual(r1["status"], "EXECUTED")
+
+        # Duplicate entry on zone_A -> SKIPPED
+        r_dup = self.loop.run_until_complete(self.executor.process_signal(make_sig("zone_A"), {}))
+        self.assertEqual(r_dup["status"], "SKIPPED")
+
+        # Different zones B and C -> EXECUTED (up to max_open_per_pair = 3)
+        r2 = self.loop.run_until_complete(self.executor.process_signal(make_sig("zone_B"), {}))
+        r3 = self.loop.run_until_complete(self.executor.process_signal(make_sig("zone_C"), {}))
+        self.assertEqual(r2["status"], "EXECUTED")
+        self.assertEqual(r3["status"], "EXECUTED")
+
+        # 4th zone D -> SKIPPED (exceeds max_open_per_pair = 3)
+        r4 = self.loop.run_until_complete(self.executor.process_signal(make_sig("zone_D"), {}))
+        self.assertEqual(r4["status"], "SKIPPED")
 
 
 if __name__ == "__main__":

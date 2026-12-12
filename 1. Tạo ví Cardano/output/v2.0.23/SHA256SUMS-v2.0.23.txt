@@ -1,0 +1,9 @@
+﻿c00daa361bd9d53fdbc93710392db23a4cb20c7151a1bf62f83e81f21bd05c6f  cardano-cold-wallet-v2.0.23-arm64.apk
+281486899e7732b8dd5e3163506dd9a1a94b727aaf928c3fa3f58388e9d5b5c2  cardano-cold-wallet-v2.0.23-armv7.apk
+9c67505370dda3ac5391a924759b4250e7560ec62a00f605bdbedc30ddf2b11b  cardano-cold-wallet-v2.0.23-universal.apk
+9c67505370dda3ac5391a924759b4250e7560ec62a00f605bdbedc30ddf2b11b  cardano-cold-wallet-v2.0.23.apk
+447cb86de50cc61a7b5f47c87f6c15929738efcf292abfb179ad6614730c8bfe  cardano-hot-wallet-v2.0.23-arm64.apk
+30adaa4272f6cdd2f847f197028135ffa114b86a9a319f32df832a3717a836a5  cardano-hot-wallet-v2.0.23-armv7.apk
+c57e49cca034dd22ca2e90d5a5529af5842f1573ebe99e9a45f7fc74b2f64189  cardano-hot-wallet-v2.0.23-universal.apk
+c57e49cca034dd22ca2e90d5a5529af5842f1573ebe99e9a45f7fc74b2f64189  cardano-hot-wallet-v2.0.23.apk
+35b8bca465809e9ae34e5d97f29584daf7c87f43062f73a5eba37e2fa7acd907  cardano-hot-wallet-web-v2.0.23.zip

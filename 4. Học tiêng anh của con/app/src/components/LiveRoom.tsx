@@ -416,6 +416,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
               ? liveDraft.text
               : [...transcript].reverse().find((t) => t.role === "assistant")
                   ?.text ?? null;
+          const getLiveAudioMetrics = () =>
+            clientRef.current?.getSpeakerAudioMetrics() ?? ZERO_AUDIO_METRICS;
           return (
             <div className="flex flex-col items-center">
               {currentAvatar.category === "animal" ? (
@@ -424,9 +426,10 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                   state={liveState}
                   amplitude={speakerMetrics.amplitude}
                   audioMetrics={speakerMetrics}
+                  getAudioMetrics={getLiveAudioMetrics}
                   micLevel={micLevel}
                   latestAssistantText={latestAssistantText}
-                  size={isToddler ? 276 : 250}
+                  size={isToddler ? 296 : 284}
                 />
               ) : (
                 <TeacherAvatar
@@ -434,9 +437,10 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                   state={liveState}
                   amplitude={speakerMetrics.amplitude}
                   audioMetrics={speakerMetrics}
+                  getAudioMetrics={getLiveAudioMetrics}
                   micLevel={micLevel}
                   latestAssistantText={latestAssistantText}
-                  size={250}
+                  size={292}
                 />
               )}
 

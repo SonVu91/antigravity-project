@@ -3,13 +3,14 @@
 import React from "react";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
-import { AnimatedPortraitAvatar } from "./AnimatedPortraitAvatar";
+import { WebGLAvatarStage } from "./WebGLAvatarStage";
 
 interface AnimalAvatar3DProps {
   avatar: AvatarDefinition;
   state: LiveConnectionState;
   amplitude: number; // 0..1 speaker amplitude
   audioMetrics?: AudioVisemeMetrics;
+  getAudioMetrics?: () => AudioVisemeMetrics;
   micLevel: number; // 0..1 mic input level
   latestAssistantText?: string | null;
   size?: number;
@@ -20,9 +21,10 @@ export function AnimalAvatar3D({
   state,
   amplitude,
   audioMetrics,
+  getAudioMetrics,
   micLevel,
   latestAssistantText,
-  size = 260,
+  size = 286,
 }: AnimalAvatar3DProps) {
   const resolvedMetrics: AudioVisemeMetrics = audioMetrics ?? {
     amplitude,
@@ -33,14 +35,15 @@ export function AnimalAvatar3D({
 
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
-      <AnimatedPortraitAvatar
+      <WebGLAvatarStage
         avatar={avatar}
         state={state}
         audioMetrics={resolvedMetrics}
+        getAudioMetrics={getAudioMetrics}
         micLevel={micLevel}
         latestAssistantText={latestAssistantText}
-        size={size}
-        variant="animal"
+        width={size}
+        height={Math.round(size * 1.06)}
       />
     </div>
   );

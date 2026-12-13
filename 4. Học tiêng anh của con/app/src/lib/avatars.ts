@@ -166,6 +166,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Teacher Emma, a warm, modern, encouraging young English teacher who makes daily conversation feel effortless and fun.",
     imagePath: "/avatars/teacher-emma.png",
+    modelPath: "/models/teacher-emma.glb",
     frames: {
       idle: "/avatars/teacher-emma.png",
       "mouth-small": "/avatars/frames/teacher_emma/mouth-small.jpg",
@@ -187,6 +188,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Teacher Leo, an energetic, approachable young English speaking coach who keeps conversations lively, natural, and confidence-building.",
     imagePath: "/avatars/teacher-leo.png",
+    modelPath: "/models/teacher-leo.glb",
     frames: {
       idle: "/avatars/teacher-leo.png",
       "mouth-small": "/avatars/frames/teacher_leo/mouth-small.jpg",

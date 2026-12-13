@@ -44,7 +44,8 @@ export interface AvatarDefinition {
   bgGradient: string;
   personalityNote: string;
   imagePath?: string; // Primary preview portrait
-  frames: AvatarFrames; // Pre-aligned facial expression & lip-sync frames
+  modelPath?: string; // 3D ARKit GLB model for realistic WebGL teachers
+  frames: AvatarFrames; // Pre-aligned fallback expression & lip-sync frames
 }
 
 export interface AgeGroupProfile {

@@ -116,12 +116,15 @@ export interface CurriculumWord {
 export interface CurriculumUnit {
   id: string;
   order: number;
+  level: number;
+  levelLabel: string;
   ageGroup: AgeGroup;
   title: string;
   themeVi: string;
   sourceStandard: string;
   description: string;
   words: CurriculumWord[];
+  isAiGenerated?: boolean;
 }
 
 export interface CustomVocabItem {
@@ -150,6 +153,7 @@ export interface VocabProgress {
   currentUnitId: string;
   wordStates: Record<string, WordProgress>;
   customWords: CustomVocabItem[];
+  generatedUnits?: CurriculumUnit[];
   placementNote?: string;
   updatedAt: string;
 }

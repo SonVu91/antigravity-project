@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Plus,
@@ -10,6 +10,9 @@ import {
   Sparkles,
   RotateCcw,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
+  Wand2,
 } from "lucide-react";
 import type {
   Account,
@@ -68,6 +71,9 @@ export function AdminVocabPanel({
   const [data, setData] = useState<VocabApiPayload | null>(null);
   const [customWord, setCustomWord] = useState("");
   const [customMeaning, setCustomMeaning] = useState("");
+  const [aiTopicInput, setAiTopicInput] = useState("");
+  const [generatingUnit, setGeneratingUnit] = useState(false);
+  const [expandedUnitId, setExpandedUnitId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedAccountId && accounts.length > 0) {
@@ -83,6 +89,7 @@ export function AdminVocabPanel({
       if (res.ok) {
         const json = (await res.json()) as VocabApiPayload;
         setData(json);
+        setExpandedUnitId(json.progress.currentUnitId);
       }
     } finally {
       setLoading(false);
@@ -137,6 +144,67 @@ export function AdminVocabPanel({
     setCustomWord("");
     setCustomMeaning("");
   }
+
+  async function handleGenerateAiUnit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedAccountId) return;
+    setGeneratingUnit(true);
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/vocab/${selectedAccountId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate_unit",
+          topic: aiTopicInput.trim() || undefined,
+        }),
+      });
+      const json = (await res.json()) as VocabApiPayload & { error?: string };
+      if (!res.ok) {
+        onFeedback(
+          "error",
+          json.error || "Không thể tạo thêm Unit mới lúc này."
+        );
+        return;
+      }
+      setData({
+        progress: json.progress,
+        units: json.units,
+        stats: json.stats,
+      });
+      setExpandedUnitId(json.progress.currentUnitId);
+      setAiTopicInput("");
+      onFeedback(
+        "success",
+        `Đã tạo xong ${json.stats.currentUnitTitle} (10 từ chuẩn Anh–Mỹ mới)!`
+      );
+    } finally {
+      setGeneratingUnit(false);
+      setBusy(false);
+    }
+  }
+
+  const levelGroups = useMemo(() => {
+    if (!data) return [];
+    const map = new Map<
+      number,
+      { level: number; levelLabel: string; units: CurriculumUnit[] }
+    >();
+    for (const unit of data.units) {
+      const lvl = unit.level ?? 1;
+      const existing = map.get(lvl);
+      if (existing) {
+        existing.units.push(unit);
+      } else {
+        map.set(lvl, {
+          level: lvl,
+          levelLabel: unit.levelLabel || `Level ${lvl}`,
+          units: [unit],
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.level - b.level);
+  }, [data]);
 
   if (accounts.length === 0) {
     return (
@@ -354,117 +422,187 @@ export function AdminVocabPanel({
             )}
           </div>
 
-          {/* Units Roadmap */}
+          {/* Units Roadmap — Grouped by Level with Accordion */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">
-                Danh sách Unit theo nhóm tuổi ({selectedAccount?.ageGroup})
+                Danh sách Unit theo nhóm tuổi ({selectedAccount?.ageGroup} ·{" "}
+                {data.units.length} bài ·{" "}
+                {data.units.reduce((s, u) => s + u.words.length, 0)} từ)
               </h3>
               <span className="text-xs text-slate-500">
-                Bấm vào nhãn từng từ để đổi trạng thái: Mới → Đang học → Đã thuộc
+                Bấm vào từng Unit để mở/thu gọn danh sách từ
               </span>
             </div>
 
-            {data.units.map((unit) => {
-              const isCurrent = unit.id === data.progress.currentUnitId;
-              const masteredCount = unit.words.filter(
-                (w) => data.progress.wordStates[w.id]?.status === "mastered"
-              ).length;
-              const pct = Math.round(
-                (masteredCount / Math.max(1, unit.words.length)) * 100
-              );
-
-              return (
-                <div
-                  key={unit.id}
-                  className={`rounded-2xl border p-5 shadow-sm transition ${
-                    isCurrent
-                      ? "border-indigo-300 bg-white ring-2 ring-indigo-100"
-                      : "border-slate-200 bg-white"
-                  }`}
+            <form
+              onSubmit={handleGenerateAiUnit}
+              className="rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50/90 to-sky-50/90 p-4 shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <Wand2 className="h-4 w-4 text-indigo-600" />
+                <h4 className="text-xs font-extrabold text-indigo-950">
+                  Mở rộng lộ trình vô hạn bằng AI (+10 từ chuẩn Anh–Mỹ không trùng)
+                </h4>
+              </div>
+              <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={aiTopicInput}
+                  onChange={(e) => setAiTopicInput(e.target.value)}
+                  placeholder="Nhập chủ đề tùy chọn (hoặc để trống để AI tự chọn nâng dần độ khó)..."
+                  className="flex-1 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs outline-none focus:border-indigo-400"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || generatingUnit}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-sm font-bold text-slate-900">
-                          {unit.title}
-                        </h4>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                          {unit.themeVi}
-                        </span>
-                        {isCurrent && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                            <Clock className="h-3 w-3" /> Đang học
-                          </span>
-                        )}
-                        {pct >= 80 && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                            <CheckCircle2 className="h-3 w-3" /> Hoàn thành ({pct}%)
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Nguồn chuẩn: <strong className="text-slate-700">{unit.sourceStandard}</strong> · {masteredCount}/{unit.words.length} từ đã thuộc
-                      </p>
-                    </div>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generatingUnit ? "AI đang tạo Unit..." : "Tạo thêm Unit mới"}
+                </button>
+              </div>
+            </form>
 
-                    {!isCurrent && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void patchVocab(
-                            { action: "set_unit", unitId: unit.id },
-                            `Đã chuyển lộ trình sang ${unit.title}.`
-                          )
-                        }
-                        className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-                      >
-                        Chuyển sang Unit này
-                      </button>
-                    )}
-                  </div>
+            {levelGroups.map((group) => (
+              <div key={group.level} className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-extrabold text-indigo-800">
+                    {group.levelLabel}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {group.units.length} Unit ·{" "}
+                    {group.units.reduce((s, u) => s + u.words.length, 0)} từ
+                  </span>
+                </div>
 
-                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {unit.words.map((w) => {
-                      const wp = data.progress.wordStates[w.id];
-                      const st: VocabWordStatus = wp?.status ?? "new";
-                      const badge = STATUS_BADGE[st];
-                      return (
-                        <div
-                          key={w.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                {group.units.map((unit) => {
+                  const isCurrent = unit.id === data.progress.currentUnitId;
+                  const isExpanded = expandedUnitId === unit.id;
+                  const masteredCount = unit.words.filter(
+                    (w) => data.progress.wordStates[w.id]?.status === "mastered"
+                  ).length;
+                  const pct = Math.round(
+                    (masteredCount / Math.max(1, unit.words.length)) * 100
+                  );
+
+                  return (
+                    <div
+                      key={unit.id}
+                      className={`overflow-hidden rounded-2xl border shadow-sm transition ${
+                        isCurrent
+                          ? "border-indigo-300 bg-white ring-2 ring-indigo-100"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedUnitId(isExpanded ? null : unit.id)
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-slate-800">
-                              {w.word}
-                            </p>
-                            <p className="truncate text-[11px] text-slate-500">
-                              {w.viMeaning}
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 shrink-0 text-indigo-600" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="text-sm font-bold text-slate-900">
+                                {unit.title}
+                              </h4>
+                              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                                {unit.themeVi}
+                              </span>
+                              {isCurrent && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                                  <Clock className="h-3 w-3" /> Đang học
+                                </span>
+                              )}
+                              {unit.isAiGenerated && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-700">
+                                  <Sparkles className="h-3 w-3" /> AI
+                                </span>
+                              )}
+                              {pct >= 80 && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" /> {pct}%
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {unit.sourceStandard} · {masteredCount}/
+                              {unit.words.length} từ đã thuộc
                             </p>
                           </div>
+                        </button>
+
+                        {!isCurrent && (
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() =>
-                              void patchVocab({
-                                action: "set_word_status",
-                                wordId: w.id,
-                                status: nextWordStatus(st),
-                              })
-                            }
-                            className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${badge.className}`}
-                            title="Bấm để đổi trạng thái từ"
+                            onClick={() => {
+                              setExpandedUnitId(unit.id);
+                              void patchVocab(
+                                { action: "set_unit", unitId: unit.id },
+                                `Đã chuyển lộ trình sang ${unit.title}.`
+                              );
+                            }}
+                            className="shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                           >
-                            {badge.label}
+                            Chuyển sang Unit này
                           </button>
+                        )}
+                      </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-slate-100 bg-slate-50/50 px-4 pb-4 pt-3">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {unit.words.map((w) => {
+                              const wp = data.progress.wordStates[w.id];
+                              const st: VocabWordStatus = wp?.status ?? "new";
+                              const badge = STATUS_BADGE[st];
+                              return (
+                                <div
+                                  key={w.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white px-3 py-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-bold text-slate-800">
+                                      {w.word}
+                                    </p>
+                                    <p className="truncate text-[11px] text-slate-500">
+                                      {w.viMeaning}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void patchVocab({
+                                        action: "set_word_status",
+                                        wordId: w.id,
+                                        status: nextWordStatus(st),
+                                      })
+                                    }
+                                    className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${badge.className}`}
+                                    title="Bấm để đổi trạng thái từ"
+                                  >
+                                    {badge.label}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </>
       ) : null}

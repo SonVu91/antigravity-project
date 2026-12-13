@@ -56,6 +56,7 @@ export function createDefaultVocabProgress(
     currentUnitId: requestedUnit?.id ?? firstUnitId,
     wordStates: {},
     customWords: [],
+    generatedUnits: [],
     updatedAt: options?.now ?? new Date().toISOString(),
   };
 }
@@ -65,12 +66,15 @@ export function normalizeVocabProgress(
   accountId: string,
   ageGroup: AgeGroup
 ): VocabProgress {
-  const units = getUnitsForAgeGroup(ageGroup);
+  const generatedUnits = Array.isArray(raw?.generatedUnits)
+    ? raw.generatedUnits
+    : [];
+  const units = getUnitsForAgeGroup(ageGroup, generatedUnits);
   const firstUnitId = units[0]?.id ?? "u912_school_life";
   if (!raw) {
     return createDefaultVocabProgress(accountId, ageGroup);
   }
-  const validUnit = getUnitById(ageGroup, raw.currentUnitId);
+  const validUnit = getUnitById(ageGroup, raw.currentUnitId, generatedUnits);
   return {
     accountId,
     ageGroup,
@@ -81,6 +85,7 @@ export function normalizeVocabProgress(
     currentUnitId: validUnit ? validUnit.id : firstUnitId,
     wordStates: raw.wordStates && typeof raw.wordStates === "object" ? raw.wordStates : {},
     customWords: Array.isArray(raw.customWords) ? raw.customWords : [],
+    generatedUnits,
     placementNote: raw.placementNote,
     updatedAt: raw.updatedAt || new Date().toISOString(),
   };
@@ -88,10 +93,11 @@ export function normalizeVocabProgress(
 
 function getAllWordsMap(
   ageGroup: AgeGroup,
-  customWords: CustomVocabItem[]
+  customWords: CustomVocabItem[],
+  generatedUnits?: CurriculumUnit[]
 ): Map<string, SessionVocabWordRef> {
   const map = new Map<string, SessionVocabWordRef>();
-  for (const unit of getUnitsForAgeGroup(ageGroup)) {
+  for (const unit of getUnitsForAgeGroup(ageGroup, generatedUnits)) {
     for (const w of unit.words) {
       map.set(w.id, {
         id: w.id,
@@ -116,9 +122,11 @@ export function buildSessionVocabPlan(
   progress: VocabProgress,
   nowIso: string = new Date().toISOString()
 ): SessionVocabPlan {
-  const units = getUnitsForAgeGroup(progress.ageGroup);
+  const generatedUnits = progress.generatedUnits ?? [];
+  const units = getUnitsForAgeGroup(progress.ageGroup, generatedUnits);
   const currentUnit: CurriculumUnit =
-    getUnitById(progress.ageGroup, progress.currentUnitId) ?? units[0];
+    getUnitById(progress.ageGroup, progress.currentUnitId, generatedUnits) ??
+    units[0];
 
   // Mode 1: First-session conversational placement
   if (progress.placementStatus === "pending") {
@@ -211,7 +219,11 @@ export function buildSessionVocabPlan(
 
   // 4. Pick 1-2 due spaced-repetition review words not already in targetWords
   const nowMs = Date.parse(nowIso) || Date.now();
-  const allWordsMap = getAllWordsMap(progress.ageGroup, progress.customWords);
+  const allWordsMap = getAllWordsMap(
+    progress.ageGroup,
+    progress.customWords,
+    generatedUnits
+  );
   const dueCandidates = Object.values(progress.wordStates)
     .filter((st) => {
       if (pickedIds.has(st.wordId)) return false;
@@ -248,8 +260,13 @@ export function applySessionVocabUpdate(
   evaluation: SessionVocabEvaluation,
   nowIso: string = new Date().toISOString()
 ): VocabProgress {
-  const units = getUnitsForAgeGroup(progress.ageGroup);
-  const allWordsMap = getAllWordsMap(progress.ageGroup, progress.customWords);
+  const generatedUnits = progress.generatedUnits ?? [];
+  const units = getUnitsForAgeGroup(progress.ageGroup, generatedUnits);
+  const allWordsMap = getAllWordsMap(
+    progress.ageGroup,
+    progress.customWords,
+    generatedUnits
+  );
   const nextStates: Record<string, WordProgress> = { ...progress.wordStates };
   const isYoungChild =
     progress.ageGroup === "2-3" || progress.ageGroup === "4-5";
@@ -266,7 +283,7 @@ export function applySessionVocabUpdate(
     }
     if (
       evaluation.recommendedUnitId &&
-      getUnitById(progress.ageGroup, evaluation.recommendedUnitId)
+      getUnitById(progress.ageGroup, evaluation.recommendedUnitId, generatedUnits)
     ) {
       nextUnitId = evaluation.recommendedUnitId;
     }
@@ -344,7 +361,7 @@ export function applySessionVocabUpdate(
 
   // Auto-advance to next unit if >= 80% of current unit words are mastered
   const activeUnit =
-    getUnitById(progress.ageGroup, nextUnitId) ?? units[0];
+    getUnitById(progress.ageGroup, nextUnitId, generatedUnits) ?? units[0];
   if (activeUnit && activeUnit.words.length > 0) {
     const masteredInUnit = activeUnit.words.filter(
       (w) => nextStates[w.id]?.status === "mastered"
@@ -415,9 +432,11 @@ export function getVocabSummaryStats(
   progress: VocabProgress,
   nowIso: string = new Date().toISOString()
 ): VocabSummaryStats {
-  const units = getUnitsForAgeGroup(progress.ageGroup);
+  const generatedUnits = progress.generatedUnits ?? [];
+  const units = getUnitsForAgeGroup(progress.ageGroup, generatedUnits);
   const currentUnit =
-    getUnitById(progress.ageGroup, progress.currentUnitId) ?? units[0];
+    getUnitById(progress.ageGroup, progress.currentUnitId, generatedUnits) ??
+    units[0];
   const nowMs = Date.parse(nowIso) || Date.now();
 
   const currentUnitMastered = currentUnit

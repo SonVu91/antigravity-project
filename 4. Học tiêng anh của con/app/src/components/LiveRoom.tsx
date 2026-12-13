@@ -451,22 +451,22 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       }}
     >
       {/* Top Header */}
-      <header className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:px-6">
+      <header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-4 py-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/90 text-lg font-extrabold text-indigo-600 shadow-sm">
             {account.name.slice(0, 1).toUpperCase()}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
+            <p className="text-base font-extrabold leading-tight text-slate-900">
               Hi, {account.name}!
             </p>
-            <p className="truncate text-xs font-medium text-slate-500">
+            <p className="text-xs font-medium text-slate-600">
               {currentAvatar.name} · {ageProfile.shortLabel}
             </p>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {!isInCall && (
             <button
               type="button"

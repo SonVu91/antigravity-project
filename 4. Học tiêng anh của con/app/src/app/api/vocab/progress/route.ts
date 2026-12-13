@@ -15,6 +15,7 @@ import {
   getVocabSummaryStats,
   setWordStatusManually,
 } from "@/lib/vocab/engine";
+import { generateAiExpansionUnit } from "@/lib/vocab/generator";
 import type { PlacementStatus, VocabWordStatus } from "@/lib/types";
 
 export async function GET() {
@@ -33,7 +34,7 @@ export async function GET() {
   }
 
   const progress = await storage.getVocabProgress(account.id, account.ageGroup);
-  const units = getUnitsForAgeGroup(account.ageGroup);
+  const units = getUnitsForAgeGroup(account.ageGroup, progress.generatedUnits);
   const stats = getVocabSummaryStats(progress);
 
   return NextResponse.json({
@@ -79,7 +80,8 @@ export async function PATCH(request: Request) {
       | "set_word_status"
       | "add_custom_word"
       | "remove_custom_word"
-      | "set_today_hint";
+      | "set_today_hint"
+      | "generate_unit";
     unitId?: string;
     placementStatus?: PlacementStatus;
     wordId?: string;
@@ -87,6 +89,7 @@ export async function PATCH(request: Request) {
     word?: string;
     viMeaning?: string;
     todayHint?: string;
+    topic?: string;
   };
 
   const now = new Date().toISOString();
@@ -109,7 +112,10 @@ export async function PATCH(request: Request) {
     }
 
     case "set_unit": {
-      if (!body.unitId || !getUnitById(account.ageGroup, body.unitId)) {
+      if (
+        !body.unitId ||
+        !getUnitById(account.ageGroup, body.unitId, progress.generatedUnits)
+      ) {
         return NextResponse.json({ error: "Invalid unitId" }, { status: 400 });
       }
       progress = {
@@ -157,7 +163,11 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
-      const curriculumMatch = findCurriculumWord(account.ageGroup, body.wordId);
+      const curriculumMatch = findCurriculumWord(
+        account.ageGroup,
+        body.wordId,
+        progress.generatedUnits
+      );
       const customMatch = progress.customWords.find(
         (c) => c.id === body.wordId
       );
@@ -233,11 +243,44 @@ export async function PATCH(request: Request) {
       break;
     }
 
+    case "generate_unit": {
+      try {
+        const newUnit = await generateAiExpansionUnit(
+          account,
+          progress,
+          body.topic
+        );
+        const existingGen = progress.generatedUnits ?? [];
+        progress = {
+          ...progress,
+          generatedUnits: [...existingGen, newUnit],
+          currentUnitId: newUnit.id,
+          placementStatus:
+            progress.placementStatus === "pending"
+              ? "skipped"
+              : progress.placementStatus,
+          updatedAt: now,
+        };
+        await storage.saveVocabProgress(progress);
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof Error
+                ? err.message
+                : "Không thể tạo thêm Unit mới lúc này.",
+          },
+          { status: 500 }
+        );
+      }
+      break;
+    }
+
     default:
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
-  const units = getUnitsForAgeGroup(account.ageGroup);
+  const units = getUnitsForAgeGroup(account.ageGroup, progress.generatedUnits);
   const stats = getVocabSummaryStats(progress, now);
 
   return NextResponse.json({

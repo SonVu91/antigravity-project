@@ -11,6 +11,7 @@ import {
   getVocabSummaryStats,
   setWordStatusManually,
 } from "@/lib/vocab/engine";
+import { generateAiExpansionUnit } from "@/lib/vocab/generator";
 import type { PlacementStatus, VocabWordStatus } from "@/lib/types";
 
 interface RouteContext {
@@ -32,7 +33,7 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 
   const progress = await storage.getVocabProgress(account.id, account.ageGroup);
-  const units = getUnitsForAgeGroup(account.ageGroup);
+  const units = getUnitsForAgeGroup(account.ageGroup, progress.generatedUnits);
   const stats = getVocabSummaryStats(progress);
 
   return NextResponse.json({
@@ -67,13 +68,15 @@ export async function PATCH(request: Request, context: RouteContext) {
       | "set_placement"
       | "set_word_status"
       | "add_custom_word"
-      | "remove_custom_word";
+      | "remove_custom_word"
+      | "generate_unit";
     unitId?: string;
     placementStatus?: PlacementStatus;
     wordId?: string;
     status?: VocabWordStatus;
     word?: string;
     viMeaning?: string;
+    topic?: string;
   };
 
   let progress = await storage.getVocabProgress(account.id, account.ageGroup);
@@ -81,7 +84,10 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   switch (body.action) {
     case "set_unit": {
-      if (!body.unitId || !getUnitById(account.ageGroup, body.unitId)) {
+      if (
+        !body.unitId ||
+        !getUnitById(account.ageGroup, body.unitId, progress.generatedUnits)
+      ) {
         return NextResponse.json({ error: "Invalid unitId" }, { status: 400 });
       }
       progress = {
@@ -127,7 +133,11 @@ export async function PATCH(request: Request, context: RouteContext) {
           { status: 400 }
         );
       }
-      const curriculumMatch = findCurriculumWord(account.ageGroup, body.wordId);
+      const curriculumMatch = findCurriculumWord(
+        account.ageGroup,
+        body.wordId,
+        progress.generatedUnits
+      );
       const customMatch = progress.customWords.find(
         (c) => c.id === body.wordId
       );
@@ -199,12 +209,44 @@ export async function PATCH(request: Request, context: RouteContext) {
       break;
     }
 
+    case "generate_unit": {
+      try {
+        const newUnit = await generateAiExpansionUnit(
+          account,
+          progress,
+          body.topic
+        );
+        const existingGen = progress.generatedUnits ?? [];
+        progress = {
+          ...progress,
+          generatedUnits: [...existingGen, newUnit],
+          currentUnitId: newUnit.id,
+          placementStatus:
+            progress.placementStatus === "pending"
+              ? "skipped"
+              : progress.placementStatus,
+          updatedAt: now,
+        };
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof Error
+                ? err.message
+                : "Không thể tạo thêm Unit mới lúc này.",
+          },
+          { status: 500 }
+        );
+      }
+      break;
+    }
+
     default:
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
   await storage.saveVocabProgress(progress);
-  const units = getUnitsForAgeGroup(account.ageGroup);
+  const units = getUnitsForAgeGroup(account.ageGroup, progress.generatedUnits);
   const stats = getVocabSummaryStats(progress, now);
 
   return NextResponse.json({ progress, units, stats });

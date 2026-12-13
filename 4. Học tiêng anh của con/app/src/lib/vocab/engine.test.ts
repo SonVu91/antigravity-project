@@ -9,13 +9,15 @@ import {
 } from "./engine";
 
 describe("Vocabulary Roadmap & SRS Engine", () => {
-  it("provides authoritative American English curriculum units for all 5 age groups", () => {
+  it("provides 15 authoritative American English curriculum units (150 words) per age group", () => {
     const groups = ["2-3", "4-5", "6-8", "9-12", "13+"] as const;
     for (const g of groups) {
       const units = getUnitsForAgeGroup(g);
-      expect(units.length).toBeGreaterThanOrEqual(5);
+      expect(units).toHaveLength(15);
       for (const u of units) {
-        expect(u.words.length).toBeGreaterThanOrEqual(6);
+        expect(u.words).toHaveLength(10);
+        expect(u.level).toBeGreaterThanOrEqual(1);
+        expect(u.level).toBeLessThanOrEqual(3);
         expect(u.sourceStandard.length).toBeGreaterThan(5);
       }
     }
@@ -105,12 +107,12 @@ describe("Vocabulary Roadmap & SRS Engine", () => {
       now: "2026-12-13T10:00:00Z",
     });
 
-    // Master 5 of 6 words (83.3% >= 80%) via used_independently (young child threshold = 1)
+    // Master 8 of 10 words (80% >= 80%) via used_independently (young child threshold = 1)
     progress = applySessionVocabUpdate(
       progress,
       {
         mode: "roadmap",
-        wordOutcomes: unit1.words.slice(0, 5).map((w) => ({
+        wordOutcomes: unit1.words.slice(0, 8).map((w) => ({
           wordId: w.id,
           word: w.word,
           outcome: "used_independently",
@@ -122,7 +124,42 @@ describe("Vocabulary Roadmap & SRS Engine", () => {
     expect(progress.currentUnitId).toBe(unit2.id);
     const stats = getVocabSummaryStats(progress, "2026-12-13T10:00:00Z");
     expect(stats.currentUnitId).toBe(unit2.id);
-    expect(stats.totalMastered).toBe(5);
+    expect(stats.totalMastered).toBe(8);
+  });
+
+  it("includes AI-generated expansion units in plans and stats", () => {
+    const aiUnit = {
+      id: "uai_68_dino",
+      order: 16,
+      level: 4,
+      levelLabel: "Level 4: AI Expansion",
+      ageGroup: "6-8" as const,
+      title: "Unit 16: Dinosaurs",
+      themeVi: "Khủng long",
+      sourceStandard: "AI Expansion · General American English",
+      description: "Fun dinosaur words.",
+      isAiGenerated: true,
+      words: [
+        { id: "uai_68_dino_trex", word: "T-Rex", viMeaning: "khủng long bạo chúa", example: "A giant T-Rex!" },
+        { id: "uai_68_dino_claw", word: "claw", viMeaning: "móng vuốt", example: "Sharp dinosaur claws!" },
+      ],
+    };
+
+    const progress = {
+      ...createDefaultVocabProgress("acc_5", "6-8", {
+        placementStatus: "completed",
+      }),
+      generatedUnits: [aiUnit],
+      currentUnitId: aiUnit.id,
+    };
+
+    const plan = buildSessionVocabPlan(progress, "2026-12-13T10:00:00Z");
+    expect(plan.unitId).toBe(aiUnit.id);
+    expect(plan.targetWords.map((w) => w.word)).toContain("T-Rex");
+
+    const stats = getVocabSummaryStats(progress, "2026-12-13T10:00:00Z");
+    expect(stats.totalUnits).toBe(16);
+    expect(stats.currentUnitTitle).toBe("Unit 16: Dinosaurs");
   });
 
   it("supports manual parent override of word status", () => {

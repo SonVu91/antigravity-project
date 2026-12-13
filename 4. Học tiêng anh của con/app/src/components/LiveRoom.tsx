@@ -12,6 +12,8 @@ import {
   LogOut,
   ShieldCheck,
   AlertCircle,
+  Gauge,
+  RotateCcw,
 } from "lucide-react";
 import {
   getAgeGroupProfile,
@@ -58,6 +60,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
 
   const [liveState, setLiveState] = useState<LiveConnectionState>("idle");
   const [muted, setMuted] = useState(false);
+  const [slowMode, setSlowMode] = useState(false);
   const [showSubtitles, setShowSubtitles] = useState(
     ageProfile.showSubtitlesByDefault
   );
@@ -151,6 +154,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     setTranscript([]);
     setLiveDraft(null);
     setMuted(false);
+    setSlowMode(false);
     setLiveState("connecting");
     startedAtRef.current = new Date().toISOString();
 
@@ -288,6 +292,22 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     const next = !muted;
     setMuted(next);
     clientRef.current?.setMuted(next);
+  }
+
+  function handleToggleSlowMode() {
+    const next = !slowMode;
+    setSlowMode(next);
+    clientRef.current?.sendTextCue(
+      next
+        ? "Please speak slower and more clearly from now on, and keep this slower pace until I ask for normal speed."
+        : "Thanks! You can speak at a natural normal pace again now."
+    );
+  }
+
+  function handleRepeatLast() {
+    clientRef.current?.sendTextCue(
+      "Please repeat what you just said a bit more slowly and clearly."
+    );
   }
 
   function handleSelectTopic(topic: QuickTopic) {
@@ -501,14 +521,42 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           </div>
         )}
 
-        {/* Live call duration indicator */}
+        {/* Live call duration indicator + compact Slower / Repeat controls */}
         {isInCall && (
-          <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3.5 py-1 text-xs font-bold tabular-nums text-slate-600 shadow-xs backdrop-blur">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-            <span>
-              {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:
-              {String(elapsedSec % 60).padStart(2, "0")}
-            </span>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-xs font-bold tabular-nums text-slate-600 shadow-xs backdrop-blur">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+              <span>
+                {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:
+                {String(elapsedSec % 60).padStart(2, "0")}
+              </span>
+            </div>
+
+            {!isToddler && (
+              <>
+                <button
+                  onClick={handleToggleSlowMode}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-xs transition ${
+                    slowMode
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-slate-200/80 bg-white/85 text-slate-600 hover:bg-white hover:text-indigo-600"
+                  }`}
+                  title="Ask AI to speak slower or return to normal speed"
+                >
+                  <Gauge className="h-3.5 w-3.5" />
+                  <span>{slowMode ? "Slower: On" : "Slower"}</span>
+                </button>
+
+                <button
+                  onClick={handleRepeatLast}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-600 shadow-xs transition hover:bg-white hover:text-indigo-600"
+                  title="Ask AI to repeat clearly"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Repeat</span>
+                </button>
+              </>
+            )}
           </div>
         )}
 

@@ -3,7 +3,7 @@
 import React from "react";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
-import { WebGLAvatarStage } from "./WebGLAvatarStage";
+import { LivePortrait25DStage } from "./LivePortrait25DStage";
 
 interface AnimalAvatar3DProps {
   avatar: AvatarDefinition;
@@ -35,7 +35,7 @@ export function AnimalAvatar3D({
 
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
-      <WebGLAvatarStage
+      <LivePortrait25DStage
         avatar={avatar}
         state={state}
         audioMetrics={resolvedMetrics}

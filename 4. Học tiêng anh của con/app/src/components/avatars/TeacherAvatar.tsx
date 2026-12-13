@@ -3,7 +3,7 @@
 import React from "react";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
-import { WebGLAvatarStage } from "./WebGLAvatarStage";
+import { LivePortrait25DStage } from "./LivePortrait25DStage";
 
 interface TeacherAvatarProps {
   avatar: AvatarDefinition;
@@ -24,7 +24,7 @@ export function TeacherAvatar({
   getAudioMetrics,
   micLevel,
   latestAssistantText,
-  size = 290,
+  size = 292,
 }: TeacherAvatarProps) {
   const resolvedMetrics: AudioVisemeMetrics = audioMetrics ?? {
     amplitude,
@@ -35,7 +35,7 @@ export function TeacherAvatar({
 
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
-      <WebGLAvatarStage
+      <LivePortrait25DStage
         avatar={avatar}
         state={state}
         audioMetrics={resolvedMetrics}
@@ -43,7 +43,7 @@ export function TeacherAvatar({
         micLevel={micLevel}
         latestAssistantText={latestAssistantText}
         width={size}
-        height={Math.round(size * 1.12)}
+        height={Math.round(size * 1.1)}
       />
     </div>
   );

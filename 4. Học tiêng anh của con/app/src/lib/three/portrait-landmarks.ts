@@ -1,0 +1,80 @@
+import type { AvatarId } from "../types";
+
+export interface EllipseMask {
+  cx: number; // 0..1 from left
+  cy: number; // 0..1 from top (converted to WebGL UV y = 1 - cy in shader)
+  rx: number; // normalized radius X
+  ry: number; // normalized radius Y
+}
+
+export interface PortraitLandmarks {
+  face: EllipseMask;
+  mouth: EllipseMask;
+  leftEye: EllipseMask;
+  rightEye: EllipseMask;
+  brows: EllipseMask;
+  leftCheek: EllipseMask;
+  rightCheek: EllipseMask;
+}
+
+/**
+ * Exact normalized facial landmark coordinates (x: 0..1 left->right, y: 0..1 top->bottom)
+ * calibrated to each of the 6 studio portrait images so GPU region blending (eyes, mouth,
+ * brows, cheeks) and 2.5D depth parallax align seamlessly with zero artifacts.
+ */
+export const PORTRAIT_LANDMARKS: Record<AvatarId, PortraitLandmarks> = {
+  puppy: {
+    face: { cx: 0.5, cy: 0.45, rx: 0.34, ry: 0.36 },
+    mouth: { cx: 0.5, cy: 0.625, rx: 0.2, ry: 0.12 },
+    leftEye: { cx: 0.385, cy: 0.405, rx: 0.105, ry: 0.088 },
+    rightEye: { cx: 0.618, cy: 0.405, rx: 0.105, ry: 0.088 },
+    brows: { cx: 0.5, cy: 0.31, rx: 0.24, ry: 0.06 },
+    leftCheek: { cx: 0.31, cy: 0.52, rx: 0.09, ry: 0.065 },
+    rightCheek: { cx: 0.69, cy: 0.52, rx: 0.09, ry: 0.065 },
+  },
+  kitty: {
+    face: { cx: 0.5, cy: 0.52, rx: 0.36, ry: 0.34 },
+    mouth: { cx: 0.5, cy: 0.67, rx: 0.18, ry: 0.11 },
+    leftEye: { cx: 0.365, cy: 0.505, rx: 0.11, ry: 0.098 },
+    rightEye: { cx: 0.635, cy: 0.505, rx: 0.11, ry: 0.098 },
+    brows: { cx: 0.5, cy: 0.39, rx: 0.24, ry: 0.06 },
+    leftCheek: { cx: 0.27, cy: 0.61, rx: 0.09, ry: 0.065 },
+    rightCheek: { cx: 0.73, cy: 0.61, rx: 0.09, ry: 0.065 },
+  },
+  bear: {
+    face: { cx: 0.5, cy: 0.48, rx: 0.35, ry: 0.34 },
+    mouth: { cx: 0.5, cy: 0.635, rx: 0.18, ry: 0.11 },
+    leftEye: { cx: 0.375, cy: 0.482, rx: 0.1, ry: 0.084 },
+    rightEye: { cx: 0.625, cy: 0.482, rx: 0.1, ry: 0.084 },
+    brows: { cx: 0.5, cy: 0.37, rx: 0.24, ry: 0.06 },
+    leftCheek: { cx: 0.29, cy: 0.58, rx: 0.09, ry: 0.065 },
+    rightCheek: { cx: 0.71, cy: 0.58, rx: 0.09, ry: 0.065 },
+  },
+  dino: {
+    face: { cx: 0.47, cy: 0.46, rx: 0.33, ry: 0.34 },
+    mouth: { cx: 0.46, cy: 0.62, rx: 0.21, ry: 0.12 },
+    leftEye: { cx: 0.315, cy: 0.405, rx: 0.105, ry: 0.098 },
+    rightEye: { cx: 0.578, cy: 0.412, rx: 0.11, ry: 0.102 },
+    brows: { cx: 0.45, cy: 0.295, rx: 0.24, ry: 0.06 },
+    leftCheek: { cx: 0.24, cy: 0.52, rx: 0.085, ry: 0.06 },
+    rightCheek: { cx: 0.65, cy: 0.53, rx: 0.09, ry: 0.065 },
+  },
+  teacher_emma: {
+    face: { cx: 0.5, cy: 0.42, rx: 0.26, ry: 0.3 },
+    mouth: { cx: 0.5, cy: 0.532, rx: 0.135, ry: 0.075 },
+    leftEye: { cx: 0.422, cy: 0.391, rx: 0.062, ry: 0.038 },
+    rightEye: { cx: 0.576, cy: 0.391, rx: 0.062, ry: 0.038 },
+    brows: { cx: 0.5, cy: 0.345, rx: 0.15, ry: 0.04 },
+    leftCheek: { cx: 0.395, cy: 0.465, rx: 0.065, ry: 0.048 },
+    rightCheek: { cx: 0.605, cy: 0.465, rx: 0.065, ry: 0.048 },
+  },
+  teacher_leo: {
+    face: { cx: 0.5, cy: 0.42, rx: 0.26, ry: 0.3 },
+    mouth: { cx: 0.5, cy: 0.528, rx: 0.135, ry: 0.075 },
+    leftEye: { cx: 0.428, cy: 0.389, rx: 0.06, ry: 0.036 },
+    rightEye: { cx: 0.568, cy: 0.389, rx: 0.06, ry: 0.036 },
+    brows: { cx: 0.5, cy: 0.345, rx: 0.15, ry: 0.04 },
+    leftCheek: { cx: 0.405, cy: 0.465, rx: 0.065, ry: 0.048 },
+    rightCheek: { cx: 0.595, cy: 0.465, rx: 0.065, ry: 0.048 },
+  },
+};

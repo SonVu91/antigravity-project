@@ -4,7 +4,8 @@
 #>
 
 param(
-    [string]$CommitMessage = ""
+    [string]$CommitMessage = "",
+    [switch]$DeployVercel
 )
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -62,6 +63,19 @@ if (-not $status) {
     }
 }
 
+# Kiểm tra xem có thay đổi trong dự án web tiếng Anh (deploy Vercel) không
+$englishAppRel = "4. Học tiêng anh của con/app"
+$englishAppDir = Join-Path $repoRoot $englishAppRel
+$shouldDeployVercel = $DeployVercel.IsPresent
+if (-not $shouldDeployVercel -and $status) {
+    foreach ($line in ($status -split "`n")) {
+        if ($line -match "4\. Học tiêng anh của con/app") {
+            $shouldDeployVercel = $true
+            break
+        }
+    }
+}
+
 # Nếu có thay đổi, gom và commit
 if ($status) {
     Write-Host "`n[*] Đang gom tất cả các tệp mới và thay đổi..." -ForegroundColor Yellow
@@ -90,6 +104,30 @@ Write-Host "[i] Nếu đây là lần đầu tiên, trình duyệt sẽ mở ra 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "`n[v] CHÚC MỪNG! Toàn bộ dự án đã được đồng bộ lên GitHub thành công!" -ForegroundColor Green
     Write-Host "[i] Bạn có thể sang bất kỳ máy tính nào khác và chạy 'sync_pull.bat' để tiếp tục làm việc." -ForegroundColor Cyan
+
+    if ($shouldDeployVercel -and (Test-Path (Join-Path $englishAppDir ".vercel\project.json"))) {
+        Write-Host "`n[*] Phát hiện thay đổi trong ứng dụng Học Tiếng Anh -> Đang tự động deploy lên Vercel Production..." -ForegroundColor Yellow
+        if (Test-Path "C:\Program Files\nodejs") {
+            $env:Path = "C:\Program Files\nodejs;" + $env:Path
+        }
+        $npx = Get-Command npx.cmd -ErrorAction SilentlyContinue
+        if (-not $npx) { $npx = Get-Command npx -ErrorAction SilentlyContinue }
+        if ($npx) {
+            Push-Location $englishAppDir
+            try {
+                & $npx.Source vercel --prod --yes
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "[v] Đã cập nhật trang web Production thành công: https://antigravity-project-app-ten.vercel.app" -ForegroundColor Green
+                } else {
+                    Write-Host "[!] Deploy Vercel gặp lỗi. Bạn có thể chạy lại 'npx vercel --prod' trong thư mục app." -ForegroundColor Red
+                }
+            } finally {
+                Pop-Location
+            }
+        } else {
+            Write-Host "[!] Không tìm thấy Node.js/npx trên máy này, bỏ qua bước tự động deploy Vercel." -ForegroundColor Yellow
+        }
+    }
 } else {
     Write-Host "`n[!] Quá trình đẩy gặp sự cố. Vui lòng kiểm tra kết nối mạng hoặc thông tin đăng nhập GitHub." -ForegroundColor Red
 }

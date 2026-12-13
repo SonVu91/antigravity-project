@@ -36,6 +36,10 @@ export class PcmAudioPlayer {
     return this.audioCtx;
   }
 
+  warmUp(): void {
+    this.ensureContext();
+  }
+
   enqueuePcm24kBase64(base64: string): void {
     const ctx = this.ensureContext();
     const binary = atob(base64);
@@ -62,7 +66,7 @@ export class PcmAudioPlayer {
     }
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.02, this.nextStartTime);
+    const startAt = Math.max(now + 0.01, this.nextStartTime);
     this.nextStartTime = startAt + buffer.duration;
 
     const wasEmpty = this.activeSources.size === 0;

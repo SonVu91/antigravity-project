@@ -10,6 +10,7 @@ import {
   resolveVoiceForAvatar,
 } from "@/lib/avatars";
 import { buildSystemInstruction } from "@/lib/pedagogy";
+import { buildLowLatencyLiveConfig } from "@/lib/live/live-latency-config";
 import type { AvatarId } from "@/lib/types";
 
 const DEFAULT_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
@@ -89,6 +90,7 @@ export async function POST(request: Request) {
             },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
+            ...buildLowLatencyLiveConfig(account.ageGroup),
           },
         },
       },

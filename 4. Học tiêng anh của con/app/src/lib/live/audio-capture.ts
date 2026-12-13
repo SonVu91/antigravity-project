@@ -1,3 +1,8 @@
+import {
+  LIVE_MIC_CHUNK_SAMPLES_16K,
+  MIC_LEVEL_THROTTLE_MS,
+} from "./live-latency-config";
+
 export interface AudioCaptureCallbacks {
   onAudioChunk: (base64Pcm16k: string) => void;
   onMicLevel: (level: number) => void;
@@ -8,7 +13,8 @@ class Pcm16kProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this._buffer = [];
-    this._chunkSize = 1600; // 100ms at 16kHz
+    this._chunkSize = ${LIVE_MIC_CHUNK_SAMPLES_16K}; // 40ms at 16kHz for low-latency streaming
+    this._framesSinceRms = 0;
   }
 
   process(inputs) {
@@ -43,9 +49,15 @@ class Pcm16kProcessor extends AudioWorkletProcessor {
         const clamped = Math.max(-1, Math.min(1, slice[i]));
         pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
       }
+      this._framesSinceRms = 0;
       this.port.postMessage({ pcmBuffer: pcm.buffer, rms }, [pcm.buffer]);
     } else {
-      this.port.postMessage({ rms });
+      this._framesSinceRms += 1;
+      // Only post standalone RMS every ~16 quanta (~40ms) to avoid flooding main thread
+      if (this._framesSinceRms >= 16) {
+        this._framesSinceRms = 0;
+        this.port.postMessage({ rms });
+      }
     }
     return true;
   }
@@ -68,6 +80,7 @@ export class MicAudioCapture {
   private stream: MediaStream | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private muted = false;
+  private lastMicEmitMs = 0;
 
   async start(callbacks: AudioCaptureCallbacks): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -97,7 +110,11 @@ export class MicAudioCapture {
     this.workletNode.port.onmessage = (event: MessageEvent) => {
       const data = event.data as { pcmBuffer?: ArrayBuffer; rms?: number };
       if (typeof data.rms === "number") {
-        callbacks.onMicLevel(this.muted ? 0 : Math.min(1, data.rms * 5));
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (now - this.lastMicEmitMs >= MIC_LEVEL_THROTTLE_MS) {
+          this.lastMicEmitMs = now;
+          callbacks.onMicLevel(this.muted ? 0 : Math.min(1, data.rms * 5));
+        }
       }
       if (!this.muted && data.pcmBuffer) {
         callbacks.onAudioChunk(arrayBufferToBase64(data.pcmBuffer));

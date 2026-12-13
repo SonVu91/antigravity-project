@@ -120,7 +120,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     liveState === "thinking" ||
     liveState === "speaking";
 
-  async function handleStartCall() {
+  async function handleStartCall(initialCue?: string) {
     setErrorMsg(null);
     setSummary(null);
     setTranscript([]);
@@ -182,6 +182,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       await client.connect({
         ephemeralToken: tokenData.token,
         model: tokenData.model,
+        initialCue,
       });
     } catch (err) {
       console.error(err);
@@ -267,11 +268,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     if (isInCall && clientRef.current) {
       clientRef.current.sendTextCue(topic.promptCue);
     } else {
-      void handleStartCall().then(() => {
-        setTimeout(() => {
-          clientRef.current?.sendTextCue(topic.promptCue);
-        }, 1200);
-      });
+      void handleStartCall(topic.promptCue);
     }
   }
 
@@ -471,7 +468,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         <div className="mt-6 flex items-center justify-center gap-4">
           {!isInCall ? (
             <button
-              onClick={handleStartCall}
+              onClick={() => void handleStartCall()}
               disabled={savingSession}
               className={`group relative flex items-center justify-center gap-3 rounded-full bg-emerald-500 font-extrabold text-white shadow-xl transition hover:scale-105 hover:bg-emerald-600 active:scale-95 disabled:opacity-60 ${
                 isToddler

@@ -50,6 +50,7 @@ export class GeminiLiveClient {
   async connect(params: {
     ephemeralToken: string;
     model: string;
+    initialCue?: string;
   }): Promise<void> {
     this.callbacks.onStateChange("connecting");
 
@@ -57,6 +58,11 @@ export class GeminiLiveClient {
       if (!this.isConnected) return;
       this.callbacks.onStateChange(speaking ? "speaking" : "listening");
     });
+    // Unlock browser AudioContext immediately inside the user click gesture
+    this.player.warmUp();
+
+    // Start mic capture in parallel with WebSocket handshake to cut startup latency
+    const micPromise = this.startMic();
 
     const encodedToken = encodeURIComponent(params.ephemeralToken);
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=${encodedToken}`;
@@ -83,11 +89,20 @@ export class GeminiLiveClient {
           const msg = JSON.parse(rawText) as GeminiServerMessage;
 
           if (msg.setupComplete) {
+            try {
+              await micPromise;
+            } catch (micErr) {
+              this.disconnect();
+              reject(micErr);
+              return;
+            }
             this.isConnected = true;
-            await this.startMic();
             this.callbacks.onStateChange("listening");
-            // Trigger friendly opening greeting right away
-            this.sendTextCue("Hello! Please greet me warmly and start our English chat.");
+            // Trigger friendly opening greeting or selected topic cue immediately
+            this.sendTextCue(
+              params.initialCue ||
+                "Hello! Please greet me warmly and start our English chat."
+            );
             resolve();
             return;
           }
@@ -152,7 +167,7 @@ export class GeminiLiveClient {
     await this.capture.start({
       onMicLevel: (lvl) => this.callbacks.onMicLevel(lvl),
       onAudioChunk: (base64Pcm16k) => {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        if (!this.isConnected || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
         this.ws.send(
           JSON.stringify({
             realtimeInput: {

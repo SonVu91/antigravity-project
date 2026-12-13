@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AudioVisemeMetrics,
   AvatarDefinition,
@@ -9,14 +8,16 @@ import type {
 } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
 import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
+import {
+  selectAvatarFrame,
+  stabilizeAvatarFrame,
+} from "@/lib/avatar-expression";
 import { PORTRAIT_LANDMARKS } from "@/lib/three/portrait-landmarks";
 import {
   computeLivePortraitState,
   detectConversationalMood,
   type ConversationalMood,
-  type LivePortraitUniformState,
 } from "@/lib/three/live-portrait-driver";
-import { AnimatedPortraitAvatar } from "./AnimatedPortraitAvatar";
 
 interface LivePortrait25DStageProps {
   avatar: AvatarDefinition;
@@ -29,150 +30,25 @@ interface LivePortrait25DStageProps {
   height?: number;
 }
 
-const VERTEX_SHADER = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`;
-
-const FRAGMENT_SHADER = /* glsl */ `
-  precision highp float;
-
-  varying vec2 vUv;
-
-  uniform sampler2D uTexIdle;
-  uniform sampler2D uTexSmall;
-  uniform sampler2D uTexWide;
-  uniform sampler2D uTexRound;
-  uniform sampler2D uTexBlink;
-  uniform sampler2D uTexThinking;
-  uniform sampler2D uTexHappy;
-
-  uniform float uAspect;
-  uniform float uWIdle;
-  uniform float uWSmall;
-  uniform float uWWide;
-  uniform float uWRound;
-  uniform float uBlink;
-  uniform float uThinking;
-  uniform float uHappy;
-  uniform float uJawDrop;
-  uniform float uBrowLift;
-  uniform float uCheekGlow;
-  uniform float uParallaxX;
-  uniform float uParallaxY;
-  uniform float uTiltRad;
-  uniform float uBreathScale;
-
-  // vec4(cx, cy_from_bottom, rx, ry)
-  uniform vec4 uFace;
-  uniform vec4 uMouth;
-  uniform vec4 uLeftEye;
-  uniform vec4 uRightEye;
-  uniform vec4 uBrows;
-  uniform vec4 uLeftCheek;
-  uniform vec4 uRightCheek;
-
-  float ellipseMask(vec2 uv, vec4 e, float feather) {
-    vec2 d = (uv - e.xy) / e.zw;
-    float r = length(d);
-    return 1.0 - smoothstep(1.0 - feather, 1.0, r);
-  }
-
-  void main() {
-    // 1. Aspect-ratio safe cover crop + 4.5% overscan so parallax/tilt never reveals borders
-    vec2 centered = vUv - 0.5;
-    if (uAspect < 1.0) {
-      centered.x *= uAspect;
-    } else {
-      centered.y /= uAspect;
-    }
-
-    // Subtle organic breathing scale & roll tilt
-    centered /= (uBreathScale * 1.045);
-    float ct = cos(uTiltRad);
-    float st = sin(uTiltRad);
-    centered = mat2(ct, -st, st, ct) * centered;
-
-    vec2 uv = centered + 0.5;
-
-    // 2. 2.5D Volumetric depth dome parallax (face shifts more than background/shoulders)
-    float faceDome = ellipseMask(uv, uFace, 0.92);
-    float headDepth = pow(faceDome, 1.25);
-    vec2 parallaxOffset = vec2(uParallaxX * 0.015, -uParallaxY * 0.013) * headDepth;
-    uv -= parallaxOffset;
-
-    // 3. Subtle continuous GPU jaw-drop & eyebrow-lift micro-warps
-    vec4 jawZone = vec4(uMouth.x, uMouth.y - uMouth.w * 0.48, uMouth.z * 1.15, uMouth.w * 1.1);
-    float jawMask = ellipseMask(uv, jawZone, 0.85);
-    uv.y += jawMask * uJawDrop * 0.011;
-
-    float browMask = ellipseMask(uv, uBrows, 0.85);
-    uv.y -= browMask * uBrowLift * 0.0085;
-
-    uv = clamp(uv, 0.001, 0.999);
-
-    // 4. Sample pixel-aligned portrait layers
-    vec3 cIdle = texture2D(uTexIdle, uv).rgb;
-    vec3 cSmall = texture2D(uTexSmall, uv).rgb;
-    vec3 cWide = texture2D(uTexWide, uv).rgb;
-    vec3 cRound = texture2D(uTexRound, uv).rgb;
-
-    // Continuous 60fps 4-channel lip-sync mouth blend
-    vec3 cMouth = cIdle * uWIdle + cSmall * uWSmall + cWide * uWWide + cRound * uWRound;
-    float mouthMask = ellipseMask(uv, uMouth, 0.55);
-    vec3 color = mix(cIdle, cMouth, mouthMask);
-
-    // 5. Independent eye expression layer (thinking gaze + smooth 60fps blink even while speaking!)
-    float eyeMask = max(
-      ellipseMask(uv, uLeftEye, 0.45),
-      ellipseMask(uv, uRightEye, 0.45)
-    );
-
-    if (uThinking > 0.005) {
-      vec3 cThink = texture2D(uTexThinking, uv).rgb;
-      color = mix(color, cThink, eyeMask * uThinking);
-    }
-
-    if (uBlink > 0.005) {
-      vec3 cBlink = texture2D(uTexBlink, uv).rgb;
-      color = mix(color, cBlink, eyeMask * uBlink);
-    }
-
-    // 6. Warm happy / praise Duchenne smile cheeks & smiling eyes
-    if (uHappy > 0.005) {
-      vec3 cHappy = texture2D(uTexHappy, uv).rgb;
-      float cheekMask = max(
-        ellipseMask(uv, uLeftCheek, 0.75),
-        ellipseMask(uv, uRightCheek, 0.75)
-      );
-      float happyZone = max(cheekMask, eyeMask * 0.55 * (1.0 - uBlink));
-      color = mix(color, cHappy, happyZone * uHappy * 0.85);
-    }
-
-    // Subtle rosy warmth on cheeks when beaming
-    if (uCheekGlow > 0.01) {
-      float blush = max(
-        ellipseMask(uv, uLeftCheek, 0.85),
-        ellipseMask(uv, uRightCheek, 0.85)
-      );
-      color = mix(color, vec3(1.0, 0.62, 0.66), blush * uCheekGlow * 0.09);
-    }
-
-    gl_FragColor = vec4(color, 1.0);
-  }
-`;
-
-function toUvVec4(m: { cx: number; cy: number; rx: number; ry: number }): THREE.Vector4 {
-  return new THREE.Vector4(m.cx, 1 - m.cy, m.rx, m.ry);
-}
+const MOUTH_LAYER_KEYS: AvatarFrameKey[] = [
+  "idle",
+  "mouth-small",
+  "mouth-wide",
+  "mouth-round",
+];
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * Math.min(1, Math.max(0, t));
 }
 
+/**
+ * Razor-sharp HiDPI 2.5D Live-Portrait Renderer:
+ * - Zero 50/50 multi-frame crossfade ghosting (1 crisp 1024px mouth frame at a time, ~75ms syllable hold)
+ * - Zero UV stretching over nose/eyes/mouth (100% native Retina sharpness)
+ * - Independent crisp 125ms eye-blink mask strictly over the eyes (can blink mid-sentence without blurring mouth)
+ * - Original 1024px sharp eyes preserved during thinking/happy (expressed via rigid 3D perspective head pose + badges)
+ * - Direct 60fps GPU transform loop with zero React re-renders per frame
+ */
 export function LivePortrait25DStage({
   avatar,
   state,
@@ -183,16 +59,18 @@ export function LivePortrait25DStage({
   width = 292,
   height = 318,
 }: LivePortrait25DStageProps) {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const [webglFailed, setWebglFailed] = useState(false);
+  const stageTransformRef = useRef<HTMLDivElement | null>(null);
+  const blinkLayerRef = useRef<HTMLDivElement | null>(null);
+  const mouthLayerRefs = useRef<Record<string, HTMLImageElement | null>>({});
+
   const [ready, setReady] = useState(false);
+  const [activeMoodUI, setActiveMoodUI] = useState<ConversationalMood>("neutral");
 
   const stateRef = useRef<LiveConnectionState>(state);
   const audioRef = useRef<AudioVisemeMetrics>(audioMetrics);
   const getAudioRef = useRef<(() => AudioVisemeMetrics) | undefined>(getAudioMetrics);
   const micRef = useRef<number>(micLevel);
   const moodRef = useRef<ConversationalMood>("neutral");
-  const [activeMoodUI, setActiveMoodUI] = useState<ConversationalMood>("neutral");
 
   useEffect(() => {
     stateRef.current = state;
@@ -231,163 +109,124 @@ export function LivePortrait25DStage({
     lastTextRef.current = null;
     moodRef.current = "neutral";
     setActiveMoodUI("neutral");
+    setReady(false);
   }, [avatar.id]);
 
-  // Main Three.js 2.5D GLSL Shader lifecycle
-  useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    setReady(false);
-    setWebglFailed(false);
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
-      setWebglFailed(true);
-      return;
-    }
-
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.domElement.style.width = "100%";
-    renderer.domElement.style.height = "100%";
-    renderer.domElement.style.display = "block";
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-    const landmarks = PORTRAIT_LANDMARKS[avatar.id];
-    const loader = new THREE.TextureLoader();
-    let disposed = false;
-
-    const frameKeys: AvatarFrameKey[] = [
-      "idle",
-      "mouth-small",
-      "mouth-wide",
-      "mouth-round",
-      "blink",
-      "thinking",
-      "happy",
-    ];
-
-    const loadedTextures: THREE.Texture[] = [];
-    const textureByUrl = new Map<string, THREE.Texture>();
-    let loadedCount = 0;
-    const uniqueUrls = Array.from(
-      new Set(frameKeys.map((k) => avatar.frames[k] || avatar.imagePath || "/avatars/animal-puppy.png"))
-    );
-
-    const getTex = (key: AvatarFrameKey): THREE.Texture => {
+  // Deduplicate the 4 crisp mouth layer URLs
+  const uniqueMouthLayers = useMemo(() => {
+    const byUrl = new Map<string, AvatarFrameKey[]>();
+    for (const key of MOUTH_LAYER_KEYS) {
       const url = avatar.frames[key] || avatar.imagePath || "/avatars/animal-puppy.png";
-      let tex = textureByUrl.get(url);
-      if (!tex) {
-        tex = loader.load(
-          url,
-          () => {
-            if (disposed) return;
-            loadedCount += 1;
-            if (loadedCount >= uniqueUrls.length) {
-              setReady(true);
-            }
-          },
-          undefined,
-          () => {
-            if (!disposed) setWebglFailed(true);
-          }
-        );
-        tex.colorSpace = THREE.NoColorSpace;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.generateMipmaps = false;
-        textureByUrl.set(url, tex);
-        loadedTextures.push(tex);
-      }
-      return tex;
-    };
+      const list = byUrl.get(url);
+      if (list) list.push(key);
+      else byUrl.set(url, [key]);
+    }
+    return Array.from(byUrl.entries());
+  }, [avatar]);
 
-    const uniforms = {
-      uTexIdle: { value: getTex("idle") },
-      uTexSmall: { value: getTex("mouth-small") },
-      uTexWide: { value: getTex("mouth-wide") },
-      uTexRound: { value: getTex("mouth-round") },
-      uTexBlink: { value: getTex("blink") },
-      uTexThinking: { value: getTex("thinking") },
-      uTexHappy: { value: getTex("happy") },
-      uAspect: { value: width / height },
-      uWIdle: { value: 1 },
-      uWSmall: { value: 0 },
-      uWWide: { value: 0 },
-      uWRound: { value: 0 },
-      uBlink: { value: 0 },
-      uThinking: { value: 0 },
-      uHappy: { value: 0 },
-      uJawDrop: { value: 0 },
-      uBrowLift: { value: 0 },
-      uCheekGlow: { value: 0 },
-      uParallaxX: { value: 0 },
-      uParallaxY: { value: 0 },
-      uTiltRad: { value: 0 },
-      uBreathScale: { value: 1 },
-      uFace: { value: toUvVec4(landmarks.face) },
-      uMouth: { value: toUvVec4(landmarks.mouth) },
-      uLeftEye: { value: toUvVec4(landmarks.leftEye) },
-      uRightEye: { value: toUvVec4(landmarks.rightEye) },
-      uBrows: { value: toUvVec4(landmarks.brows) },
-      uLeftCheek: { value: toUvVec4(landmarks.leftCheek) },
-      uRightCheek: { value: toUvVec4(landmarks.rightCheek) },
-    };
+  const idleUrl = avatar.frames.idle || avatar.imagePath || "/avatars/animal-puppy.png";
+  const blinkUrl = avatar.frames.blink || idleUrl;
 
-    const geometry = new THREE.PlaneGeometry(2, 2);
-    const material = new THREE.ShaderMaterial({
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
-      uniforms,
-      depthWrite: false,
-      depthTest: false,
-    });
-    const quad = new THREE.Mesh(geometry, material);
-    scene.add(quad);
+  // Build crisp dual-eye CSS mask strictly covering left & right eyes (never touches nose or mouth)
+  const eyeMaskStyle = useMemo(() => {
+    const lm = PORTRAIT_LANDMARKS[avatar.id];
+    const lx = (lm.leftEye.cx * 100).toFixed(2);
+    const ly = (lm.leftEye.cy * 100).toFixed(2);
+    const rx = (lm.rightEye.cx * 100).toFixed(2);
+    const ry = (lm.rightEye.cy * 100).toFixed(2);
+    const radX = (lm.leftEye.rx * 108).toFixed(2);
+    const radY = (lm.leftEye.ry * 108).toFixed(2);
+    const mask = `radial-gradient(ellipse ${radX}% ${radY}% at ${lx}% ${ly}%, #000 68%, transparent 100%), radial-gradient(ellipse ${radX}% ${radY}% at ${rx}% ${ry}%, #000 68%, transparent 100%)`;
+    return {
+      WebkitMaskImage: mask,
+      maskImage: mask,
+      WebkitMaskRepeat: "no-repeat",
+      maskRepeat: "no-repeat",
+    } as React.CSSProperties;
+  }, [avatar.id]);
 
-    const smooth: LivePortraitUniformState = {
-      wIdle: 1,
-      wSmall: 0,
-      wWide: 0,
-      wRound: 0,
-      blink: 0,
-      thinking: 0,
-      happy: 0,
-      jawDrop: 0,
-      browLift: 0,
-      cheekGlow: 0,
-      parallaxX: 0,
-      parallaxY: 0,
-      tiltRad: 0,
-      breathScale: 1,
-    };
-
+  // 60fps direct-DOM animation loop: crisp mouth frame switching + crisp 125ms blink + smooth 3D head pose
+  useEffect(() => {
+    let disposed = false;
     let rafId = 0;
-    const clock = new THREE.Clock();
     const startMs = performance.now();
+    let prevMs = startMs;
 
-    const animate = () => {
+    let currentMouthFrame: AvatarFrameKey = "idle";
+    let lastMouthChangeMs = 0;
+    let isCurrentlyBlinking = false;
+
+    let smoothRotX = 0;
+    let smoothRotY = 0;
+    let smoothRotZ = 0;
+    let smoothScale = 1.045;
+    let smoothY = 0;
+
+    const applyMouthVisibility = (frameKey: AvatarFrameKey) => {
+      const targetUrl =
+        avatar.frames[frameKey] || avatar.imagePath || "/avatars/animal-puppy.png";
+      for (const [url] of uniqueMouthLayers) {
+        const img = mouthLayerRefs.current[url];
+        if (!img) continue;
+        const active = url === targetUrl;
+        img.style.opacity = active ? "1" : "0";
+        img.style.zIndex = active ? "2" : url === idleUrl ? "1" : "0";
+      }
+    };
+
+    // Ensure idle frame is visible immediately
+    applyMouthVisibility("idle");
+    if (blinkLayerRef.current) {
+      blinkLayerRef.current.style.opacity = "0";
+    }
+    setReady(true);
+
+    const tick = (nowMs: number) => {
       if (disposed) return;
-      rafId = requestAnimationFrame(animate);
+      rafId = requestAnimationFrame(tick);
 
-      const dt = Math.min(0.05, clock.getDelta() || 0.016);
-      const timeSec = (performance.now() - startMs) / 1000;
+      const dt = Math.min(0.05, Math.max(0.004, (nowMs - prevMs) / 1000));
+      prevMs = nowMs;
+      const timeSec = (nowMs - startMs) / 1000;
+
       const liveAudio = getAudioRef.current
         ? getAudioRef.current()
         : audioRef.current ?? ZERO_AUDIO_METRICS;
 
-      const target = computeLivePortraitState({
+      // 1. Crisp discrete mouth selection (zero 50/50 blur!)
+      const rawMouth = selectAvatarFrame({
+        state: stateRef.current,
+        audio: liveAudio,
+        isBlinking: false, // Blink is handled independently on the eye layer
+        isHappyActive: moodRef.current === "happy",
+      });
+
+      // Map non-mouth states cleanly to sharp 1024px mouth frames
+      const mappedMouth: AvatarFrameKey =
+        rawMouth === "mouth-small" ||
+        rawMouth === "mouth-wide" ||
+        rawMouth === "mouth-round"
+          ? rawMouth
+          : rawMouth === "happy"
+          ? "mouth-wide"
+          : "idle";
+
+      const stabilized = stabilizeAvatarFrame({
+        previousFrame: currentMouthFrame,
+        candidateFrame: mappedMouth,
+        lastChangeMs: lastMouthChangeMs,
+        nowMs,
+        minMouthHoldMs: 75, // ~13fps crisp Disney-style syllable cadence
+      });
+
+      if (stabilized.frame !== currentMouthFrame) {
+        currentMouthFrame = stabilized.frame;
+        lastMouthChangeMs = stabilized.changedAtMs;
+        applyMouthVisibility(currentMouthFrame);
+      }
+
+      // 2. Smooth 60fps rigid 3D perspective head pose + crisp 125ms independent blink
+      const portraitState = computeLivePortraitState({
         category: avatar.category,
         state: stateRef.current,
         audio: liveAudio,
@@ -396,73 +235,45 @@ export function LivePortrait25DStage({
         timeSec,
       });
 
-      // Fast spring for mouth & blink; smooth organic glide for head parallax & mood
-      const fastT = 1 - Math.exp(-24 * dt);
-      const midT = 1 - Math.exp(-12 * dt);
-      const slowT = 1 - Math.exp(-6.5 * dt);
+      // Crisp binary blink threshold (>0.35 -> 100% closed for ~120ms, zero translucent ghost iris!)
+      const shouldBlink = portraitState.blink > 0.35;
+      if (shouldBlink !== isCurrentlyBlinking) {
+        isCurrentlyBlinking = shouldBlink;
+        if (blinkLayerRef.current) {
+          blinkLayerRef.current.style.opacity = shouldBlink ? "1" : "0";
+        }
+      }
 
-      smooth.wIdle = lerp(smooth.wIdle, target.wIdle, fastT);
-      smooth.wSmall = lerp(smooth.wSmall, target.wSmall, fastT);
-      smooth.wWide = lerp(smooth.wWide, target.wWide, fastT);
-      smooth.wRound = lerp(smooth.wRound, target.wRound, fastT);
-      smooth.jawDrop = lerp(smooth.jawDrop, target.jawDrop, fastT);
-      smooth.blink = lerp(smooth.blink, target.blink, fastT);
+      // Rigid 3D perspective head motion (keeps every pixel 100% Retina sharp!)
+      const isAnimal = avatar.category === "animal";
+      const poseLerp = 1 - Math.exp(-7.5 * dt);
+      const targetRotY = portraitState.parallaxX * (isAnimal ? 5.5 : 3.4);
+      const targetRotX = -portraitState.parallaxY * (isAnimal ? 4.8 : 2.8);
+      const targetRotZ = (portraitState.tiltRad * 180) / Math.PI;
+      const targetScale = portraitState.breathScale * 1.045;
+      const targetY = -portraitState.parallaxY * (isAnimal ? 3.2 : 1.8);
 
-      smooth.thinking = lerp(smooth.thinking, target.thinking, midT);
-      smooth.happy = lerp(smooth.happy, target.happy, midT);
-      smooth.browLift = lerp(smooth.browLift, target.browLift, midT);
-      smooth.cheekGlow = lerp(smooth.cheekGlow, target.cheekGlow, midT);
+      smoothRotX = lerp(smoothRotX, targetRotX, poseLerp);
+      smoothRotY = lerp(smoothRotY, targetRotY, poseLerp);
+      smoothRotZ = lerp(smoothRotZ, targetRotZ, poseLerp);
+      smoothScale = lerp(smoothScale, targetScale, poseLerp);
+      smoothY = lerp(smoothY, targetY, poseLerp);
 
-      smooth.parallaxX = lerp(smooth.parallaxX, target.parallaxX, slowT);
-      smooth.parallaxY = lerp(smooth.parallaxY, target.parallaxY, slowT);
-      smooth.tiltRad = lerp(smooth.tiltRad, target.tiltRad, slowT);
-      smooth.breathScale = lerp(smooth.breathScale, target.breathScale, slowT);
-
-      uniforms.uWIdle.value = smooth.wIdle;
-      uniforms.uWSmall.value = smooth.wSmall;
-      uniforms.uWWide.value = smooth.wWide;
-      uniforms.uWRound.value = smooth.wRound;
-      uniforms.uBlink.value = smooth.blink;
-      uniforms.uThinking.value = smooth.thinking;
-      uniforms.uHappy.value = smooth.happy;
-      uniforms.uJawDrop.value = smooth.jawDrop;
-      uniforms.uBrowLift.value = smooth.browLift;
-      uniforms.uCheekGlow.value = smooth.cheekGlow;
-      uniforms.uParallaxX.value = smooth.parallaxX;
-      uniforms.uParallaxY.value = smooth.parallaxY;
-      uniforms.uTiltRad.value = smooth.tiltRad;
-      uniforms.uBreathScale.value = smooth.breathScale;
-
-      renderer.render(scene, camera);
+      if (stageTransformRef.current) {
+        stageTransformRef.current.style.transform = `translate3d(0px, ${smoothY.toFixed(
+          2
+        )}px, 0px) rotateX(${smoothRotX.toFixed(2)}deg) rotateY(${smoothRotY.toFixed(
+          2
+        )}deg) rotateZ(${smoothRotZ.toFixed(2)}deg) scale(${smoothScale.toFixed(4)})`;
+      }
     };
 
-    rafId = requestAnimationFrame(animate);
-
+    rafId = requestAnimationFrame(tick);
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      geometry.dispose();
-      material.dispose();
-      loadedTextures.forEach((t) => t.dispose());
-      renderer.dispose();
-      container.innerHTML = "";
     };
-  }, [avatar, width, height]);
-
-  // Graceful fallback if WebGL is unavailable
-  if (webglFailed) {
-    return (
-      <AnimatedPortraitAvatar
-        avatar={avatar}
-        state={state}
-        audioMetrics={audioMetrics}
-        micLevel={micLevel}
-        latestAssistantText={latestAssistantText}
-        size={Math.min(width, height)}
-        variant={avatar.category}
-      />
-    );
-  }
+  }, [avatar, uniqueMouthLayers, idleUrl]);
 
   const amplitude = audioMetrics.amplitude;
   const isSpeaking = state === "speaking" || amplitude >= 0.038;
@@ -497,7 +308,7 @@ export function LivePortrait25DStage({
       className="relative select-none"
       style={{ width, height }}
       data-avatar-id={avatar.id}
-      data-avatar-mode="live-portrait-25d"
+      data-avatar-mode="crisp-live-portrait"
       data-avatar-ready={ready ? "true" : "false"}
       data-avatar-state={state}
     >
@@ -505,6 +316,7 @@ export function LivePortrait25DStage({
       <div
         className="relative h-full w-full overflow-hidden rounded-[2rem] border-4 border-white bg-slate-100 shadow-2xl transition-shadow duration-150"
         style={{
+          perspective: "900px",
           boxShadow: isSpeaking
             ? `0 20px 45px -12px ${avatar.accentColor}55, 0 0 0 ${Math.max(
                 2,
@@ -517,23 +329,68 @@ export function LivePortrait25DStage({
             : "0 20px 45px -15px rgba(15, 23, 42, 0.18)",
         }}
       >
-        {/* 60fps GLSL 2.5D Live-Portrait Canvas */}
+        {/* Rigid 3D Perspective Portrait Layer (100% Native Retina Sharpness, Zero UV Blur) */}
         <div
-          ref={mountRef}
-          className={`h-full w-full transition-opacity duration-200 ${
-            ready ? "opacity-100" : "opacity-0"
-          }`}
-        />
+          ref={stageTransformRef}
+          className="relative flex h-full w-full items-center justify-center will-change-transform"
+          style={{ transformStyle: "preserve-3d" }}
+        >
+          {/* Strict 1:1 square inner box so eye-mask % coordinates match 1:1 portrait pixels exactly */}
+          <div
+            className="relative shrink-0"
+            style={{
+              width: Math.max(width, height),
+              height: Math.max(width, height),
+            }}
+          >
+            {/* Preloaded 1024px crisp mouth layers — only 1 visible at 100% opacity at any moment */}
+            {uniqueMouthLayers.map(([url, keys]) => {
+              const isBase = url === idleUrl;
+              return (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={url}
+                  ref={(el) => {
+                    mouthLayerRefs.current[url] = el;
+                  }}
+                  src={url}
+                  alt={isBase ? avatar.name : ""}
+                  aria-hidden={!isBase}
+                  draggable={false}
+                  loading="eager"
+                  decoding="async"
+                  data-frame-keys={keys.join(",")}
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  style={{
+                    opacity: isBase ? 1 : 0,
+                    zIndex: isBase ? 2 : 0,
+                  }}
+                />
+              );
+            })}
 
-        {/* Instant studio preview until all textures are GPU-ready (<150ms) */}
-        {!ready && avatar.imagePath && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={avatar.frames.idle || avatar.imagePath}
-            alt={avatar.name}
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-        )}
+            {/* Independent crisp 125ms Eye-Blink Overlay (strictly masked to eyes, never blurs nose/mouth) */}
+            <div
+              ref={blinkLayerRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+              style={{
+                opacity: 0,
+                ...eyeMaskStyle,
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={blinkUrl}
+                alt=""
+                draggable={false}
+                loading="eager"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </div>
+        </div>
 
         {/* Top-left Live Status Pill */}
         <div className="pointer-events-none absolute left-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-white/88 px-3 py-1 text-[11px] font-bold text-slate-700 shadow-sm backdrop-blur">

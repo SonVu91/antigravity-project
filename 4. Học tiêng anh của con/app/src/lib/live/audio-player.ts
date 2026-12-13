@@ -1,7 +1,17 @@
+import type { AudioVisemeMetrics } from "../types";
+
+export const ZERO_AUDIO_METRICS: AudioVisemeMetrics = {
+  amplitude: 0,
+  lowEnergy: 0,
+  midEnergy: 0,
+  highEnergy: 0,
+};
+
 export class PcmAudioPlayer {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private dataArray: Uint8Array<ArrayBuffer> | null = null;
+  private freqArray: Uint8Array<ArrayBuffer> | null = null;
   private activeSources: Set<AudioBufferSourceNode> = new Set();
   private nextStartTime = 0;
   private onSpeakingChange?: (speaking: boolean) => void;
@@ -15,9 +25,10 @@ export class PcmAudioPlayer {
       this.audioCtx = new AudioContext({ sampleRate: 24000 });
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.65;
+      this.analyser.smoothingTimeConstant = 0.55;
       this.analyser.connect(this.audioCtx.destination);
       this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+      this.freqArray = new Uint8Array(this.analyser.frequencyBinCount);
     }
     if (this.audioCtx.state === "suspended") {
       void this.audioCtx.resume();
@@ -85,10 +96,17 @@ export class PcmAudioPlayer {
     this.onSpeakingChange?.(false);
   }
 
-  getAmplitude(): number {
-    if (!this.analyser || !this.dataArray || this.activeSources.size === 0) {
-      return 0;
+  getAudioMetrics(): AudioVisemeMetrics {
+    if (
+      !this.audioCtx ||
+      !this.analyser ||
+      !this.dataArray ||
+      !this.freqArray ||
+      this.activeSources.size === 0
+    ) {
+      return ZERO_AUDIO_METRICS;
     }
+
     this.analyser.getByteTimeDomainData(this.dataArray);
     let sumSq = 0;
     for (let i = 0; i < this.dataArray.length; i++) {
@@ -96,7 +114,34 @@ export class PcmAudioPlayer {
       sumSq += normalized * normalized;
     }
     const rms = Math.sqrt(sumSq / this.dataArray.length);
-    return Math.min(1, rms * 3.8);
+    const amplitude = Math.min(1, rms * 3.8);
+
+    this.analyser.getByteFrequencyData(this.freqArray);
+    const binHz = this.audioCtx.sampleRate / this.analyser.fftSize;
+    const bandAvg = (minHz: number, maxHz: number): number => {
+      const start = Math.max(0, Math.floor(minHz / binHz));
+      const end = Math.min(
+        this.freqArray!.length - 1,
+        Math.ceil(maxHz / binHz)
+      );
+      if (end < start) return 0;
+      let total = 0;
+      for (let i = start; i <= end; i++) {
+        total += this.freqArray![i];
+      }
+      return Math.min(1, total / ((end - start + 1) * 255));
+    };
+
+    return {
+      amplitude,
+      lowEnergy: bandAvg(180, 750),
+      midEnergy: bandAvg(750, 2450),
+      highEnergy: bandAvg(2450, 6000),
+    };
+  }
+
+  getAmplitude(): number {
+    return this.getAudioMetrics().amplitude;
   }
 
   dispose(): void {
@@ -106,6 +151,7 @@ export class PcmAudioPlayer {
       this.audioCtx = null;
       this.analyser = null;
       this.dataArray = null;
+      this.freqArray = null;
     }
   }
 }

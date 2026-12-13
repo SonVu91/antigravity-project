@@ -23,8 +23,10 @@ import {
   GeminiLiveClient,
   type LiveConnectionState,
 } from "@/lib/live/gemini-live-client";
+import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
 import type {
   Account,
+  AudioVisemeMetrics,
   AvatarId,
   QuickTopic,
   SessionSummary,
@@ -65,7 +67,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     text: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [speakerAmp, setSpeakerAmp] = useState(0);
+  const [speakerMetrics, setSpeakerMetrics] =
+    useState<AudioVisemeMetrics>(ZERO_AUDIO_METRICS);
   const [micLevel, setMicLevel] = useState(0);
   const [activeTopic, setActiveTopic] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
@@ -81,11 +84,21 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     transcriptRef.current = transcript;
   }, [transcript]);
 
-  // 60fps amplitude loop for lip-sync & voice aura
+  // 60fps audio formant & amplitude loop for lip-sync & voice aura
   useEffect(() => {
+    let lastMetrics = ZERO_AUDIO_METRICS;
     function tick() {
-      const amp = clientRef.current?.getSpeakerAmplitude() ?? 0;
-      setSpeakerAmp(amp);
+      const next =
+        clientRef.current?.getSpeakerAudioMetrics() ?? ZERO_AUDIO_METRICS;
+      const changed =
+        Math.abs(next.amplitude - lastMetrics.amplitude) > 0.008 ||
+        Math.abs(next.lowEnergy - lastMetrics.lowEnergy) > 0.015 ||
+        Math.abs(next.midEnergy - lastMetrics.midEnergy) > 0.015 ||
+        (next.amplitude === 0 && lastMetrics.amplitude !== 0);
+      if (changed) {
+        lastMetrics = next;
+        setSpeakerMetrics(next);
+      }
       rafRef.current = requestAnimationFrame(tick);
     }
     rafRef.current = requestAnimationFrame(tick);
@@ -186,7 +199,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     clientRef.current = null;
     client?.disconnect();
     setMicLevel(0);
-    setSpeakerAmp(0);
+    setSpeakerMetrics(ZERO_AUDIO_METRICS);
 
     const endedAt = new Date().toISOString();
     const startedAt = startedAtRef.current || endedAt;
@@ -397,37 +410,50 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         </div>
 
         {/* Avatar Stage */}
-        <div className="flex flex-col items-center">
-          {currentAvatar.category === "animal" ? (
-            <AnimalAvatar3D
-              avatar={currentAvatar}
-              state={liveState}
-              amplitude={speakerAmp}
-              micLevel={micLevel}
-              size={isToddler ? 276 : 250}
-            />
-          ) : (
-            <TeacherAvatar
-              avatar={currentAvatar}
-              state={liveState}
-              amplitude={speakerAmp}
-              micLevel={micLevel}
-              size={250}
-            />
-          )}
+        {(() => {
+          const latestAssistantText =
+            liveDraft?.role === "assistant"
+              ? liveDraft.text
+              : [...transcript].reverse().find((t) => t.role === "assistant")
+                  ?.text ?? null;
+          return (
+            <div className="flex flex-col items-center">
+              {currentAvatar.category === "animal" ? (
+                <AnimalAvatar3D
+                  avatar={currentAvatar}
+                  state={liveState}
+                  amplitude={speakerMetrics.amplitude}
+                  audioMetrics={speakerMetrics}
+                  micLevel={micLevel}
+                  latestAssistantText={latestAssistantText}
+                  size={isToddler ? 276 : 250}
+                />
+              ) : (
+                <TeacherAvatar
+                  avatar={currentAvatar}
+                  state={liveState}
+                  amplitude={speakerMetrics.amplitude}
+                  audioMetrics={speakerMetrics}
+                  micLevel={micLevel}
+                  latestAssistantText={latestAssistantText}
+                  size={250}
+                />
+              )}
 
-          {currentAvatar.category === "animal" && (
-            <p className="mt-1 text-sm font-bold text-slate-600">
-              {liveState === "connecting"
-                ? `Waking up ${currentAvatar.name}...`
-                : liveState === "speaking"
-                ? `${currentAvatar.name} is talking!`
-                : liveState === "listening"
-                ? `${currentAvatar.name} is listening to you!`
-                : `Tap the green button to talk to ${currentAvatar.name}!`}
-            </p>
-          )}
-        </div>
+              {currentAvatar.category === "animal" && (
+                <p className="mt-1 text-sm font-bold text-slate-600">
+                  {liveState === "connecting"
+                    ? `Waking up ${currentAvatar.name}...`
+                    : liveState === "speaking"
+                    ? `${currentAvatar.name} is talking!`
+                    : liveState === "listening"
+                    ? `${currentAvatar.name} is listening to you!`
+                    : `Tap the green button to talk to ${currentAvatar.name}!`}
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Error banner */}
         {errorMsg && (

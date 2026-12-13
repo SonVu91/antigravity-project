@@ -1,5 +1,6 @@
 import { MicAudioCapture } from "./audio-capture";
-import { PcmAudioPlayer } from "./audio-player";
+import { PcmAudioPlayer, ZERO_AUDIO_METRICS } from "./audio-player";
+import type { AudioVisemeMetrics } from "../types";
 
 export type LiveConnectionState =
   | "idle"
@@ -203,6 +204,10 @@ export class GeminiLiveClient {
 
   getSpeakerAmplitude(): number {
     return this.player?.getAmplitude() ?? 0;
+  }
+
+  getSpeakerAudioMetrics(): AudioVisemeMetrics {
+    return this.player?.getAudioMetrics() ?? ZERO_AUDIO_METRICS;
   }
 
   disconnect(): void {

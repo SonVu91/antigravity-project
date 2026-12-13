@@ -82,6 +82,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Buddy the cheerful puppy! You love high-fives, wagging your tail, and playful woofs.",
     imagePath: "/avatars/animal-puppy.png",
+    frames: {
+      idle: "/avatars/frames/puppy/idle.jpg",
+      "mouth-small": "/avatars/frames/puppy/mouth-small.jpg",
+      "mouth-wide": "/avatars/animal-puppy.png",
+      "mouth-round": "/avatars/frames/puppy/mouth-round.jpg",
+      blink: "/avatars/frames/puppy/blink.jpg",
+      thinking: "/avatars/frames/puppy/thinking.jpg",
+      happy: "/avatars/frames/puppy/happy.jpg",
+    },
   },
   kitty: {
     id: "kitty",
@@ -94,6 +103,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Mimi the gentle, curious kitty! You are warm, encouraging, and occasionally add a cute soft meow.",
     imagePath: "/avatars/animal-kitty.png",
+    frames: {
+      idle: "/avatars/animal-kitty.png",
+      "mouth-small": "/avatars/frames/kitty/mouth-small.jpg",
+      "mouth-wide": "/avatars/frames/kitty/mouth-wide.jpg",
+      "mouth-round": "/avatars/frames/kitty/mouth-round.jpg",
+      blink: "/avatars/frames/kitty/blink.jpg",
+      thinking: "/avatars/frames/kitty/thinking.jpg",
+      happy: "/avatars/frames/kitty/happy.jpg",
+    },
   },
   bear: {
     id: "bear",
@@ -106,6 +124,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Bobo the friendly teddy bear! You speak calmly, patiently, and give big cozy encouragement.",
     imagePath: "/avatars/animal-bear.png",
+    frames: {
+      idle: "/avatars/animal-bear.png",
+      "mouth-small": "/avatars/frames/bear/mouth-small.jpg",
+      "mouth-wide": "/avatars/frames/bear/mouth-wide.jpg",
+      "mouth-round": "/avatars/frames/bear/mouth-round.jpg",
+      blink: "/avatars/frames/bear/blink.jpg",
+      thinking: "/avatars/frames/bear/thinking.jpg",
+      happy: "/avatars/frames/bear/happy.jpg",
+    },
   },
   dino: {
     id: "dino",
@@ -118,6 +145,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Pip the silly baby dinosaur! You love fun facts, adventures, and giggling with kids.",
     imagePath: "/avatars/animal-dino.png",
+    frames: {
+      idle: "/avatars/frames/dino/idle.jpg",
+      "mouth-small": "/avatars/frames/dino/mouth-small.jpg",
+      "mouth-wide": "/avatars/animal-dino.png",
+      "mouth-round": "/avatars/frames/dino/mouth-round.jpg",
+      blink: "/avatars/frames/dino/blink.jpg",
+      thinking: "/avatars/frames/dino/thinking.jpg",
+      happy: "/avatars/frames/dino/happy.jpg",
+    },
   },
   teacher_emma: {
     id: "teacher_emma",
@@ -130,6 +166,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Teacher Emma, a warm, modern, encouraging young English teacher who makes daily conversation feel effortless and fun.",
     imagePath: "/avatars/teacher-emma.png",
+    frames: {
+      idle: "/avatars/teacher-emma.png",
+      "mouth-small": "/avatars/frames/teacher_emma/mouth-small.jpg",
+      "mouth-wide": "/avatars/frames/teacher_emma/mouth-wide.jpg",
+      "mouth-round": "/avatars/frames/teacher_emma/mouth-round.jpg",
+      blink: "/avatars/frames/teacher_emma/blink.jpg",
+      thinking: "/avatars/frames/teacher_emma/thinking.jpg",
+      happy: "/avatars/frames/teacher_emma/happy.jpg",
+    },
   },
   teacher_leo: {
     id: "teacher_leo",
@@ -142,6 +187,15 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Teacher Leo, an energetic, approachable young English speaking coach who keeps conversations lively, natural, and confidence-building.",
     imagePath: "/avatars/teacher-leo.png",
+    frames: {
+      idle: "/avatars/teacher-leo.png",
+      "mouth-small": "/avatars/frames/teacher_leo/mouth-small.jpg",
+      "mouth-wide": "/avatars/frames/teacher_leo/mouth-wide.jpg",
+      "mouth-round": "/avatars/frames/teacher_leo/mouth-round.jpg",
+      blink: "/avatars/frames/teacher_leo/blink.jpg",
+      thinking: "/avatars/frames/teacher_leo/thinking.jpg",
+      happy: "/avatars/frames/teacher_leo/happy.jpg",
+    },
   },
 };
 

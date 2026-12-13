@@ -16,6 +16,24 @@ export type GeminiVoiceName =
   | "Kore"
   | "Leda";
 
+export type AvatarFrameKey =
+  | "idle"
+  | "mouth-small"
+  | "mouth-wide"
+  | "mouth-round"
+  | "blink"
+  | "thinking"
+  | "happy";
+
+export type AvatarFrames = Record<AvatarFrameKey, string>;
+
+export interface AudioVisemeMetrics {
+  amplitude: number; // 0..1 overall RMS loudness
+  lowEnergy: number; // 0..1 low-mid band (~180-750Hz, rounded O/U vowels)
+  midEnergy: number; // 0..1 mid band (~750-2450Hz, open A/E/I vowels)
+  highEnergy: number; // 0..1 high band (~2450-6000Hz, consonants/sibilants)
+}
+
 export interface AvatarDefinition {
   id: AvatarId;
   name: string;
@@ -25,7 +43,8 @@ export interface AvatarDefinition {
   accentColor: string;
   bgGradient: string;
   personalityNote: string;
-  imagePath?: string; // Used for teacher portraits
+  imagePath?: string; // Primary preview portrait
+  frames: AvatarFrames; // Pre-aligned facial expression & lip-sync frames
 }
 
 export interface AgeGroupProfile {

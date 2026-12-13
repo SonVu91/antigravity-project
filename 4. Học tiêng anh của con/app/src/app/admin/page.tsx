@@ -602,7 +602,7 @@ export default function AdminPage() {
         </div>
 
         {/* Tabs */}
-        <div className="mx-auto flex max-w-5xl gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex max-w-5xl gap-2 overflow-x-auto px-4 sm:px-6">
           {(
             [
               {

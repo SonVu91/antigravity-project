@@ -42,6 +42,7 @@ import type {
 import { AnimalAvatar3D } from "./avatars/AnimalAvatar3D";
 import { TeacherAvatar } from "./avatars/TeacherAvatar";
 import { SessionSummaryCard } from "./SessionSummaryCard";
+import { VocabRoadmapModal } from "./VocabRoadmapModal";
 
 interface LiveRoomProps {
   account: Account;
@@ -83,6 +84,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [lastCompletedSummary, setLastCompletedSummary] =
     useState<SessionSummary | null>(null);
   const [vocabStats, setVocabStats] = useState<VocabSummaryStats | null>(null);
+  const [showRoadmapModal, setShowRoadmapModal] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -436,6 +438,18 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          {!isInCall && (
+            <button
+              type="button"
+              onClick={() => setShowRoadmapModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50/95 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-100"
+              title="Quản lý lộ trình từ vựng & gợi ý hôm nay"
+            >
+              <BookOpen className="h-4 w-4" />
+              <span>Lộ trình</span>
+            </button>
+          )}
+
           {!isToddler && (
             <button
               onClick={() => setShowSubtitles((s) => !s)}
@@ -478,7 +492,12 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         {/* Lightweight pre-call Unit indicator (hidden during active call for 100% voice focus) */}
         {!isInCall && vocabStats && (
           <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur">
+            <button
+              type="button"
+              onClick={() => setShowRoadmapModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur transition hover:border-indigo-200 hover:bg-white hover:text-indigo-700"
+              title="Bấm để xem & quản lý lộ trình từ vựng"
+            >
               {vocabStats.placementStatus === "pending" ? (
                 <>
                   <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
@@ -493,7 +512,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                   </span>
                 </>
               )}
-            </div>
+            </button>
 
             {!ageProfile.showSummaryAtEnd && lastCompletedSummary && (
               <button
@@ -794,6 +813,16 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         <SessionSummaryCard
           summary={summary}
           onClose={() => setSummary(null)}
+        />
+      )}
+
+      {/* In-app Parent Vocabulary Roadmap & Today's Hint Modal */}
+      {showRoadmapModal && (
+        <VocabRoadmapModal
+          accountName={account.name}
+          ageGroup={account.ageGroup}
+          onClose={() => setShowRoadmapModal(false)}
+          onStatsUpdated={(nextStats) => setVocabStats(nextStats)}
         />
       )}
     </div>

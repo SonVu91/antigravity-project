@@ -4,6 +4,8 @@ import React from "react";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
+import { PhotorealisticLivePortraitStage } from "./PhotorealisticLivePortraitStage";
+import { TalkingHead3DStage } from "./TalkingHead3DStage";
 
 interface TeacherAvatarProps {
   avatar: AvatarDefinition;
@@ -32,19 +34,44 @@ export function TeacherAvatar({
     midEnergy: amplitude,
     highEnergy: 0,
   };
+  const stageHeight = Math.round(size * 1.08);
 
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
-      <LivePortrait25DStage
-        avatar={avatar}
-        state={state}
-        audioMetrics={resolvedMetrics}
-        getAudioMetrics={getAudioMetrics}
-        micLevel={micLevel}
-        latestAssistantText={latestAssistantText}
-        width={size}
-        height={Math.round(size * 1.1)}
-      />
+      {avatar.visemeAtlasPath ? (
+        <PhotorealisticLivePortraitStage
+          avatar={avatar}
+          state={state}
+          audioMetrics={resolvedMetrics}
+          getAudioMetrics={getAudioMetrics}
+          micLevel={micLevel}
+          latestAssistantText={latestAssistantText}
+          width={size}
+          height={stageHeight}
+        />
+      ) : avatar.modelPath ? (
+        <TalkingHead3DStage
+          avatar={avatar}
+          state={state}
+          audioMetrics={resolvedMetrics}
+          getAudioMetrics={getAudioMetrics}
+          micLevel={micLevel}
+          latestAssistantText={latestAssistantText}
+          width={size}
+          height={stageHeight}
+        />
+      ) : (
+        <LivePortrait25DStage
+          avatar={avatar}
+          state={state}
+          audioMetrics={resolvedMetrics}
+          getAudioMetrics={getAudioMetrics}
+          micLevel={micLevel}
+          latestAssistantText={latestAssistantText}
+          width={size}
+          height={stageHeight}
+        />
+      )}
     </div>
   );
 }

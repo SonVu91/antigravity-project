@@ -27,11 +27,33 @@ export type AvatarFrameKey =
 
 export type AvatarFrames = Record<AvatarFrameKey, string>;
 
+export type OculusVisemeKey =
+  | "sil"
+  | "PP"
+  | "FF"
+  | "TH"
+  | "DD"
+  | "kk"
+  | "CH"
+  | "SS"
+  | "nn"
+  | "RR"
+  | "aa"
+  | "E"
+  | "I"
+  | "O"
+  | "U";
+
+export type OculusVisemeWeights = Record<OculusVisemeKey, number>;
+
 export interface AudioVisemeMetrics {
   amplitude: number; // 0..1 overall RMS loudness
   lowEnergy: number; // 0..1 low-mid band (~180-750Hz, rounded O/U vowels)
   midEnergy: number; // 0..1 mid band (~750-2450Hz, open A/E/I vowels)
   highEnergy: number; // 0..1 high band (~2450-6000Hz, consonants/sibilants)
+  visemes?: OculusVisemeWeights; // 15-channel Oculus Viseme weights (0..1)
+  plosive?: number; // 0..1 bilabial onset strength (P/B/M)
+  sibilant?: number; // 0..1 fricative/sibilant energy (S/SH/F/TH)
 }
 
 export interface AvatarDefinition {
@@ -44,7 +66,8 @@ export interface AvatarDefinition {
   bgGradient: string;
   personalityNote: string;
   imagePath?: string; // Primary preview portrait
-  modelPath?: string; // 3D ARKit GLB model for realistic WebGL teachers
+  visemeAtlasPath?: string; // 5x3 15-Oculus-Viseme photorealistic mouth atlas (WebP)
+  modelPath?: string; // Backup 3D ARKit GLB model
   frames: AvatarFrames; // Pre-aligned fallback expression & lip-sync frames
 }
 

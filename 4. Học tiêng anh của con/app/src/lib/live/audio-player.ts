@@ -1,11 +1,28 @@
 import type { AudioVisemeMetrics } from "../types";
+import {
+  createSilentVisemes,
+  RealtimeVisemeTracker,
+} from "./pcm-viseme-analyzer";
 
 export const ZERO_AUDIO_METRICS: AudioVisemeMetrics = {
   amplitude: 0,
   lowEnergy: 0,
   midEnergy: 0,
   highEnergy: 0,
+  plosive: 0,
+  sibilant: 0,
+  visemes: createSilentVisemes(),
 };
+
+interface ScheduledPcmChunk {
+  startTime: number;
+  endTime: number;
+  sampleRate: number;
+  samples: Float32Array;
+}
+
+const LOOKAHEAD_SEC = 0.03; // 30ms look-ahead so lips form right as sound emerges
+const ANALYSIS_WINDOW_SAMPLES = 512; // ~21.3ms at 24kHz
 
 export class PcmAudioPlayer {
   private audioCtx: AudioContext | null = null;
@@ -13,6 +30,9 @@ export class PcmAudioPlayer {
   private dataArray: Uint8Array<ArrayBuffer> | null = null;
   private freqArray: Uint8Array<ArrayBuffer> | null = null;
   private activeSources: Set<AudioBufferSourceNode> = new Set();
+  private scheduledChunks: ScheduledPcmChunk[] = [];
+  private visemeTracker = new RealtimeVisemeTracker();
+  private analysisWindow = new Float32Array(ANALYSIS_WINDOW_SAMPLES);
   private nextStartTime = 0;
   private onSpeakingChange?: (speaking: boolean) => void;
 
@@ -67,7 +87,23 @@ export class PcmAudioPlayer {
 
     const now = ctx.currentTime;
     const startAt = Math.max(now + 0.01, this.nextStartTime);
-    this.nextStartTime = startAt + buffer.duration;
+    const endAt = startAt + buffer.duration;
+    this.nextStartTime = endAt;
+
+    this.scheduledChunks.push({
+      startTime: startAt,
+      endTime: endAt,
+      sampleRate: 24000,
+      samples: float32,
+    });
+    // Prune chunks that finished more than 120ms ago
+    const pruneBefore = now - 0.12;
+    while (
+      this.scheduledChunks.length > 0 &&
+      this.scheduledChunks[0].endTime < pruneBefore
+    ) {
+      this.scheduledChunks.shift();
+    }
 
     const wasEmpty = this.activeSources.size === 0;
     this.activeSources.add(source);
@@ -94,10 +130,52 @@ export class PcmAudioPlayer {
       }
     }
     this.activeSources.clear();
+    this.scheduledChunks = [];
+    this.visemeTracker.reset();
     if (this.audioCtx) {
       this.nextStartTime = this.audioCtx.currentTime;
     }
     this.onSpeakingChange?.(false);
+  }
+
+  private sampleScheduledWindow(targetTimeSec: number): boolean {
+    if (this.scheduledChunks.length === 0) return false;
+    const out = this.analysisWindow;
+    out.fill(0);
+
+    let filledAny = false;
+    const sampleRate = 24000;
+    const windowDuration = ANALYSIS_WINDOW_SAMPLES / sampleRate;
+    const winStart = targetTimeSec;
+    const winEnd = winStart + windowDuration;
+
+    for (let c = 0; c < this.scheduledChunks.length; c++) {
+      const chunk = this.scheduledChunks[c];
+      if (chunk.endTime <= winStart) continue;
+      if (chunk.startTime >= winEnd) break;
+
+      const overlapStart = Math.max(winStart, chunk.startTime);
+      const overlapEnd = Math.min(winEnd, chunk.endTime);
+      const outStartIdx = Math.max(
+        0,
+        Math.floor((overlapStart - winStart) * sampleRate)
+      );
+      const chunkStartIdx = Math.max(
+        0,
+        Math.floor((overlapStart - chunk.startTime) * chunk.sampleRate)
+      );
+      const count = Math.min(
+        ANALYSIS_WINDOW_SAMPLES - outStartIdx,
+        chunk.samples.length - chunkStartIdx,
+        Math.ceil((overlapEnd - overlapStart) * sampleRate)
+      );
+      for (let i = 0; i < count; i++) {
+        out[outStartIdx + i] = chunk.samples[chunkStartIdx + i];
+      }
+      if (count > 0) filledAny = true;
+    }
+
+    return filledAny;
   }
 
   getAudioMetrics(): AudioVisemeMetrics {
@@ -108,7 +186,17 @@ export class PcmAudioPlayer {
       !this.freqArray ||
       this.activeSources.size === 0
     ) {
+      this.visemeTracker.reset();
       return ZERO_AUDIO_METRICS;
+    }
+
+    // Primary path: 30ms look-ahead direct PCM formant + sibilant + plosive viseme analysis
+    const nowSec = this.audioCtx.currentTime;
+    const targetTime = nowSec + LOOKAHEAD_SEC;
+    if (this.sampleScheduledWindow(targetTime)) {
+      const nowMs =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      return this.visemeTracker.updateFromPcm(this.analysisWindow, 24000, nowMs);
     }
 
     this.analyser.getByteTimeDomainData(this.dataArray);

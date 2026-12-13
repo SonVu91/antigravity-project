@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   X,
@@ -24,18 +24,19 @@ import type {
   VocabWordStatus,
 } from "@/lib/types";
 
-interface VocabRoadmapModalProps {
-  accountName: string;
-  ageGroup: AgeGroup;
-  onClose: () => void;
-  onStatsUpdated: (stats: VocabSummaryStats) => void;
-}
-
-interface VocabPayload {
+export interface VocabModalPayload {
   stats: VocabSummaryStats;
   progress: VocabProgress;
   units: CurriculumUnit[];
   todayHint: string;
+}
+
+interface VocabRoadmapModalProps {
+  accountName: string;
+  ageGroup: AgeGroup;
+  initialData: VocabModalPayload | null;
+  onClose: () => void;
+  onDataUpdated: (payload: VocabModalPayload) => void;
 }
 
 const STATUS_BADGE: Record<
@@ -66,8 +67,9 @@ function nextWordStatus(current: VocabWordStatus): VocabWordStatus {
 export function VocabRoadmapModal({
   accountName,
   ageGroup,
+  initialData,
   onClose,
-  onStatsUpdated,
+  onDataUpdated,
 }: VocabRoadmapModalProps) {
   const needsParentGate =
     ageGroup === "2-3" || ageGroup === "4-5" || ageGroup === "6-8";
@@ -82,16 +84,19 @@ export function VocabRoadmapModal({
     return { a, b, answer: a + b };
   }, []);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialData);
   const [busy, setBusy] = useState(false);
-  const [data, setData] = useState<VocabPayload | null>(null);
-  const [hintDraft, setHintDraft] = useState("");
+  const [data, setData] = useState<VocabModalPayload | null>(initialData);
+  const [hintDraft, setHintDraft] = useState(initialData?.todayHint ?? "");
   const [customWord, setCustomWord] = useState("");
   const [customMeaning, setCustomMeaning] = useState("");
   const [toast, setToast] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const onDataUpdatedRef = useRef(onDataUpdated);
+  onDataUpdatedRef.current = onDataUpdated;
 
   const showToast = useCallback((type: "success" | "error", text: string) => {
     setToast({ type, text });
@@ -100,24 +105,35 @@ export function VocabRoadmapModal({
     }, 3000);
   }, []);
 
-  const loadData = useCallback(async () => {
+  // Lock background page scroll while modal is open
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  // Fetch once on mount only if not preloaded (no callback in deps -> zero infinite loop)
+  useEffect(() => {
+    if (initialData) return;
+    let active = true;
     setLoading(true);
-    try {
-      const res = await fetch("/api/vocab/progress");
-      if (res.ok) {
-        const json = (await res.json()) as VocabPayload;
+    fetch("/api/vocab/progress")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: VocabModalPayload | null) => {
+        if (!active || !json) return;
         setData(json);
         setHintDraft(json.todayHint || "");
-        onStatsUpdated(json.stats);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [onStatsUpdated]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+        onDataUpdatedRef.current(json);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialData]);
 
   function handleUnlockSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -140,20 +156,23 @@ export function VocabRoadmapModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const json = (await res.json()) as VocabPayload & { error?: string };
+      const json = (await res.json()) as VocabModalPayload & { error?: string };
       if (!res.ok) {
         showToast("error", json.error || "Không thể lưu thay đổi.");
         return;
       }
-      setData({
+      const nextPayload: VocabModalPayload = {
         stats: json.stats,
         progress: json.progress,
         units: json.units,
         todayHint: json.todayHint,
-      });
+      };
+      setData(nextPayload);
       setHintDraft(json.todayHint || "");
-      onStatsUpdated(json.stats);
+      onDataUpdatedRef.current(nextPayload);
       if (successMsg) showToast("success", successMsg);
+    } catch {
+      showToast("error", "Lỗi kết nối mạng, vui lòng thử lại.");
     } finally {
       setBusy(false);
     }
@@ -183,20 +202,25 @@ export function VocabRoadmapModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-slate-50 shadow-2xl sm:rounded-3xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-900/60 px-0 pt-10 sm:items-center sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[85vh] max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-slate-50 shadow-2xl sm:rounded-3xl">
+        {/* Header (shrink-0 prevents clipping or collapse on any viewport) */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
               <BookOpen className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
                 Lộ trình &amp; Từ vựng của {accountName}
               </h2>
-              <p className="text-xs text-slate-500">
-                Chuẩn Anh – Mỹ · Nhóm {ageGroup} · AI lồng ghép tự nhiên khi trò chuyện
+              <p className="truncate text-[11px] text-slate-500 sm:text-xs">
+                Chuẩn Anh – Mỹ · Nhóm {ageGroup} · AI lồng ghép tự nhiên
               </p>
             </div>
           </div>
@@ -204,15 +228,15 @@ export function VocabRoadmapModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="shrink-0 rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
             aria-label="Đóng"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
+        {/* Scrollable Body (min-h-0 ensures flex child scrolls cleanly inside max-h) */}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
           {toast && (
             <div
               className={`rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
@@ -325,7 +349,7 @@ export function VocabRoadmapModal({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">
                         <Lock className="h-4 w-4" />
                       </div>
                       <div>
@@ -494,7 +518,7 @@ export function VocabRoadmapModal({
               )}
 
               {/* Units Roadmap List */}
-              <div className="space-y-3">
+              <div className="space-y-3 pb-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
                     Lộ trình các Unit ({data.units.length} bài)

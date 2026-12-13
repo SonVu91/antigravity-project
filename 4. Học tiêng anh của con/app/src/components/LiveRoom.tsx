@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Phone,
@@ -42,7 +42,10 @@ import type {
 import { AnimalAvatar3D } from "./avatars/AnimalAvatar3D";
 import { TeacherAvatar } from "./avatars/TeacherAvatar";
 import { SessionSummaryCard } from "./SessionSummaryCard";
-import { VocabRoadmapModal } from "./VocabRoadmapModal";
+import {
+  VocabRoadmapModal,
+  type VocabModalPayload,
+} from "./VocabRoadmapModal";
 
 interface LiveRoomProps {
   account: Account;
@@ -84,6 +87,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [lastCompletedSummary, setLastCompletedSummary] =
     useState<SessionSummary | null>(null);
   const [vocabStats, setVocabStats] = useState<VocabSummaryStats | null>(null);
+  const [vocabData, setVocabData] = useState<VocabModalPayload | null>(null);
   const [showRoadmapModal, setShowRoadmapModal] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
@@ -101,8 +105,18 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     transcriptRef.current = transcript;
   }, [transcript]);
 
-  // 60fps audio formant & amplitude loop for lip-sync & voice aura
+  const isInCall =
+    liveState === "connecting" ||
+    liveState === "listening" ||
+    liveState === "thinking" ||
+    liveState === "speaking";
+
+  // 60fps audio formant & amplitude loop ONLY while actively in a call
   useEffect(() => {
+    if (!isInCall) {
+      setSpeakerMetrics(ZERO_AUDIO_METRICS);
+      return;
+    }
     let lastMetrics = ZERO_AUDIO_METRICS;
     function tick() {
       const next =
@@ -122,16 +136,17 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [isInCall]);
 
-  // Load lightweight current Unit summary for pre-call display
+  // Preload full vocabulary roadmap once so opening the modal is instant (0ms)
   useEffect(() => {
     let active = true;
     fetch("/api/vocab/progress")
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { stats?: VocabSummaryStats } | null) => {
+      .then((data: VocabModalPayload | null) => {
         if (active && data?.stats) {
           setVocabStats(data.stats);
+          setVocabData(data);
         }
       })
       .catch(() => {});
@@ -140,18 +155,21 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     };
   }, [account.id]);
 
+  const handleVocabDataUpdated = useCallback((payload: VocabModalPayload) => {
+    setVocabData(payload);
+    setVocabStats(payload.stats);
+  }, []);
+
+  const handleCloseRoadmapModal = useCallback(() => {
+    setShowRoadmapModal(false);
+  }, []);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       clientRef.current?.disconnect();
     };
   }, []);
-
-  const isInCall =
-    liveState === "connecting" ||
-    liveState === "listening" ||
-    liveState === "thinking" ||
-    liveState === "speaking";
 
   // Live call duration timer
   useEffect(() => {
@@ -324,6 +342,17 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         };
         if (saveData.vocabStats) {
           setVocabStats(saveData.vocabStats);
+          // Refresh cached full vocab payload in background so modal reflects new mastery states
+          setVocabData(null);
+          fetch("/api/vocab/progress")
+            .then((res) => (res.ok ? res.json() : null))
+            .then((fresh: VocabModalPayload | null) => {
+              if (fresh?.stats) {
+                setVocabData(fresh);
+                setVocabStats(fresh.stats);
+              }
+            })
+            .catch(() => {});
         }
       }
 
@@ -422,22 +451,22 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       }}
     >
       {/* Top Header */}
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/90 text-lg font-extrabold text-indigo-600 shadow-sm">
+      <header className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/90 text-lg font-extrabold text-indigo-600 shadow-sm">
             {account.name.slice(0, 1).toUpperCase()}
           </div>
-          <div>
-            <p className="text-base font-extrabold text-slate-900">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
               Hi, {account.name}!
             </p>
-            <p className="text-xs font-medium text-slate-500">
+            <p className="truncate text-xs font-medium text-slate-500">
               {currentAvatar.name} · {ageProfile.shortLabel}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {!isInCall && (
             <button
               type="button"
@@ -821,8 +850,9 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         <VocabRoadmapModal
           accountName={account.name}
           ageGroup={account.ageGroup}
-          onClose={() => setShowRoadmapModal(false)}
-          onStatsUpdated={(nextStats) => setVocabStats(nextStats)}
+          initialData={vocabData}
+          onClose={handleCloseRoadmapModal}
+          onDataUpdated={handleVocabDataUpdated}
         />
       )}
     </div>

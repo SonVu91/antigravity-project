@@ -60,9 +60,14 @@ export function SessionSummaryCard({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-900/60 px-0 pt-10 sm:items-center sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[85vh] max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-3xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 p-5 sm:p-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
               <Sparkles className="h-5 w-5" />
@@ -85,7 +90,7 @@ export function SessionSummaryCard({
           </button>
         </div>
 
-        <div className="mt-5 space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 sm:p-6">
           {summary.greatJob.length > 0 && (
             <div className="rounded-2xl bg-emerald-50/80 p-4">
               <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-emerald-800">
@@ -154,7 +159,7 @@ export function SessionSummaryCard({
           )}
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
           <button
             onClick={handleTranslate}
             disabled={translating}

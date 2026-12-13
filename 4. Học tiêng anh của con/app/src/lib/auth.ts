@@ -158,6 +158,17 @@ export function getAdminPassword(): string {
   return process.env.ADMIN_PASSWORD?.trim() || "admin1234";
 }
 
+/**
+ * Constant-time string comparison using SHA-256 digests so length differences
+ * never leak timing information.
+ */
+export function verifySecretString(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash("sha256").update(provided, "utf8").digest();
+  const b = crypto.createHash("sha256").update(expected, "utf8").digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 export function generateAccessCode(name: string): string {
   const clean = name
     .normalize("NFD")

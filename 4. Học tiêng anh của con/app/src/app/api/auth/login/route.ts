@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStorage } from "@/lib/storage";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   getAccountStatus,
   isAccountActive,
@@ -8,9 +9,24 @@ import {
 } from "@/lib/auth";
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(`learner-login:${ip}`, 15, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Quá nhiều lần thử đăng nhập. Vui lòng thử lại sau ít phút." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
+  }
+
   try {
     const body = (await request.json()) as { accessCode?: string };
-    const code = body.accessCode?.trim().toUpperCase();
+    const code =
+      typeof body.accessCode === "string"
+        ? body.accessCode.trim().toUpperCase().slice(0, 32)
+        : "";
     if (!code) {
       return NextResponse.json(
         { error: "Please enter your access code." },

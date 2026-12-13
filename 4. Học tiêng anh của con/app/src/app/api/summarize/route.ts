@@ -5,12 +5,24 @@ import {
   isLearnerSessionValidForAccount,
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 import type { SessionSummary, TranscriptTurn } from "@/lib/types";
 
 export async function POST(request: Request) {
   const learner = await getLearnerSession();
   if (!learner) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const limit = checkRateLimit(`summarize:${learner.accountId}`, 15, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many summary requests. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
   }
 
   try {
@@ -24,7 +36,13 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as { transcript?: TranscriptTurn[] };
-    const transcript = Array.isArray(body.transcript) ? body.transcript : [];
+    const transcript = Array.isArray(body.transcript)
+      ? body.transcript.slice(-200).map((t) => ({
+          role: t.role === "user" ? ("user" as const) : ("assistant" as const),
+          text: typeof t.text === "string" ? t.text.slice(0, 1500) : "",
+          timestamp: typeof t.timestamp === "string" ? t.timestamp : "",
+        }))
+      : [];
     if (transcript.length === 0) {
       return NextResponse.json({
         summary: {

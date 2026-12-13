@@ -5,11 +5,23 @@ import {
   isLearnerSessionValidForAccount,
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   const learner = await getLearnerSession();
   if (!learner) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const limit = checkRateLimit(`translate:${learner.accountId}`, 40, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many translation requests. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
   }
 
   try {
@@ -23,7 +35,7 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as { text?: string };
-    const text = body.text?.trim();
+    const text = typeof body.text === "string" ? body.text.trim().slice(0, 1000) : "";
     if (!text) {
       return NextResponse.json({ error: "Missing text" }, { status: 400 });
     }

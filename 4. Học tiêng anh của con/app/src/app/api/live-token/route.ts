@@ -11,6 +11,7 @@ import {
 } from "@/lib/avatars";
 import { buildSystemInstruction } from "@/lib/pedagogy";
 import { buildLowLatencyLiveConfig } from "@/lib/live/live-latency-config";
+import { checkRateLimit } from "@/lib/rate-limit";
 import type { AvatarId } from "@/lib/types";
 
 const DEFAULT_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
@@ -19,6 +20,17 @@ export async function POST(request: Request) {
   const session = await getLearnerSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const limit = checkRateLimit(`live-token:${session.accountId}`, 15, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many voice session requests. Please wait a moment and try again." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();

@@ -42,6 +42,7 @@ export class GeminiLiveClient {
   private currentUserText = "";
   private currentAssistantText = "";
   private isConnected = false;
+  private manualDisconnect = false;
 
   constructor(callbacks: GeminiLiveCallbacks) {
     this.callbacks = callbacks;
@@ -52,6 +53,7 @@ export class GeminiLiveClient {
     model: string;
     initialCue?: string;
   }): Promise<void> {
+    this.manualDisconnect = false;
     this.callbacks.onStateChange("connecting");
 
     this.player = new PcmAudioPlayer((speaking) => {
@@ -156,8 +158,21 @@ export class GeminiLiveClient {
       };
 
       ws.onclose = () => {
+        const wasUnexpected = this.isConnected && !this.manualDisconnect;
         this.isConnected = false;
         this.capture?.stop();
+        this.capture = null;
+        this.player?.dispose();
+        this.player = null;
+        this.ws = null;
+        if (wasUnexpected) {
+          this.flushUserTranscript();
+          this.flushAssistantTranscript();
+          this.callbacks.onError(
+            "Voice connection was interrupted. Tap Try Again to reconnect."
+          );
+          this.callbacks.onStateChange("error");
+        }
       };
     });
   }
@@ -226,6 +241,7 @@ export class GeminiLiveClient {
   }
 
   disconnect(): void {
+    this.manualDisconnect = true;
     this.isConnected = false;
     this.flushUserTranscript();
     this.flushAssistantTranscript();

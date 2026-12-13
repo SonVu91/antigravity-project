@@ -74,10 +74,13 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [savingSession, setSavingSession] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   const clientRef = useRef<GeminiLiveClient | null>(null);
+  const startingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
+  const subtitlesEndRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -120,7 +123,31 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     liveState === "thinking" ||
     liveState === "speaking";
 
+  // Live call duration timer
+  useEffect(() => {
+    if (!isInCall) {
+      setElapsedSec(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isInCall]);
+
+  // Auto-scroll live subtitles to the latest spoken line
+  useEffect(() => {
+    if (showSubtitles && subtitlesEndRef.current) {
+      subtitlesEndRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [transcript, liveDraft, showSubtitles]);
+
   async function handleStartCall(initialCue?: string) {
+    if (startingRef.current || isInCall) return;
+    startingRef.current = true;
     setErrorMsg(null);
     setSummary(null);
     setTranscript([]);
@@ -192,6 +219,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           ? err.message
           : "Microphone or connection error. Please allow microphone access."
       );
+    } finally {
+      startingRef.current = false;
     }
   }
 
@@ -456,11 +485,32 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           );
         })()}
 
-        {/* Error banner */}
+        {/* Error banner with 1-tap retry */}
         {errorMsg && (
-          <div className="mt-4 flex max-w-md items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-            <AlertCircle className="h-5 w-5 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="mt-4 flex max-w-md items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 shadow-xs">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-5 w-5 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            {!isInCall && (
+              <button
+                onClick={() => void handleStartCall()}
+                className="shrink-0 rounded-full bg-rose-600 px-3 py-1 text-xs font-bold text-white transition hover:bg-rose-700"
+              >
+                Try Again
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Live call duration indicator */}
+        {isInCall && (
+          <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3.5 py-1 text-xs font-bold tabular-nums text-slate-600 shadow-xs backdrop-blur">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+            <span>
+              {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:
+              {String(elapsedSec % 60).padStart(2, "0")}
+            </span>
           </div>
         )}
 
@@ -602,6 +652,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                   </div>
                 </div>
               )}
+              <div ref={subtitlesEndRef} />
             </div>
           </section>
         )}

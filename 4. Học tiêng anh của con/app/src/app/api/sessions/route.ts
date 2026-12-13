@@ -6,6 +6,7 @@ import {
   isLearnerSessionValidForAccount,
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
+import { checkRateLimit } from "@/lib/rate-limit";
 import type {
   AvatarId,
   SessionRecord,
@@ -47,6 +48,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const limit = checkRateLimit(`sessions:${learner.accountId}`, 20, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many session save requests. Please wait a moment." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
+  }
+
   try {
     const storage = getStorage();
     const accounts = await storage.getAccounts();
@@ -76,8 +88,20 @@ export async function POST(request: Request) {
       startedAt: body.startedAt || now,
       endedAt: body.endedAt || now,
       durationSec: Math.max(0, Math.round(body.durationSec ?? 0)),
-      topicSelected: body.topicSelected,
-      transcript: Array.isArray(body.transcript) ? body.transcript : [],
+      topicSelected:
+        typeof body.topicSelected === "string"
+          ? body.topicSelected.slice(0, 120)
+          : undefined,
+      transcript: Array.isArray(body.transcript)
+        ? body.transcript.slice(-200).map((t) => ({
+            role: t.role === "user" ? ("user" as const) : ("assistant" as const),
+            text: typeof t.text === "string" ? t.text.slice(0, 1500) : "",
+            timestamp: typeof t.timestamp === "string" ? t.timestamp : now,
+            ...(typeof t.viTranslation === "string"
+              ? { viTranslation: t.viTranslation.slice(0, 1500) }
+              : {}),
+          }))
+        : [],
       summary: body.summary,
     };
 

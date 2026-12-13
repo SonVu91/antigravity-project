@@ -108,6 +108,32 @@ export function stabilizeAvatarFrame(params: {
   return { frame: candidateFrame, changedAtMs: nowMs };
 }
 
+/**
+ * Ensures natural, connected mouth transitions by stepping through "mouth-small"
+ * instead of jumping directly between "idle" (closed) and wide/round open shapes.
+ */
+export function stepMouthFrameSequentially(
+  current: AvatarFrameKey,
+  target: AvatarFrameKey
+): { nextFrame: AvatarFrameKey; isBridgeStep: boolean } {
+  if (current === target) {
+    return { nextFrame: current, isBridgeStep: false };
+  }
+
+  const isWideOrRound = (f: AvatarFrameKey) =>
+    f === "mouth-wide" || f === "mouth-round";
+
+  if (current === "idle" && isWideOrRound(target)) {
+    return { nextFrame: "mouth-small", isBridgeStep: true };
+  }
+
+  if (isWideOrRound(current) && target === "idle") {
+    return { nextFrame: "mouth-small", isBridgeStep: true };
+  }
+
+  return { nextFrame: target, isBridgeStep: false };
+}
+
 export interface HeadMotionStyle {
   tiltDeg: number;
   scale: number;

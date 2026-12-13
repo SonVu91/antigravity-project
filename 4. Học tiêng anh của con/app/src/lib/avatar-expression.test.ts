@@ -7,6 +7,7 @@ import {
   detectPositiveEmotion,
   selectAvatarFrame,
   stabilizeAvatarFrame,
+  stepMouthFrameSequentially,
 } from "./avatar-expression";
 import type { AudioVisemeMetrics, AvatarFrameKey } from "./types";
 
@@ -209,5 +210,30 @@ describe("computeHeadMotion", () => {
     });
     expect(teacherListen.tiltDeg).toBeLessThan(0);
     expect(teacherListen.translateY).toBeGreaterThan(0);
+  });
+});
+
+describe("stepMouthFrameSequentially", () => {
+  it("bridges through mouth-small when opening from idle to wide/round and closing back to idle", () => {
+    expect(stepMouthFrameSequentially("idle", "mouth-wide")).toEqual({
+      nextFrame: "mouth-small",
+      isBridgeStep: true,
+    });
+    expect(stepMouthFrameSequentially("mouth-small", "mouth-wide")).toEqual({
+      nextFrame: "mouth-wide",
+      isBridgeStep: false,
+    });
+    expect(stepMouthFrameSequentially("mouth-wide", "idle")).toEqual({
+      nextFrame: "mouth-small",
+      isBridgeStep: true,
+    });
+    expect(stepMouthFrameSequentially("mouth-round", "idle")).toEqual({
+      nextFrame: "mouth-small",
+      isBridgeStep: true,
+    });
+    expect(stepMouthFrameSequentially("mouth-small", "idle")).toEqual({
+      nextFrame: "idle",
+      isBridgeStep: false,
+    });
   });
 });

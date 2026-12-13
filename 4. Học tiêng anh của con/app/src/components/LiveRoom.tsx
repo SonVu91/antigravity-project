@@ -80,7 +80,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const startingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
-  const subtitlesEndRef = useRef<HTMLDivElement | null>(null);
+  const subtitlesListRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -135,13 +135,11 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     return () => clearInterval(id);
   }, [isInCall]);
 
-  // Auto-scroll live subtitles to the latest spoken line
+  // Auto-scroll ONLY inside the subtitles box (never scrolls the main page away from the avatar)
   useEffect(() => {
-    if (showSubtitles && subtitlesEndRef.current) {
-      subtitlesEndRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
+    if (showSubtitles && subtitlesListRef.current) {
+      subtitlesListRef.current.scrollTop =
+        subtitlesListRef.current.scrollHeight;
     }
   }, [transcript, liveDraft, showSubtitles]);
 
@@ -602,7 +600,10 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
               </span>
             </div>
 
-            <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+            <div
+              ref={subtitlesListRef}
+              className="max-h-72 space-y-3 overflow-y-auto pr-1"
+            >
               {transcript.map((turn, idx) => (
                 <div
                   key={idx}
@@ -652,7 +653,6 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                   </div>
                 </div>
               )}
-              <div ref={subtitlesEndRef} />
             </div>
           </section>
         )}

@@ -10,7 +10,7 @@ import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
 import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
 import {
   selectAvatarFrame,
-  stabilizeAvatarFrame,
+  stepMouthFrameSequentially,
 } from "@/lib/avatar-expression";
 import { PORTRAIT_LANDMARKS } from "@/lib/three/portrait-landmarks";
 import {
@@ -154,7 +154,14 @@ export function LivePortrait25DStage({
 
     let currentMouthFrame: AvatarFrameKey = "idle";
     let lastMouthChangeMs = 0;
+    let currentHoldMs = 130;
     let isCurrentlyBlinking = false;
+
+    // Asymmetric envelope-smoothed audio metrics so micro-dips don't flap the mouth rapidly
+    let smoothAmp = 0;
+    let smoothLow = 0;
+    let smoothMid = 0;
+    let smoothHigh = 0;
 
     let smoothRotX = 0;
     let smoothRotY = 0;
@@ -193,16 +200,31 @@ export function LivePortrait25DStage({
         ? getAudioRef.current()
         : audioRef.current ?? ZERO_AUDIO_METRICS;
 
-      // 1. Crisp discrete mouth selection (zero 50/50 blur!)
+      // Envelope smoothing: natural attack (~95ms) + gentle release (~170ms)
+      const ampRate = liveAudio.amplitude > smoothAmp ? 11 : 6;
+      const envT = 1 - Math.exp(-ampRate * dt);
+      const bandT = 1 - Math.exp(-9 * dt);
+      smoothAmp = lerp(smoothAmp, liveAudio.amplitude, envT);
+      smoothLow = lerp(smoothLow, liveAudio.lowEnergy, bandT);
+      smoothMid = lerp(smoothMid, liveAudio.midEnergy, bandT);
+      smoothHigh = lerp(smoothHigh, liveAudio.highEnergy, bandT);
+
+      const smoothedAudio: AudioVisemeMetrics = {
+        amplitude: smoothAmp,
+        lowEnergy: smoothLow,
+        midEnergy: smoothMid,
+        highEnergy: smoothHigh,
+      };
+
+      // 1. Connected, natural syllable-paced mouth progression (idle <-> mouth-small <-> wide/round)
       const rawMouth = selectAvatarFrame({
         state: stateRef.current,
-        audio: liveAudio,
+        audio: smoothedAudio,
         isBlinking: false, // Blink is handled independently on the eye layer
         isHappyActive: moodRef.current === "happy",
       });
 
-      // Map non-mouth states cleanly to sharp 1024px mouth frames
-      const mappedMouth: AvatarFrameKey =
+      const targetMouth: AvatarFrameKey =
         rawMouth === "mouth-small" ||
         rawMouth === "mouth-wide" ||
         rawMouth === "mouth-round"
@@ -211,17 +233,18 @@ export function LivePortrait25DStage({
           ? "mouth-wide"
           : "idle";
 
-      const stabilized = stabilizeAvatarFrame({
-        previousFrame: currentMouthFrame,
-        candidateFrame: mappedMouth,
-        lastChangeMs: lastMouthChangeMs,
-        nowMs,
-        minMouthHoldMs: 75, // ~13fps crisp Disney-style syllable cadence
-      });
-
-      if (stabilized.frame !== currentMouthFrame) {
-        currentMouthFrame = stabilized.frame;
-        lastMouthChangeMs = stabilized.changedAtMs;
+      if (
+        targetMouth !== currentMouthFrame &&
+        nowMs - lastMouthChangeMs >= currentHoldMs
+      ) {
+        const { nextFrame, isBridgeStep } = stepMouthFrameSequentially(
+          currentMouthFrame,
+          targetMouth
+        );
+        currentMouthFrame = nextFrame;
+        lastMouthChangeMs = nowMs;
+        // Brief 60ms glide through the intermediate bridge step; relaxed 130ms hold on main syllable shape
+        currentHoldMs = isBridgeStep ? 60 : 130;
         applyMouthVisibility(currentMouthFrame);
       }
 
@@ -229,7 +252,7 @@ export function LivePortrait25DStage({
       const portraitState = computeLivePortraitState({
         category: avatar.category,
         state: stateRef.current,
-        audio: liveAudio,
+        audio: smoothedAudio,
         micLevel: micRef.current,
         mood: moodRef.current,
         timeSec,
@@ -360,7 +383,7 @@ export function LivePortrait25DStage({
                   loading="eager"
                   decoding="async"
                   data-frame-keys={keys.join(",")}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-[45ms] ease-out"
                   style={{
                     opacity: isBase ? 1 : 0,
                     zIndex: isBase ? 2 : 0,

@@ -3,9 +3,15 @@ import path from "path";
 import type {
   Account,
   AccountsStore,
+  AgeGroup,
   MemorySnapshot,
   SessionRecord,
+  VocabProgress,
 } from "@/lib/types";
+import {
+  createDefaultVocabProgress,
+  normalizeVocabProgress,
+} from "@/lib/vocab/engine";
 import type { StorageAdapter } from "./types";
 
 export class LocalFileStorage implements StorageAdapter {
@@ -67,6 +73,31 @@ export class LocalFileStorage implements StorageAdapter {
     await this.writeJson(file, snapshot);
   }
 
+  async getVocabProgress(
+    accountId: string,
+    ageGroup: AgeGroup
+  ): Promise<VocabProgress> {
+    const file = path.join(
+      this.baseDir,
+      "sessions",
+      `${accountId}_vocab.json`
+    );
+    const raw = await this.readJson<VocabProgress | null>(file, null);
+    if (!raw) {
+      return createDefaultVocabProgress(accountId, ageGroup);
+    }
+    return normalizeVocabProgress(raw, accountId, ageGroup);
+  }
+
+  async saveVocabProgress(progress: VocabProgress): Promise<void> {
+    const file = path.join(
+      this.baseDir,
+      "sessions",
+      `${progress.accountId}_vocab.json`
+    );
+    await this.writeJson(file, progress);
+  }
+
   async appendSession(session: SessionRecord): Promise<void> {
     const dateKey = session.startedAt.slice(0, 10);
     const file = path.join(
@@ -93,7 +124,8 @@ export class LocalFileStorage implements StorageAdapter {
         (f) =>
           f.startsWith(`${accountId}_`) &&
           f.endsWith(".json") &&
-          !f.endsWith("_memory.json")
+          !f.endsWith("_memory.json") &&
+          !f.endsWith("_vocab.json")
       )
       .sort()
       .reverse();

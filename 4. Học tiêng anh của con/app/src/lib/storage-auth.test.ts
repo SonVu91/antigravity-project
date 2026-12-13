@@ -84,6 +84,19 @@ describe("Auth & LocalFileStorage", () => {
       });
       const mem = await storage.getMemory("acc_1");
       expect(mem.recentNotes[0].note).toBe("Practiced animal sounds.");
+
+      const defaultVocab = await storage.getVocabProgress("acc_1", "2-3");
+      expect(defaultVocab.placementStatus).toBe("pending");
+      await storage.saveVocabProgress({
+        ...defaultVocab,
+        placementStatus: "completed",
+      });
+      const loadedVocab = await storage.getVocabProgress("acc_1", "2-3");
+      expect(loadedVocab.placementStatus).toBe("completed");
+
+      // listSessions must ignore _vocab.json and _memory.json
+      const sessionsAfterVocab = await storage.listSessions("acc_1");
+      expect(sessionsAfterVocab).toHaveLength(1);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

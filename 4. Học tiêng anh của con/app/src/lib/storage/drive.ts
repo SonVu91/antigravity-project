@@ -3,9 +3,15 @@ import { Readable } from "stream";
 import type {
   Account,
   AccountsStore,
+  AgeGroup,
   MemorySnapshot,
   SessionRecord,
+  VocabProgress,
 } from "@/lib/types";
+import {
+  createDefaultVocabProgress,
+  normalizeVocabProgress,
+} from "@/lib/vocab/engine";
 import type { StorageAdapter } from "./types";
 
 export class GoogleDriveStorage implements StorageAdapter {
@@ -139,6 +145,31 @@ export class GoogleDriveStorage implements StorageAdapter {
     );
   }
 
+  async getVocabProgress(
+    accountId: string,
+    ageGroup: AgeGroup
+  ): Promise<VocabProgress> {
+    const folderId = await this.getSessionsFolderId();
+    const raw = await this.readJson<VocabProgress | null>(
+      folderId,
+      `${accountId}_vocab.json`,
+      null
+    );
+    if (!raw) {
+      return createDefaultVocabProgress(accountId, ageGroup);
+    }
+    return normalizeVocabProgress(raw, accountId, ageGroup);
+  }
+
+  async saveVocabProgress(progress: VocabProgress): Promise<void> {
+    const folderId = await this.getSessionsFolderId();
+    await this.writeJson(
+      folderId,
+      `${progress.accountId}_vocab.json`,
+      progress
+    );
+  }
+
   async appendSession(session: SessionRecord): Promise<void> {
     const folderId = await this.getSessionsFolderId();
     const dateKey = session.startedAt.slice(0, 10);
@@ -167,7 +198,11 @@ export class GoogleDriveStorage implements StorageAdapter {
       pageSize: 15,
     });
     const files = (res.data.files ?? []).filter(
-      (f) => f.name && f.name.endsWith(".json") && !f.name.endsWith("_memory.json")
+      (f) =>
+        f.name &&
+        f.name.endsWith(".json") &&
+        !f.name.endsWith("_memory.json") &&
+        !f.name.endsWith("_vocab.json")
     );
 
     const results: SessionRecord[] = [];

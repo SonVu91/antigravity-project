@@ -1,4 +1,9 @@
-import type { Account, AvatarDefinition, MemorySnapshot } from "./types";
+import type {
+  Account,
+  AvatarDefinition,
+  MemorySnapshot,
+  SessionVocabPlan,
+} from "./types";
 
 function getAgePedagogyRules(ageGroup: Account["ageGroup"]): string {
   switch (ageGroup) {
@@ -43,10 +48,68 @@ function getAgePedagogyRules(ageGroup: Account["ageGroup"]): string {
   }
 }
 
+function buildVocabInstructionBlock(
+  ageGroup: Account["ageGroup"],
+  vocabPlan?: SessionVocabPlan | null
+): string {
+  if (!vocabPlan) return "";
+
+  if (vocabPlan.mode === "placement") {
+    const sampleList = vocabPlan.targetWords
+      .map((w) => `"${w.word}"`)
+      .join(", ");
+
+    let agePlacementHint =
+      "Have a warm, relaxed 3–5 minute get-to-know-you chat. Naturally weave in a few words from easier to slightly harder levels to gauge their vocabulary comfort.";
+    if (ageGroup === "2-3") {
+      agePlacementHint =
+        "Play a super warm echo & 2-choice game (e.g., 'Apple or banana?', 'Look, a dog! Woof woof! Can you say dog?'). Gently try 3–4 everyday words to see if they echo or respond.";
+    } else if (ageGroup === "4-5") {
+      agePlacementHint =
+        "Play a fun mini guessing / either-or game across familiar themes (animals, colors, snacks, family) to see which basic words they already know comfortably.";
+    } else if (ageGroup === "6-8") {
+      agePlacementHint =
+        "Chat warmly about their name, favorite things, family, or school. Gently test whether they answer with single words, short phrases, or full simple sentences.";
+    }
+
+    return `FIRST-SESSION CONVERSATIONAL PLACEMENT (HIDDEN — NEVER CALL THIS A TEST!):
+- This is the learner's first session. Your secret goal is to warmly discover their starting vocabulary comfort level without ANY quiz pressure.
+- ${agePlacementHint}
+- Sample probe words you can naturally weave in if the moment fits: ${sampleList}.
+- Keep it 100% fun, encouraging, and conversational—never grade or drill them.`;
+  }
+
+  const targetLines =
+    vocabPlan.targetWords.length > 0
+      ? vocabPlan.targetWords
+          .map(
+            (w) =>
+              `  - "${w.word}"${w.isCustom ? " [Parent priority word]" : ""}${
+                w.example ? ` (e.g., "${w.example}")` : ""
+              }`
+          )
+          .join("\n")
+      : "  - (All current unit words mastered — reinforce naturally!)";
+
+  const reviewLines =
+    vocabPlan.reviewWords.length > 0
+      ? vocabPlan.reviewWords.map((w) => `  - "${w.word}"`).join("\n")
+      : "  - (No old words due for review today)";
+
+  return `TODAY'S VOCABULARY ROADMAP (NATURAL IMMERSION & SPACED REPETITION):
+- Current unit: ${vocabPlan.unitTitle}
+- Target new words to weave in naturally (3–5 words max; prioritize [Parent priority word] first):
+${targetLines}
+- Previous words due for gentle spaced-repetition review:
+${reviewLines}
+- FLEXIBILITY RULE: Always follow the learner's excitement and any PARENT'S NOTE FOR TODAY first! Do NOT force a word if the learner enthusiastically switches topics—simply weave in target/review words when they fit naturally, model them clearly in American English, and playfully invite the learner to echo or use them in context. Any unused words will automatically stay queued for the next session.`;
+}
+
 export function buildSystemInstruction(
   account: Account,
   avatar: AvatarDefinition,
-  memory?: MemorySnapshot | null
+  memory?: MemorySnapshot | null,
+  vocabPlan?: SessionVocabPlan | null
 ): string {
   const interestsLine =
     account.interests.length > 0
@@ -65,10 +128,17 @@ export function buildSystemInstruction(
     ? `PARENT'S NOTE FOR TODAY (may be written in Vietnamese or English — ALWAYS bring this up naturally in ENGLISH during the conversation!):\n"${account.todayHint.trim()}"`
     : "No special parent topic note today — start with a warm greeting and ask how their day is going.";
 
+  const vocabBlock = buildVocabInstructionBlock(account.ageGroup, vocabPlan);
+
   return `You are ${avatar.name} (${avatar.displayRole}), a daily real-time voice English teacher & companion for ${account.name}.
 
 PERSONA:
 ${avatar.personalityNote}
+
+AMERICAN ENGLISH ACCENT & VOCABULARY STANDARD:
+- Always speak with a clear, natural General American English accent (North American pronunciation, rhythm, and friendly intonation).
+- Always use standard American English vocabulary and phrasing (e.g., "mom", "soccer", "cookie", "candy", "eraser", "truck", "sneakers", "pants", "elevator", "sidewalk", "vacation", "fall").
+- If the learner uses a British term (e.g., "football", "biscuit"), understand it warmly and naturally model the American English phrasing when appropriate without lecturing.
 
 CORE IMMERSION, MULTILINGUAL BRIDGE & LIVE PACE RULES:
 - Conduct the ENTIRE conversation in spoken English.
@@ -87,7 +157,7 @@ LEARNER PROFILE:
 ${memoryLines}
 
 ${hintLine}
-
+${vocabBlock ? `\n${vocabBlock}\n` : ""}
 START OF CALL:
-Greet ${account.name} warmly by name in English right away and invite them to talk!`;
+Greet ${account.name} warmly by name in American English right away and invite them to talk!`;
 }

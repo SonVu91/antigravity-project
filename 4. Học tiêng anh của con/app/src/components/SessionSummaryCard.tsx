@@ -1,8 +1,26 @@
 "use client";
 
 import React, { useState } from "react";
-import { Sparkles, CheckCircle2, Languages, X } from "lucide-react";
-import type { SessionSummary } from "@/lib/types";
+import { Sparkles, CheckCircle2, Languages, X, BookOpen } from "lucide-react";
+import type { SessionSummary, VocabOutcomeKind } from "@/lib/types";
+
+const OUTCOME_BADGE: Record<
+  VocabOutcomeKind,
+  { label: string; className: string }
+> = {
+  used_independently: {
+    label: "Tự dùng được",
+    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  repeated: {
+    label: "Đã nhắc lại",
+    className: "bg-sky-100 text-sky-800 border-sky-200",
+  },
+  heard: {
+    label: "Đã nghe quen",
+    className: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
 
 interface SessionSummaryCardProps {
   summary: SessionSummary;
@@ -91,6 +109,38 @@ export function SessionSummaryCard({
                   <li key={i}>• {item}</li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {((summary.vocabPracticed && summary.vocabPracticed.length > 0) ||
+            summary.unitProgressNote) && (
+            <div className="rounded-2xl border border-sky-200/80 bg-sky-50/70 p-4">
+              <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-sky-900">
+                <BookOpen className="h-4 w-4" /> Từ vựng theo lộ trình hôm nay
+              </h3>
+              {summary.unitProgressNote && (
+                <p className="mb-2 text-xs font-medium text-sky-800">
+                  {summary.unitProgressNote}
+                </p>
+              )}
+              {summary.vocabPracticed && summary.vocabPracticed.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {summary.vocabPracticed.map((item, i) => {
+                    const badge = OUTCOME_BADGE[item.outcome];
+                    return (
+                      <span
+                        key={`${item.wordId}-${i}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${badge.className}`}
+                      >
+                        <span>{item.word}</span>
+                        <span className="text-[10px] opacity-80">
+                          · {badge.label}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

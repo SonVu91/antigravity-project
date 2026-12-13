@@ -22,7 +22,9 @@ import {
   Search,
   Send,
   Clock,
+  BookOpen,
 } from "lucide-react";
+import { AdminVocabPanel } from "@/components/AdminVocabPanel";
 import {
   AGE_GROUPS,
   GEMINI_VOICES,
@@ -37,7 +39,7 @@ import type {
   SessionRecord,
 } from "@/lib/types";
 
-type AdminTab = "accounts" | "hints" | "history";
+type AdminTab = "accounts" | "hints" | "vocab" | "history";
 type StatusFilter = "all" | AccountStatus;
 
 interface EmailResultPayload {
@@ -616,6 +618,12 @@ export default function AdminPage() {
                 badge: null,
               },
               {
+                id: "vocab",
+                label: "Lộ trình từ vựng",
+                icon: BookOpen,
+                badge: null,
+              },
+              {
                 id: "history",
                 label: "Lịch sử học",
                 icon: History,
@@ -1165,6 +1173,10 @@ export default function AdminPage() {
               </div>
             )}
           </div>
+        )}
+        {/* TAB 3B: VOCAB ROADMAP */}
+        {tab === "vocab" && (
+          <AdminVocabPanel accounts={accounts} onFeedback={showFeedback} />
         )}
       </main>
     </div>

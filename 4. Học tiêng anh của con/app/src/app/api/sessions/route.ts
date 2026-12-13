@@ -7,11 +7,17 @@ import {
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
 import { checkRateLimit } from "@/lib/rate-limit";
+import {
+  applySessionVocabUpdate,
+  getVocabSummaryStats,
+} from "@/lib/vocab/engine";
 import type {
   AvatarId,
   SessionRecord,
   SessionSummary,
+  SessionVocabEvaluation,
   TranscriptTurn,
+  VocabSummaryStats,
 } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -78,6 +84,7 @@ export async function POST(request: Request) {
       topicSelected?: string;
       transcript?: TranscriptTurn[];
       summary?: SessionSummary;
+      vocabEvaluation?: SessionVocabEvaluation | null;
     };
 
     const now = new Date().toISOString();
@@ -123,7 +130,22 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json({ session: record }, { status: 201 });
+    let vocabStats: VocabSummaryStats | undefined;
+    if (body.vocabEvaluation) {
+      const currentVocab = await storage.getVocabProgress(
+        validAccount.id,
+        validAccount.ageGroup
+      );
+      const updatedVocab = applySessionVocabUpdate(
+        currentVocab,
+        body.vocabEvaluation,
+        now
+      );
+      await storage.saveVocabProgress(updatedVocab);
+      vocabStats = getVocabSummaryStats(updatedVocab, now);
+    }
+
+    return NextResponse.json({ session: record, vocabStats }, { status: 201 });
   } catch (error) {
     console.error("Save session error:", error);
     return NextResponse.json(

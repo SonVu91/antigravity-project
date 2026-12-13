@@ -14,6 +14,8 @@ import {
   AlertCircle,
   Gauge,
   RotateCcw,
+  BookOpen,
+  Sparkles,
 } from "lucide-react";
 import {
   getAgeGroupProfile,
@@ -32,7 +34,10 @@ import type {
   AvatarId,
   QuickTopic,
   SessionSummary,
+  SessionVocabEvaluation,
+  SessionVocabPlan,
   TranscriptTurn,
+  VocabSummaryStats,
 } from "@/lib/types";
 import { AnimalAvatar3D } from "./avatars/AnimalAvatar3D";
 import { TeacherAvatar } from "./avatars/TeacherAvatar";
@@ -75,6 +80,9 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [micLevel, setMicLevel] = useState(0);
   const [activeTopic, setActiveTopic] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
+  const [lastCompletedSummary, setLastCompletedSummary] =
+    useState<SessionSummary | null>(null);
+  const [vocabStats, setVocabStats] = useState<VocabSummaryStats | null>(null);
   const [savingSession, setSavingSession] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -82,6 +90,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const clientRef = useRef<GeminiLiveClient | null>(null);
   const startingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
+  const vocabPlanRef = useRef<SessionVocabPlan | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const subtitlesListRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -112,6 +121,22 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, []);
+
+  // Load lightweight current Unit summary for pre-call display
+  useEffect(() => {
+    let active = true;
+    fetch("/api/vocab/progress")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { stats?: VocabSummaryStats } | null) => {
+        if (active && data?.stats) {
+          setVocabStats(data.stats);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [account.id]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -168,6 +193,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       const tokenData = (await tokenRes.json()) as {
         token?: string;
         model?: string;
+        vocabPlan?: SessionVocabPlan;
         error?: string;
       };
 
@@ -178,6 +204,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         );
         return;
       }
+
+      vocabPlanRef.current = tokenData.vocabPlan ?? null;
 
       const client = new GeminiLiveClient({
         onStateChange: (next) => setLiveState(next),
@@ -250,21 +278,30 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     setSavingSession(true);
     try {
       let generatedSummary: SessionSummary | undefined;
+      let vocabEvaluation: SessionVocabEvaluation | null = null;
+      const currentVocabPlan = vocabPlanRef.current;
+      vocabPlanRef.current = null;
+
       if (finalTranscript.length > 0) {
         const sumRes = await fetch("/api/summarize", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transcript: finalTranscript }),
+          body: JSON.stringify({
+            transcript: finalTranscript,
+            vocabPlan: currentVocabPlan,
+          }),
         });
         if (sumRes.ok) {
           const sumData = (await sumRes.json()) as {
             summary?: SessionSummary;
+            vocabEvaluation?: SessionVocabEvaluation | null;
           };
           generatedSummary = sumData.summary;
+          vocabEvaluation = sumData.vocabEvaluation ?? null;
         }
       }
 
-      await fetch("/api/sessions", {
+      const saveRes = await fetch("/api/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -275,11 +312,24 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           topicSelected: activeTopic,
           transcript: finalTranscript,
           summary: generatedSummary,
+          vocabEvaluation,
         }),
       });
 
-      if (ageProfile.showSummaryAtEnd && generatedSummary) {
-        setSummary(generatedSummary);
+      if (saveRes.ok) {
+        const saveData = (await saveRes.json()) as {
+          vocabStats?: VocabSummaryStats;
+        };
+        if (saveData.vocabStats) {
+          setVocabStats(saveData.vocabStats);
+        }
+      }
+
+      if (generatedSummary) {
+        setLastCompletedSummary(generatedSummary);
+        if (ageProfile.showSummaryAtEnd) {
+          setSummary(generatedSummary);
+        }
       }
     } catch (err) {
       console.error("Failed to save session:", err);
@@ -425,6 +475,39 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
 
       {/* Main Content */}
       <main className="mx-auto flex max-w-5xl flex-col items-center px-4 pb-12 pt-2 sm:px-6">
+        {/* Lightweight pre-call Unit indicator (hidden during active call for 100% voice focus) */}
+        {!isInCall && vocabStats && (
+          <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/80 px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur">
+              {vocabStats.placementStatus === "pending" ? (
+                <>
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                  <span>Buổi đầu làm quen &amp; xếp lộ trình Anh–Mỹ</span>
+                </>
+              ) : (
+                <>
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
+                  <span>
+                    {vocabStats.currentUnitTitle} ·{" "}
+                    {vocabStats.currentUnitMastered}/{vocabStats.currentUnitTotal} từ
+                  </span>
+                </>
+              )}
+            </div>
+
+            {!ageProfile.showSummaryAtEnd && lastCompletedSummary && (
+              <button
+                type="button"
+                onClick={() => setSummary(lastCompletedSummary)}
+                className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50/90 px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-sm hover:bg-indigo-100"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Xem tổng kết vừa rồi
+              </button>
+            )}
+          </div>
+        )}
+
         {/* On-screen Avatar Switcher (within age group tier) */}
         <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur">
           {allowedAvatars.map((av) => {

@@ -96,6 +96,108 @@ export interface SessionSummary {
   greatJob: string[];
   tipsAndNewWords: string[];
   shortMemoryNote: string;
+  vocabPracticed?: VocabWordOutcome[];
+  unitProgressNote?: string;
+}
+
+export type VocabWordStatus = "new" | "learning" | "mastered";
+
+export type PlacementStatus = "pending" | "completed" | "skipped";
+
+export type VocabOutcomeKind = "heard" | "repeated" | "used_independently";
+
+export interface CurriculumWord {
+  id: string;
+  word: string;
+  viMeaning: string;
+  example: string;
+}
+
+export interface CurriculumUnit {
+  id: string;
+  order: number;
+  ageGroup: AgeGroup;
+  title: string;
+  themeVi: string;
+  sourceStandard: string;
+  description: string;
+  words: CurriculumWord[];
+}
+
+export interface CustomVocabItem {
+  id: string;
+  word: string;
+  viMeaning?: string;
+  addedAt: string;
+  source: "parent";
+}
+
+export interface WordProgress {
+  wordId: string;
+  word: string;
+  status: VocabWordStatus;
+  exposures: number;
+  correctUses: number;
+  lastPracticedAt?: string;
+  nextReviewAt?: string;
+  reviewStage: number; // 0=new, 1=1d, 2=3d, 3=7d, 4=14d
+}
+
+export interface VocabProgress {
+  accountId: string;
+  ageGroup: AgeGroup;
+  placementStatus: PlacementStatus;
+  currentUnitId: string;
+  wordStates: Record<string, WordProgress>;
+  customWords: CustomVocabItem[];
+  placementNote?: string;
+  updatedAt: string;
+}
+
+export interface SessionVocabWordRef {
+  id: string;
+  word: string;
+  viMeaning: string;
+  example?: string;
+  isCustom?: boolean;
+}
+
+export interface SessionVocabPlan {
+  mode: "placement" | "roadmap";
+  unitId: string;
+  unitTitle: string;
+  unitThemeVi: string;
+  targetWords: SessionVocabWordRef[];
+  reviewWords: SessionVocabWordRef[];
+}
+
+export interface VocabWordOutcome {
+  wordId: string;
+  word: string;
+  outcome: VocabOutcomeKind;
+}
+
+export interface SessionVocabEvaluation {
+  mode: "placement" | "roadmap";
+  wordOutcomes: VocabWordOutcome[];
+  recommendedUnitId?: string;
+  knownWordIds?: string[];
+  placementNote?: string;
+}
+
+export interface VocabSummaryStats {
+  placementStatus: PlacementStatus;
+  currentUnitId: string;
+  currentUnitOrder: number;
+  currentUnitTitle: string;
+  currentUnitThemeVi: string;
+  currentUnitMastered: number;
+  currentUnitTotal: number;
+  totalUnits: number;
+  totalMastered: number;
+  totalLearning: number;
+  dueForReview: number;
+  customWordsCount: number;
 }
 
 export interface SessionRecord {

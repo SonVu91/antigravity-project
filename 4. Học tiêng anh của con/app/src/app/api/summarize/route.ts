@@ -6,7 +6,15 @@ import {
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
 import { checkRateLimit } from "@/lib/rate-limit";
-import type { SessionSummary, TranscriptTurn } from "@/lib/types";
+import { getUnitsForAgeGroup } from "@/lib/vocab/curriculum";
+import type {
+  SessionSummary,
+  SessionVocabEvaluation,
+  SessionVocabPlan,
+  TranscriptTurn,
+  VocabOutcomeKind,
+  VocabWordOutcome,
+} from "@/lib/types";
 
 export async function POST(request: Request) {
   const learner = await getLearnerSession();
@@ -35,7 +43,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await request.json()) as { transcript?: TranscriptTurn[] };
+    const body = (await request.json()) as {
+      transcript?: TranscriptTurn[];
+      vocabPlan?: SessionVocabPlan | null;
+    };
+    const vocabPlan = body.vocabPlan ?? null;
     const transcript = Array.isArray(body.transcript)
       ? body.transcript.slice(-200).map((t) => ({
           role: t.role === "user" ? ("user" as const) : ("assistant" as const),
@@ -50,6 +62,7 @@ export async function POST(request: Request) {
           tipsAndNewWords: [],
           shortMemoryNote: "Had a quick English check-in.",
         } satisfies SessionSummary,
+        vocabEvaluation: null,
       });
     }
 
@@ -62,6 +75,7 @@ export async function POST(request: Request) {
           tipsAndNewWords: ["Keep practicing a few minutes every day."],
           shortMemoryNote: `Practiced English conversation (${transcript.length} turns).`,
         } satisfies SessionSummary,
+        vocabEvaluation: null,
       });
     }
 
@@ -71,13 +85,61 @@ export async function POST(request: Request) {
       .map((t) => `${t.role === "user" ? account?.name || "Learner" : "Teacher"}: ${t.text}`)
       .join("\n");
 
-    const prompt = `You are reviewing a daily spoken English practice session for ${account?.name || "a learner"} (age group: ${account?.ageGroup || "9-12"}).
+    const plannedWords = vocabPlan
+      ? [...vocabPlan.targetWords, ...vocabPlan.reviewWords]
+      : [];
+    const availableUnits = getUnitsForAgeGroup(account.ageGroup);
+
+    const vocabPromptSection = vocabPlan
+      ? vocabPlan.mode === "placement"
+        ? `
+VOCABULARY PLACEMENT ANALYSIS (This was the learner's first placement conversation):
+Available curriculum units for age group ${account.ageGroup}:
+${availableUnits
+  .map(
+    (u) =>
+      `- id="${u.id}" (${u.title}): ${u.words.map((w) => `${w.id}:${w.word}`).join(", ")}`
+  )
+  .join("\n")}
+
+Also include in your JSON:
+  "vocabEvaluation": {
+    "mode": "placement",
+    "recommendedUnitId": "choose the best starting unit id from the list above based on the learner's demonstrated vocabulary comfort (default to the first unit if beginner)",
+    "knownWordIds": ["array of curriculum word ids the learner clearly already knows/used comfortably"],
+    "placementNote": "1 short Vietnamese sentence summarizing the learner's starting vocabulary level for the parent",
+    "wordOutcomes": [
+      { "wordId": "exact id", "word": "word text", "outcome": "heard" | "repeated" | "used_independently" }
+    ]
+  }`
+        : `
+VOCABULARY ROADMAP TRACKING:
+Planned words for this session:
+${plannedWords.map((w) => `- id="${w.id}", word="${w.word}"`).join("\n")}
+
+Check which of these planned words appeared in the conversation:
+- "heard": only the Teacher said the word.
+- "repeated": the Learner echoed/repeated the word right after the Teacher.
+- "used_independently": the Learner used the word naturally on their own or answered using it.
+Omit words that were never mentioned in the conversation.
+
+Also include in your JSON:
+  "vocabEvaluation": {
+    "mode": "roadmap",
+    "wordOutcomes": [
+      { "wordId": "exact id from list above", "word": "word text", "outcome": "heard" | "repeated" | "used_independently" }
+    ]
+  }`
+      : "";
+
+    const prompt = `You are reviewing a daily spoken American English practice session for ${account?.name || "a learner"} (age group: ${account?.ageGroup || "9-12"}).
 Return ONLY valid JSON with this exact shape:
 {
   "greatJob": ["1-2 short encouraging English bullet strings celebrating what they did well"],
-  "tipsAndNewWords": ["2-3 short, friendly English bullet strings highlighting useful new words or a gentler/more natural way to phrase something they said"],
-  "shortMemoryNote": "1 concise sentence summarizing what the learner talked about today so the AI teacher remembers next time"
+  "tipsAndNewWords": ["2-3 short, friendly English bullet strings highlighting useful new American English words or a gentler/more natural way to phrase something they said"],
+  "shortMemoryNote": "1 concise sentence summarizing what the learner talked about today so the AI teacher remembers next time"${vocabPlan ? ',\n  "vocabEvaluation": { ... }' : ""}
 }
+${vocabPromptSection}
 
 Conversation transcript:
 ${formatted}`;
@@ -89,7 +151,48 @@ ${formatted}`;
     });
 
     const rawText = result.text?.trim() || "{}";
-    const parsed = JSON.parse(rawText) as Partial<SessionSummary>;
+    const parsed = JSON.parse(rawText) as Partial<SessionSummary> & {
+      vocabEvaluation?: Partial<SessionVocabEvaluation>;
+    };
+
+    const validOutcomes = new Set<VocabOutcomeKind>([
+      "heard",
+      "repeated",
+      "used_independently",
+    ]);
+
+    let vocabEvaluation: SessionVocabEvaluation | null = null;
+    if (vocabPlan && parsed.vocabEvaluation) {
+      const ev = parsed.vocabEvaluation;
+      const wordOutcomes: VocabWordOutcome[] = Array.isArray(ev.wordOutcomes)
+        ? ev.wordOutcomes
+            .filter(
+              (o): o is VocabWordOutcome =>
+                Boolean(o) &&
+                typeof o.wordId === "string" &&
+                typeof o.word === "string" &&
+                validOutcomes.has(o.outcome as VocabOutcomeKind)
+            )
+            .slice(0, 12)
+        : [];
+
+      vocabEvaluation = {
+        mode: vocabPlan.mode,
+        wordOutcomes,
+        recommendedUnitId:
+          typeof ev.recommendedUnitId === "string"
+            ? ev.recommendedUnitId
+            : undefined,
+        knownWordIds: Array.isArray(ev.knownWordIds)
+          ? ev.knownWordIds.filter((id): id is string => typeof id === "string")
+          : undefined,
+        placementNote:
+          typeof ev.placementNote === "string"
+            ? ev.placementNote.slice(0, 300)
+            : undefined,
+      };
+    }
+
     const summary: SessionSummary = {
       greatJob: Array.isArray(parsed.greatJob)
         ? parsed.greatJob.slice(0, 3)
@@ -101,9 +204,15 @@ ${formatted}`;
         typeof parsed.shortMemoryNote === "string" && parsed.shortMemoryNote.trim()
           ? parsed.shortMemoryNote.trim()
           : `Practiced English conversation (${transcript.length} turns).`,
+      ...(vocabEvaluation && vocabEvaluation.wordOutcomes.length > 0
+        ? { vocabPracticed: vocabEvaluation.wordOutcomes }
+        : {}),
+      ...(vocabEvaluation?.placementNote
+        ? { unitProgressNote: vocabEvaluation.placementNote }
+        : {}),
     };
 
-    return NextResponse.json({ summary });
+    return NextResponse.json({ summary, vocabEvaluation });
   } catch (error) {
     console.error("Summarize error:", error);
     return NextResponse.json({

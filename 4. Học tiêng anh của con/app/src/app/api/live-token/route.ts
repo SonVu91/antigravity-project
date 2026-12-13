@@ -10,6 +10,7 @@ import {
   resolveVoiceForAvatar,
 } from "@/lib/avatars";
 import { buildSystemInstruction } from "@/lib/pedagogy";
+import { buildSessionVocabPlan } from "@/lib/vocab/engine";
 import { buildLowLatencyLiveConfig } from "@/lib/live/live-latency-config";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { AvatarId } from "@/lib/types";
@@ -67,7 +68,17 @@ export async function POST(request: Request) {
     );
     const voiceName = resolveVoiceForAvatar(avatar, account.voiceOverride);
     const memory = await storage.getMemory(account.id);
-    const systemInstruction = buildSystemInstruction(account, avatar, memory);
+    const vocabProgress = await storage.getVocabProgress(
+      account.id,
+      account.ageGroup
+    );
+    const vocabPlan = buildSessionVocabPlan(vocabProgress);
+    const systemInstruction = buildSystemInstruction(
+      account,
+      avatar,
+      memory,
+      vocabPlan
+    );
     const model =
       process.env.GEMINI_LIVE_MODEL?.trim() || DEFAULT_LIVE_MODEL;
 
@@ -114,6 +125,7 @@ export async function POST(request: Request) {
       voiceName,
       avatarId: avatar.id,
       expiresAt: expireTime,
+      vocabPlan,
     });
   } catch (error) {
     console.error("Failed to create Gemini Live ephemeral token:", error);

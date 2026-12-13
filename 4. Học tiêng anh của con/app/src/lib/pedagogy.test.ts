@@ -34,6 +34,55 @@ describe("Pedagogy System Instruction Builder", () => {
     expect(prompt).toContain("Hôm nay Bi vừa đi công viên thấy con chó nhỏ");
     expect(prompt).toContain("Bi loved saying red car and banana.");
     expect(prompt).toContain("Conduct the ENTIRE conversation in spoken English");
+    expect(prompt).toContain("General American English accent");
+  });
+
+  it("injects conversational placement and natural roadmap vocab plans", () => {
+    const placementPrompt = buildSystemInstruction(
+      baseAccount,
+      AVATARS.puppy,
+      null,
+      {
+        mode: "placement",
+        unitId: "u23_animals",
+        unitTitle: "Unit 1: Animals & Sounds",
+        unitThemeVi: "Động vật & tiếng kêu",
+        targetWords: [
+          { id: "u23_dog", word: "dog", viMeaning: "con chó" },
+          { id: "u23_red", word: "red", viMeaning: "màu đỏ" },
+        ],
+        reviewWords: [],
+      }
+    );
+    expect(placementPrompt).toContain("FIRST-SESSION CONVERSATIONAL PLACEMENT");
+    expect(placementPrompt).toContain('"dog"');
+
+    const roadmapPrompt = buildSystemInstruction(
+      { ...baseAccount, ageGroup: "6-8" },
+      AVATARS.dino,
+      null,
+      {
+        mode: "roadmap",
+        unitId: "u68_school",
+        unitTitle: "Unit 1: School & Classroom",
+        unitThemeVi: "Trường học",
+        targetWords: [
+          {
+            id: "cw_1",
+            word: "butterfly",
+            viMeaning: "con bướm",
+            isCustom: true,
+          },
+          { id: "u68_eraser", word: "eraser", viMeaning: "cục tẩy" },
+        ],
+        reviewWords: [{ id: "u68_backpack", word: "backpack", viMeaning: "ba lô" }],
+      }
+    );
+    expect(roadmapPrompt).toContain("TODAY'S VOCABULARY ROADMAP");
+    expect(roadmapPrompt).toContain("[Parent priority word]");
+    expect(roadmapPrompt).toContain('"eraser"');
+    expect(roadmapPrompt).toContain('"backpack"');
+    expect(roadmapPrompt).toContain("FLEXIBILITY RULE");
   });
 
   it("adapts rules for 9-12 and 13+ learners", () => {

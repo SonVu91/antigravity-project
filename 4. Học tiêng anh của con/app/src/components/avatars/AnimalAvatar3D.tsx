@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
+import { PhotorealisticLivePortraitStage } from "./PhotorealisticLivePortraitStage";
 
 interface AnimalAvatar3DProps {
   avatar: AvatarDefinition;
@@ -88,16 +89,29 @@ export function AnimalAvatar3D({
   return (
     <div className="flex flex-col items-center gap-2.5 select-none">
       <div ref={wrapperRef} className="will-change-transform">
-        <LivePortrait25DStage
-          avatar={avatar}
-          state={state}
-          audioMetrics={resolvedMetrics}
-          getAudioMetrics={getAudioMetrics}
-          micLevel={micLevel}
-          latestAssistantText={latestAssistantText}
-          width={size}
-          height={Math.round(size * 1.06)}
-        />
+        {avatar.visemeAtlasPath ? (
+          <PhotorealisticLivePortraitStage
+            avatar={avatar}
+            state={state}
+            audioMetrics={resolvedMetrics}
+            getAudioMetrics={getAudioMetrics}
+            micLevel={micLevel}
+            latestAssistantText={latestAssistantText}
+            width={size}
+            height={Math.round(size * 1.06)}
+          />
+        ) : (
+          <LivePortrait25DStage
+            avatar={avatar}
+            state={state}
+            audioMetrics={resolvedMetrics}
+            getAudioMetrics={getAudioMetrics}
+            micLevel={micLevel}
+            latestAssistantText={latestAssistantText}
+            width={size}
+            height={Math.round(size * 1.06)}
+          />
+        )}
       </div>
     </div>
   );

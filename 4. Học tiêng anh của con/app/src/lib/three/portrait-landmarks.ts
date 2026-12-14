@@ -78,3 +78,22 @@ export const PORTRAIT_LANDMARKS: Record<AvatarId, PortraitLandmarks> = {
     rightCheek: { cx: 0.595, cy: 0.465, rx: 0.065, ry: 0.048 },
   },
 };
+
+export interface VisemeAtlasCrop {
+  u0: number;
+  v0: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Exact normalized mouth+chin+neck crop boxes matching scripts/build-viseme-atlas.mjs (on 1024x1024 base).
+ */
+export const VISEME_ATLAS_CROPS: Record<AvatarId, VisemeAtlasCrop> = {
+  teacher_emma: { u0: 320 / 1024, v0: 424 / 1024, w: 384 / 1024, h: 344 / 1024 },
+  teacher_leo: { u0: 320 / 1024, v0: 424 / 1024, w: 384 / 1024, h: 344 / 1024 },
+  puppy: { u0: 256 / 1024, v0: 488 / 1024, w: 512 / 1024, h: 368 / 1024 },
+  kitty: { u0: 256 / 1024, v0: 544 / 1024, w: 512 / 1024, h: 336 / 1024 },
+  bear: { u0: 256 / 1024, v0: 512 / 1024, w: 512 / 1024, h: 352 / 1024 },
+  dino: { u0: 216 / 1024, v0: 488 / 1024, w: 512 / 1024, h: 368 / 1024 },
+};

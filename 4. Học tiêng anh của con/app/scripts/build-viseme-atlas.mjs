@@ -34,19 +34,29 @@ export const VISEME_ORDER = [
   "U",
 ];
 
-// Normalized mouth+chin+neck crop box on 1024x1024 base portraits:
-// x: 320..704 (384px wide), y: 424..768 (344px tall — generous margin below open-jaw chin)
 const BASE_SIZE = 1024;
-const PATCH_W = 384;
-const PATCH_H = 344;
-const CROP_LEFT = 320;
-const CROP_TOP = 424;
+const DEFAULT_CROP = { left: 320, top: 424, width: 384, height: 344 };
 const ATLAS_COLS = 5;
 const ATLAS_ROWS = 3;
 
-const TEACHERS = [
+const ANIMAL_SYNTH_RECIPES = {
+  PP: { type: "blend", a: "sil", b: "E", wa: 0.88 },
+  U: { type: "pucker", from: "O", pinchX: 0.16, pinchY: 0.08 },
+  I: { type: "blend", a: "E", b: "sil", wa: 0.72 },
+  SS: { type: "blend", a: "E", b: "sil", wa: 0.58 },
+  FF: { type: "blend", a: "sil", b: "E", wa: 0.65 },
+  TH: { type: "blend", a: "E", b: "sil", wa: 0.45 },
+  DD: { type: "blend", a: "E", b: "aa", wa: 0.78 },
+  nn: { type: "blend", a: "E", b: "sil", wa: 0.68 },
+  kk: { type: "blend", a: "E", b: "aa", wa: 0.48 },
+  CH: { type: "blend", a: "O", b: "E", wa: 0.62 },
+  RR: { type: "blend", a: "O", b: "E", wa: 0.58 },
+};
+
+const AVATARS_TO_BUILD = [
   {
     id: "teacher_emma",
+    crop: DEFAULT_CROP,
     basePath: path.join(PUBLIC_AVATARS, "teacher-emma.png"),
     framesDir: path.join(PUBLIC_AVATARS, "frames", "teacher_emma"),
     existingFallbacks: {
@@ -65,6 +75,7 @@ const TEACHERS = [
   },
   {
     id: "teacher_leo",
+    crop: DEFAULT_CROP,
     basePath: path.join(PUBLIC_AVATARS, "teacher-leo.png"),
     framesDir: path.join(PUBLIC_AVATARS, "frames", "teacher_leo"),
     existingFallbacks: {
@@ -82,6 +93,58 @@ const TEACHERS = [
       FF: { type: "blend", a: "PP", b: "SS", wa: 0.48 },
       TH: { type: "blend", a: "SS", b: "nn", wa: 0.58 },
     },
+  },
+  {
+    id: "puppy",
+    crop: { left: 256, top: 488, width: 512, height: 368 },
+    basePath: path.join(PUBLIC_AVATARS, "frames", "puppy", "idle.jpg"),
+    framesDir: path.join(PUBLIC_AVATARS, "frames", "puppy"),
+    existingFallbacks: {
+      sil: path.join(PUBLIC_AVATARS, "frames", "puppy", "idle.jpg"),
+      E: path.join(PUBLIC_AVATARS, "frames", "puppy", "mouth-small.jpg"),
+      aa: path.join(PUBLIC_AVATARS, "animal-puppy.png"),
+      O: path.join(PUBLIC_AVATARS, "frames", "puppy", "mouth-round.jpg"),
+    },
+    synthRecipes: ANIMAL_SYNTH_RECIPES,
+  },
+  {
+    id: "kitty",
+    crop: { left: 256, top: 544, width: 512, height: 336 },
+    basePath: path.join(PUBLIC_AVATARS, "animal-kitty.png"),
+    framesDir: path.join(PUBLIC_AVATARS, "frames", "kitty"),
+    existingFallbacks: {
+      sil: path.join(PUBLIC_AVATARS, "animal-kitty.png"),
+      E: path.join(PUBLIC_AVATARS, "frames", "kitty", "mouth-small.jpg"),
+      aa: path.join(PUBLIC_AVATARS, "frames", "kitty", "mouth-wide.jpg"),
+      O: path.join(PUBLIC_AVATARS, "frames", "kitty", "mouth-round.jpg"),
+    },
+    synthRecipes: ANIMAL_SYNTH_RECIPES,
+  },
+  {
+    id: "bear",
+    crop: { left: 256, top: 512, width: 512, height: 352 },
+    basePath: path.join(PUBLIC_AVATARS, "animal-bear.png"),
+    framesDir: path.join(PUBLIC_AVATARS, "frames", "bear"),
+    existingFallbacks: {
+      sil: path.join(PUBLIC_AVATARS, "animal-bear.png"),
+      E: path.join(PUBLIC_AVATARS, "frames", "bear", "mouth-small.jpg"),
+      aa: path.join(PUBLIC_AVATARS, "frames", "bear", "mouth-wide.jpg"),
+      O: path.join(PUBLIC_AVATARS, "frames", "bear", "mouth-round.jpg"),
+    },
+    synthRecipes: ANIMAL_SYNTH_RECIPES,
+  },
+  {
+    id: "dino",
+    crop: { left: 216, top: 488, width: 512, height: 368 },
+    basePath: path.join(PUBLIC_AVATARS, "frames", "dino", "idle.jpg"),
+    framesDir: path.join(PUBLIC_AVATARS, "frames", "dino"),
+    existingFallbacks: {
+      sil: path.join(PUBLIC_AVATARS, "frames", "dino", "idle.jpg"),
+      E: path.join(PUBLIC_AVATARS, "frames", "dino", "mouth-small.jpg"),
+      aa: path.join(PUBLIC_AVATARS, "animal-dino.png"),
+      O: path.join(PUBLIC_AVATARS, "frames", "dino", "mouth-round.jpg"),
+    },
+    synthRecipes: ANIMAL_SYNTH_RECIPES,
   },
 ];
 
@@ -168,8 +231,9 @@ function findBestAlignment(base, src) {
   return { dx: bestDx, dy: bestDy, sad: Number(bestScore.toFixed(2)) };
 }
 
-function extractAlignedColorMatchedPatch(base, src, dx, dy) {
-  const patch = Buffer.alloc(PATCH_W * PATCH_H * 3);
+function extractAlignedColorMatchedPatch(base, src, dx, dy, crop) {
+  const { left: cropLeft, top: cropTop, width: patchW, height: patchH } = crop;
+  const patch = Buffer.alloc(patchW * patchH * 3);
   const border = 20;
 
   let baseSumR = 0;
@@ -180,15 +244,15 @@ function extractAlignedColorMatchedPatch(base, src, dx, dy) {
   let srcSumB = 0;
   let borderCount = 0;
 
-  for (let py = 0; py < PATCH_H; py++) {
-    const by = CROP_TOP + py;
+  for (let py = 0; py < patchH; py++) {
+    const by = cropTop + py;
     const sy = Math.min(BASE_SIZE - 1, Math.max(0, by + dy));
-    for (let px = 0; px < PATCH_W; px++) {
-      const bx = CROP_LEFT + px;
+    for (let px = 0; px < patchW; px++) {
+      const bx = cropLeft + px;
       const sx = Math.min(BASE_SIZE - 1, Math.max(0, bx + dx));
       const bi = (by * BASE_SIZE + bx) * 3;
       const si = (sy * BASE_SIZE + sx) * 3;
-      const pi = (py * PATCH_W + px) * 3;
+      const pi = (py * patchW + px) * 3;
 
       patch[pi] = src[si];
       patch[pi + 1] = src[si + 1];
@@ -196,9 +260,9 @@ function extractAlignedColorMatchedPatch(base, src, dx, dy) {
 
       const isBorder =
         px < border ||
-        px >= PATCH_W - border ||
+        px >= patchW - border ||
         py < border ||
-        py >= PATCH_H - border;
+        py >= patchH - border;
       if (isBorder) {
         baseSumR += base[bi];
         baseSumG += base[bi + 1];
@@ -239,15 +303,16 @@ function blendPatches(patchA, patchB, wa) {
  * Applies a smooth localized lip-pucker pinch around the mouth center of patch O
  * to create a crisp tight-rounded "U" viseme with zero border distortion.
  */
-function warpPuckerPatch(srcPatch, pinchX, pinchY) {
+function warpPuckerPatch(srcPatch, pinchX, pinchY, crop) {
+  const { width: patchW, height: patchH } = crop;
   const out = Buffer.alloc(srcPatch.length);
-  const cx = PATCH_W * 0.5;
-  const cy = PATCH_H * 0.44;
-  const rx = PATCH_W * 0.34;
-  const ry = PATCH_H * 0.32;
+  const cx = patchW * 0.5;
+  const cy = patchH * 0.44;
+  const rx = patchW * 0.34;
+  const ry = patchH * 0.32;
 
-  for (let y = 0; y < PATCH_H; y++) {
-    for (let x = 0; x < PATCH_W; x++) {
+  for (let y = 0; y < patchH; y++) {
+    for (let x = 0; x < patchW; x++) {
       const nx = (x - cx) / rx;
       const ny = (y - cy) / ry;
       const r2 = nx * nx + ny * ny;
@@ -257,18 +322,18 @@ function warpPuckerPatch(srcPatch, pinchX, pinchY) {
       const sx = x + (x - cx) * pinchX * falloff;
       const sy = y + (y - cy) * pinchY * falloff;
 
-      const x0 = Math.min(PATCH_W - 1, Math.max(0, Math.floor(sx)));
-      const y0 = Math.min(PATCH_H - 1, Math.max(0, Math.floor(sy)));
-      const x1 = Math.min(PATCH_W - 1, x0 + 1);
-      const y1 = Math.min(PATCH_H - 1, y0 + 1);
+      const x0 = Math.min(patchW - 1, Math.max(0, Math.floor(sx)));
+      const y0 = Math.min(patchH - 1, Math.max(0, Math.floor(sy)));
+      const x1 = Math.min(patchW - 1, x0 + 1);
+      const y1 = Math.min(patchH - 1, y0 + 1);
       const fx = Math.max(0, Math.min(1, sx - x0));
       const fy = Math.max(0, Math.min(1, sy - y0));
 
-      const oi = (y * PATCH_W + x) * 3;
-      const i00 = (y0 * PATCH_W + x0) * 3;
-      const i10 = (y0 * PATCH_W + x1) * 3;
-      const i01 = (y1 * PATCH_W + x0) * 3;
-      const i11 = (y1 * PATCH_W + x1) * 3;
+      const oi = (y * patchW + x) * 3;
+      const i00 = (y0 * patchW + x0) * 3;
+      const i10 = (y0 * patchW + x1) * 3;
+      const i01 = (y1 * patchW + x0) * 3;
+      const i11 = (y1 * patchW + x1) * 3;
 
       for (let c = 0; c < 3; c++) {
         const top = srcPatch[i00 + c] * (1 - fx) + srcPatch[i10 + c] * fx;
@@ -280,19 +345,20 @@ function warpPuckerPatch(srcPatch, pinchX, pinchY) {
   return out;
 }
 
-async function buildAtlasForTeacher(teacher) {
-  const baseRgb = await loadRawRgb1024(teacher.basePath);
+async function buildAtlasForAvatar(avatarCfg) {
+  const crop = avatarCfg.crop || DEFAULT_CROP;
+  const baseRgb = await loadRawRgb1024(avatarCfg.basePath);
   const patchesByKey = new Map();
   const report = [];
 
-  // Pass 1: Extract all real photorealistic viseme patches
+  // Pass 1: Extract all real photorealistic/Pixar viseme patches
   for (const key of VISEME_ORDER) {
-    const filePath = resolveRealVisemeFile(teacher, key);
+    const filePath = resolveRealVisemeFile(avatarCfg, key);
     if (!filePath) continue;
     const srcRgb =
-      filePath === teacher.basePath ? baseRgb : await loadRawRgb1024(filePath);
+      filePath === avatarCfg.basePath ? baseRgb : await loadRawRgb1024(filePath);
     const align =
-      filePath === teacher.basePath
+      filePath === avatarCfg.basePath
         ? { dx: 0, dy: 0, sad: 0 }
         : findBestAlignment(baseRgb, srcRgb);
 
@@ -300,7 +366,8 @@ async function buildAtlasForTeacher(teacher) {
       baseRgb,
       srcRgb,
       align.dx,
-      align.dy
+      align.dy,
+      crop
     );
     patchesByKey.set(key, patchRgb);
     report.push({
@@ -316,7 +383,7 @@ async function buildAtlasForTeacher(teacher) {
   // Pass 2: Synthesize remaining anatomical intermediates from real aligned patches
   for (const key of VISEME_ORDER) {
     if (patchesByKey.has(key)) continue;
-    const recipe = teacher.synthRecipes[key];
+    const recipe = avatarCfg.synthRecipes[key];
     let patchRgb = patchesByKey.get("sil");
     let desc = "fallback:sil";
 
@@ -324,7 +391,8 @@ async function buildAtlasForTeacher(teacher) {
       patchRgb = warpPuckerPatch(
         patchesByKey.get(recipe.from),
         recipe.pinchX,
-        recipe.pinchY
+        recipe.pinchY,
+        crop
       );
       desc = `pucker(${recipe.from})`;
     } else if (
@@ -355,7 +423,7 @@ async function buildAtlasForTeacher(teacher) {
   for (let idx = 0; idx < VISEME_ORDER.length; idx++) {
     const key = VISEME_ORDER[idx];
     const patchPng = await sharp(patchesByKey.get(key), {
-      raw: { width: PATCH_W, height: PATCH_H, channels: 3 },
+      raw: { width: crop.width, height: crop.height, channels: 3 },
     })
       .png()
       .toBuffer();
@@ -364,18 +432,18 @@ async function buildAtlasForTeacher(teacher) {
     const row = Math.floor(idx / ATLAS_COLS);
     composites.push({
       input: patchPng,
-      left: col * PATCH_W,
-      top: row * PATCH_H,
+      left: col * crop.width,
+      top: row * crop.height,
     });
   }
 
   fs.mkdirSync(ATLAS_OUT_DIR, { recursive: true });
-  const outPath = path.join(ATLAS_OUT_DIR, `${teacher.id}_visemes.webp`);
+  const outPath = path.join(ATLAS_OUT_DIR, `${avatarCfg.id}_visemes.webp`);
 
   await sharp({
     create: {
-      width: ATLAS_COLS * PATCH_W,
-      height: ATLAS_ROWS * PATCH_H,
+      width: ATLAS_COLS * crop.width,
+      height: ATLAS_ROWS * crop.height,
       channels: 3,
       background: { r: 220, g: 220, b: 235 },
     },
@@ -386,7 +454,7 @@ async function buildAtlasForTeacher(teacher) {
 
   const stat = fs.statSync(outPath);
   console.log(
-    `\n=== Built ${teacher.id} Atlas: ${path.relative(ROOT, outPath)} (${(
+    `\n=== Built ${avatarCfg.id} Atlas: ${path.relative(ROOT, outPath)} (${(
       stat.size / 1024
     ).toFixed(1)} KB) ===`
   );
@@ -394,8 +462,8 @@ async function buildAtlasForTeacher(teacher) {
 }
 
 async function main() {
-  for (const teacher of TEACHERS) {
-    await buildAtlasForTeacher(teacher);
+  for (const avatarCfg of AVATARS_TO_BUILD) {
+    await buildAtlasForAvatar(avatarCfg);
   }
 }
 

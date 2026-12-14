@@ -13,7 +13,10 @@ import {
   detectAvatarEmotion,
   type AvatarEmotion,
 } from "@/lib/three/emotion-engine";
-import { PORTRAIT_LANDMARKS } from "@/lib/three/portrait-landmarks";
+import {
+  PORTRAIT_LANDMARKS,
+  VISEME_ATLAS_CROPS,
+} from "@/lib/three/portrait-landmarks";
 import { SharpVisemeTransitionController } from "@/lib/three/viseme-transition";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
 
@@ -254,7 +257,7 @@ export function PhotorealisticLivePortraitStage({
 
   // WebGL Photorealistic LivePortrait Shader lifecycle
   useEffect(() => {
-    const baseUrl = avatar.imagePath;
+    const baseUrl = avatar.frames.idle || avatar.imagePath;
     const atlasUrl = avatar.visemeAtlasPath;
     const blinkUrl = avatar.frames.blink || baseUrl;
     const container = mountRef.current;
@@ -388,12 +391,15 @@ export function PhotorealisticLivePortraitStage({
               ),
             },
             uAtlasCrop: {
-              value: new THREE.Vector4(
-                ATLAS_CROP_U0,
-                ATLAS_CROP_V0,
-                ATLAS_CROP_W,
-                ATLAS_CROP_H
-              ),
+              value: (() => {
+                const crop = VISEME_ATLAS_CROPS[avatar.id] ?? {
+                  u0: ATLAS_CROP_U0,
+                  v0: ATLAS_CROP_V0,
+                  w: ATLAS_CROP_W,
+                  h: ATLAS_CROP_H,
+                };
+                return new THREE.Vector4(crop.u0, crop.v0, crop.w, crop.h);
+              })(),
             },
           };
 
@@ -516,6 +522,7 @@ export function PhotorealisticLivePortraitStage({
     }
   }, [
     avatar.frames.blink,
+    avatar.frames.idle,
     avatar.id,
     avatar.imagePath,
     avatar.visemeAtlasPath,
@@ -561,10 +568,10 @@ export function PhotorealisticLivePortraitStage({
         style={{ width, height }}
       >
         {/* Instant base portrait visible ONLY while WebGL textures warm up (~100ms, zero blank screen) */}
-        {status !== "ready" && avatar.imagePath && (
+        {status !== "ready" && (avatar.frames.idle || avatar.imagePath) && (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={avatar.imagePath}
+            src={avatar.frames.idle || avatar.imagePath}
             alt={avatar.name}
             className="pointer-events-none absolute inset-0 h-full w-full object-cover"
           />

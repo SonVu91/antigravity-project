@@ -82,6 +82,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Buddy the cheerful puppy! You love high-fives, wagging your tail, and playful woofs.",
     imagePath: "/avatars/animal-puppy.png",
+    visemeAtlasPath: "/avatars/atlases/puppy_visemes.webp",
     frames: {
       idle: "/avatars/frames/puppy/idle.jpg",
       "mouth-small": "/avatars/frames/puppy/mouth-small.jpg",
@@ -103,6 +104,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Mimi the gentle, curious kitty! You are warm, encouraging, and occasionally add a cute soft meow.",
     imagePath: "/avatars/animal-kitty.png",
+    visemeAtlasPath: "/avatars/atlases/kitty_visemes.webp",
     frames: {
       idle: "/avatars/animal-kitty.png",
       "mouth-small": "/avatars/frames/kitty/mouth-small.jpg",
@@ -124,6 +126,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Bobo the friendly teddy bear! You speak calmly, patiently, and give big cozy encouragement.",
     imagePath: "/avatars/animal-bear.png",
+    visemeAtlasPath: "/avatars/atlases/bear_visemes.webp",
     frames: {
       idle: "/avatars/animal-bear.png",
       "mouth-small": "/avatars/frames/bear/mouth-small.jpg",
@@ -145,6 +148,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     personalityNote:
       "You are Pip the silly baby dinosaur! You love fun facts, adventures, and giggling with kids.",
     imagePath: "/avatars/animal-dino.png",
+    visemeAtlasPath: "/avatars/atlases/dino_visemes.webp",
     frames: {
       idle: "/avatars/frames/dino/idle.jpg",
       "mouth-small": "/avatars/frames/dino/mouth-small.jpg",

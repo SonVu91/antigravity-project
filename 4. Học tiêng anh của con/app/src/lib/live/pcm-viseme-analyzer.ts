@@ -147,10 +147,10 @@ export function analyzePcmWindow(
   }
 
   const rms = Math.sqrt(sumSq / n);
-  const amplitude = clamp01(rms * 4.2);
+  const amplitude = clamp01(rms * 3.9);
 
-  // Silence gate
-  if (amplitude < 0.028) {
+  // Silence gate calibrated so brief natural inter-word pauses cleanly close the mouth
+  if (amplitude < 0.045) {
     return {
       amplitude: 0,
       lowEnergy: 0,
@@ -162,16 +162,31 @@ export function analyzePcmWindow(
     };
   }
 
-  // Zero-crossing rate normalized for 24kHz speech (sibilants ~0.25–0.55)
-  const zcr = zeroCrossings / n;
+  // Standard speech pre-emphasis filter (y[n] = x[n] - 0.94 * x[n-1])
+  // Flattens the natural -6dB/oct glottal spectral tilt of human voices so F2/F3 vowels (E, I)
+  // and fricatives (SS, FF, CH) are detected accurately instead of being drowned out by F0/F1.
+  const pre = new Float32Array(n);
+  pre[0] = samples[0];
+  let preZeroCrossings = 0;
+  for (let i = 1; i < n; i++) {
+    const val = samples[i] - 0.94 * samples[i - 1];
+    pre[i] = val;
+    if ((val >= 0 && pre[i - 1] < 0) || (val < 0 && pre[i - 1] >= 0)) {
+      preZeroCrossings++;
+    }
+  }
 
-  // Measure 6 formant/fricative bands
-  const bSub = measureBand(samples, sampleRate, BAND_SUB_LOW);
-  const bLow = measureBand(samples, sampleRate, BAND_LOW_MID);
-  const bMidL = measureBand(samples, sampleRate, BAND_MID_LOW);
-  const bMidH = measureBand(samples, sampleRate, BAND_MID_HIGH);
-  const bUp = measureBand(samples, sampleRate, BAND_UPPER_MID);
-  const bHigh = measureBand(samples, sampleRate, BAND_HIGH_SIB);
+  // Zero-crossing rate on raw & pre-emphasized signal
+  const zcr = zeroCrossings / n;
+  const preZcr = preZeroCrossings / n;
+
+  // Measure 6 formant/fricative bands on pre-emphasized speech
+  const bSub = measureBand(pre, sampleRate, BAND_SUB_LOW);
+  const bLow = measureBand(pre, sampleRate, BAND_LOW_MID);
+  const bMidL = measureBand(pre, sampleRate, BAND_MID_LOW);
+  const bMidH = measureBand(pre, sampleRate, BAND_MID_HIGH);
+  const bUp = measureBand(pre, sampleRate, BAND_UPPER_MID);
+  const bHigh = measureBand(pre, sampleRate, BAND_HIGH_SIB);
 
   const totalSpec = bSub + bLow + bMidL + bMidH + bUp + bHigh + 1e-6;
   const rSub = bSub / totalSpec;
@@ -188,47 +203,75 @@ export function analyzePcmWindow(
   // Plosive / bilabial onset (rapid rise from near-silence: P/B/M)
   const deltaAmp = Math.max(0, amplitude - prevAmplitude);
   const plosive =
-    prevAmplitude < 0.06 && deltaAmp > 0.14
-      ? clamp01(deltaAmp * 2.4)
+    prevAmplitude < 0.065 && deltaAmp > 0.13
+      ? clamp01(deltaAmp * 2.5)
       : 0;
 
   // Sibilant / fricative detection (high ZCR + high spectral energy)
   const sibilant = clamp01(
-    (zcr > 0.18 ? (zcr - 0.15) * 2.6 : 0) * 0.55 + (rHigh + rUp * 0.6) * 1.9
+    (zcr > 0.16 ? (zcr - 0.14) * 2.5 : 0) * 0.5 +
+      (rHigh * 1.65 + rUp * 0.75) * (preZcr > 0.25 ? 1.15 : 0.85)
   );
 
-  // Raw viseme scores based on English acoustic-phonetic formant regions
-  const voiceGain = clamp01(amplitude * 1.25);
+  // Conversational FaceTime openness gating:
+  // Soft syllables favor relaxed/narrow shapes (nn, DD, E, FF, SS) while wide-open vowels (aa, O)
+  // open naturally on stronger stressed vocal peaks instead of flapping open on quiet transitions.
+  const voiceGain = clamp01(amplitude * 1.2);
+  const wideOpenGate = clamp01((amplitude - 0.16) / 0.34); // 0 on soft speech -> 1 on stressed peaks
+  const softSpeechBias = clamp01(1.15 - amplitude * 1.65);
 
   // Vowels
-  // "aa" (open jaw): strong F1 (bLow) + F2 mid-low (bMidL)
-  const scoreAA = clamp01((rLow * 1.45 + rMidL * 1.15 - rHigh * 1.2) * 1.65) * voiceGain;
-  // "O" (rounded open): strong sub+low F1, weaker high F2
-  const scoreO = clamp01((rSub * 1.2 + rLow * 1.25 - rMidH * 0.9 - rHigh * 1.1) * 1.7) * voiceGain;
+  // "aa" (open jaw): strong F1 (bLow) + F2 mid-low (bMidL), gated by stress loudness
+  const scoreAA =
+    clamp01((rLow * 1.45 + rMidL * 1.2 - rHigh * 1.15) * 1.55) *
+    voiceGain *
+    (0.32 + 0.68 * wideOpenGate);
+  // "O" (rounded open): strong sub+low F1, weaker high F2, gated by loudness
+  const scoreO =
+    clamp01((rSub * 1.35 + rLow * 1.25 - rMidH * 0.9 - rHigh * 1.1) * 1.65) *
+    voiceGain *
+    (0.35 + 0.65 * wideOpenGate);
   // "U" (tight rounded): dominant very low F1 (rSub), very low F2/high
-  const scoreU = clamp01((rSub * 2.1 - rMidL * 0.6 - rMidH * 1.0 - rHigh * 1.2) * 1.65) * voiceGain;
-  // "E" (mid-wide): balanced F1 low-mid + strong F2 mid-high
-  const scoreE = clamp01((rMidH * 1.5 + rMidL * 0.65 - rSub * 0.55 - rHigh * 0.8) * 1.65) * voiceGain;
+  const scoreU =
+    clamp01((rSub * 2.35 - rMidL * 0.55 - rMidH * 0.95 - rHigh * 1.1) * 1.65) *
+    voiceGain;
+  // "E" (mid-wide conversational vowel): balanced F1/F2, great natural everyday mouth shape
+  const scoreE =
+    clamp01((rMidH * 1.45 + rMidL * 0.75 - rSub * 0.45 - rHigh * 0.85) * 1.65) *
+    voiceGain;
   // "I" (tight smile): strong F2 mid-high + F3 upper-mid, low F1
-  const scoreI = clamp01((rMidH * 1.25 + rUp * 1.15 - rLow * 0.85) * 1.6) * voiceGain;
+  const scoreI =
+    clamp01((rMidH * 1.25 + rUp * 1.15 - rLow * 0.75) * 1.55) * voiceGain;
   // "RR" (r-colored): mid-low F2 + subtle rounding
-  const scoreRR = clamp01((rMidL * 1.35 + rSub * 0.5 - rHigh * 0.9) * 1.1) * voiceGain;
+  const scoreRR =
+    clamp01((rMidL * 1.4 + rSub * 0.55 - rHigh * 0.85) * 1.2) * voiceGain;
 
   // Consonants
   // "SS" (s, z): high ZCR + concentrated 4.5-7kHz
-  const scoreSS = clamp01((rHigh * 2.3 + (zcr > 0.24 ? (zcr - 0.22) * 2.2 : 0)) * 0.95) * voiceGain;
+  const scoreSS =
+    clamp01((rHigh * 2.1 + (zcr > 0.22 ? (zcr - 0.2) * 2.2 : 0)) * 0.95) *
+    voiceGain;
   // "CH" (sh, ch, j): upper-mid 2.8-4kHz + moderate-high ZCR
-  const scoreCH = clamp01((rUp * 2.1 + rHigh * 0.55 - rLow * 0.7) * 0.95) * voiceGain;
+  const scoreCH =
+    clamp01((rUp * 2.0 + rHigh * 0.5 - rLow * 0.75) * 0.95) * voiceGain;
   // "FF" (f, v): broad upper-mid/high frication at softer amplitude
-  const scoreFF = clamp01(sibilant * 0.85 * clamp01(1.15 - amplitude * 0.75));
+  const scoreFF = clamp01(sibilant * 0.9 * (0.45 + 0.55 * softSpeechBias));
   // "TH" (th): soft mid-high frication
-  const scoreTH = clamp01((rUp * 0.9 + rHigh * 0.7) * 0.6 * clamp01(1.1 - amplitude * 0.6));
+  const scoreTH = clamp01(
+    (rUp * 0.9 + rHigh * 0.65) * 0.65 * (0.4 + 0.6 * softSpeechBias)
+  );
   // "PP" (p, b, m): plosive onset burst
-  const scorePP = plosive * 0.85;
-  // "DD" / "nn" / "kk": subtle transitional alveolar/velar consonants on low-energy transitions
-  const scoreDD = clamp01((rMidH * 0.7 + rUp * 0.5) * (1 - scoreSS) * 0.35) * voiceGain;
-  const scoreNN = clamp01((rSub * 0.85) * (1 - scoreO * 0.7) * 0.35) * voiceGain;
-  const scoreKK = clamp01((rMidL * 0.75 + rUp * 0.45) * 0.3) * voiceGain;
+  const scorePP = plosive * 0.9;
+  // "DD" / "nn" / "kk": natural relaxed conversational shapes during softer speech & transitions
+  const scoreDD =
+    clamp01((rMidH * 0.85 + rUp * 0.55) * (1 - scoreSS * 0.7) * (0.45 + 0.55 * softSpeechBias)) *
+    voiceGain;
+  const scoreNN =
+    clamp01((rSub * 0.95 + rLow * 0.55) * (1 - wideOpenGate * 0.55) * (0.55 + 0.55 * softSpeechBias)) *
+    voiceGain;
+  const scoreKK =
+    clamp01((rMidL * 0.85 + rUp * 0.45) * (0.4 + 0.45 * softSpeechBias)) *
+    voiceGain;
 
   const visemes: OculusVisemeWeights = {
     sil: clamp01(1 - voiceGain * 1.6),

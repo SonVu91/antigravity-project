@@ -11,8 +11,8 @@ export interface SharpVisemeTransitionState {
 }
 
 const SILENCE_SLOT = 0;
-const SYLLABLE_HOLD_MS = 55;
-const MICRO_DISSOLVE_MS = 22;
+const SYLLABLE_HOLD_MS = 45;
+const MICRO_DISSOLVE_MS = 20;
 
 /**
  * Selects the single sharpest dominant Oculus Viseme slot (0..14) with:
@@ -47,7 +47,7 @@ export class SharpVisemeTransitionController {
         : 0.016;
     this.lastMs = nowMs;
 
-    const isSilent = amplitude < 0.032 || visemes.sil >= 0.72;
+    const isSilent = amplitude < 0.042 || visemes.sil >= 0.65;
 
     let candidateSlot = SILENCE_SLOT;
     if (!isSilent) {

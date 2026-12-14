@@ -16,24 +16,24 @@ describe("SharpVisemeTransitionController", () => {
     expect(s3.blend).toBe(1);
   });
 
-  it("holds active speech viseme for 55ms to prevent rapid jitter, then dissolves in 22ms", () => {
+  it("holds active speech viseme for 45ms to prevent rapid jitter, then dissolves in 20ms", () => {
     const ctrl = new SharpVisemeTransitionController();
     const openAA = { ...createSilentVisemes(), sil: 0, aa: 0.9 };
     const roundO = { ...createSilentVisemes(), sil: 0, O: 0.9 };
 
     ctrl.update(openAA, 0.7, 100);
-    // 25ms later: still inside 55ms hold -> keeps aa
+    // 25ms later: still inside 45ms hold -> keeps aa
     const duringHold = ctrl.update(roundO, 0.7, 125);
     expect(duringHold.currSlot).toBe(10);
 
-    // 60ms later: hold elapsed -> switches to O (slot 13)
-    const onSwitch = ctrl.update(roundO, 0.7, 160);
+    // 50ms later: hold elapsed -> switches to O (slot 13)
+    const onSwitch = ctrl.update(roundO, 0.7, 150);
     expect(onSwitch.prevSlot).toBe(10);
     expect(onSwitch.currSlot).toBe(13);
     expect(onSwitch.blend).toBe(0);
 
-    // 25ms after switch: dissolve completed (100% sharp single viseme)
-    const afterDissolve = ctrl.update(roundO, 0.7, 185);
+    // 22ms after switch: dissolve completed (100% sharp single viseme)
+    const afterDissolve = ctrl.update(roundO, 0.7, 172);
     expect(afterDissolve.currSlot).toBe(13);
     expect(afterDissolve.blend).toBe(1);
     expect(afterDissolve.lipStretch).toBeLessThan(0); // rounded O narrows horizontally

@@ -21,7 +21,9 @@ interface ScheduledPcmChunk {
   samples: Float32Array;
 }
 
-const LOOKAHEAD_SEC = 0.03; // 30ms look-ahead so lips form right as sound emerges
+const DEFAULT_SPEAKER_LATENCY_SEC = 0.035; // Typical OS/browser output latency fallback (35ms)
+const MIN_SPEAKER_LATENCY_SEC = 0.015;
+const MAX_SPEAKER_LATENCY_SEC = 0.12;
 const ANALYSIS_WINDOW_SAMPLES = 512; // ~21.3ms at 24kHz
 
 export class PcmAudioPlayer {
@@ -96,8 +98,8 @@ export class PcmAudioPlayer {
       sampleRate: 24000,
       samples: float32,
     });
-    // Prune chunks that finished more than 120ms ago
-    const pruneBefore = now - 0.12;
+    // Keep recent chunks for 260ms so latency-compensated sampling (now - outputLatency) never misses
+    const pruneBefore = now - 0.26;
     while (
       this.scheduledChunks.length > 0 &&
       this.scheduledChunks[0].endTime < pruneBefore
@@ -190,9 +192,30 @@ export class PcmAudioPlayer {
       return ZERO_AUDIO_METRICS;
     }
 
-    // Primary path: 30ms look-ahead direct PCM formant + sibilant + plosive viseme analysis
+    // Primary path: latency-compensated PCM sampling aligned to physical speaker output
+    // audioCtx.currentTime runs AHEAD of speakers by baseLatency + outputLatency,
+    // so we sample at (nowSec - speakerLatency) to keep lips locked to what the user hears.
     const nowSec = this.audioCtx.currentTime;
-    const targetTime = nowSec + LOOKAHEAD_SEC;
+    const baseLat =
+      typeof this.audioCtx.baseLatency === "number" &&
+      Number.isFinite(this.audioCtx.baseLatency)
+        ? this.audioCtx.baseLatency
+        : 0;
+    const outLat =
+      typeof this.audioCtx.outputLatency === "number" &&
+      Number.isFinite(this.audioCtx.outputLatency)
+        ? this.audioCtx.outputLatency
+        : 0;
+    const reportedLat = baseLat + outLat;
+    const speakerLatencySec =
+      reportedLat > 0.005
+        ? Math.min(
+            MAX_SPEAKER_LATENCY_SEC,
+            Math.max(MIN_SPEAKER_LATENCY_SEC, reportedLat)
+          )
+        : DEFAULT_SPEAKER_LATENCY_SEC;
+
+    const targetTime = Math.max(0, nowSec - speakerLatencySec);
     if (this.sampleScheduledWindow(targetTime)) {
       const nowMs =
         typeof performance !== "undefined" ? performance.now() : Date.now();

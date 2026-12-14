@@ -34,11 +34,11 @@ export const VISEME_ORDER = [
   "U",
 ];
 
-// Normalized mouth+chin crop box on 1024x1024 base portraits:
-// x: 320..704 (384px wide), y: 424..712 (288px tall)
+// Normalized mouth+chin+neck crop box on 1024x1024 base portraits:
+// x: 320..704 (384px wide), y: 424..768 (344px tall — generous margin below open-jaw chin)
 const BASE_SIZE = 1024;
 const PATCH_W = 384;
-const PATCH_H = 288;
+const PATCH_H = 344;
 const CROP_LEFT = 320;
 const CROP_TOP = 424;
 const ATLAS_COLS = 5;

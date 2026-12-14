@@ -28,11 +28,11 @@ interface PhotorealisticLivePortraitStageProps {
   height?: number;
 }
 
-// Exact normalized mouth+chin crop box matching scripts/build-viseme-atlas.mjs (on 1024x1024 base)
+// Exact normalized mouth+chin+neck crop box matching scripts/build-viseme-atlas.mjs (on 1024x1024 base)
 const ATLAS_CROP_U0 = 320 / 1024;
 const ATLAS_CROP_V0 = 424 / 1024; // top-down Y
 const ATLAS_CROP_W = 384 / 1024;
-const ATLAS_CROP_H = 288 / 1024;
+const ATLAS_CROP_H = 344 / 1024;
 
 const VERTEX_SHADER = /* glsl */ `
 varying vec2 vUv;
@@ -153,13 +153,13 @@ void main() {
   vec2 localAtlas = (mouthP - uAtlasCrop.xy) / uAtlasCrop.zw;
   if (rawLocalAtlas.x > 0.01 && rawLocalAtlas.x < 0.99 && rawLocalAtlas.y > 0.01 && rawLocalAtlas.y < 0.99) {
     // Full-coverage superellipse mask evaluated on un-warped base coordinates so wide smile
-    // corners & lip edges of the base portrait are 100% replaced (zero ghosting during O/U/PP/aa),
-    // while staying cleanly below the eyes and feathering smoothly into the cheeks.
-    vec2 patchCenter = vec2(0.5, 0.58);
-    vec2 patchHalf = vec2(0.45, 0.38);
+    // corners & the entire lowered chin (down to y=0.704) are 100% replaced with zero clipping,
+    // staying safely below the eyes (y>=0.471) and feathering smoothly onto the neck & cheeks.
+    vec2 patchCenter = vec2(0.5, 0.56);
+    vec2 patchHalf = vec2(0.45, 0.39);
     vec2 q = abs((rawLocalAtlas - patchCenter) / patchHalf);
     float superDist = pow(pow(q.x, 2.6) + pow(q.y, 2.6), 1.0 / 2.6);
-    float mMask = 1.0 - smoothstep(0.76, 0.99, superDist);
+    float mMask = 1.0 - smoothstep(0.78, 0.99, superDist);
     if (mMask > 0.001) {
       vec3 currMouth = sampleAtlasSlot(uCurrViseme, localAtlas);
       vec3 mouthColor = currMouth;

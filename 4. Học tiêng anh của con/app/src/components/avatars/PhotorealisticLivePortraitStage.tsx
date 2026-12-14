@@ -2,17 +2,9 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import type {
-  AudioVisemeMetrics,
-  AvatarDefinition,
-  OculusVisemeWeights,
-} from "@/lib/types";
+import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
 import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
-import {
-  createSilentVisemes,
-  OCULUS_VISEME_KEYS,
-} from "@/lib/live/pcm-viseme-analyzer";
 import {
   computeArkitFaceState,
   computeBlinkWeight,
@@ -22,6 +14,7 @@ import {
   type ConversationalMood,
 } from "@/lib/three/live-portrait-driver";
 import { PORTRAIT_LANDMARKS } from "@/lib/three/portrait-landmarks";
+import { SharpVisemeTransitionController } from "@/lib/three/viseme-transition";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
 
 interface PhotorealisticLivePortraitStageProps {
@@ -58,30 +51,31 @@ uniform sampler2D uBaseTex;
 uniform sampler2D uAtlasTex;
 uniform sampler2D uBlinkTex;
 
-uniform vec2 uParallax;   // x: yaw turn, y: pitch nod
-uniform float uRoll;      // subtle head roll in radians
-uniform float uBreath;    // subtle vertical breathing offset
-uniform float uBlink;     // 0..1 eye blink weight
-uniform float uJawDrop;   // 0..1 continuous micro-jaw descent
-uniform float uBrowLift;  // 0..1 subtle eyebrow lift
-uniform float uSmile;     // 0..1 gentle cheek/smile glow
+uniform vec2 uParallax;    // x: yaw turn, y: pitch nod
+uniform float uRoll;       // subtle head roll in radians
+uniform float uBreath;     // subtle vertical breathing offset
+uniform float uBlink;      // 0..1 eye blink weight
+uniform float uJawDrop;    // 0..1 continuous 60fps geometric jaw descent
+uniform float uLipStretch; // -1..1 continuous 60fps horizontal lip stretch/round
+uniform float uBrowLift;   // 0..1 subtle eyebrow lift
+uniform float uSmile;      // 0..1 gentle cheek/smile vitality
 
-uniform vec3 uVisemeIdx;  // top 3 active viseme slot indices (0..14)
-uniform vec3 uVisemeW;    // normalized weights for top 3 visemes (sum = 1)
+uniform float uPrevViseme; // previous viseme slot (0..14)
+uniform float uCurrViseme; // current sharp viseme slot (0..14)
+uniform float uVisemeMix;  // 0..1 fast 22ms micro-dissolve (almost always 1.0 = razor sharp!)
 
-uniform vec4 uFace;       // cx, cy (top-down), rx, ry
-uniform vec4 uMouth;      // cx, cy (top-down), rx, ry
-uniform vec4 uLeftEye;    // cx, cy (top-down), rx, ry
-uniform vec4 uRightEye;   // cx, cy (top-down), rx, ry
-uniform vec4 uBrows;      // cx, cy (top-down), rx, ry
-uniform vec4 uAtlasCrop;  // u0, v0 (top-down), w, h
+uniform vec4 uFace;        // cx, cy (top-down), rx, ry
+uniform vec4 uMouth;       // cx, cy (top-down), rx, ry
+uniform vec4 uLeftEye;     // cx, cy (top-down), rx, ry
+uniform vec4 uRightEye;    // cx, cy (top-down), rx, ry
+uniform vec4 uBrows;       // cx, cy (top-down), rx, ry
+uniform vec4 uAtlasCrop;   // u0, v0 (top-down), w, h
 
 // Sample a single slot (0..14) from the 5x3 Mouth Sprite Atlas using top-down local UV (0..1)
 vec3 sampleAtlasSlot(float slotIdx, vec2 localTopDown) {
   float idx = clamp(floor(slotIdx + 0.5), 0.0, 14.0);
   float col = mod(idx, 5.0);
   float row = floor(idx / 5.0);
-  // Inset slightly by 1px to avoid bleeding across neighboring atlas tiles
   vec2 safeLocal = clamp(localTopDown, vec2(0.004), vec2(0.996));
   float u = (col + safeLocal.x) / 5.0;
   float vTopDown = (row + safeLocal.y) / 3.0;
@@ -99,7 +93,6 @@ void main() {
   vec2 p = vec2(vUv.x, 1.0 - vUv.y);
 
   // 1. Procedural 3D Depth Map separating Face/Head > Full Shoulders > Pastel Studio Backdrop
-  // Extending shoulder depth smoothly across the full lower frame prevents any edge stretching at sweater boundaries
   float headDepth = ellipseMask(p, vec4(uFace.x, uFace.y - 0.02, uFace.z * 1.28, uFace.w * 1.24), 0.45, 1.15);
   float lowerShoulders = smoothstep(0.62, 0.78, p.y) * 0.42;
   float bodyDepth = max(headDepth, lowerShoulders);
@@ -112,7 +105,7 @@ void main() {
   vec2 rel = p - pivot;
   vec2 pRot = pivot + vec2(rel.x * cr - rel.y * sr, rel.x * sr + rel.y * cr);
 
-  // Clean 3D parallax displacement + gentle chest/shoulder breathing (zero shoulder edge smearing)
+  // Clean 3D parallax displacement + gentle chest/shoulder breathing
   vec2 pDisplaced = pRot;
   pDisplaced.x -= uParallax.x * bodyDepth * 0.0085;
   pDisplaced.y -= uParallax.y * bodyDepth * 0.0065;
@@ -122,33 +115,37 @@ void main() {
   float browMask = ellipseMask(pDisplaced, uBrows, 0.25, 1.0);
   pDisplaced.y += uBrowLift * browMask * 0.0042;
 
-  // Clamp safely inside portrait texture
+  // Clamp safely inside portrait texture (textures uploaded in native sRGB -> true bright colors!)
   vec2 baseSample = clamp(pDisplaced, vec2(0.002), vec2(0.998));
   vec3 color = texture2D(uBaseTex, vec2(baseSample.x, 1.0 - baseSample.y)).rgb;
 
-  // 2. 15-Oculus-Viseme Photorealistic Mouth Blending + Continuous Micro-Jaw Warp
-  // Strictly inside the feathered mouth+chin region so eyes, glasses, nose & hair stay 100% razor-sharp
+  // 2. Razor-Sharp Single-Viseme + Continuous 60fps Geometric GPU Mouth & Jaw Morphing
+  // Zero 3-frame ghosting: 1 crisp photo at a time + smooth geometric jaw-drop & lip-stretch
   vec2 mouthP = pDisplaced;
-  float lowerChinWeight = smoothstep(uMouth.y - 0.02, uMouth.y + 0.09, mouthP.y) *
-                          (1.0 - smoothstep(0.0, uMouth.z * 1.45, abs(mouthP.x - uMouth.x))) *
-                          (1.0 - smoothstep(uMouth.y + 0.08, uMouth.y + 0.17, mouthP.y));
-  // Subtle organic vertical jaw descent between visemes for silky 60fps transitions
-  mouthP.y -= uJawDrop * lowerChinWeight * 0.0095;
+  float lipFocus = ellipseMask(mouthP, vec4(uMouth.x, uMouth.y + 0.004, uMouth.z * 1.15, uMouth.w * 1.18), 0.15, 1.0);
+  float lowerChinWeight = smoothstep(uMouth.y - 0.015, uMouth.y + 0.075, mouthP.y) *
+                          (1.0 - smoothstep(0.0, uMouth.z * 1.38, abs(mouthP.x - uMouth.x))) *
+                          (1.0 - smoothstep(uMouth.y + 0.085, uMouth.y + 0.165, mouthP.y));
+
+  // Continuous vertical jaw opening + horizontal lip stretch/round driven at 60fps
+  mouthP.y -= uJawDrop * lowerChinWeight * 0.0115;
+  mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.065;
 
   vec2 localAtlas = (mouthP - uAtlasCrop.xy) / uAtlasCrop.zw;
   if (localAtlas.x > 0.01 && localAtlas.x < 0.99 && localAtlas.y > 0.01 && localAtlas.y < 0.99) {
-    // Feathered elliptical mouth+chin mask well inside the atlas patch boundaries
     float mMask = ellipseMask(
       mouthP,
-      vec4(uMouth.x, uMouth.y + 0.018, uAtlasCrop.z * 0.42, uAtlasCrop.w * 0.42),
-      0.48,
+      vec4(uMouth.x, uMouth.y + 0.016, uAtlasCrop.z * 0.41, uAtlasCrop.w * 0.41),
+      0.52,
       0.96
     );
     if (mMask > 0.001) {
-      vec3 c0 = sampleAtlasSlot(uVisemeIdx.x, localAtlas);
-      vec3 c1 = sampleAtlasSlot(uVisemeIdx.y, localAtlas);
-      vec3 c2 = sampleAtlasSlot(uVisemeIdx.z, localAtlas);
-      vec3 mouthColor = c0 * uVisemeW.x + c1 * uVisemeW.y + c2 * uVisemeW.z;
+      vec3 currMouth = sampleAtlasSlot(uCurrViseme, localAtlas);
+      vec3 mouthColor = currMouth;
+      if (uVisemeMix < 0.995) {
+        vec3 prevMouth = sampleAtlasSlot(uPrevViseme, localAtlas);
+        mouthColor = mix(prevMouth, currMouth, uVisemeMix);
+      }
       color = mix(color, mouthColor, mMask);
     }
   }
@@ -164,56 +161,12 @@ void main() {
     }
   }
 
-  // 4. Subtle warm vitality lift when smiling/praising
-  color *= 1.0 + uSmile * 0.018;
+  // 4. Studio FaceTime brightness lift (+7% clean exposure & subtle warm clarity on native sRGB)
+  color = clamp(color * (1.068 + uSmile * 0.015) + vec3(0.014, 0.013, 0.011), 0.0, 1.0);
 
   gl_FragColor = vec4(color, 1.0);
 }
 `;
-
-function pickTopThreeVisemes(weights: OculusVisemeWeights): {
-  indices: [number, number, number];
-  values: [number, number, number];
-} {
-  let i0 = 0;
-  let v0 = -1;
-  let i1 = 0;
-  let v1 = -1;
-  let i2 = 0;
-  let v2 = -1;
-
-  for (let i = 0; i < OCULUS_VISEME_KEYS.length; i++) {
-    const w = weights[OCULUS_VISEME_KEYS[i]] ?? 0;
-    if (w > v0) {
-      i2 = i1;
-      v2 = v1;
-      i1 = i0;
-      v1 = v0;
-      i0 = i;
-      v0 = w;
-    } else if (w > v1) {
-      i2 = i1;
-      v2 = v1;
-      i1 = i;
-      v1 = w;
-    } else if (w > v2) {
-      i2 = i;
-      v2 = w;
-    }
-  }
-
-  const w0 = Math.pow(Math.max(0, v0), 1.35);
-  const w1 = Math.pow(Math.max(0, v1), 1.35);
-  const w2 = Math.pow(Math.max(0, v2), 1.6) * 0.35;
-  const sum = w0 + w1 + w2;
-  if (sum <= 0.0001) {
-    return { indices: [0, 0, 0], values: [1, 0, 0] };
-  }
-  return {
-    indices: [i0, i1, i2],
-    values: [w0 / sum, w1 / sum, w2 / sum],
-  };
-}
 
 export function PhotorealisticLivePortraitStage({
   avatar,
@@ -331,12 +284,14 @@ export function PhotorealisticLivePortraitStage({
       const lm = PORTRAIT_LANDMARKS[avatar.id];
       const loader = new THREE.TextureLoader();
 
+      // IMPORTANT: Use NoColorSpace so custom ShaderMaterial samples native sRGB directly
+      // without linearizing & darkening midtones by ~2.2x!
       const loadTex = (url: string) =>
         new Promise<THREE.Texture>((resolve, reject) => {
           loader.load(
             url,
             (tex) => {
-              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.colorSpace = THREE.NoColorSpace;
               tex.minFilter = THREE.LinearFilter;
               tex.magFilter = THREE.LinearFilter;
               tex.generateMipmaps = false;
@@ -363,10 +318,12 @@ export function PhotorealisticLivePortraitStage({
             uBreath: { value: 0 },
             uBlink: { value: 0 },
             uJawDrop: { value: 0 },
+            uLipStretch: { value: 0 },
             uBrowLift: { value: 0 },
             uSmile: { value: 0 },
-            uVisemeIdx: { value: new THREE.Vector3(0, 0, 0) },
-            uVisemeW: { value: new THREE.Vector3(1, 0, 0) },
+            uPrevViseme: { value: 0 },
+            uCurrViseme: { value: 0 },
+            uVisemeMix: { value: 1 },
             uFace: {
               value: new THREE.Vector4(
                 lm.face.cx,
@@ -432,6 +389,7 @@ export function PhotorealisticLivePortraitStage({
           setStatus("ready");
 
           // Smooth 60fps direct-GPU loop (zero React re-renders per frame)
+          const visemeCtrl = new SharpVisemeTransitionController();
           let prevMs = performance.now();
           let smoothYaw = 0;
           let smoothPitch = 0;
@@ -439,7 +397,6 @@ export function PhotorealisticLivePortraitStage({
           let smoothJaw = 0;
           let smoothBrow = 0;
           let smoothSmile = 0;
-          const smoothVisemes: OculusVisemeWeights = createSilentVisemes();
 
           const animate = (nowMs: number) => {
             if (disposed || !renderer) return;
@@ -462,13 +419,14 @@ export function PhotorealisticLivePortraitStage({
               blinkWeight,
             });
 
-            const lipAlpha = 1 - Math.exp(-dt * 28); // Crisp 60fps lip-sync
+            const lipAlpha = 1 - Math.exp(-dt * 28); // Crisp 60fps jaw response
             const poseAlpha = 1 - Math.exp(-dt * 7.5); // Smooth natural head motion
 
-            for (const key of OCULUS_VISEME_KEYS) {
-              smoothVisemes[key] += (face.visemes[key] - smoothVisemes[key]) * lipAlpha;
-            }
-            const top3 = pickTopThreeVisemes(smoothVisemes);
+            const visemeState = visemeCtrl.update(
+              face.visemes,
+              liveAudio.amplitude,
+              nowMs
+            );
 
             smoothYaw += (face.pose.headYaw * 8.5 - smoothYaw) * poseAlpha;
             smoothPitch += (face.pose.headPitch * 7.5 - smoothPitch) * poseAlpha;
@@ -485,18 +443,12 @@ export function PhotorealisticLivePortraitStage({
             uniforms.uBreath.value = Math.sin(timeSec * 1.55);
             uniforms.uBlink.value = blinkWeight;
             uniforms.uJawDrop.value = smoothJaw;
+            uniforms.uLipStretch.value = visemeState.lipStretch;
             uniforms.uBrowLift.value = smoothBrow;
             uniforms.uSmile.value = smoothSmile;
-            uniforms.uVisemeIdx.value.set(
-              top3.indices[0],
-              top3.indices[1],
-              top3.indices[2]
-            );
-            uniforms.uVisemeW.value.set(
-              top3.values[0],
-              top3.values[1],
-              top3.values[2]
-            );
+            uniforms.uPrevViseme.value = visemeState.prevSlot;
+            uniforms.uCurrViseme.value = visemeState.currSlot;
+            uniforms.uVisemeMix.value = visemeState.blend;
 
             renderer.render(scene, camera);
             rafId = requestAnimationFrame(animate);
@@ -525,7 +477,14 @@ export function PhotorealisticLivePortraitStage({
         disposed = true;
       };
     }
-  }, [avatar.frames.blink, avatar.id, avatar.imagePath, avatar.visemeAtlasPath, height, width]);
+  }, [
+    avatar.frames.blink,
+    avatar.id,
+    avatar.imagePath,
+    avatar.visemeAtlasPath,
+    height,
+    width,
+  ]);
 
   if (status === "fallback") {
     return (
@@ -552,16 +511,16 @@ export function PhotorealisticLivePortraitStage({
     ? "ring-4 ring-emerald-400/70 shadow-emerald-500/20"
     : isThinking
     ? "ring-4 ring-amber-300/65 shadow-amber-400/20"
-    : "ring-2 ring-white/85 shadow-slate-900/15";
+    : "ring-2 ring-white/90 shadow-slate-900/15";
 
   return (
     <div
       className="relative flex flex-col items-center select-none"
       style={{ width }}
     >
-      {/* Photorealistic Video Call Stage (keeps original studio pastel backdrop razor-sharp) */}
+      {/* Bright Studio Photorealistic Video Call Stage */}
       <div
-        className={`relative overflow-hidden rounded-[2rem] bg-indigo-100 shadow-2xl transition-all duration-300 ${ringClass}`}
+        className={`relative overflow-hidden rounded-[2rem] bg-indigo-50 shadow-2xl transition-all duration-300 ${ringClass}`}
         style={{ width, height }}
       >
         {/* Instant base portrait visible ONLY while WebGL textures warm up (~100ms, zero blank screen) */}
@@ -583,13 +542,13 @@ export function PhotorealisticLivePortraitStage({
         />
 
         {/* Video-Call Live Status Pill */}
-        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-1.5 rounded-full bg-slate-900/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-1.5 rounded-full bg-slate-900/40 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
           <span
             className={`h-2 w-2 rounded-full ${
               isSpeaking
-                ? "animate-pulse bg-indigo-400"
+                ? "animate-pulse bg-indigo-300"
                 : isListening
-                ? "animate-pulse bg-emerald-400"
+                ? "animate-pulse bg-emerald-300"
                 : isThinking
                 ? "animate-pulse bg-amber-300"
                 : "bg-emerald-300"
@@ -608,18 +567,18 @@ export function PhotorealisticLivePortraitStage({
 
         {/* Conversational Mood Badge */}
         {activeMoodUI !== "neutral" && status === "ready" && (
-          <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-bold text-indigo-700 shadow-sm backdrop-blur">
+          <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-bold text-indigo-700 shadow-sm backdrop-blur">
             {activeMoodUI === "happy" ? "✨ Great!" : "🤔 Curious"}
           </div>
         )}
 
-        {/* FaceTime / HeyGen Bottom Nameplate + Reactive Voice Bars */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between bg-gradient-to-t from-slate-950/60 via-slate-950/15 to-transparent px-4 pt-8 pb-3 text-white">
-          <div>
+        {/* Light, Translucent Bottom Nameplate + Reactive Voice Bars (keeps portrait bright) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between bg-gradient-to-t from-slate-900/35 via-slate-900/10 to-transparent px-4 pt-6 pb-3 text-white">
+          <div className="drop-shadow-sm">
             <p className="text-sm leading-tight font-bold tracking-tight">
               {avatar.name}
             </p>
-            <p className="text-[11px] font-medium text-white/85">
+            <p className="text-[11px] font-medium text-white/90">
               {avatar.displayRole}
             </p>
           </div>
@@ -628,7 +587,7 @@ export function PhotorealisticLivePortraitStage({
               {[0.55, 0.95, 0.7, 1.0, 0.6].map((h, i) => (
                 <span
                   key={i}
-                  className="w-1 rounded-full bg-indigo-200 transition-all duration-75"
+                  className="w-1 rounded-full bg-white/90 transition-all duration-75"
                   style={{
                     height: `${Math.max(
                       4,

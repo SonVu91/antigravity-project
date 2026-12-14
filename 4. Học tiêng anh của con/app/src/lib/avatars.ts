@@ -76,7 +76,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     name: "Buddy",
     displayRole: "Playful Puppy",
     category: "animal",
-    defaultVoice: "Puck",
+    defaultVoice: "Leda",
     accentColor: "#F59E0B",
     bgGradient: "from-amber-100 via-orange-50 to-yellow-100",
     personalityNote:
@@ -142,7 +142,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     name: "Pip",
     displayRole: "Funny Dino",
     category: "animal",
-    defaultVoice: "Fenrir",
+    defaultVoice: "Kore",
     accentColor: "#10B981",
     bgGradient: "from-emerald-100 via-teal-50 to-sky-100",
     personalityNote:
@@ -187,7 +187,7 @@ export const AVATARS: Record<AvatarId, AvatarDefinition> = {
     name: "Teacher Leo",
     displayRole: "English Coach",
     category: "teacher",
-    defaultVoice: "Orus",
+    defaultVoice: "Charon",
     accentColor: "#0284C7",
     bgGradient: "from-slate-50 via-sky-50/80 to-indigo-50",
     personalityNote:
@@ -222,22 +222,33 @@ export function getAgeGroupProfile(ageGroup: AgeGroup): AgeGroupProfile {
   return AGE_GROUPS.find((g) => g.id === ageGroup) ?? AGE_GROUPS[3];
 }
 
+export function getAllAvatars(): AvatarDefinition[] {
+  return Object.values(AVATARS);
+}
+
+/**
+ * Returns ALL 6 AI avatars for every age group (no age lock),
+ * ordering the age group's recommended category first for quick selection.
+ */
 export function getAvatarsForAgeGroup(ageGroup: AgeGroup): AvatarDefinition[] {
-  const category: AvatarCategory = getAgeGroupProfile(ageGroup).avatarCategory;
-  return Object.values(AVATARS).filter((a) => a.category === category);
+  const preferredCategory: AvatarCategory =
+    getAgeGroupProfile(ageGroup).avatarCategory;
+  const all = Object.values(AVATARS);
+  return [
+    ...all.filter((a) => a.category === preferredCategory),
+    ...all.filter((a) => a.category !== preferredCategory),
+  ];
 }
 
 export function resolveAvatarForAccount(
   ageGroup: AgeGroup,
   requestedAvatar?: AvatarId | null
 ): AvatarDefinition {
-  const allowed = getAvatarsForAgeGroup(ageGroup);
-  if (requestedAvatar) {
-    const match = allowed.find((a) => a.id === requestedAvatar);
-    if (match) return match;
+  if (requestedAvatar && AVATARS[requestedAvatar]) {
+    return AVATARS[requestedAvatar];
   }
   const defaultId = getAgeGroupProfile(ageGroup).defaultAvatar;
-  return AVATARS[defaultId] ?? allowed[0];
+  return AVATARS[defaultId] ?? AVATARS.teacher_emma;
 }
 
 export function resolveVoiceForAvatar(

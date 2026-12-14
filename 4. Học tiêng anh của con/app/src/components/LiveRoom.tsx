@@ -30,7 +30,6 @@ import {
 import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
 import type {
   Account,
-  AudioVisemeMetrics,
   AvatarId,
   QuickTopic,
   SessionSummary,
@@ -79,8 +78,6 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     text: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [speakerMetrics, setSpeakerMetrics] =
-    useState<AudioVisemeMetrics>(ZERO_AUDIO_METRICS);
   const [micLevel, setMicLevel] = useState(0);
   const [activeTopic, setActiveTopic] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
@@ -99,7 +96,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const vocabPlanRef = useRef<SessionVocabPlan | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const subtitlesListRef = useRef<HTMLDivElement | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const lastMicLevelRef = useRef(0);
 
   useEffect(() => {
     transcriptRef.current = transcript;
@@ -111,32 +108,11 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     liveState === "thinking" ||
     liveState === "speaking";
 
-  // 60fps audio formant & amplitude loop ONLY while actively in a call
-  useEffect(() => {
-    if (!isInCall) {
-      setSpeakerMetrics(ZERO_AUDIO_METRICS);
-      return;
-    }
-    let lastMetrics = ZERO_AUDIO_METRICS;
-    function tick() {
-      const next =
-        clientRef.current?.getSpeakerAudioMetrics() ?? ZERO_AUDIO_METRICS;
-      const changed =
-        Math.abs(next.amplitude - lastMetrics.amplitude) > 0.008 ||
-        Math.abs(next.lowEnergy - lastMetrics.lowEnergy) > 0.015 ||
-        Math.abs(next.midEnergy - lastMetrics.midEnergy) > 0.015 ||
-        (next.amplitude === 0 && lastMetrics.amplitude !== 0);
-      if (changed) {
-        lastMetrics = next;
-        setSpeakerMetrics(next);
-      }
-      rafRef.current = requestAnimationFrame(tick);
-    }
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, [isInCall]);
+  // Stable direct-pull callback for 60fps WebGL & bounce loops (zero LiveRoom React re-renders)
+  const getLiveAudioMetrics = useCallback(
+    () => clientRef.current?.getSpeakerAudioMetrics() ?? ZERO_AUDIO_METRICS,
+    []
+  );
 
   // Preload full vocabulary roadmap once so opening the modal is instant (0ms)
   useEffect(() => {
@@ -229,7 +205,16 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
 
       const client = new GeminiLiveClient({
         onStateChange: (next) => setLiveState(next),
-        onMicLevel: (lvl) => setMicLevel(lvl),
+        onMicLevel: (lvl) => {
+          const rounded = lvl < 0.03 ? 0 : lvl;
+          if (
+            Math.abs(rounded - lastMicLevelRef.current) >= 0.04 ||
+            (rounded === 0 && lastMicLevelRef.current !== 0)
+          ) {
+            lastMicLevelRef.current = rounded;
+            setMicLevel(rounded);
+          }
+        },
         onError: (msg) => setErrorMsg(msg),
         onUserTranscript: (text, isFinal) => {
           if (isFinal) {
@@ -286,8 +271,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     const client = clientRef.current;
     clientRef.current = null;
     client?.disconnect();
+    lastMicLevelRef.current = 0;
     setMicLevel(0);
-    setSpeakerMetrics(ZERO_AUDIO_METRICS);
 
     const endedAt = new Date().toISOString();
     const startedAt = startedAtRef.current || endedAt;
@@ -564,15 +549,15 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           </div>
         )}
 
-        {/* On-screen Avatar Switcher (within age group tier) */}
-        <div className="mb-5 flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur">
+        {/* On-screen Avatar Switcher (all 6 AI companions unlocked for every age group) */}
+        <div className="mb-5 flex max-w-2xl flex-wrap items-center justify-center gap-1.5 rounded-3xl border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur">
           {allowedAvatars.map((av) => {
             const active = av.id === currentAvatar.id;
             return (
               <button
                 key={av.id}
                 onClick={() => handleSwitchAvatar(av.id)}
-                className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                   active
                     ? "bg-indigo-600 text-white shadow-sm"
                     : "text-slate-600 hover:bg-white hover:text-slate-900"
@@ -599,16 +584,14 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
               ? liveDraft.text
               : [...transcript].reverse().find((t) => t.role === "assistant")
                   ?.text ?? null;
-          const getLiveAudioMetrics = () =>
-            clientRef.current?.getSpeakerAudioMetrics() ?? ZERO_AUDIO_METRICS;
           return (
             <div className="flex flex-col items-center">
               {currentAvatar.category === "animal" ? (
                 <AnimalAvatar3D
                   avatar={currentAvatar}
                   state={liveState}
-                  amplitude={speakerMetrics.amplitude}
-                  audioMetrics={speakerMetrics}
+                  amplitude={0}
+                  audioMetrics={ZERO_AUDIO_METRICS}
                   getAudioMetrics={getLiveAudioMetrics}
                   micLevel={micLevel}
                   latestAssistantText={latestAssistantText}
@@ -618,8 +601,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                 <TeacherAvatar
                   avatar={currentAvatar}
                   state={liveState}
-                  amplitude={speakerMetrics.amplitude}
-                  audioMetrics={speakerMetrics}
+                  amplitude={0}
+                  audioMetrics={ZERO_AUDIO_METRICS}
                   getAudioMetrics={getLiveAudioMetrics}
                   micLevel={micLevel}
                   latestAssistantText={latestAssistantText}
@@ -627,17 +610,17 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                 />
               )}
 
-              {currentAvatar.category === "animal" && (
-                <p className="mt-1 text-sm font-bold text-slate-600">
-                  {liveState === "connecting"
-                    ? `Waking up ${currentAvatar.name}...`
-                    : liveState === "speaking"
-                    ? `${currentAvatar.name} is talking!`
-                    : liveState === "listening"
-                    ? `${currentAvatar.name} is listening to you!`
-                    : `Tap the green button to talk to ${currentAvatar.name}!`}
-                </p>
-              )}
+              <p className="mt-1.5 text-sm font-bold text-slate-600">
+                {liveState === "connecting"
+                  ? `Connecting to ${currentAvatar.name}...`
+                  : liveState === "thinking"
+                  ? `${currentAvatar.name} is replying...`
+                  : liveState === "speaking"
+                  ? `${currentAvatar.name} is talking!`
+                  : liveState === "listening"
+                  ? `${currentAvatar.name} is listening to you!`
+                  : `Tap Start Talking to chat with ${currentAvatar.name}!`}
+              </p>
             </div>
           );
         })()}

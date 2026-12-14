@@ -102,6 +102,9 @@ describe("Pedagogy System Instruction Builder", () => {
     );
     expect(adultPrompt).toContain("Teacher Leo");
     expect(adultPrompt).toContain("13+ / Adult");
+    expect(adultPrompt).toContain("MS. RACHEL STYLE");
+    expect(adultPrompt).toContain("ZERO SWALLOWED SOUNDS");
+    expect(adultPrompt).toContain("ADAPTIVE SPEED UP");
     expect(adultPrompt).toContain("MULTILINGUAL UNDERSTANDING");
     expect(adultPrompt).toContain("UNLIMITED TOPIC FLUENCY");
     expect(adultPrompt).toContain("LIVE PACE & CLARITY MEMORY");

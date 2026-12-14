@@ -67,11 +67,10 @@ export async function POST(request: Request) {
       body.avatarId ?? account.defaultAvatar
     );
     const voiceName = resolveVoiceForAvatar(avatar, account.voiceOverride);
-    const memory = await storage.getMemory(account.id);
-    const vocabProgress = await storage.getVocabProgress(
-      account.id,
-      account.ageGroup
-    );
+    const [memory, vocabProgress] = await Promise.all([
+      storage.getMemory(account.id),
+      storage.getVocabProgress(account.id, account.ageGroup),
+    ]);
     const vocabPlan = buildSessionVocabPlan(vocabProgress);
     const systemInstruction = buildSystemInstruction(
       account,

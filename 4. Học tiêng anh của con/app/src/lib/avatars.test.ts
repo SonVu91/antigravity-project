@@ -18,33 +18,44 @@ describe("Avatars & 5 Age Groups mapping", () => {
     ]);
   });
 
-  it("maps 2-3, 4-5, 6-8 to the 4 cute animal avatars", () => {
+  it("unlocks all 6 AI avatars for every age group, putting recommended category first", () => {
     for (const age of ["2-3", "4-5", "6-8"] as const) {
       const avatars = getAvatarsForAgeGroup(age);
-      expect(avatars).toHaveLength(4);
-      expect(avatars.every((a) => a.category === "animal")).toBe(true);
+      expect(avatars).toHaveLength(6);
+      expect(avatars.slice(0, 4).every((a) => a.category === "animal")).toBe(true);
+      expect(avatars.slice(4).every((a) => a.category === "teacher")).toBe(true);
     }
-  });
 
-  it("maps 9-12 and 13+ to the 2 young teacher avatars", () => {
     for (const age of ["9-12", "13+"] as const) {
       const avatars = getAvatarsForAgeGroup(age);
-      expect(avatars.map((a) => a.id)).toEqual(["teacher_emma", "teacher_leo"]);
-      expect(avatars.every((a) => a.category === "teacher")).toBe(true);
+      expect(avatars).toHaveLength(6);
+      expect(avatars.slice(0, 2).map((a) => a.id)).toEqual([
+        "teacher_emma",
+        "teacher_leo",
+      ]);
+      expect(avatars.slice(2).every((a) => a.category === "animal")).toBe(true);
     }
   });
 
-  it("falls back to age-appropriate avatar when mismatched", () => {
-    const resolvedForToddler = resolveAvatarForAccount("2-3", "teacher_emma");
-    expect(resolvedForToddler.category).toBe("animal");
+  it("allows selecting any of the 6 avatars regardless of age group, and falls back to age default when unset", () => {
+    const teacherForToddler = resolveAvatarForAccount("2-3", "teacher_emma");
+    expect(teacherForToddler.id).toBe("teacher_emma");
 
-    const resolvedForTeen = resolveAvatarForAccount("13+", "puppy");
-    expect(resolvedForTeen.category).toBe("teacher");
+    const puppyForAdult = resolveAvatarForAccount("13+", "puppy");
+    expect(puppyForAdult.id).toBe("puppy");
+
+    const defaultForToddler = resolveAvatarForAccount("2-3", null);
+    expect(defaultForToddler.id).toBe("puppy");
+
+    const defaultForAdult = resolveAvatarForAccount("13+", undefined);
+    expect(defaultForAdult.id).toBe("teacher_leo");
   });
 
-  it("uses avatar default voice unless overridden", () => {
+  it("uses clear default voices unless overridden", () => {
     expect(resolveVoiceForAvatar(AVATARS.teacher_emma, null)).toBe("Aoede");
     expect(resolveVoiceForAvatar(AVATARS.teacher_emma, "Kore")).toBe("Kore");
-    expect(resolveVoiceForAvatar(AVATARS.puppy, null)).toBe("Puck");
+    expect(resolveVoiceForAvatar(AVATARS.teacher_leo, null)).toBe("Charon");
+    expect(resolveVoiceForAvatar(AVATARS.puppy, null)).toBe("Leda");
+    expect(resolveVoiceForAvatar(AVATARS.dino, null)).toBe("Kore");
   });
 });

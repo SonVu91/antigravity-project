@@ -5,6 +5,7 @@ import {
   type VoiceFormantProfile,
 } from "./pcm-viseme-analyzer";
 import { HybridVisemeQueue } from "./english-phoneme-viseme";
+import { AUDIO_TURN_JITTER_BUFFER_SEC } from "./live-latency-config";
 
 export const ZERO_AUDIO_METRICS: AudioVisemeMetrics = {
   amplitude: 0,
@@ -40,6 +41,8 @@ export class PcmAudioPlayer {
   private hybridQueue = new HybridVisemeQueue();
   private analysisWindow = new Float32Array(ANALYSIS_WINDOW_SAMPLES);
   private nextStartTime = 0;
+  private cachedMetrics: AudioVisemeMetrics = ZERO_AUDIO_METRICS;
+  private cachedMetricsAtMs = -1;
   private onSpeakingChange?: (speaking: boolean) => void;
 
   constructor(
@@ -96,7 +99,10 @@ export class PcmAudioPlayer {
     }
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.01, this.nextStartTime);
+    const isFreshTurn =
+      this.activeSources.size === 0 || this.nextStartTime <= now + 0.005;
+    const cushionSec = isFreshTurn ? AUDIO_TURN_JITTER_BUFFER_SEC : 0.008;
+    const startAt = Math.max(now + cushionSec, this.nextStartTime);
     const endAt = startAt + buffer.duration;
     this.nextStartTime = endAt;
 
@@ -149,10 +155,16 @@ export class PcmAudioPlayer {
     this.scheduledChunks = [];
     this.visemeTracker.reset();
     this.hybridQueue.reset();
+    this.cachedMetrics = ZERO_AUDIO_METRICS;
+    this.cachedMetricsAtMs = -1;
     if (this.audioCtx) {
       this.nextStartTime = this.audioCtx.currentTime;
     }
     this.onSpeakingChange?.(false);
+  }
+
+  isSpeaking(): boolean {
+    return this.activeSources.size > 0;
   }
 
   private sampleScheduledWindow(targetTimeSec: number): boolean {
@@ -204,7 +216,20 @@ export class PcmAudioPlayer {
       this.activeSources.size === 0
     ) {
       this.visemeTracker.reset();
+      this.cachedMetrics = ZERO_AUDIO_METRICS;
+      this.cachedMetricsAtMs = -1;
       return ZERO_AUDIO_METRICS;
+    }
+
+    const nowMs =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    // Per-frame memoization (~12ms) prevents redundant PCM/viseme analysis when multiple
+    // visual loops (WebGL shader + animal bounce) read audio metrics in the same frame.
+    if (
+      this.cachedMetricsAtMs >= 0 &&
+      nowMs - this.cachedMetricsAtMs < 12
+    ) {
+      return this.cachedMetrics;
     }
 
     // Primary path: latency-compensated PCM sampling aligned to physical speaker output
@@ -238,8 +263,6 @@ export class PcmAudioPlayer {
       this.sampleScheduledWindow(lookaheadTime) ||
       this.sampleScheduledWindow(speakerSyncTime)
     ) {
-      const nowMs =
-        typeof performance !== "undefined" ? performance.now() : Date.now();
       const metrics = this.visemeTracker.updateFromPcm(
         this.analysisWindow,
         24000,
@@ -252,6 +275,8 @@ export class PcmAudioPlayer {
           nowMs
         );
       }
+      this.cachedMetrics = metrics;
+      this.cachedMetricsAtMs = nowMs;
       return metrics;
     }
 
@@ -280,12 +305,15 @@ export class PcmAudioPlayer {
       return Math.min(1, total / ((end - start + 1) * 255));
     };
 
-    return {
+    const fallbackMetrics: AudioVisemeMetrics = {
       amplitude,
       lowEnergy: bandAvg(180, 750),
       midEnergy: bandAvg(750, 2450),
       highEnergy: bandAvg(2450, 6000),
     };
+    this.cachedMetrics = fallbackMetrics;
+    this.cachedMetricsAtMs = nowMs;
+    return fallbackMetrics;
   }
 
   getAmplitude(): number {

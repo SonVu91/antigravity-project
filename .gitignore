@@ -54,6 +54,10 @@ Thumbs.db
 !**/output/**
 !*.apk
 
+# Node & Frontend build artifacts
+**/node_modules/
+2. App trình bầy slide PDF từ các ảnh/dist/
+
 # Legacy release binaries (v2.0.0 - v2.0.21) kept locally on disk, excluded from GitHub Pages (< 1 GB limit)
 1. Tạo ví Cardano/output/v2.0.[0-9]/
 1. Tạo ví Cardano/output/v2.0.1[0-9]/

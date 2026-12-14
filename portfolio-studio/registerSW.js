@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/antigravity-project/portfolio-studio/sw.js', { scope: '/antigravity-project/portfolio-studio/' })})}

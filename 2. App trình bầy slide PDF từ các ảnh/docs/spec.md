@@ -1,4 +1,4 @@
-# TECHNICAL SPECIFICATION (PRD/TRD v1.1): INTERIOR DESIGN PORTFOLIO & PDF GENERATOR (OFFLINE-FIRST WEB APP)
+# TECHNICAL SPECIFICATION (PRD/TRD v1.2): INTERIOR DESIGN PORTFOLIO & PDF GENERATOR (OFFLINE-FIRST WEB APP)
 
 ## 1. TỔNG QUAN DỰ ÁN (PROJECT OVERVIEW)
 - **Tên dự án:** Interior Portfolio Studio (Cho phép đổi thương hiệu/logo trên UI).
@@ -111,18 +111,28 @@ Hỗ trợ tự động kế thừa thông tin "Chủ đầu tư" từ trang bì
 ```typescript
 export type ThemeId = 'x-luxury' | 'modern-minimal' | 'neo-classic-gold';
 export type LabelLanguageMode = 'vi' | 'en' | 'bilingual';
+export type FontPairingId = 'sans-modern' | 'serif-luxury' | 'architect-clean';
+
+export interface FloorPlan {
+  id: string;
+  name: string;         // VD: "Tầng 1", "Tầng 2"
+  imageId: string;      // Tham chiếu MediaBlob trong IndexedDB
+}
 
 export interface ProjectSettings {
-  projectName: string;        // VD: "THIẾT KẾ NỘI THẤT CĂN HỘ"
-  investorName: string;       // VD: "Mr. Nguyễn Đình Diễn"
-  address: string;            // VD: "THANH HOÁ"
-  studioName: string;         // VD: "XHOME Design"
-  studioLogoUrl?: string;     // Base64 hoặc ObjectURL
-  floorPlanUrl?: string;      // Ảnh mặt bằng tổng thể dùng chung
-  showFloorPlanBox: boolean;  // Bật/tắt khung Vị trí mặt bằng trên các trang
+  projectName: string;          // VD: "HỒ SƠ THIẾT KẾ NỘI THẤT"
+  investorName: string;         // VD: "Mr. Nguyễn Đình Diễn"
+  address: string;              // VD: "THANH HOÁ"
+  scope: string;                // VD: "Thiết kế Nội thất"
+  documentDate: string;         // VD: "12/2026"
+  documentCode: string;         // VD: "HS-01"
+  studioName: string;           // VD: "XHOME Design"
+  studioLogoId?: string;        // Tham chiếu ảnh logo lưu trong IndexedDB
+  floorPlans: FloorPlan[];      // Danh sách mặt bằng nhiều tầng
+  showFloorPlanBox: boolean;    // Bật/tắt khung Vị trí mặt bằng trên các trang
   labelLanguage: LabelLanguageMode; // Tiếng Việt / Tiếng Anh / Song ngữ
   theme: ThemeId;
-  fontPairing: 'sans-modern' | 'serif-luxury' | 'architect-clean';
+  fontPairing: FontPairingId;
   showPageNumbers: boolean;
 }
 
@@ -135,8 +145,9 @@ export interface CameraPin {
 
 export interface PageImageSlot {
   id: string;
-  imageId?: string; // Tham chiếu tới ảnh lưu trong IndexedDB
-  zoom: number;     // Mặc định 1
+  imageId?: string; // Tham chiếu tới ảnh lưu trong IndexedDB (đã nén tối ưu <= 2560px)
+  fitMode: 'cover' | 'contain'; // Fill (kéo/zoom) hoặc Fit (nguyên ảnh)
+  zoom: number;     // Mặc định 1 (1 - 2)
   offsetX: number;  // Vị trí pan X (%)
   offsetY: number;  // Vị trí pan Y (%)
   caption?: string; // Ghi chú góc chụp (tùy chọn)
@@ -148,11 +159,17 @@ export interface PortfolioPage {
   id: string;
   order: number;
   type: PageType;
-  layoutId: string; // VD: 'cover-1', 'divider-1', 'content-sidebar', 'content-2grid'
+  layoutId: string; // 'cover-1'..'cover-3', 'divider-1'..'divider-3', 'content-1'..'content-4'
   roomName: string; // VD: "PHÒNG KHÁCH - BẾP"
+  roomNameOverridden?: boolean;
   customInvestorName?: string;
   subTitle?: string;
+  materialNotes?: string;
+  floorPlanId?: string; // Gắn mặc định ở Divider hoặc ghi đè riêng từng trang Content
+  floorPlanOverridden?: boolean;
   images: PageImageSlot[];
   cameraPin?: CameraPin;
   paddingMode: 'bleed' | 'framed';
+  splitOrientation?: 'horizontal' | 'vertical';
+  splitRatio?: '50-50' | '65-35';
 }

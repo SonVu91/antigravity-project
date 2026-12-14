@@ -4,6 +4,7 @@ import {
   RealtimeVisemeTracker,
   type VoiceFormantProfile,
 } from "./pcm-viseme-analyzer";
+import { HybridVisemeQueue } from "./english-phoneme-viseme";
 
 export const ZERO_AUDIO_METRICS: AudioVisemeMetrics = {
   amplitude: 0,
@@ -36,6 +37,7 @@ export class PcmAudioPlayer {
   private activeSources: Set<AudioBufferSourceNode> = new Set();
   private scheduledChunks: ScheduledPcmChunk[] = [];
   private visemeTracker = new RealtimeVisemeTracker();
+  private hybridQueue = new HybridVisemeQueue();
   private analysisWindow = new Float32Array(ANALYSIS_WINDOW_SAMPLES);
   private nextStartTime = 0;
   private onSpeakingChange?: (speaking: boolean) => void;
@@ -129,6 +131,12 @@ export class PcmAudioPlayer {
     source.start(startAt);
   }
 
+  pushTranscriptText(text: string): void {
+    const nowMs =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    this.hybridQueue.pushTranscriptText(text, nowMs);
+  }
+
   interrupt(): void {
     for (const source of this.activeSources) {
       try {
@@ -140,6 +148,7 @@ export class PcmAudioPlayer {
     this.activeSources.clear();
     this.scheduledChunks = [];
     this.visemeTracker.reset();
+    this.hybridQueue.reset();
     if (this.audioCtx) {
       this.nextStartTime = this.audioCtx.currentTime;
     }
@@ -231,7 +240,19 @@ export class PcmAudioPlayer {
     ) {
       const nowMs =
         typeof performance !== "undefined" ? performance.now() : Date.now();
-      return this.visemeTracker.updateFromPcm(this.analysisWindow, 24000, nowMs);
+      const metrics = this.visemeTracker.updateFromPcm(
+        this.analysisWindow,
+        24000,
+        nowMs
+      );
+      if (metrics.visemes) {
+        metrics.visemes = this.hybridQueue.blendWithAcoustic(
+          metrics.visemes,
+          metrics.amplitude,
+          nowMs
+        );
+      }
+      return metrics;
     }
 
     this.analyser.getByteTimeDomainData(this.dataArray);

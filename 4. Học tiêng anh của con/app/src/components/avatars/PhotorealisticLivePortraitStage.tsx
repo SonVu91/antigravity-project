@@ -145,9 +145,9 @@ void main() {
                           (1.0 - smoothstep(0.0, uMouth.z * 1.38, abs(mouthP.x - uMouth.x))) *
                           (1.0 - smoothstep(uMouth.y + 0.085, uMouth.y + 0.165, mouthP.y));
 
-  // Continuous vertical jaw opening + horizontal lip stretch/round driven at 60fps
-  mouthP.y -= uJawDrop * lowerChinWeight * 0.0115;
-  mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.065;
+  // Subtle anti-double-warp jaw follow-through & horizontal lip shaping (keeps Disney/Pixar teeth & lips crisp)
+  mouthP.y -= uJawDrop * lowerChinWeight * 0.0062;
+  mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.036;
 
   vec2 rawLocalAtlas = (pDisplaced - uAtlasCrop.xy) / uAtlasCrop.zw;
   vec2 localAtlas = (mouthP - uAtlasCrop.xy) / uAtlasCrop.zw;
@@ -454,10 +454,15 @@ export function PhotorealisticLivePortraitStage({
               nowMs
             );
 
+            // Zero out jaw-drop warp when lips are firmly closed (sil or PP) so P/B/M closures stay crisp
+            const isClosedMouth =
+              visemeState.currSlot === 0 || visemeState.currSlot === 1;
+            const targetJaw = isClosedMouth ? 0 : face.jawOpen;
+
             smoothYaw += (face.pose.headYaw * 8.5 - smoothYaw) * poseAlpha;
             smoothPitch += (face.pose.headPitch * 7.5 - smoothPitch) * poseAlpha;
             smoothRoll += (face.pose.headRoll * 0.65 - smoothRoll) * poseAlpha;
-            smoothJaw += (face.jawOpen - smoothJaw) * lipAlpha;
+            smoothJaw += (targetJaw - smoothJaw) * lipAlpha;
             smoothBrow += (face.browLift - smoothBrow) * poseAlpha;
             smoothSmile +=
               ((emotionRef.current === "happy" ? 1 : face.mouthSmile * 0.4) -

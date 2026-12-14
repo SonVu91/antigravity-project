@@ -127,6 +127,7 @@ export class GeminiLiveClient {
 
           if (content.outputTranscription?.text) {
             this.flushUserTranscript();
+            this.player?.pushTranscriptText(content.outputTranscription.text);
             this.currentAssistantText += content.outputTranscription.text;
             this.callbacks.onAssistantTranscript(
               this.currentAssistantText.trim(),

@@ -153,7 +153,8 @@ export function analyzePcmWindow(
   sampleRate: number,
   prevAmplitude = 0,
   voiceProfile: VoiceFormantProfile = "neutral",
-  recentPeakAmplitude = 0
+  recentPeakAmplitude = 0,
+  rmsGain = 3.9
 ): PcmWindowAnalysis {
   const n = samples.length;
   if (n === 0) {
@@ -181,7 +182,7 @@ export function analyzePcmWindow(
   }
 
   const rms = Math.sqrt(sumSq / n);
-  const amplitude = clamp01(rms * 3.9);
+  const amplitude = clamp01(rms * rmsGain);
 
   // Silence gate calibrated so brief natural inter-word pauses cleanly close the mouth
   if (amplitude < 0.045) {
@@ -382,6 +383,7 @@ export class RealtimeVisemeTracker {
   private current: OculusVisemeWeights = createSilentVisemes();
   private prevAmplitude = 0;
   private recentPeakAmplitude = 0;
+  private runningSpeechRms = 0.135; // Adaptive Auto-Gain (AGC) baseline speech RMS
   private lastTimestampMs = 0;
   private voiceProfile: VoiceFormantProfile;
 
@@ -397,6 +399,7 @@ export class RealtimeVisemeTracker {
     this.current = createSilentVisemes();
     this.prevAmplitude = 0;
     this.recentPeakAmplitude = 0;
+    this.runningSpeechRms = 0.135;
     this.lastTimestampMs = 0;
   }
 
@@ -405,18 +408,34 @@ export class RealtimeVisemeTracker {
     sampleRate: number,
     nowMs: number
   ): AudioVisemeMetrics {
-    const raw = analyzePcmWindow(
-      samples,
-      sampleRate,
-      this.prevAmplitude,
-      this.voiceProfile,
-      this.recentPeakAmplitude
-    );
     const dtSec =
       this.lastTimestampMs > 0
         ? Math.min(0.1, Math.max(0.004, (nowMs - this.lastTimestampMs) / 1000))
         : 0.016;
     this.lastTimestampMs = nowMs;
+
+    // Adaptive Auto-Gain (AGC): gently tracks active speaker RMS so quiet storytelling
+    // and enthusiastic speech both articulate cleanly without under-opening or clipping.
+    let sumSq = 0;
+    for (let i = 0; i < samples.length; i++) {
+      sumSq += samples[i] * samples[i];
+    }
+    const windowRms = samples.length > 0 ? Math.sqrt(sumSq / samples.length) : 0;
+    if (windowRms > 0.016) {
+      const agcAlpha = 1 - Math.exp(-dtSec / 1.1);
+      this.runningSpeechRms += (windowRms - this.runningSpeechRms) * agcAlpha;
+    }
+    const clampedRefRms = Math.min(0.22, Math.max(0.075, this.runningSpeechRms));
+    const adaptiveGain = 0.54 / clampedRefRms; // ~3.9x at nominal 0.138 RMS
+
+    const raw = analyzePcmWindow(
+      samples,
+      sampleRate,
+      this.prevAmplitude,
+      this.voiceProfile,
+      this.recentPeakAmplitude,
+      adaptiveGain
+    );
 
     const attackAlpha = 1 - Math.exp(-dtSec / 0.018); // ~18ms crisp attack
     const releaseAlpha = 1 - Math.exp(-dtSec / 0.052); // ~52ms clean release

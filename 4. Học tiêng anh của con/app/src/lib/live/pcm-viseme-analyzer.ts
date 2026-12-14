@@ -94,13 +94,45 @@ function measureBand(
   return sum / freqs.length;
 }
 
-// 6 acoustic formant/consonant bands tailored for 24kHz English speech
-const BAND_SUB_LOW = [220, 320, 420] as const; // F1 low (U, O, nasal nn)
-const BAND_LOW_MID = [520, 650, 780] as const; // F1 high (aa, O)
-const BAND_MID_LOW = [950, 1180, 1400] as const; // F2 low-mid (aa, RR, O)
-const BAND_MID_HIGH = [1700, 2050, 2400] as const; // F2 high (E, I, DD)
-const BAND_UPPER_MID = [2800, 3300, 3850] as const; // F3 / CH / FF / TH
-const BAND_HIGH_SIB = [4500, 5600, 6800] as const; // Sibilant SS / F / TH
+// 6 acoustic formant/consonant bands tailored for 24kHz English speech,
+// calibrated per voice register (female voices have ~14% higher F1/F2 formants than male voices)
+export type VoiceFormantProfile = "neutral" | "female" | "male";
+
+interface FormantBands {
+  subLow: readonly number[];
+  lowMid: readonly number[];
+  midLow: readonly number[];
+  midHigh: readonly number[];
+  upperMid: readonly number[];
+  highSib: readonly number[];
+}
+
+const FORMANT_BANDS: Record<VoiceFormantProfile, FormantBands> = {
+  neutral: {
+    subLow: [220, 320, 420], // F1 low (U, O, nasal nn/m)
+    lowMid: [520, 650, 780], // F1 high (aa, O)
+    midLow: [950, 1180, 1400], // F2 low-mid (aa, RR, O)
+    midHigh: [1700, 2050, 2400], // F2 high (E, I, DD)
+    upperMid: [2800, 3300, 3850], // F3 / CH / FF / TH
+    highSib: [4500, 5600, 6800], // Sibilant SS / F / TH
+  },
+  female: {
+    subLow: [250, 360, 470],
+    lowMid: [600, 740, 890],
+    midLow: [1080, 1340, 1600],
+    midHigh: [1950, 2320, 2720],
+    upperMid: [3050, 3600, 4200],
+    highSib: [4800, 5900, 7200],
+  },
+  male: {
+    subLow: [190, 285, 380],
+    lowMid: [470, 590, 720],
+    midLow: [880, 1080, 1280],
+    midHigh: [1580, 1900, 2240],
+    upperMid: [2600, 3100, 3650],
+    highSib: [4200, 5300, 6500],
+  },
+};
 
 export interface PcmWindowAnalysis {
   amplitude: number;
@@ -119,7 +151,9 @@ export interface PcmWindowAnalysis {
 export function analyzePcmWindow(
   samples: Float32Array,
   sampleRate: number,
-  prevAmplitude = 0
+  prevAmplitude = 0,
+  voiceProfile: VoiceFormantProfile = "neutral",
+  recentPeakAmplitude = 0
 ): PcmWindowAnalysis {
   const n = samples.length;
   if (n === 0) {
@@ -181,12 +215,13 @@ export function analyzePcmWindow(
   const preZcr = preZeroCrossings / n;
 
   // Measure 6 formant/fricative bands on pre-emphasized speech
-  const bSub = measureBand(pre, sampleRate, BAND_SUB_LOW);
-  const bLow = measureBand(pre, sampleRate, BAND_LOW_MID);
-  const bMidL = measureBand(pre, sampleRate, BAND_MID_LOW);
-  const bMidH = measureBand(pre, sampleRate, BAND_MID_HIGH);
-  const bUp = measureBand(pre, sampleRate, BAND_UPPER_MID);
-  const bHigh = measureBand(pre, sampleRate, BAND_HIGH_SIB);
+  const bands = FORMANT_BANDS[voiceProfile];
+  const bSub = measureBand(pre, sampleRate, bands.subLow);
+  const bLow = measureBand(pre, sampleRate, bands.lowMid);
+  const bMidL = measureBand(pre, sampleRate, bands.midLow);
+  const bMidH = measureBand(pre, sampleRate, bands.midHigh);
+  const bUp = measureBand(pre, sampleRate, bands.upperMid);
+  const bHigh = measureBand(pre, sampleRate, bands.highSib);
 
   const totalSpec = bSub + bLow + bMidL + bMidH + bUp + bHigh + 1e-6;
   const rSub = bSub / totalSpec;
@@ -200,12 +235,28 @@ export function analyzePcmWindow(
   const midEnergy = clamp01((rMidL + rMidH) * amplitude * 2.1);
   const highEnergy = clamp01((rUp + rHigh) * amplitude * 2.4);
 
-  // Plosive / bilabial onset (rapid rise from near-silence: P/B/M)
+  // Plosive / bilabial onset (P/B/M):
+  // 1) Utterance-initial jump from silence, OR
+  // 2) Mid-sentence vocal dip followed by a crisp burst (e.g. "happy", "apple", "super"), OR
+  // 3) Soft low-frequency bilabial nasal murmur ("M" closure)
   const deltaAmp = Math.max(0, amplitude - prevAmplitude);
-  const plosive =
-    prevAmplitude < 0.065 && deltaAmp > 0.13
-      ? clamp01(deltaAmp * 2.5)
+  const fromSilenceBurst =
+    prevAmplitude < 0.065 && deltaAmp > 0.13 ? clamp01(deltaAmp * 2.5) : 0;
+  const midSentenceBurst =
+    recentPeakAmplitude > 0.22 &&
+    prevAmplitude < recentPeakAmplitude * 0.62 &&
+    deltaAmp > 0.085
+      ? clamp01(deltaAmp * 3.1)
       : 0;
+  const nasalBilabialMurmur =
+    rSub > 0.42 && rMidH + rHigh < 0.16 && amplitude > 0.06 && amplitude < 0.34
+      ? clamp01((rSub - 0.36) * 2.2)
+      : 0;
+  const plosive = Math.max(
+    fromSilenceBurst,
+    midSentenceBurst,
+    nasalBilabialMurmur * 0.72
+  );
 
   // Sibilant / fricative detection (high ZCR + high spectral energy)
   const sibilant = clamp01(
@@ -260,8 +311,8 @@ export function analyzePcmWindow(
   const scoreTH = clamp01(
     (rUp * 0.9 + rHigh * 0.65) * 0.65 * (0.4 + 0.6 * softSpeechBias)
   );
-  // "PP" (p, b, m): plosive onset burst
-  const scorePP = plosive * 0.9;
+  // "PP" (p, b, m): plosive onset burst or mid-sentence bilabial closure
+  const scorePP = clamp01(plosive * 0.96);
   // "DD" / "nn" / "kk": natural relaxed conversational shapes during softer speech & transitions
   const scoreDD =
     clamp01((rMidH * 0.85 + rUp * 0.55) * (1 - scoreSS * 0.7) * (0.45 + 0.55 * softSpeechBias)) *
@@ -323,17 +374,29 @@ export function analyzePcmWindow(
 
 /**
  * Stateful real-time co-articulation smoother for 60fps viseme playback.
- * Fast attack (~35ms) catches syllables cleanly; smooth release (~75ms) prevents jitter;
+ * Fast attack (~18ms) catches syllables cleanly; crisp release (~52ms) prevents lag;
+ * tracks short-term peak envelope so mid-sentence P/B/M closures trigger naturally;
  * reset() snaps cleanly to silence on user barge-in interruption.
  */
 export class RealtimeVisemeTracker {
   private current: OculusVisemeWeights = createSilentVisemes();
   private prevAmplitude = 0;
+  private recentPeakAmplitude = 0;
   private lastTimestampMs = 0;
+  private voiceProfile: VoiceFormantProfile;
+
+  constructor(voiceProfile: VoiceFormantProfile = "neutral") {
+    this.voiceProfile = voiceProfile;
+  }
+
+  setVoiceProfile(profile: VoiceFormantProfile): void {
+    this.voiceProfile = profile;
+  }
 
   reset(): void {
     this.current = createSilentVisemes();
     this.prevAmplitude = 0;
+    this.recentPeakAmplitude = 0;
     this.lastTimestampMs = 0;
   }
 
@@ -342,15 +405,21 @@ export class RealtimeVisemeTracker {
     sampleRate: number,
     nowMs: number
   ): AudioVisemeMetrics {
-    const raw = analyzePcmWindow(samples, sampleRate, this.prevAmplitude);
+    const raw = analyzePcmWindow(
+      samples,
+      sampleRate,
+      this.prevAmplitude,
+      this.voiceProfile,
+      this.recentPeakAmplitude
+    );
     const dtSec =
       this.lastTimestampMs > 0
         ? Math.min(0.1, Math.max(0.004, (nowMs - this.lastTimestampMs) / 1000))
         : 0.016;
     this.lastTimestampMs = nowMs;
 
-    const attackAlpha = 1 - Math.exp(-dtSec / 0.032); // ~32ms crisp attack
-    const releaseAlpha = 1 - Math.exp(-dtSec / 0.068); // ~68ms natural release
+    const attackAlpha = 1 - Math.exp(-dtSec / 0.018); // ~18ms crisp attack
+    const releaseAlpha = 1 - Math.exp(-dtSec / 0.052); // ~52ms clean release
 
     const smoothed: OculusVisemeWeights = createSilentVisemes();
     for (const key of OCULUS_VISEME_KEYS) {
@@ -363,6 +432,12 @@ export class RealtimeVisemeTracker {
     const ampAlpha = raw.amplitude >= this.prevAmplitude ? attackAlpha : releaseAlpha;
     const smoothAmp = clamp01(
       this.prevAmplitude + (raw.amplitude - this.prevAmplitude) * ampAlpha
+    );
+
+    const peakDecay = Math.exp(-dtSec / 0.14);
+    this.recentPeakAmplitude = Math.max(
+      smoothAmp,
+      this.recentPeakAmplitude * peakDecay
     );
 
     this.current = smoothed;

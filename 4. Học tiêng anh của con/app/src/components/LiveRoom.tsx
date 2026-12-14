@@ -255,11 +255,19 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         },
       });
 
+      const activeVoice = account.voiceOverride ?? currentAvatar.defaultVoice;
+      const isFemaleVoice =
+        activeVoice === "Aoede" ||
+        activeVoice === "Zephyr" ||
+        activeVoice === "Kore" ||
+        activeVoice === "Leda";
+
       clientRef.current = client;
       await client.connect({
         ephemeralToken: tokenData.token,
         model: tokenData.model,
         initialCue,
+        voiceProfile: isFemaleVoice ? "female" : "male",
       });
     } catch (err) {
       console.error(err);

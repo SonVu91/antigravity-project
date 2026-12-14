@@ -74,6 +74,15 @@ describe("pcm-viseme-analyzer", () => {
     expect(res.visemes.PP).toBeGreaterThan(0.15);
   });
 
+  it("detects mid-sentence bilabial PP closure after a vocal dip and supports female formants", () => {
+    const burst = makeSine([740, 1340], 0.55);
+    // Mid-sentence dip: recentPeak=0.65, dipped to prev=0.22, then bursts back up
+    const res = analyzePcmWindow(burst, SAMPLE_RATE, 0.22, "female", 0.65);
+    expect(res.plosive).toBeGreaterThan(0.3);
+    expect(res.visemes.PP).toBeGreaterThan(0.25);
+    expect(res.visemes.aa).toBeGreaterThan(0.2);
+  });
+
   it("keeps all 15 viseme weights bounded in [0, 1] and resets cleanly on interrupt", () => {
     const tracker = new RealtimeVisemeTracker();
     const vowel = makeSine([650, 1180], 0.5);

@@ -1,5 +1,6 @@
 import { MicAudioCapture } from "./audio-capture";
 import { PcmAudioPlayer, ZERO_AUDIO_METRICS } from "./audio-player";
+import type { VoiceFormantProfile } from "./pcm-viseme-analyzer";
 import type { AudioVisemeMetrics } from "../types";
 
 export type LiveConnectionState =
@@ -52,6 +53,7 @@ export class GeminiLiveClient {
     ephemeralToken: string;
     model: string;
     initialCue?: string;
+    voiceProfile?: VoiceFormantProfile;
   }): Promise<void> {
     this.manualDisconnect = false;
     this.callbacks.onStateChange("connecting");
@@ -59,7 +61,7 @@ export class GeminiLiveClient {
     this.player = new PcmAudioPlayer((speaking) => {
       if (!this.isConnected) return;
       this.callbacks.onStateChange(speaking ? "speaking" : "listening");
-    });
+    }, params.voiceProfile ?? "neutral");
     // Unlock browser AudioContext immediately inside the user click gesture
     this.player.warmUp();
 

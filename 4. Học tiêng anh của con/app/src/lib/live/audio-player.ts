@@ -2,6 +2,7 @@ import type { AudioVisemeMetrics } from "../types";
 import {
   createSilentVisemes,
   RealtimeVisemeTracker,
+  type VoiceFormantProfile,
 } from "./pcm-viseme-analyzer";
 
 export const ZERO_AUDIO_METRICS: AudioVisemeMetrics = {
@@ -24,6 +25,7 @@ interface ScheduledPcmChunk {
 const DEFAULT_SPEAKER_LATENCY_SEC = 0.035; // Typical OS/browser output latency fallback (35ms)
 const MIN_SPEAKER_LATENCY_SEC = 0.015;
 const MAX_SPEAKER_LATENCY_SEC = 0.12;
+const VISUAL_LOOKAHEAD_SEC = 0.032; // +32ms Pixar visual co-articulation anticipation (mouth shapes right before sound hits ears)
 const ANALYSIS_WINDOW_SAMPLES = 512; // ~21.3ms at 24kHz
 
 export class PcmAudioPlayer {
@@ -38,8 +40,12 @@ export class PcmAudioPlayer {
   private nextStartTime = 0;
   private onSpeakingChange?: (speaking: boolean) => void;
 
-  constructor(onSpeakingChange?: (speaking: boolean) => void) {
+  constructor(
+    onSpeakingChange?: (speaking: boolean) => void,
+    voiceProfile: VoiceFormantProfile = "neutral"
+  ) {
     this.onSpeakingChange = onSpeakingChange;
+    this.visemeTracker.setVoiceProfile(voiceProfile);
   }
 
   private ensureContext(): AudioContext {
@@ -215,8 +221,14 @@ export class PcmAudioPlayer {
           )
         : DEFAULT_SPEAKER_LATENCY_SEC;
 
-    const targetTime = Math.max(0, nowSec - speakerLatencySec);
-    if (this.sampleScheduledWindow(targetTime)) {
+    // Sample slightly ahead (+32ms visual anticipation) relative to physical speaker output
+    // so lips begin forming each syllable right as the acoustic wave reaches the user's ears.
+    const speakerSyncTime = Math.max(0, nowSec - speakerLatencySec);
+    const lookaheadTime = speakerSyncTime + VISUAL_LOOKAHEAD_SEC;
+    if (
+      this.sampleScheduledWindow(lookaheadTime) ||
+      this.sampleScheduledWindow(speakerSyncTime)
+    ) {
       const nowMs =
         typeof performance !== "undefined" ? performance.now() : Date.now();
       return this.visemeTracker.updateFromPcm(this.analysisWindow, 24000, nowMs);

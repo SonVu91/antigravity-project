@@ -11,14 +11,19 @@ export interface SharpVisemeTransitionState {
 }
 
 const SILENCE_SLOT = 0;
-const SYLLABLE_HOLD_MS = 45;
-const MICRO_DISSOLVE_MS = 20;
+const PP_SLOT = 1;
+const FF_SLOT = 2;
+const SS_SLOT = 7;
+const SYLLABLE_HOLD_MS = 38;
+const CONSONANT_PREEMPT_HOLD_MS = 18;
+const MICRO_DISSOLVE_MS = 36;
 
 /**
  * Selects the single sharpest dominant Oculus Viseme slot (0..14) with:
  * - Instant close to silence (slot 0) when voice stops or barge-in occurs
- * - 55ms syllable hold (hysteresis) between speech visemes to prevent rapid jitter
- * - Ultra-fast 22ms micro-dissolve so >90% of frames render 1 razor-sharp photo
+ * - 38ms syllable hold between vowels to prevent rapid jitter, with fast 18ms preemption
+ *   for strong bilabial (PP) and fricative (SS/FF) consonants so words like "happy"/"five" read crisply
+ * - Smoothstep-eased 36ms micro-dissolve for silky 60fps Disney/Pixar lip transitions
  * - Continuous horizontal lipStretch (-1..+1) for silky 60fps GPU geometric morphing
  */
 export class SharpVisemeTransitionController {
@@ -50,6 +55,7 @@ export class SharpVisemeTransitionController {
     const isSilent = amplitude < 0.042 || visemes.sil >= 0.65;
 
     let candidateSlot = SILENCE_SLOT;
+    let candidateScore = 0;
     if (!isSilent) {
       let bestSlot = 10; // default 'aa'
       let bestScore = -1;
@@ -60,16 +66,26 @@ export class SharpVisemeTransitionController {
           bestSlot = i;
         }
       }
-      candidateSlot = bestScore > 0.04 ? bestSlot : SILENCE_SLOT;
+      if (bestScore > 0.04) {
+        candidateSlot = bestSlot;
+        candidateScore = bestScore;
+      }
     }
 
     const elapsedSinceSwitch = nowMs - this.switchedAtMs;
 
     if (candidateSlot !== this.currSlot) {
-      // Silence always snaps immediately (barge-in / pause), while speech visemes respect 55ms syllable hold
+      const isPriorityConsonant =
+        (candidateSlot === PP_SLOT && candidateScore >= 0.55) ||
+        ((candidateSlot === SS_SLOT || candidateSlot === FF_SLOT) &&
+          candidateScore >= 0.65);
+
+      // Silence always snaps immediately (barge-in / pause); strong P/B/M & S/F consonants
+      // can preempt after 18ms so bilabial closures aren't swallowed by vowel holds.
       const allowSwitch =
         candidateSlot === SILENCE_SLOT ||
         this.currSlot === SILENCE_SLOT ||
+        (isPriorityConsonant && elapsedSinceSwitch >= CONSONANT_PREEMPT_HOLD_MS) ||
         elapsedSinceSwitch >= SYLLABLE_HOLD_MS;
 
       if (allowSwitch) {
@@ -80,10 +96,12 @@ export class SharpVisemeTransitionController {
     }
 
     const dissolveElapsed = Math.max(0, nowMs - this.switchedAtMs);
-    const blend =
+    const linearT =
       this.prevSlot === this.currSlot
         ? 1
         : Math.min(1, dissolveElapsed / MICRO_DISSOLVE_MS);
+    // Smoothstep S-curve easing for fluid, Disney/Pixar-like 60fps mouth articulation
+    const blend = linearT * linearT * (3 - 2 * linearT);
 
     // Continuous 60fps horizontal lip stretch (-1 = rounded O/U/RR, +1 = wide E/I/SS)
     const wideDrive = visemes.E * 0.7 + visemes.I * 1.0 + visemes.SS * 0.65;

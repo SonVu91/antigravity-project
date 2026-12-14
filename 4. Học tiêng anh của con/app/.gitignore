@@ -23,3 +23,6 @@ Thumbs.db
 
 .vercel
 .env*
+
+# Raw uncompressed Avaturn GLB exports (processed via npm run avatar:import-raw)
+public/models/raw/*.glb

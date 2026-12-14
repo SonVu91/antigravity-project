@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { AudioVisemeMetrics, AvatarDefinition } from "@/lib/types";
 import type { LiveConnectionState } from "@/lib/live/gemini-live-client";
@@ -168,11 +169,18 @@ function frameCameraToHeadAndShoulders(
 }
 
 /**
- * Applies Donghua / Pixar cinematic material shading (Spec Section 4):
- * - Skin meshes -> MeshPhysicalMaterial with warm subsurface sheen (#ffb6a3)
- * - Eye/cornea meshes -> glossy clearcoat 1.0 with crisp catchlights
+ * Applies photorealistic studio PBR material shading for Avaturn / ARKit .glb avatars:
+ * - Skin meshes -> MeshPhysicalMaterial with warm subsurface sheen (#ffb8a0) & micro-specularity
+ * - Eye/cornea meshes -> glossy clearcoat 1.0 with crisp studio catchlights
+ * - Hair/brow/lash meshes -> soft anisotropic-like sheen + clean alpha rendering
+ * - Teeth/mouth interior -> subtle wet specular highlight
  */
-function applyCinematicMaterials(root: THREE.Object3D): void {
+function applyCinematicMaterials(
+  root: THREE.Object3D,
+  maxAnisotropy = 4
+): void {
+  const targetAnisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
@@ -182,12 +190,35 @@ function applyCinematicMaterials(root: THREE.Object3D): void {
       const matName = (mat.name || "").toLowerCase();
       const std = mat as THREE.MeshStandardMaterial;
 
+      if (std.isMeshStandardMaterial) {
+        if (std.map) std.map.anisotropy = targetAnisotropy;
+        if (std.normalMap) std.normalMap.anisotropy = targetAnisotropy;
+        if (std.roughnessMap) std.roughnessMap.anisotropy = targetAnisotropy;
+      }
+
+      const isHairOrLash =
+        /hair|brow|eyebrow|lash|eyelash|beard|mustache/i.test(meshName) ||
+        /hair|brow|eyebrow|lash|eyelash|beard|mustache/i.test(matName);
       const isEye =
-        /eye|cornea|iris|sclera/i.test(meshName) ||
-        /eye|cornea|iris|sclera/i.test(matName);
+        !isHairOrLash &&
+        (/eye|cornea|iris|sclera|eyeleft|eyeright/i.test(meshName) ||
+          /eye|cornea|iris|sclera/i.test(matName));
+      const isTeethOrMouth =
+        /teeth|tooth|tongue|gums|mouth_interior/i.test(meshName) ||
+        /teeth|tooth|tongue|gums/i.test(matName);
+      const isGarmentOrProp =
+        /cloth|shirt|top|outfit|jacket|blazer|sweater|glasses|shoe|pant|bottom/i.test(
+          meshName
+        ) ||
+        /cloth|shirt|top|outfit|jacket|blazer|sweater|glasses/i.test(matName);
       const isSkin =
         !isEye &&
-        (/head|skin|face|body|neck|wolf3d_head|avatarhead|avaturn/i.test(meshName) ||
+        !isHairOrLash &&
+        !isTeethOrMouth &&
+        !isGarmentOrProp &&
+        (/head|skin|face|body|neck|wolf3d_head|avatarhead|avaturn/i.test(
+          meshName
+        ) ||
           /skin|head|face|body/i.test(matName));
 
       if (isEye && std.isMeshStandardMaterial) {
@@ -196,16 +227,60 @@ function applyCinematicMaterials(root: THREE.Object3D): void {
           color: std.color.clone(),
           map: std.map,
           normalMap: std.normalMap,
-          roughness: 0.05,
+          roughness: 0.04,
           metalness: 0.0,
+          ior: 1.38,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          envMapIntensity: 1.5,
+          clearcoatRoughness: 0.04,
+          envMapIntensity: 1.65,
           transparent: std.transparent,
           opacity: std.opacity,
         });
         std.dispose();
         return glossy;
+      }
+
+      if (isTeethOrMouth && std.isMeshStandardMaterial) {
+        const teeth = new THREE.MeshPhysicalMaterial({
+          name: std.name,
+          color: std.color.clone(),
+          map: std.map,
+          normalMap: std.normalMap,
+          roughnessMap: std.roughnessMap,
+          roughness: 0.24,
+          metalness: 0.0,
+          clearcoat: 0.35,
+          clearcoatRoughness: 0.22,
+          envMapIntensity: 1.0,
+        });
+        std.dispose();
+        return teeth;
+      }
+
+      if (isHairOrLash && std.isMeshStandardMaterial) {
+        const isLash = /lash|eyelash/i.test(meshName) || /lash|eyelash/i.test(matName);
+        const hair = new THREE.MeshPhysicalMaterial({
+          name: std.name,
+          color: std.color.clone(),
+          map: std.map,
+          normalMap: std.normalMap,
+          normalScale: std.normalScale?.clone(),
+          roughnessMap: std.roughnessMap,
+          aoMap: std.aoMap,
+          alphaMap: std.alphaMap,
+          roughness: isLash ? 0.62 : 0.52,
+          metalness: 0.0,
+          sheen: isLash ? 0.05 : 0.28,
+          sheenRoughness: 0.45,
+          sheenColor: new THREE.Color("#f5e6d8"),
+          envMapIntensity: 0.85,
+          side: THREE.DoubleSide,
+          transparent: std.transparent || Boolean(std.alphaMap),
+          alphaTest: std.transparent || std.alphaMap ? Math.max(std.alphaTest || 0, 0.12) : std.alphaTest,
+          depthWrite: !(isLash && std.transparent),
+        });
+        std.dispose();
+        return hair;
       }
 
       if (isSkin && std.isMeshStandardMaterial) {
@@ -217,12 +292,15 @@ function applyCinematicMaterials(root: THREE.Object3D): void {
           normalScale: std.normalScale?.clone(),
           roughnessMap: std.roughnessMap,
           aoMap: std.aoMap,
-          roughness: 0.45,
+          roughness: 0.44,
           metalness: 0.0,
-          sheen: 0.35,
-          sheenRoughness: 0.6,
-          sheenColor: new THREE.Color("#ffb6a3"),
-          envMapIntensity: 0.9,
+          ior: 1.4,
+          sheen: 0.34,
+          sheenRoughness: 0.58,
+          sheenColor: new THREE.Color("#ffb8a0"),
+          clearcoat: 0.06,
+          clearcoatRoughness: 0.45,
+          envMapIntensity: 0.92,
         });
         std.dispose();
         return skin;
@@ -256,6 +334,7 @@ function disposeThreeObject(obj: THREE.Object3D): void {
         std.roughnessMap?.dispose();
         std.metalnessMap?.dispose();
         std.aoMap?.dispose();
+        std.alphaMap?.dispose();
         std.emissiveMap?.dispose();
         mat.dispose();
       }
@@ -356,7 +435,7 @@ export function TalkingHead3DStage({
       renderer.setSize(width, height, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.04;
+      renderer.toneMappingExposure = 1.06;
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
       renderer.domElement.style.display = "block";
@@ -382,16 +461,20 @@ export function TalkingHead3DStage({
       }
       roomEnv.dispose();
 
-      // 3-point Donghua/Pixar Studio Lighting (Spec Section 4)
-      const hemi = new THREE.HemisphereLight(0xdbeafe, 0xfce7f3, 0.9);
+      // 3-Point Photorealistic Studio Portrait Lighting
+      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0xfde6d8, 0.82);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xfff5eb, 1.8);
-      keyLight.position.set(2, 3, 4);
+      const keyLight = new THREE.DirectionalLight(0xfff6ee, 1.85);
+      keyLight.position.set(2.1, 2.8, 3.8);
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0xffffff, 1.2);
-      rimLight.position.set(-2, 2, -3);
+      const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
+      fillLight.position.set(-2.4, 1.4, 2.6);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0xffffff, 1.18);
+      rimLight.position.set(-1.8, 2.4, -3.0);
       scene.add(rimLight);
 
       // Portrait 26-degree lens avoids wide-angle facial distortion
@@ -403,6 +486,8 @@ export function TalkingHead3DStage({
       let rigBones: RigBones | null = null;
 
       const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
       loader.load(
         modelUrl,
         (gltf) => {
@@ -412,7 +497,7 @@ export function TalkingHead3DStage({
           }
 
           loadedModel = gltf.scene;
-          applyCinematicMaterials(loadedModel);
+          applyCinematicMaterials(loadedModel, maxAnisotropy);
           scene.add(loadedModel);
 
           // Collect all morph-target meshes

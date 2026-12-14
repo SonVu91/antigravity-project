@@ -19,7 +19,7 @@ interface TeacherAvatarProps {
 }
 
 type TeacherRenderMode = "hd" | "3d";
-const STORAGE_KEY = "teacher_avatar_render_mode";
+const STORAGE_KEY = "teacher_avatar_render_mode_v2";
 
 export function TeacherAvatar({
   avatar,
@@ -32,9 +32,11 @@ export function TeacherAvatar({
   size = 292,
 }: TeacherAvatarProps) {
   const canToggle = Boolean(avatar.visemeAtlasPath && avatar.modelPath);
-  const [renderMode, setRenderMode] = useState<TeacherRenderMode>("hd");
+  const [renderMode, setRenderMode] = useState<TeacherRenderMode>(
+    avatar.modelPath ? "3d" : "hd"
+  );
 
-  // Restore saved HD/3D preference client-side (defaulting to HD Photorealistic)
+  // Restore saved 3D/HD preference client-side (defaulting to 3D GLB)
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -111,17 +113,6 @@ export function TeacherAvatar({
           >
             <button
               type="button"
-              onClick={() => handleToggleMode("hd")}
-              className={`rounded-full px-2 py-0.5 transition ${
-                renderMode === "hd"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-white/80 hover:text-white"
-              }`}
-            >
-              HD
-            </button>
-            <button
-              type="button"
               onClick={() => handleToggleMode("3d")}
               className={`rounded-full px-2 py-0.5 transition ${
                 renderMode === "3d"
@@ -130,6 +121,17 @@ export function TeacherAvatar({
               }`}
             >
               3D
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleMode("hd")}
+              className={`rounded-full px-2 py-0.5 transition ${
+                renderMode === "hd"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-white/80 hover:text-white"
+              }`}
+            >
+              HD
             </button>
           </div>
         )}

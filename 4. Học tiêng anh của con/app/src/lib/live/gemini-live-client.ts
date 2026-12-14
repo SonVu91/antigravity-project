@@ -1,6 +1,12 @@
 import { MicAudioCapture } from "./audio-capture";
 import { PcmAudioPlayer, ZERO_AUDIO_METRICS } from "./audio-player";
-import { ECHO_GATE_SPEECH_RMS_THRESHOLD } from "./live-latency-config";
+import {
+  buildSilenceHintCue,
+  ECHO_GATE_SPEECH_RMS_THRESHOLD,
+  MAX_SILENCE_HINTS,
+  SILENCE_HINT_DELAY_MS,
+  THINKING_UI_DELAY_MS,
+} from "./live-latency-config";
 import type { VoiceFormantProfile } from "./pcm-viseme-analyzer";
 import type { AudioVisemeMetrics } from "../types";
 
@@ -46,9 +52,13 @@ export class GeminiLiveClient {
   private isConnected = false;
   private manualDisconnect = false;
   private latestMicLevel = 0;
+  private isMuted = false;
   private userSpokeRecently = false;
+  private hasAiSpokenAtLeastOnce = false;
+  private silenceHintCount = 0;
   private thinkingTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceHintTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(callbacks: GeminiLiveCallbacks) {
     this.callbacks = callbacks;
@@ -66,10 +76,21 @@ export class GeminiLiveClient {
     this.player = new PcmAudioPlayer((speaking) => {
       if (!this.isConnected) return;
       if (speaking) {
+        this.hasAiSpokenAtLeastOnce = true;
         this.clearTurnTimers();
+        this.clearSilenceHintTimer();
         this.userSpokeRecently = false;
+        this.callbacks.onStateChange("speaking");
+      } else {
+        this.callbacks.onStateChange("listening");
+        if (
+          this.hasAiSpokenAtLeastOnce &&
+          !this.isMuted &&
+          !this.userSpokeRecently
+        ) {
+          this.scheduleSilenceHint();
+        }
       }
-      this.callbacks.onStateChange(speaking ? "speaking" : "listening");
     }, params.voiceProfile ?? "neutral");
     // Unlock browser AudioContext immediately inside the user click gesture
     this.player.warmUp();
@@ -131,6 +152,8 @@ export class GeminiLiveClient {
 
           if (content.inputTranscription?.text) {
             this.userSpokeRecently = true;
+            this.silenceHintCount = 0;
+            this.clearSilenceHintTimer();
             this.currentUserText += content.inputTranscription.text;
             this.callbacks.onUserTranscript(this.currentUserText.trim(), false);
             this.scheduleThinkingState();
@@ -183,7 +206,10 @@ export class GeminiLiveClient {
       ws.onclose = () => {
         const wasUnexpected = this.isConnected && !this.manualDisconnect;
         this.isConnected = false;
+        this.hasAiSpokenAtLeastOnce = false;
+        this.silenceHintCount = 0;
         this.clearTurnTimers();
+        this.clearSilenceHintTimer();
         this.capture?.stop();
         this.capture = null;
         this.player?.dispose();
@@ -210,6 +236,8 @@ export class GeminiLiveClient {
         if (this.isConnected && !this.player?.isSpeaking()) {
           if (lvl >= 0.14) {
             this.userSpokeRecently = true;
+            this.silenceHintCount = 0;
+            this.clearSilenceHintTimer();
             if (this.thinkingTimer) {
               clearTimeout(this.thinkingTimer);
               this.thinkingTimer = null;
@@ -258,6 +286,39 @@ export class GeminiLiveClient {
     }
   }
 
+  private clearSilenceHintTimer(): void {
+    if (this.silenceHintTimer) {
+      clearTimeout(this.silenceHintTimer);
+      this.silenceHintTimer = null;
+    }
+  }
+
+  private scheduleSilenceHint(): void {
+    this.clearSilenceHintTimer();
+    if (
+      !this.isConnected ||
+      this.isMuted ||
+      this.player?.isSpeaking() ||
+      this.silenceHintCount >= MAX_SILENCE_HINTS
+    ) {
+      return;
+    }
+    this.silenceHintTimer = setTimeout(() => {
+      this.silenceHintTimer = null;
+      if (
+        !this.isConnected ||
+        this.isMuted ||
+        this.player?.isSpeaking() ||
+        this.userSpokeRecently
+      ) {
+        return;
+      }
+      this.silenceHintCount += 1;
+      const stage = Math.min(3, this.silenceHintCount) as 1 | 2 | 3;
+      this.sendTextCue(buildSilenceHintCue(stage), { isSilenceHint: true });
+    }, SILENCE_HINT_DELAY_MS);
+  }
+
   private scheduleThinkingState(): void {
     if (this.thinkingTimer) {
       clearTimeout(this.thinkingTimer);
@@ -273,9 +334,10 @@ export class GeminiLiveClient {
         if (this.isConnected && !this.player?.isSpeaking()) {
           this.userSpokeRecently = false;
           this.callbacks.onStateChange("listening");
+          this.scheduleSilenceHint();
         }
-      }, 9500);
-    }, 620);
+      }, 8500);
+    }, THINKING_UI_DELAY_MS);
   }
 
   private flushUserTranscript(): void {
@@ -294,8 +356,12 @@ export class GeminiLiveClient {
     }
   }
 
-  sendTextCue(text: string): void {
+  sendTextCue(text: string, options?: { isSilenceHint?: boolean }): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.clearSilenceHintTimer();
+    if (!options?.isSilenceHint) {
+      this.silenceHintCount = 0;
+    }
     this.callbacks.onStateChange("thinking");
     this.ws.send(
       JSON.stringify({
@@ -308,7 +374,17 @@ export class GeminiLiveClient {
   }
 
   setMuted(muted: boolean): void {
+    this.isMuted = muted;
     this.capture?.setMuted(muted);
+    if (muted) {
+      this.clearSilenceHintTimer();
+    } else if (
+      this.isConnected &&
+      this.hasAiSpokenAtLeastOnce &&
+      !this.player?.isSpeaking()
+    ) {
+      this.scheduleSilenceHint();
+    }
   }
 
   getSpeakerAmplitude(): number {
@@ -322,8 +398,12 @@ export class GeminiLiveClient {
   disconnect(): void {
     this.manualDisconnect = true;
     this.isConnected = false;
+    this.isMuted = false;
     this.userSpokeRecently = false;
+    this.hasAiSpokenAtLeastOnce = false;
+    this.silenceHintCount = 0;
     this.clearTurnTimers();
+    this.clearSilenceHintTimer();
     this.flushUserTranscript();
     this.flushAssistantTranscript();
     this.capture?.stop();

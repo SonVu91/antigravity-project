@@ -69,13 +69,13 @@ export const PORTRAIT_LANDMARKS: Record<AvatarId, PortraitLandmarks> = {
     rightCheek: { cx: 0.635, cy: 0.495, rx: 0.075, ry: 0.055 },
   },
   teacher_leo: {
-    face: { cx: 0.5, cy: 0.42, rx: 0.26, ry: 0.3 },
-    mouth: { cx: 0.5, cy: 0.528, rx: 0.135, ry: 0.075 },
-    leftEye: { cx: 0.428, cy: 0.389, rx: 0.06, ry: 0.036 },
-    rightEye: { cx: 0.568, cy: 0.389, rx: 0.06, ry: 0.036 },
-    brows: { cx: 0.5, cy: 0.345, rx: 0.15, ry: 0.04 },
-    leftCheek: { cx: 0.405, cy: 0.465, rx: 0.065, ry: 0.048 },
-    rightCheek: { cx: 0.595, cy: 0.465, rx: 0.065, ry: 0.048 },
+    face: { cx: 0.502, cy: 0.425, rx: 0.27, ry: 0.31 },
+    mouth: { cx: 0.502, cy: 0.578, rx: 0.165, ry: 0.088 },
+    leftEye: { cx: 0.415, cy: 0.379, rx: 0.082, ry: 0.052 },
+    rightEye: { cx: 0.586, cy: 0.376, rx: 0.082, ry: 0.052 },
+    brows: { cx: 0.501, cy: 0.316, rx: 0.20, ry: 0.042 },
+    leftCheek: { cx: 0.375, cy: 0.485, rx: 0.072, ry: 0.052 },
+    rightCheek: { cx: 0.625, cy: 0.485, rx: 0.072, ry: 0.052 },
   },
 };
 

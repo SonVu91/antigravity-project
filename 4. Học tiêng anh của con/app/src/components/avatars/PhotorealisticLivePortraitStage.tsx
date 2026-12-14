@@ -149,14 +149,17 @@ void main() {
   mouthP.y -= uJawDrop * lowerChinWeight * 0.0115;
   mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.065;
 
+  vec2 rawLocalAtlas = (pDisplaced - uAtlasCrop.xy) / uAtlasCrop.zw;
   vec2 localAtlas = (mouthP - uAtlasCrop.xy) / uAtlasCrop.zw;
-  if (localAtlas.x > 0.01 && localAtlas.x < 0.99 && localAtlas.y > 0.01 && localAtlas.y < 0.99) {
-    float mMask = ellipseMask(
-      mouthP,
-      vec4(uMouth.x, uMouth.y + 0.016, uAtlasCrop.z * 0.41, uAtlasCrop.w * 0.41),
-      0.52,
-      0.96
-    );
+  if (rawLocalAtlas.x > 0.01 && rawLocalAtlas.x < 0.99 && rawLocalAtlas.y > 0.01 && rawLocalAtlas.y < 0.99) {
+    // Full-coverage superellipse mask evaluated on un-warped base coordinates so wide smile
+    // corners & lip edges of the base portrait are 100% replaced (zero ghosting during O/U/PP/aa),
+    // while staying cleanly below the eyes and feathering smoothly into the cheeks.
+    vec2 patchCenter = vec2(0.5, 0.58);
+    vec2 patchHalf = vec2(0.45, 0.38);
+    vec2 q = abs((rawLocalAtlas - patchCenter) / patchHalf);
+    float superDist = pow(pow(q.x, 2.6) + pow(q.y, 2.6), 1.0 / 2.6);
+    float mMask = 1.0 - smoothstep(0.76, 0.99, superDist);
     if (mMask > 0.001) {
       vec3 currMouth = sampleAtlasSlot(uCurrViseme, localAtlas);
       vec3 mouthColor = currMouth;

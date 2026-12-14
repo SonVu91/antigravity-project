@@ -61,7 +61,7 @@ export const PORTRAIT_LANDMARKS: Record<AvatarId, PortraitLandmarks> = {
   },
   teacher_emma: {
     face: { cx: 0.502, cy: 0.435, rx: 0.275, ry: 0.315 },
-    mouth: { cx: 0.509, cy: 0.602, rx: 0.145, ry: 0.082 },
+    mouth: { cx: 0.502, cy: 0.585, rx: 0.165, ry: 0.088 },
     leftEye: { cx: 0.397, cy: 0.392, rx: 0.088, ry: 0.056 },
     rightEye: { cx: 0.607, cy: 0.388, rx: 0.088, ry: 0.056 },
     brows: { cx: 0.502, cy: 0.326, rx: 0.21, ry: 0.042 },

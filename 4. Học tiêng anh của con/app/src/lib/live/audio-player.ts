@@ -26,9 +26,80 @@ interface ScheduledPcmChunk {
 
 const DEFAULT_SPEAKER_LATENCY_SEC = 0.035; // Typical OS/browser output latency fallback (35ms)
 const MIN_SPEAKER_LATENCY_SEC = 0.015;
-const MAX_SPEAKER_LATENCY_SEC = 0.12;
-const VISUAL_LOOKAHEAD_SEC = 0.032; // +32ms Pixar visual co-articulation anticipation (mouth shapes right before sound hits ears)
+const MAX_SPEAKER_LATENCY_SEC = 0.28; // Supports wired speakers up through Bluetooth headphones (~250ms)
+const VISUAL_LOOKAHEAD_SEC = 0.026; // +26ms visual co-articulation anticipation matched to single-stage 22ms dissolve
 const ANALYSIS_WINDOW_SAMPLES = 512; // ~21.3ms at 24kHz
+const SAME_FRAME_CACHE_MS = 5; // Deduplicates same-rAF reads without ever serving stale frames on 60/120Hz displays
+
+export interface OutputTimestampCapableAudioContext {
+  currentTime: number;
+  baseLatency?: number;
+  outputLatency?: number;
+  getOutputTimestamp?: () => {
+    contextTime?: number;
+    performanceTime?: number;
+  };
+}
+
+/**
+ * Computes the exact AudioContext timestamp currently being presented at the physical
+ * speaker/headphone DAC. Prefers hardware `AudioContext.getOutputTimestamp()` when supported,
+ * falling back to `currentTime - (baseLatency + outputLatency)`.
+ */
+export function computeSpeakerPlaybackTimeSec(
+  ctx: OutputTimestampCapableAudioContext,
+  nowPerformanceMs: number
+): number {
+  const nowSec = ctx.currentTime;
+
+  if (typeof ctx.getOutputTimestamp === "function") {
+    try {
+      const ts = ctx.getOutputTimestamp();
+      if (
+        typeof ts?.contextTime === "number" &&
+        typeof ts?.performanceTime === "number" &&
+        Number.isFinite(ts.contextTime) &&
+        Number.isFinite(ts.performanceTime) &&
+        ts.contextTime > 0 &&
+        ts.performanceTime > 0
+      ) {
+        const elapsedSinceStampSec = Math.max(
+          0,
+          Math.min(0.15, (nowPerformanceMs - ts.performanceTime) / 1000)
+        );
+        const hardwareSpeakerTime = ts.contextTime + elapsedSinceStampSec;
+        const minPlausible = Math.max(0, nowSec - MAX_SPEAKER_LATENCY_SEC);
+        if (
+          hardwareSpeakerTime >= minPlausible &&
+          hardwareSpeakerTime <= nowSec + 0.005
+        ) {
+          return Math.min(nowSec, hardwareSpeakerTime);
+        }
+      }
+    } catch {
+      // Fall through to baseLatency + outputLatency estimation
+    }
+  }
+
+  const baseLat =
+    typeof ctx.baseLatency === "number" && Number.isFinite(ctx.baseLatency)
+      ? ctx.baseLatency
+      : 0;
+  const outLat =
+    typeof ctx.outputLatency === "number" && Number.isFinite(ctx.outputLatency)
+      ? ctx.outputLatency
+      : 0;
+  const reportedLat = baseLat + outLat;
+  const speakerLatencySec =
+    reportedLat > 0.005
+      ? Math.min(
+          MAX_SPEAKER_LATENCY_SEC,
+          Math.max(MIN_SPEAKER_LATENCY_SEC, reportedLat)
+        )
+      : DEFAULT_SPEAKER_LATENCY_SEC;
+
+  return Math.max(0, nowSec - speakerLatencySec);
+}
 
 export class PcmAudioPlayer {
   private audioCtx: AudioContext | null = null;
@@ -112,8 +183,8 @@ export class PcmAudioPlayer {
       sampleRate: 24000,
       samples: float32,
     });
-    // Keep recent chunks for 260ms so latency-compensated sampling (now - outputLatency) never misses
-    const pruneBefore = now - 0.26;
+    // Retain 420ms of recent chunks so even high-latency Bluetooth DAC sampling never misses
+    const pruneBefore = now - 0.42;
     while (
       this.scheduledChunks.length > 0 &&
       this.scheduledChunks[0].endTime < pruneBefore
@@ -223,42 +294,19 @@ export class PcmAudioPlayer {
 
     const nowMs =
       typeof performance !== "undefined" ? performance.now() : Date.now();
-    // Per-frame memoization (~12ms) prevents redundant PCM/viseme analysis when multiple
-    // visual loops (WebGL shader + animal bounce) read audio metrics in the same frame.
+    // Tight 5ms memoization deduplicates same-frame reads across WebGL + Animal bounce
+    // while guaranteeing fresh audio analysis on every 60Hz (16.6ms) and 120Hz (8.3ms) frame.
     if (
       this.cachedMetricsAtMs >= 0 &&
-      nowMs - this.cachedMetricsAtMs < 12
+      nowMs - this.cachedMetricsAtMs < SAME_FRAME_CACHE_MS
     ) {
       return this.cachedMetrics;
     }
 
-    // Primary path: latency-compensated PCM sampling aligned to physical speaker output
-    // audioCtx.currentTime runs AHEAD of speakers by baseLatency + outputLatency,
-    // so we sample at (nowSec - speakerLatency) to keep lips locked to what the user hears.
-    const nowSec = this.audioCtx.currentTime;
-    const baseLat =
-      typeof this.audioCtx.baseLatency === "number" &&
-      Number.isFinite(this.audioCtx.baseLatency)
-        ? this.audioCtx.baseLatency
-        : 0;
-    const outLat =
-      typeof this.audioCtx.outputLatency === "number" &&
-      Number.isFinite(this.audioCtx.outputLatency)
-        ? this.audioCtx.outputLatency
-        : 0;
-    const reportedLat = baseLat + outLat;
-    const speakerLatencySec =
-      reportedLat > 0.005
-        ? Math.min(
-            MAX_SPEAKER_LATENCY_SEC,
-            Math.max(MIN_SPEAKER_LATENCY_SEC, reportedLat)
-          )
-        : DEFAULT_SPEAKER_LATENCY_SEC;
-
-    // Sample slightly ahead (+32ms visual anticipation) relative to physical speaker output
-    // so lips begin forming each syllable right as the acoustic wave reaches the user's ears.
-    const speakerSyncTime = Math.max(0, nowSec - speakerLatencySec);
+    // Hardware-locked speaker sync via AudioContext.getOutputTimestamp() (with latency fallback)
+    const speakerSyncTime = computeSpeakerPlaybackTimeSec(this.audioCtx, nowMs);
     const lookaheadTime = speakerSyncTime + VISUAL_LOOKAHEAD_SEC;
+
     if (
       this.sampleScheduledWindow(lookaheadTime) ||
       this.sampleScheduledWindow(speakerSyncTime)

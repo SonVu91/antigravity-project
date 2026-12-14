@@ -51,20 +51,33 @@ describe("pcm-viseme-analyzer", () => {
     );
   });
 
-  it("activates open aa / mid-wide E visemes for mid-band formants", () => {
-    const openA = makeSine([650, 1180], 0.5);
+  it("activates open aa viseme for F1-high + F2-low formants", () => {
+    const openA = makeSine([680, 1180], 0.5);
     const res = analyzePcmWindow(openA, SAMPLE_RATE, 0.3);
     expect(res.amplitude).toBeGreaterThan(0.2);
     expect(res.visemes.aa).toBeGreaterThan(0.3);
     expect(res.visemes.aa).toBeGreaterThan(res.visemes.SS);
   });
 
-  it("detects sibilant SS/FF for high-frequency fricative energy", () => {
+  it("activates front wide E/I visemes for high-F2 formants (2200-2600Hz)", () => {
+    const frontI = makeSine([320, 2450], 0.5);
+    const res = analyzePcmWindow(frontI, SAMPLE_RATE, 0.3);
+    expect(res.visemes.I + res.visemes.E).toBeGreaterThan(
+      res.visemes.aa + res.visemes.O
+    );
+  });
+
+  it("separates CH (3.4kHz) from SS (5.8kHz) fricatives via FFT resolution", () => {
+    const shFricative = makeSine([3300, 3700], 0.45);
+    const shRes = analyzePcmWindow(shFricative, SAMPLE_RATE, 0.3);
+    expect(shRes.visemes.CH).toBeGreaterThan(shRes.visemes.SS);
+
     const sib = makeHighFreqSibilant(0.45);
-    const res = analyzePcmWindow(sib, SAMPLE_RATE, 0.3);
-    expect(res.sibilant).toBeGreaterThan(0.3);
-    expect(res.visemes.SS).toBeGreaterThan(res.visemes.O);
-    expect(res.visemes.SS).toBeGreaterThan(res.visemes.U);
+    const sRes = analyzePcmWindow(sib, SAMPLE_RATE, 0.3);
+    expect(sRes.sibilant).toBeGreaterThan(0.3);
+    expect(sRes.visemes.SS).toBeGreaterThan(sRes.visemes.CH);
+    expect(sRes.visemes.SS).toBeGreaterThan(sRes.visemes.O);
+    expect(sRes.visemes.SS).toBeGreaterThan(sRes.visemes.U);
   });
 
   it("detects bilabial plosive onset when jumping from silence", () => {

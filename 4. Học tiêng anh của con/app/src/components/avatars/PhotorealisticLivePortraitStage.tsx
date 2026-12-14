@@ -148,9 +148,9 @@ void main() {
                           (1.0 - smoothstep(0.0, uMouth.z * 1.38, abs(mouthP.x - uMouth.x))) *
                           (1.0 - smoothstep(uMouth.y + 0.085, uMouth.y + 0.165, mouthP.y));
 
-  // Subtle anti-double-warp jaw follow-through & horizontal lip shaping (keeps Disney/Pixar teeth & lips crisp)
-  mouthP.y -= uJawDrop * lowerChinWeight * 0.0062;
-  mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.036;
+  // Phonics-clear anti-double-warp jaw follow-through & horizontal lip shaping (keeps teeth & lips crisp)
+  mouthP.y -= uJawDrop * lowerChinWeight * 0.0085;
+  mouthP.x -= (mouthP.x - uMouth.x) * uLipStretch * lipFocus * 0.048;
 
   vec2 rawLocalAtlas = (pDisplaced - uAtlasCrop.xy) / uAtlasCrop.zw;
   vec2 localAtlas = (mouthP - uAtlasCrop.xy) / uAtlasCrop.zw;
@@ -451,7 +451,7 @@ export function PhotorealisticLivePortraitStage({
               blinkWeight,
             });
 
-            const lipAlpha = 1 - Math.exp(-dt * 28); // Crisp 60fps jaw response
+            const lipAlpha = 1 - Math.exp(-dt * 38); // Zero-lag 60fps jaw response
             const poseAlpha = 1 - Math.exp(-dt * 7.5); // Smooth natural head motion
 
             const visemeState = visemeCtrl.update(

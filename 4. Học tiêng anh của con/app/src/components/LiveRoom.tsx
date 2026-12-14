@@ -15,6 +15,7 @@ import {
   Gauge,
   RotateCcw,
   BookOpen,
+  History,
   Sparkles,
 } from "lucide-react";
 import {
@@ -41,6 +42,7 @@ import type {
 import { AnimalAvatar3D } from "./avatars/AnimalAvatar3D";
 import { TeacherAvatar } from "./avatars/TeacherAvatar";
 import { SessionSummaryCard } from "./SessionSummaryCard";
+import { SessionHistoryModal } from "./SessionHistoryModal";
 import {
   VocabRoadmapModal,
   type VocabModalPayload,
@@ -86,21 +88,35 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [vocabStats, setVocabStats] = useState<VocabSummaryStats | null>(null);
   const [vocabData, setVocabData] = useState<VocabModalPayload | null>(null);
   const [showRoadmapModal, setShowRoadmapModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
+  const [sessionSavedToast, setSessionSavedToast] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const clientRef = useRef<GeminiLiveClient | null>(null);
   const startingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
+  const sessionSavedRef = useRef(false);
   const vocabPlanRef = useRef<SessionVocabPlan | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
+  const liveDraftRef = useRef<{ role: "user" | "assistant"; text: string } | null>(null);
+  const currentAvatarIdRef = useRef<AvatarId>(currentAvatar.id);
+  const activeTopicRef = useRef<string | undefined>(activeTopic);
   const subtitlesListRef = useRef<HTMLDivElement | null>(null);
   const lastMicLevelRef = useRef(0);
 
   useEffect(() => {
     transcriptRef.current = transcript;
   }, [transcript]);
+
+  useEffect(() => {
+    currentAvatarIdRef.current = currentAvatar.id;
+  }, [currentAvatar.id]);
+
+  useEffect(() => {
+    activeTopicRef.current = activeTopic;
+  }, [activeTopic]);
 
   const isInCall =
     liveState === "connecting" ||
@@ -140,9 +156,51 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     setShowRoadmapModal(false);
   }, []);
 
-  // Cleanup on unmount
+  // Auto-save unsaved active conversation on tab close / browser refresh + cleanup on unmount
   useEffect(() => {
+    const handlePageHide = () => {
+      if (sessionSavedRef.current || !startedAtRef.current) return;
+      clientRef.current?.disconnect();
+      const endedAt = new Date().toISOString();
+      const startedAt = startedAtRef.current;
+      const durationSec = Math.max(
+        1,
+        Math.round(
+          (new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000
+        )
+      );
+      const turns = [...transcriptRef.current];
+      if (liveDraftRef.current?.text.trim()) {
+        turns.push({
+          role: liveDraftRef.current.role,
+          text: liveDraftRef.current.text.trim(),
+          timestamp: endedAt,
+        });
+      }
+      if (turns.length === 0 && durationSec < 5) return;
+      sessionSavedRef.current = true;
+      try {
+        void fetch("/api/sessions", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            avatarId: currentAvatarIdRef.current,
+            startedAt,
+            endedAt,
+            durationSec,
+            topicSelected: activeTopicRef.current,
+            transcript: turns,
+          }),
+        });
+      } catch {
+        // Ignore unload network errors
+      }
+    };
+
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
+      window.removeEventListener("pagehide", handlePageHide);
       clientRef.current?.disconnect();
     };
   }, []);
@@ -172,7 +230,11 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     startingRef.current = true;
     setErrorMsg(null);
     setSummary(null);
+    setSessionSavedToast(false);
     setTranscript([]);
+    transcriptRef.current = [];
+    liveDraftRef.current = null;
+    sessionSavedRef.current = false;
     setLiveDraft(null);
     setMuted(false);
     setSlowMode(false);
@@ -218,24 +280,36 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         onError: (msg) => setErrorMsg(msg),
         onUserTranscript: (text, isFinal) => {
           if (isFinal) {
+            liveDraftRef.current = null;
             setLiveDraft(null);
-            setTranscript((prev) => [
-              ...prev,
-              { role: "user", text, timestamp: new Date().toISOString() },
-            ]);
+            const turn: TranscriptTurn = {
+              role: "user",
+              text,
+              timestamp: new Date().toISOString(),
+            };
+            transcriptRef.current = [...transcriptRef.current, turn];
+            setTranscript(transcriptRef.current);
           } else {
-            setLiveDraft({ role: "user", text });
+            const draft = { role: "user" as const, text };
+            liveDraftRef.current = draft;
+            setLiveDraft(draft);
           }
         },
         onAssistantTranscript: (text, isFinal) => {
           if (isFinal) {
+            liveDraftRef.current = null;
             setLiveDraft(null);
-            setTranscript((prev) => [
-              ...prev,
-              { role: "assistant", text, timestamp: new Date().toISOString() },
-            ]);
+            const turn: TranscriptTurn = {
+              role: "assistant",
+              text,
+              timestamp: new Date().toISOString(),
+            };
+            transcriptRef.current = [...transcriptRef.current, turn];
+            setTranscript(transcriptRef.current);
           } else {
-            setLiveDraft({ role: "assistant", text });
+            const draft = { role: "assistant" as const, text };
+            liveDraftRef.current = draft;
+            setLiveDraft(draft);
           }
         },
       });
@@ -282,11 +356,23 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         (new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000
       )
     );
-    const finalTranscript = transcriptRef.current;
+    const finalTranscript = [...transcriptRef.current];
+    if (liveDraftRef.current?.text.trim()) {
+      finalTranscript.push({
+        role: liveDraftRef.current.role,
+        text: liveDraftRef.current.text.trim(),
+        timestamp: endedAt,
+      });
+      liveDraftRef.current = null;
+      setLiveDraft(null);
+      transcriptRef.current = finalTranscript;
+      setTranscript(finalTranscript);
+    }
 
-    if (finalTranscript.length === 0 && durationSec < 5) {
+    if (sessionSavedRef.current || (finalTranscript.length === 0 && durationSec < 5)) {
       return;
     }
+    sessionSavedRef.current = true;
 
     setSavingSession(true);
     try {
@@ -330,6 +416,8 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       });
 
       if (saveRes.ok) {
+        setSessionSavedToast(true);
+        setTimeout(() => setSessionSavedToast(false), 4500);
         const saveData = (await saveRes.json()) as {
           vocabStats?: VocabSummaryStats;
         };
@@ -472,6 +560,18 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
             </button>
           )}
 
+          {!isInCall && (
+            <button
+              type="button"
+              onClick={() => setShowHistoryModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-white hover:text-indigo-700"
+              title="Xem lại lịch sử các buổi hội thoại đã lưu"
+            >
+              <History className="h-4 w-4 text-indigo-500" />
+              <span>Lịch sử</span>
+            </button>
+          )}
+
           {!isToddler && (
             <button
               onClick={() => setShowSubtitles((s) => !s)}
@@ -545,6 +645,11 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
                 <Sparkles className="h-3.5 w-3.5" />
                 Xem tổng kết vừa rồi
               </button>
+            )}
+            {sessionSavedToast && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/95 px-3 py-1.5 text-xs font-bold text-emerald-700 shadow-sm">
+                ✓ Đã lưu lịch sử buổi học
+              </span>
             )}
           </div>
         )}
@@ -846,6 +951,13 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           onDataUpdated={handleVocabDataUpdated}
         />
       )}
+
+      {/* In-app Conversation Session History Modal */}
+      <SessionHistoryModal
+        open={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        accountName={account.name}
+      />
     </div>
   );
 }

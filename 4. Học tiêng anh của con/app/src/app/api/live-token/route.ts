@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const limit = checkRateLimit(`live-token:${session.accountId}`, 15, 10 * 60 * 1000);
+  const limit = checkRateLimit(`live-token:${session.accountId}`, 30, 10 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: "Too many voice session requests. Please wait a moment and try again." },

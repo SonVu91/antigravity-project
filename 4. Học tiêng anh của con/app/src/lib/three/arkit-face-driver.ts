@@ -2,7 +2,13 @@ import type { AudioVisemeMetrics, OculusVisemeWeights } from "../types";
 import type { LiveConnectionState } from "../live/gemini-live-client";
 import { createSilentVisemes } from "../live/pcm-viseme-analyzer";
 
-export type FaceConversationalMood = "neutral" | "happy" | "curious";
+export type FaceConversationalMood =
+  | "neutral"
+  | "friendly"
+  | "happy"
+  | "curious"
+  | "thinking"
+  | "surprised";
 
 export interface FaceDriverInput {
   state: LiveConnectionState;
@@ -137,7 +143,8 @@ export function computeArkitFaceState(input: FaceDriverInput): FaceDriverOutput 
   const isListening = state === "listening";
   const isThinking = state === "thinking" || state === "connecting";
   const isHappy = isHappyActive || mood === "happy";
-  const isCurious = mood === "curious";
+  const isCurious = mood === "curious" || mood === "thinking";
+  const isSurprised = mood === "surprised";
 
   // 1. Resolve 15 Oculus Visemes (prefer look-ahead PCM analyzer; fallback to 3-band synthesis)
   const visemes: OculusVisemeWeights = audio.visemes
@@ -186,43 +193,54 @@ export function computeArkitFaceState(input: FaceDriverInput): FaceDriverOutput 
   const lipPress = hasVoice ? clamp01(visemes.PP * 0.9) : 0;
   const lipTuckLower = hasVoice ? clamp01(visemes.FF * 0.85 + visemes.TH * 0.4) : 0;
 
-  // 2. Emotional smile, cheeks & brows (natural FaceTime teacher expressiveness)
-  let mouthSmile = 0.22;
-  let cheekSquint = 0.1;
+  // 2. Emotional smile, cheeks & brows (Spec Section 5.3: friendly / happy / thinking / surprised)
+  let mouthSmile = 0.25;
+  let cheekSquint = 0.15;
   let eyeSquint = 0.05;
   let eyeWide = 0;
-  let browLift = 0.07;
+  let browLift = 0.08;
+  let browOuterLift = 0.06;
   let browDown = 0;
 
-  if (isHappy) {
-    mouthSmile = hasVoice ? 0.44 : 0.68;
-    cheekSquint = 0.5;
-    eyeSquint = 0.3;
-    browLift = 0.22;
+  if (isSurprised) {
+    mouthSmile = hasVoice ? 0.22 : 0.3;
+    cheekSquint = 0.12;
+    eyeWide = 0.4;
+    browLift = 0.6;
+    browOuterLift = 0.5;
+  } else if (isHappy) {
+    mouthSmile = hasVoice ? 0.46 : 0.65;
+    cheekSquint = 0.45;
+    eyeSquint = 0.28;
+    browLift = 0.2;
+    browOuterLift = 0.22;
+  } else if (isThinking || mood === "thinking") {
+    mouthSmile = 0.1;
+    cheekSquint = 0.05;
+    browLift = 0.35;
+    browOuterLift = 0.18;
+    browDown = 0.08;
   } else if (isSpeaking) {
     // Subtle warm smile while teaching, dynamically modulated so vowels remain clear
-    mouthSmile = clamp01(0.24 - mouthRound * 0.15 + Math.sin(timeSec * 2.1) * 0.04);
-    cheekSquint = 0.14 + amp * 0.14;
+    mouthSmile = clamp01(0.25 - mouthRound * 0.15 + Math.sin(timeSec * 2.1) * 0.04);
+    cheekSquint = 0.15 + amp * 0.14;
     browLift = clamp01(
-      (isCurious ? 0.36 : 0.12) + amp * 0.34 + (audio.sibilant ?? high) * 0.12
+      (isCurious ? 0.34 : 0.12) + amp * 0.34 + (audio.sibilant ?? high) * 0.12
     );
+    browOuterLift = clamp01(browLift * 0.72);
   } else if (isListening) {
     mouthSmile = 0.3 + Math.min(0.16, micLevel * 0.42);
     cheekSquint = 0.18;
     eyeWide = 0.08 + Math.min(0.1, micLevel * 0.25);
     browLift = 0.12 + Math.min(0.18, micLevel * 0.35);
-  } else if (isThinking) {
-    mouthSmile = 0.08;
-    cheekSquint = 0.04;
-    browLift = 0.32;
-    browDown = 0.1;
+    browOuterLift = clamp01(browLift * 0.72);
   } else if (isCurious) {
-    browLift = 0.34;
-    mouthSmile = 0.26;
+    browLift = 0.35;
+    browOuterLift = 0.24;
+    mouthSmile = 0.24;
   }
 
-  // 3. Natural eye gaze (attentive camera eye contact + micro-saccades)
-  // Step-like subtle micro-saccades prevent robotic sine-wave swaying
+  // 3. Natural eye gaze (attentive camera eye contact + micro-saccades + thinking upward glance)
   const saccadeBucket = Math.floor(timeSec * 0.55);
   const sx = Math.sin(saccadeBucket * 19.19) * 0.065;
   const sy = Math.cos(saccadeBucket * 7.73) * 0.035;
@@ -230,11 +248,10 @@ export function computeArkitFaceState(input: FaceDriverInput): FaceDriverOutput 
   let eyeGazeX = sx + Math.sin(timeSec * 0.45) * 0.025;
   let eyeGazeY = sy + Math.sin(timeSec * 0.35 + 1.1) * 0.02;
 
-  if (isThinking) {
-    eyeGazeX = 0.34 + Math.sin(timeSec * 1.2) * 0.06;
-    eyeGazeY = 0.28 + Math.cos(timeSec * 0.9) * 0.05;
+  if (isThinking || mood === "thinking") {
+    eyeGazeX = -0.22 + Math.sin(timeSec * 1.1) * 0.05;
+    eyeGazeY = 0.3 + Math.cos(timeSec * 0.9) * 0.04;
   } else if (isListening) {
-    // Warm attentive eye contact locked near camera lens
     eyeGazeX = Math.sin(timeSec * 0.4) * 0.035;
     eyeGazeY = 0.02;
   }
@@ -308,8 +325,10 @@ export function computeArkitFaceState(input: FaceDriverInput): FaceDriverOutput 
 
     // Brows & Cheeks
     browInnerUp: browLift,
-    browOuterUpLeft: clamp01(browLift * 0.72),
-    browOuterUpRight: clamp01(browLift * (isThinking || isCurious ? 1.1 : 0.72)),
+    browOuterUpLeft: clamp01(browOuterLift),
+    browOuterUpRight: clamp01(
+      browOuterLift * (isThinking || isCurious ? 1.15 : 1.0)
+    ),
     browDownLeft: browDown,
     browDownRight: isThinking ? 0 : browDown,
     cheekSquintLeft: cheekSquint,
@@ -349,12 +368,16 @@ export function computeArkitFaceState(input: FaceDriverInput): FaceDriverOutput 
     earPerk = -0.2;
   }
 
-  if (isHappy) {
+  if (isSurprised) {
+    headPitch -= 0.045;
+    earPerk = 0.95;
+  } else if (isHappy) {
     headPitch += Math.sin(timeSec * 4.5) * 0.03;
     headRoll += Math.sin(timeSec * 3.2) * 0.04;
     earPerk = 0.85;
   } else if (isCurious) {
-    headRoll += 0.055;
+    // Spec Section 5.3: ~5 degree thoughtful head tilt (0.087 rad)
+    headRoll += 0.087;
     headPitch -= 0.025;
   }
 

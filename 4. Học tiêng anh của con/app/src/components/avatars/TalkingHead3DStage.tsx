@@ -12,9 +12,9 @@ import {
   computeBlinkWeight,
 } from "@/lib/three/arkit-face-driver";
 import {
-  detectConversationalMood,
-  type ConversationalMood,
-} from "@/lib/three/live-portrait-driver";
+  detectAvatarEmotion,
+  type AvatarEmotion,
+} from "@/lib/three/emotion-engine";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
 
 interface TalkingHead3DStageProps {
@@ -167,6 +167,78 @@ function frameCameraToHeadAndShoulders(
   camera.updateProjectionMatrix();
 }
 
+/**
+ * Applies Donghua / Pixar cinematic material shading (Spec Section 4):
+ * - Skin meshes -> MeshPhysicalMaterial with warm subsurface sheen (#ffb6a3)
+ * - Eye/cornea meshes -> glossy clearcoat 1.0 with crisp catchlights
+ */
+function applyCinematicMaterials(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+
+    const meshName = (mesh.name || "").toLowerCase();
+    const upgradeOne = (mat: THREE.Material): THREE.Material => {
+      const matName = (mat.name || "").toLowerCase();
+      const std = mat as THREE.MeshStandardMaterial;
+
+      const isEye =
+        /eye|cornea|iris|sclera/i.test(meshName) ||
+        /eye|cornea|iris|sclera/i.test(matName);
+      const isSkin =
+        !isEye &&
+        (/head|skin|face|body|neck|wolf3d_head|avatarhead|avaturn/i.test(meshName) ||
+          /skin|head|face|body/i.test(matName));
+
+      if (isEye && std.isMeshStandardMaterial) {
+        const glossy = new THREE.MeshPhysicalMaterial({
+          name: std.name,
+          color: std.color.clone(),
+          map: std.map,
+          normalMap: std.normalMap,
+          roughness: 0.05,
+          metalness: 0.0,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: 1.5,
+          transparent: std.transparent,
+          opacity: std.opacity,
+        });
+        std.dispose();
+        return glossy;
+      }
+
+      if (isSkin && std.isMeshStandardMaterial) {
+        const skin = new THREE.MeshPhysicalMaterial({
+          name: std.name,
+          color: std.color.clone(),
+          map: std.map,
+          normalMap: std.normalMap,
+          normalScale: std.normalScale?.clone(),
+          roughnessMap: std.roughnessMap,
+          aoMap: std.aoMap,
+          roughness: 0.45,
+          metalness: 0.0,
+          sheen: 0.35,
+          sheenRoughness: 0.6,
+          sheenColor: new THREE.Color("#ffb6a3"),
+          envMapIntensity: 0.9,
+        });
+        std.dispose();
+        return skin;
+      }
+
+      return mat;
+    };
+
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map(upgradeOne);
+    } else {
+      mesh.material = upgradeOne(mesh.material);
+    }
+  });
+}
+
 function disposeThreeObject(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -205,13 +277,13 @@ export function TalkingHead3DStage({
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
     avatar.modelPath ? "loading" : "fallback"
   );
-  const [activeMoodUI, setActiveMoodUI] = useState<ConversationalMood>("neutral");
+  const [activeEmotionUI, setActiveEmotionUI] = useState<AvatarEmotion>("friendly");
 
   const stateRef = useRef<LiveConnectionState>(state);
   const audioRef = useRef<AudioVisemeMetrics>(audioMetrics);
   const getAudioRef = useRef<(() => AudioVisemeMetrics) | undefined>(getAudioMetrics);
   const micRef = useRef<number>(micLevel);
-  const moodRef = useRef<ConversationalMood>("neutral");
+  const emotionRef = useRef<AvatarEmotion>("friendly");
 
   useEffect(() => {
     stateRef.current = state;
@@ -229,27 +301,27 @@ export function TalkingHead3DStage({
     micRef.current = micLevel;
   }, [micLevel]);
 
-  // Detect conversational mood from latest AI transcript
+  // Detect contextual 4-emotion state from AI transcript (friendly / happy / thinking / surprised)
   const lastTextRef = useRef<string | null>(null);
   useEffect(() => {
     if (!latestAssistantText || latestAssistantText === lastTextRef.current) return;
     lastTextRef.current = latestAssistantText;
-    const detected = detectConversationalMood(latestAssistantText);
-    if (detected !== "neutral") {
-      moodRef.current = detected;
-      setActiveMoodUI(detected);
+    const detected = detectAvatarEmotion(latestAssistantText);
+    if (detected !== "friendly") {
+      emotionRef.current = detected;
+      setActiveEmotionUI(detected);
       const timer = setTimeout(() => {
-        moodRef.current = "neutral";
-        setActiveMoodUI("neutral");
-      }, 2800);
+        emotionRef.current = "friendly";
+        setActiveEmotionUI("friendly");
+      }, 3000);
       return () => clearTimeout(timer);
     }
   }, [latestAssistantText]);
 
   useEffect(() => {
     lastTextRef.current = null;
-    moodRef.current = "neutral";
-    setActiveMoodUI("neutral");
+    emotionRef.current = "friendly";
+    setActiveEmotionUI("friendly");
   }, [avatar.id]);
 
   // Three.js WebGL lifecycle
@@ -310,20 +382,16 @@ export function TalkingHead3DStage({
       }
       roomEnv.dispose();
 
-      // 3-point warm Video Call studio lighting (Key + Fill + Rim + Hemisphere)
-      const hemi = new THREE.HemisphereLight(0xf8fafc, 0xcbd5e1, 0.6);
+      // 3-point Donghua/Pixar Studio Lighting (Spec Section 4)
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0xfce7f3, 0.9);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
-      keyLight.position.set(1.2, 1.7, 2.2);
+      const keyLight = new THREE.DirectionalLight(0xfff5eb, 1.8);
+      keyLight.position.set(2, 3, 4);
       scene.add(keyLight);
 
-      const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
-      fillLight.position.set(-1.6, 1.2, 1.8);
-      scene.add(fillLight);
-
-      const rimLight = new THREE.DirectionalLight(0xc7d2fe, 0.72);
-      rimLight.position.set(0.2, 2.1, -1.8);
+      const rimLight = new THREE.DirectionalLight(0xffffff, 1.2);
+      rimLight.position.set(-2, 2, -3);
       scene.add(rimLight);
 
       // Portrait 26-degree lens avoids wide-angle facial distortion
@@ -344,6 +412,7 @@ export function TalkingHead3DStage({
           }
 
           loadedModel = gltf.scene;
+          applyCinematicMaterials(loadedModel);
           scene.add(loadedModel);
 
           // Collect all morph-target meshes
@@ -416,8 +485,8 @@ export function TalkingHead3DStage({
               state: stateRef.current,
               audio: liveAudio,
               micLevel: micRef.current,
-              isHappyActive: moodRef.current === "happy",
-              mood: moodRef.current,
+              isHappyActive: emotionRef.current === "happy",
+              mood: emotionRef.current,
               timeSec,
               blinkWeight,
             });
@@ -635,10 +704,14 @@ export function TalkingHead3DStage({
           </span>
         </div>
 
-        {/* Conversational Mood Indicator */}
-        {activeMoodUI !== "neutral" && status === "ready" && (
-          <div className="pointer-events-none absolute top-3 right-3 z-30 rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-bold text-indigo-700 shadow-sm backdrop-blur">
-            {activeMoodUI === "happy" ? "✨ Great!" : "🤔 Curious"}
+        {/* Contextual Emotion Pill (positioned below status pill so top-right stays free for HD/3D toggle) */}
+        {activeEmotionUI !== "friendly" && status === "ready" && (
+          <div className="pointer-events-none absolute top-11 left-3 z-30 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 shadow-sm backdrop-blur">
+            {activeEmotionUI === "happy"
+              ? "✨ Great!"
+              : activeEmotionUI === "surprised"
+              ? "😮 Wow!"
+              : "🤔 Thinking"}
           </div>
         )}
 

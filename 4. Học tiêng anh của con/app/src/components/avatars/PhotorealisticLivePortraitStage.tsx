@@ -10,9 +10,9 @@ import {
   computeBlinkWeight,
 } from "@/lib/three/arkit-face-driver";
 import {
-  detectConversationalMood,
-  type ConversationalMood,
-} from "@/lib/three/live-portrait-driver";
+  detectAvatarEmotion,
+  type AvatarEmotion,
+} from "@/lib/three/emotion-engine";
 import { PORTRAIT_LANDMARKS } from "@/lib/three/portrait-landmarks";
 import { SharpVisemeTransitionController } from "@/lib/three/viseme-transition";
 import { LivePortrait25DStage } from "./LivePortrait25DStage";
@@ -59,6 +59,8 @@ uniform float uJawDrop;    // 0..1 continuous 60fps geometric jaw descent
 uniform float uLipStretch; // -1..1 continuous 60fps horizontal lip stretch/round
 uniform float uBrowLift;   // 0..1 subtle eyebrow lift
 uniform float uSmile;      // 0..1 gentle cheek/smile vitality
+uniform float uEyeWide;    // 0..1 subtle eye opening on surprised/attentive
+uniform vec2 uGaze;        // subtle eye micro-saccade (-1..1)
 
 uniform float uPrevViseme; // previous viseme slot (0..14)
 uniform float uCurrViseme; // current sharp viseme slot (0..14)
@@ -111,13 +113,29 @@ void main() {
   pDisplaced.y -= uParallax.y * bodyDepth * 0.0065;
   pDisplaced.y += uBreath * bodyDepth * 0.0055;
 
-  // Subtle eyebrow lift on questions/curiosity/emphasis
+  // Subtle eyebrow lift on questions/thinking/surprised/emphasis
   float browMask = ellipseMask(pDisplaced, uBrows, 0.25, 1.0);
-  pDisplaced.y += uBrowLift * browMask * 0.0042;
+  pDisplaced.y += uBrowLift * browMask * 0.0052;
+
+  // Subtle eye micro-saccades & surprised eye widening strictly inside the irises
+  float eyeMaskL = ellipseMask(pDisplaced, vec4(uLeftEye.xy, uLeftEye.zw * 0.72), 0.15, 1.0);
+  float eyeMaskR = ellipseMask(pDisplaced, vec4(uRightEye.xy, uRightEye.zw * 0.72), 0.15, 1.0);
+  float irisMask = clamp(max(eyeMaskL, eyeMaskR), 0.0, 1.0);
+  pDisplaced.x -= uGaze.x * irisMask * 0.0022;
+  pDisplaced.y += uGaze.y * irisMask * 0.0018;
+  // Slight vertical eye opening on "surprised"
+  float upperLidL = smoothstep(uLeftEye.y + 0.004, uLeftEye.y - uLeftEye.w * 0.8, pDisplaced.y) * eyeMaskL;
+  float upperLidR = smoothstep(uRightEye.y + 0.004, uRightEye.y - uRightEye.w * 0.8, pDisplaced.y) * eyeMaskR;
+  pDisplaced.y += uEyeWide * max(upperLidL, upperLidR) * 0.0032;
 
   // Clamp safely inside portrait texture (textures uploaded in native sRGB -> true bright colors!)
   vec2 baseSample = clamp(pDisplaced, vec2(0.002), vec2(0.998));
   vec3 color = texture2D(uBaseTex, vec2(baseSample.x, 1.0 - baseSample.y)).rgb;
+
+  // Lively specular eye catchlight shimmer (tiny studio gleam in upper-left iris)
+  float glintL = 1.0 - smoothstep(0.0, 0.0055, length(baseSample - (uLeftEye.xy + vec2(-0.007, -0.005) + uGaze * 0.0025)));
+  float glintR = 1.0 - smoothstep(0.0, 0.0055, length(baseSample - (uRightEye.xy + vec2(-0.007, -0.005) + uGaze * 0.0025)));
+  color += vec3(0.11) * max(glintL, glintR) * (1.0 - uBlink);
 
   // 2. Razor-Sharp Single-Viseme + Continuous 60fps Geometric GPU Mouth & Jaw Morphing
   // Zero 3-frame ghosting: 1 crisp photo at a time + smooth geometric jaw-drop & lip-stretch
@@ -182,7 +200,7 @@ export function PhotorealisticLivePortraitStage({
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
     avatar.visemeAtlasPath && avatar.imagePath ? "loading" : "fallback"
   );
-  const [activeMoodUI, setActiveMoodUI] = useState<ConversationalMood>("neutral");
+  const [activeEmotionUI, setActiveEmotionUI] = useState<AvatarEmotion>("friendly");
 
   const stateRef = useRef<LiveConnectionState>(state);
   const audioRef = useRef<AudioVisemeMetrics>(audioMetrics);
@@ -190,7 +208,7 @@ export function PhotorealisticLivePortraitStage({
     getAudioMetrics
   );
   const micRef = useRef<number>(micLevel);
-  const moodRef = useRef<ConversationalMood>("neutral");
+  const emotionRef = useRef<AvatarEmotion>("friendly");
 
   useEffect(() => {
     stateRef.current = state;
@@ -208,27 +226,27 @@ export function PhotorealisticLivePortraitStage({
     micRef.current = micLevel;
   }, [micLevel]);
 
-  // Conversational mood detection from AI transcript
+  // Contextual 4-emotion detection from AI transcript (friendly / happy / thinking / surprised)
   const lastTextRef = useRef<string | null>(null);
   useEffect(() => {
     if (!latestAssistantText || latestAssistantText === lastTextRef.current) return;
     lastTextRef.current = latestAssistantText;
-    const detected = detectConversationalMood(latestAssistantText);
-    if (detected !== "neutral") {
-      moodRef.current = detected;
-      setActiveMoodUI(detected);
+    const detected = detectAvatarEmotion(latestAssistantText);
+    if (detected !== "friendly") {
+      emotionRef.current = detected;
+      setActiveEmotionUI(detected);
       const timer = setTimeout(() => {
-        moodRef.current = "neutral";
-        setActiveMoodUI("neutral");
-      }, 2800);
+        emotionRef.current = "friendly";
+        setActiveEmotionUI("friendly");
+      }, 3000);
       return () => clearTimeout(timer);
     }
   }, [latestAssistantText]);
 
   useEffect(() => {
     lastTextRef.current = null;
-    moodRef.current = "neutral";
-    setActiveMoodUI("neutral");
+    emotionRef.current = "friendly";
+    setActiveEmotionUI("friendly");
   }, [avatar.id]);
 
   // WebGL Photorealistic LivePortrait Shader lifecycle
@@ -321,6 +339,8 @@ export function PhotorealisticLivePortraitStage({
             uLipStretch: { value: 0 },
             uBrowLift: { value: 0 },
             uSmile: { value: 0 },
+            uEyeWide: { value: 0 },
+            uGaze: { value: new THREE.Vector2(0, 0) },
             uPrevViseme: { value: 0 },
             uCurrViseme: { value: 0 },
             uVisemeMix: { value: 1 },
@@ -397,6 +417,9 @@ export function PhotorealisticLivePortraitStage({
           let smoothJaw = 0;
           let smoothBrow = 0;
           let smoothSmile = 0;
+          let smoothEyeWide = 0;
+          let smoothGazeX = 0;
+          let smoothGazeY = 0;
 
           const animate = (nowMs: number) => {
             if (disposed || !renderer) return;
@@ -413,8 +436,8 @@ export function PhotorealisticLivePortraitStage({
               state: stateRef.current,
               audio: liveAudio,
               micLevel: micRef.current,
-              isHappyActive: moodRef.current === "happy",
-              mood: moodRef.current,
+              isHappyActive: emotionRef.current === "happy",
+              mood: emotionRef.current,
               timeSec,
               blinkWeight,
             });
@@ -434,9 +457,13 @@ export function PhotorealisticLivePortraitStage({
             smoothJaw += (face.jawOpen - smoothJaw) * lipAlpha;
             smoothBrow += (face.browLift - smoothBrow) * poseAlpha;
             smoothSmile +=
-              ((moodRef.current === "happy" ? 1 : face.mouthSmile * 0.4) -
+              ((emotionRef.current === "happy" ? 1 : face.mouthSmile * 0.4) -
                 smoothSmile) *
               poseAlpha;
+            smoothEyeWide +=
+              ((face.blendshapes.eyeWideLeft ?? 0) - smoothEyeWide) * poseAlpha;
+            smoothGazeX += (face.eyeGazeX - smoothGazeX) * poseAlpha;
+            smoothGazeY += (face.eyeGazeY - smoothGazeY) * poseAlpha;
 
             uniforms.uParallax.value.set(smoothYaw, smoothPitch);
             uniforms.uRoll.value = smoothRoll;
@@ -446,6 +473,8 @@ export function PhotorealisticLivePortraitStage({
             uniforms.uLipStretch.value = visemeState.lipStretch;
             uniforms.uBrowLift.value = smoothBrow;
             uniforms.uSmile.value = smoothSmile;
+            uniforms.uEyeWide.value = smoothEyeWide;
+            uniforms.uGaze.value.set(smoothGazeX, smoothGazeY);
             uniforms.uPrevViseme.value = visemeState.prevSlot;
             uniforms.uCurrViseme.value = visemeState.currSlot;
             uniforms.uVisemeMix.value = visemeState.blend;
@@ -565,10 +594,14 @@ export function PhotorealisticLivePortraitStage({
           </span>
         </div>
 
-        {/* Conversational Mood Badge */}
-        {activeMoodUI !== "neutral" && status === "ready" && (
-          <div className="pointer-events-none absolute top-3 right-3 z-20 rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-bold text-indigo-700 shadow-sm backdrop-blur">
-            {activeMoodUI === "happy" ? "✨ Great!" : "🤔 Curious"}
+        {/* Contextual Emotion Pill (positioned neatly below status pill so top-right stays free for HD/3D toggle) */}
+        {activeEmotionUI !== "friendly" && status === "ready" && (
+          <div className="pointer-events-none absolute top-11 left-3 z-20 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 shadow-sm backdrop-blur">
+            {activeEmotionUI === "happy"
+              ? "✨ Great!"
+              : activeEmotionUI === "surprised"
+              ? "😮 Wow!"
+              : "🤔 Thinking"}
           </div>
         )}
 

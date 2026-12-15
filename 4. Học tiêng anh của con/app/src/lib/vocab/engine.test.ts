@@ -6,6 +6,7 @@ import {
   createDefaultVocabProgress,
   extractSpokenOutcomesFromTranscript,
   getVocabSummaryStats,
+  mergeVocabOutcomes,
   setWordStatusManually,
   syncVocabProgressFromSessions,
 } from "./engine";
@@ -276,5 +277,83 @@ describe("Vocabulary Roadmap & SRS Engine", () => {
     );
     expect(secondSync.syncedSessionsCount).toBe(0);
     expect(secondSync.progress.wordStates["u23_dog"]?.status).toBe("learning");
+  });
+
+  it("applies age-tiered pronunciation correction rules (toddlers can recover same-session; 6+ stays learning until next clean session)", () => {
+    const correctedThenFixedTranscript = [
+      {
+        role: "user" as const,
+        text: "I have a backpack",
+        timestamp: "2026-12-14T10:00:00Z",
+      },
+      {
+        role: "assistant" as const,
+        text: "Great idea! Almost! Let's pop the 'k' at the end: backpack! Try again!",
+        timestamp: "2026-12-14T10:00:05Z",
+      },
+      {
+        role: "user" as const,
+        text: "backpack",
+        timestamp: "2026-12-14T10:00:10Z",
+      },
+      {
+        role: "assistant" as const,
+        text: "Awesome! That sounded super clear!",
+        timestamp: "2026-12-14T10:00:15Z",
+      },
+    ];
+
+    // Age 6-8: corrected once -> capped at needs_pronunciation -> stays "learning" (not mastered yet)
+    const olderOutcomes = extractSpokenOutcomesFromTranscript(
+      correctedThenFixedTranscript,
+      "6-8"
+    );
+    const olderBackpack = olderOutcomes.find((o) => o.wordId === "u68_backpack");
+    expect(olderBackpack?.outcome).toBe("needs_pronunciation");
+
+    const olderProgress = applySessionVocabUpdate(
+      createDefaultVocabProgress("acc_68", "6-8", { placementStatus: "completed" }),
+      { mode: "roadmap", wordOutcomes: olderOutcomes },
+      "2026-12-14T10:05:00Z"
+    );
+    expect(olderProgress.wordStates["u68_backpack"]?.status).toBe("learning");
+
+    // Age 2-3: corrected once then succeeded cleanly -> allowed to recover to repeated
+    const toddlerTranscript = [
+      {
+        role: "user" as const,
+        text: "dog",
+        timestamp: "2026-12-14T10:00:00Z",
+      },
+      {
+        role: "assistant" as const,
+        text: "Yay! Look at my mouth: dog! Try again!",
+        timestamp: "2026-12-14T10:00:05Z",
+      },
+      {
+        role: "user" as const,
+        text: "dog",
+        timestamp: "2026-12-14T10:00:10Z",
+      },
+      {
+        role: "assistant" as const,
+        text: "Woohoo! Happy puppy!",
+        timestamp: "2026-12-14T10:00:15Z",
+      },
+    ];
+    const toddlerOutcomes = extractSpokenOutcomesFromTranscript(
+      toddlerTranscript,
+      "2-3"
+    );
+    expect(toddlerOutcomes.find((o) => o.wordId === "u23_dog")?.outcome).toBe(
+      "repeated"
+    );
+
+    // mergeVocabOutcomes preserves explicit AI needs_pronunciation over transcript fallback
+    const merged = mergeVocabOutcomes(
+      [{ wordId: "u68_backpack", word: "backpack", outcome: "needs_pronunciation" }],
+      [{ wordId: "u68_backpack", word: "backpack", outcome: "used_independently" }]
+    );
+    expect(merged[0]?.outcome).toBe("needs_pronunciation");
   });
 });

@@ -16,6 +16,10 @@ const OUTCOME_BADGE: Record<
     label: "Đã nhắc lại",
     className: "bg-sky-100 text-sky-800 border-sky-200",
   },
+  needs_pronunciation: {
+    label: "Cần luyện phát âm",
+    className: "bg-amber-100 text-amber-800 border-amber-300",
+  },
   heard: {
     label: "Đã nghe quen",
     className: "bg-slate-100 text-slate-700 border-slate-200",

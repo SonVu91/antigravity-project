@@ -326,7 +326,7 @@ export function applySessionVocabUpdate(
     let reviewStage = prev.reviewStage;
     let status: VocabWordStatus = prev.status;
 
-    if (item.outcome === "heard") {
+    if (item.outcome === "heard" || item.outcome === "needs_pronunciation") {
       status = prev.status === "mastered" ? "mastered" : "learning";
       reviewStage = Math.max(1, prev.reviewStage);
     } else if (item.outcome === "repeated") {
@@ -477,9 +477,13 @@ export function getVocabSummaryStats(
 
 const OUTCOME_RANK: Record<VocabOutcomeKind, number> = {
   heard: 1,
-  repeated: 2,
-  used_independently: 3,
+  needs_pronunciation: 2,
+  repeated: 3,
+  used_independently: 4,
 };
+
+const PRONUNCIATION_CORRECTION_CUE =
+  /\b(try again|say it again|one more time|watch my mouth|look at my mouth|listen closely|pronunciation|tune-up|pop the|put a little|at the end|stress the|almost!|give it another try|let's try)\b/i;
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -521,7 +525,9 @@ export function extractSpokenOutcomesFromTranscript(
     }
   }
 
+  const isYoungChild = ageGroup === "2-3" || ageGroup === "4-5";
   const detected = new Map<string, VocabWordOutcome>();
+  const correctedIds = new Set<string>();
 
   for (let i = 0; i < transcript.length; i++) {
     const turn = transcript[i];
@@ -537,12 +543,47 @@ export function extractSpokenOutcomesFromTranscript(
       if (transcript[j].role === "user") break;
     }
 
+    // Look at the immediately following assistant turn (if any) to see if teacher corrected pronunciation
+    let nextAssistantText = "";
+    for (let j = i + 1; j < transcript.length; j++) {
+      if (transcript[j].role === "assistant") {
+        nextAssistantText = transcript[j].text || "";
+        break;
+      }
+      if (transcript[j].role === "user") break;
+    }
+
+    const teacherIsCorrecting = nextAssistantText
+      ? PRONUNCIATION_CORRECTION_CUE.test(nextAssistantText)
+      : false;
+
     for (const m of matchers) {
       if (!m.regex.test(turn.text)) continue;
-      const echoedTeacher = prevAssistantText ? m.regex.test(prevAssistantText) : false;
-      const outcome: VocabOutcomeKind = echoedTeacher
-        ? "repeated"
-        : "used_independently";
+
+      const correctedThisWord =
+        teacherIsCorrecting && m.regex.test(nextAssistantText);
+
+      let outcome: VocabOutcomeKind;
+      if (correctedThisWord) {
+        correctedIds.add(m.id);
+        outcome = "needs_pronunciation";
+      } else {
+        const echoedTeacher = prevAssistantText
+          ? m.regex.test(prevAssistantText)
+          : false;
+        outcome = echoedTeacher ? "repeated" : "used_independently";
+      }
+
+      // For older learners (6+), if the word required pronunciation correction in this session,
+      // keep it at "needs_pronunciation" so they confirm it cleanly on a future session before mastering.
+      if (!isYoungChild && correctedIds.has(m.id)) {
+        detected.set(m.id, {
+          wordId: m.id,
+          word: m.word,
+          outcome: "needs_pronunciation",
+        });
+        continue;
+      }
 
       const existing = detected.get(m.id);
       if (!existing || OUTCOME_RANK[outcome] > OUTCOME_RANK[existing.outcome]) {
@@ -555,20 +596,37 @@ export function extractSpokenOutcomesFromTranscript(
 }
 
 /**
- * Merges two outcome arrays (e.g., AI evaluation + deterministic transcript scan),
- * preserving the stronger mastery outcome per wordId.
+ * Merges AI-evaluated outcomes (primary) with deterministic transcript scan outcomes (secondary).
+ * Preserves explicit AI "needs_pronunciation" flags so regex fallback never over-promotes a
+ * mispronounced word to mastered; otherwise keeps the stronger mastery outcome per wordId.
  */
 export function mergeVocabOutcomes(
   primary: VocabWordOutcome[],
   secondary: VocabWordOutcome[]
 ): VocabWordOutcome[] {
   const map = new Map<string, VocabWordOutcome>();
-  for (const item of [...primary, ...secondary]) {
+  const aiNeedsPronunciation = new Set<string>();
+
+  for (const item of primary) {
+    if (item.outcome === "needs_pronunciation") {
+      aiNeedsPronunciation.add(item.wordId);
+    }
     const existing = map.get(item.wordId);
     if (!existing || OUTCOME_RANK[item.outcome] > OUTCOME_RANK[existing.outcome]) {
       map.set(item.wordId, item);
     }
   }
+
+  for (const item of secondary) {
+    if (aiNeedsPronunciation.has(item.wordId)) {
+      continue;
+    }
+    const existing = map.get(item.wordId);
+    if (!existing || OUTCOME_RANK[item.outcome] > OUTCOME_RANK[existing.outcome]) {
+      map.set(item.wordId, item);
+    }
+  }
+
   return Array.from(map.values());
 }
 

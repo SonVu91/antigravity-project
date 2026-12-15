@@ -137,7 +137,7 @@ Also include in your JSON:
     "knownWordIds": ["array of curriculum word ids the learner clearly already knows/used comfortably"],
     "placementNote": "1 short Vietnamese sentence summarizing the learner's starting vocabulary level for the parent",
     "wordOutcomes": [
-      { "wordId": "exact id", "word": "word text", "outcome": "heard" | "repeated" | "used_independently" }
+      { "wordId": "exact id", "word": "word text", "outcome": "heard" | "needs_pronunciation" | "repeated" | "used_independently" }
     ]
   }`
         : `
@@ -147,15 +147,16 @@ ${plannedWords.map((w) => `- id="${w.id}", word="${w.word}"`).join("\n")}
 
 Check which of these planned words appeared in the conversation:
 - "heard": only the Teacher said the word.
-- "repeated": the Learner echoed/repeated the word right after the Teacher.
-- "used_independently": the Learner used the word naturally on their own or answered using it.
+- "needs_pronunciation": the Learner tried to say the word, BUT the Teacher had to correct their pronunciation or ask them to retry it. (For age group 6-8, 9-12, 13+: use "needs_pronunciation" if the Teacher corrected it at ANY point in this session even if they fixed it on retry, so they confirm it cleanly next session. For age group 2-3, 4-5: only use "needs_pronunciation" if they still struggled after retries.)
+- "repeated": the Learner echoed/repeated the word clearly right after the Teacher (no unresolved pronunciation error).
+- "used_independently": the Learner used the word naturally on their own or answered using it with clear pronunciation (no Teacher pronunciation correction needed).
 Omit words that were never mentioned in the conversation.
 
 Also include in your JSON:
   "vocabEvaluation": {
     "mode": "roadmap",
     "wordOutcomes": [
-      { "wordId": "exact id from list above", "word": "word text", "outcome": "heard" | "repeated" | "used_independently" }
+      { "wordId": "exact id from list above", "word": "word text", "outcome": "heard" | "needs_pronunciation" | "repeated" | "used_independently" }
     ]
   }`
       : "";
@@ -187,6 +188,7 @@ ${formatted}`;
 
     const validOutcomes = new Set<VocabOutcomeKind>([
       "heard",
+      "needs_pronunciation",
       "repeated",
       "used_independently",
     ]);

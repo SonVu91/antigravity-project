@@ -129,7 +129,11 @@ export type VocabWordStatus = "new" | "learning" | "mastered";
 
 export type PlacementStatus = "pending" | "completed" | "skipped";
 
-export type VocabOutcomeKind = "heard" | "repeated" | "used_independently";
+export type VocabOutcomeKind =
+  | "heard"
+  | "needs_pronunciation"
+  | "repeated"
+  | "used_independently";
 
 export interface CurriculumWord {
   id: string;

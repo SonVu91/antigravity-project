@@ -10,7 +10,7 @@ from typing import Any, Literal, Optional
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from agents.orchestrator import Orchestrator
@@ -35,11 +35,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Antigravity Interior AI Ecosystem",
-    version="1.4.1",
+    version="1.5.0",
     description="Hybrid Multi-Agent Orchestrator for SketchUp 2023, 3ds Max 2023 (Chaos Corona) & Telegram/Zalo Ops",
     lifespan=lifespan,
 )
 
+BASE_DIR = Path(__file__).resolve().parent
 _FORBIDDEN_SCAN_PREFIXES = ("c:\\windows", "c:\\program files", "c:\\programdata", "\\appdata\\")
 
 
@@ -55,7 +56,7 @@ def _validate_scan_directory(directory: Optional[str]) -> Optional[str]:
 @app.middleware("http")
 async def api_token_guard(request: Request, call_next):
     expected = os.getenv("APP_API_TOKEN", "").strip()
-    if expected and request.url.path not in ("/health", "/docs", "/openapi.json"):
+    if expected and request.url.path not in ("/health", "/docs", "/openapi.json", "/", "/ui"):
         provided = request.headers.get("X-API-Token", "")
         if provided != expected:
             return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized: invalid X-API-Token"})
@@ -97,9 +98,22 @@ class BossLockRequest(BaseModel):
     text: str
 
 
+class CadParseRequest(BaseModel):
+    cad_file_path: str
+    project_id: str = "PRJ_CAD_UI"
+    ceiling_height_mm: float = 2700.0
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/ui", response_class=HTMLResponse)
+async def local_dashboard() -> HTMLResponse:
+    html_path = BASE_DIR / "static" / "index.html"
+    return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"ok": True, "service": "antigravity-interior-ai", "version": "1.4.1"}
+    return {"ok": True, "service": "antigravity-interior-ai", "version": "1.5.0"}
 
 
 @app.get("/status")
@@ -195,6 +209,20 @@ async def study_run() -> dict[str, Any]:
 @app.post("/study/lock")
 async def study_lock(req: BossLockRequest) -> dict[str, Any]:
     return orchestrator.debate.apply_boss_decisions(req.text)
+
+
+@app.post("/cad/parse")
+async def cad_parse(req: CadParseRequest) -> dict[str, Any]:
+    raw_path = Path(req.cad_file_path)
+    target = raw_path if raw_path.is_absolute() else (BASE_DIR / raw_path)
+    if not target.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy file CAD: {target}")
+    _validate_scan_directory(str(target.parent))
+    return await orchestrator.prepare_cad_blueprint(
+        cad_file_path=target,
+        project_id=req.project_id,
+        ceiling_height_mm=req.ceiling_height_mm,
+    )
 
 
 if __name__ == "__main__":

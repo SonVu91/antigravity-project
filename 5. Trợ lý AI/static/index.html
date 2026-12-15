@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity Interior AI — Local Control Panel</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+    h1 { margin: 0; font-size: 20px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #1d4ed8; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    input, button, select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0b1220; color: var(--text); font-size: 13px; }
+    input { flex: 1; min-width: 110px; }
+    button { background: #0284c7; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    pre { background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; color: #cbd5e1; margin: 8px 0 0; }
+    .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+    .dot-ok { background: var(--ok); } .dot-err { background: var(--err); }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Antigravity Interior AI Ecosystem <span class="badge">v1.5.0</span></h1>
+        <div class="muted">SketchUp 2023 (:8081) • 3ds Max 2023 Chaos Corona (:8082) • Dual-Bot Maker–Critic (0đ)</div>
+      </div>
+      <div class="row">
+        <input id="apiToken" type="password" placeholder="X-API-Token (nếu có trong .env)" style="width:220px" />
+        <button onclick="refreshStatus()">Làm mới trạng thái</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. Trạng thái Phần cứng, LLM & Cầu nối 3D</h2>
+        <div id="statusSummary" class="muted">Đang tải...</div>
+        <pre id="statusRaw"></pre>
+      </div>
+
+      <div class="card">
+        <h2>2. Test Dựng Khối 3D (mm — 1-step Ctrl+Z)</h2>
+        <div class="row">
+          <input id="boxW" type="number" value="1200" placeholder="Rộng (mm)" />
+          <input id="boxD" type="number" value="600" placeholder="Sâu (mm)" />
+          <input id="boxH" type="number" value="810" placeholder="Cao (mm)" />
+        </div>
+        <div class="row">
+          <button onclick="testBox('sketchup')">Dựng vào SketchUp 2023</button>
+          <button class="secondary" onclick="testBox('max')">Dựng vào 3ds Max 2023</button>
+        </div>
+        <pre id="boxOut">Sẵn sàng gửi lệnh dựng khối chuẩn mm.</pre>
+      </div>
+
+      <div class="card">
+        <h2>3. CAD (.dxf/.dwg) → Blueprint Review</h2>
+        <div class="row">
+          <input id="cadPath" value="samples/sample_living_room.dxf" placeholder="Đường dẫn file .dxf/.dwg" />
+          <input id="ceilH" type="number" value="2700" style="max-width:95px" placeholder="Trần mm" />
+        </div>
+        <div class="row">
+          <button onclick="parseCad()">Phân tích CAD & Xuất Blueprint</button>
+        </div>
+        <pre id="cadOut">Dùng file mẫu samples/sample_living_room.dxf để test ngay.</pre>
+      </div>
+
+      <div class="card">
+        <h2>4. Hàng đợi Tự học 2 Bot (Maker–Critic 100/100)</h2>
+        <div class="row">
+          <input id="studyTopic" placeholder="Chủ đề (VD: Quy trình vẽ tủ bếp CNC SketchUp)" />
+        </div>
+        <div class="row">
+          <input id="studyUrl" placeholder="Link YouTube (tùy chọn, đọc phụ đề 0đ)" />
+        </div>
+        <div class="row">
+          <button onclick="addStudy()">Thêm vào hàng đợi</button>
+          <button class="secondary" onclick="runStudy()">Chạy chấm chéo 100/100</button>
+        </div>
+        <div class="row">
+          <input id="bossLock" placeholder="Chốt mục mở (VD: Chốt ván 17, hở cánh 2mm)" />
+          <button class="secondary" onclick="lockDecisions()">Chốt</button>
+        </div>
+        <pre id="studyOut"></pre>
+      </div>
+
+      <div class="card">
+        <h2>5. Quét Thư viện .max & Kho Công trình cũ</h2>
+        <div class="row">
+          <input id="scanDir" placeholder="Đường dẫn thư mục (hoặc để trống dùng .env)" />
+        </div>
+        <div class="row">
+          <button onclick="scanPath('/assets/scan')">Quét Thư viện .max</button>
+          <button class="secondary" onclick="scanPath('/portfolio/scan')">Quét Kho Công trình cũ</button>
+        </div>
+        <pre id="scanOut"></pre>
+      </div>
+
+      <div class="card">
+        <h2>6. Nhắn Trợ lý (Phân loại 3 luồng & Tự học quy tắc)</h2>
+        <div class="row">
+          <input id="chatText" placeholder="VD: Từ sau nhớ tủ bếp An Cường trừ 18mm hậu tủ" />
+          <button onclick="sendTriage()">Gửi</button>
+        </div>
+        <pre id="chatOut"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function headers() {
+      const h = { "Content-Type": "application/json" };
+      const t = document.getElementById("apiToken").value.trim();
+      if (t) h["X-API-Token"] = t;
+      return h;
+    }
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: headers() };
+      if (body) opts.body = JSON.stringify(body);
+      const r = await fetch(path, opts);
+      return await r.json();
+    }
+    async function refreshStatus() {
+      const data = await api("/status");
+      if (data.error) { document.getElementById("statusRaw").textContent = JSON.stringify(data, null, 2); return; }
+      const su = data.bridges.sketchup.ok;
+      const mx = data.bridges["3dsmax"].ok;
+      const g = data.llm.gpu;
+      const rt = data.llm.active_route;
+      document.getElementById("statusSummary").innerHTML =
+        `<div><b>GPU:</b> ${g.name} (${g.total_vram_gb}GB) | <b>LLM:</b> ${rt.provider.toUpperCase()} (${rt.model})</div>` +
+        `<div><span class="status-dot ${su?'dot-ok':'dot-err'}"></span>SketchUp 2023 &nbsp; ` +
+        `<span class="status-dot ${mx?'dot-ok':'dot-err'}"></span>3ds Max 2023 &nbsp; ` +
+        `| <b>Tasks:</b> ${data.open_tasks_count} | <b>Rules:</b> ${data.user_rules_count} | <b>Skills:</b> ${data.skills_count}</div>`;
+      document.getElementById("statusRaw").textContent = JSON.stringify(data, null, 2);
+      const q = await api("/study/queue");
+      document.getElementById("studyOut").textContent = JSON.stringify(q, null, 2);
+    }
+    async function testBox(target) {
+      const body = { width_mm: +boxW.value, depth_mm: +boxD.value, height_mm: +boxH.value };
+      const res = await api(`/bridges/${target}/test-box`, "POST", body);
+      document.getElementById("boxOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function parseCad() {
+      const res = await api("/cad/parse", "POST", { cad_file_path: cadPath.value, ceiling_height_mm: +ceilH.value });
+      document.getElementById("cadOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function addStudy() {
+      const urls = studyUrl.value.trim() ? [studyUrl.value.trim()] : [];
+      const res = await api("/study/add", "POST", { topic: studyTopic.value || "Nghiên cứu tủ bếp SketchUp", source_urls: urls });
+      document.getElementById("studyOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function runStudy() {
+      document.getElementById("studyOut").textContent = "Đang chạy vòng lặp Maker–Critic chấm đến 100/100...";
+      const res = await api("/study/run", "POST");
+      document.getElementById("studyOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function lockDecisions() {
+      const res = await api("/study/lock", "POST", { text: bossLock.value });
+      document.getElementById("studyOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function scanPath(endpoint) {
+      const res = await api(endpoint, "POST", { directory: scanDir.value.trim() || null });
+      document.getElementById("scanOut").textContent = JSON.stringify(res, null, 2);
+    }
+    async function sendTriage() {
+      const res = await api("/triage", "POST", { text: chatText.value, source: "manual_input" });
+      document.getElementById("chatOut").textContent = JSON.stringify(res, null, 2);
+    }
+    refreshStatus();
+  </script>
+</body>
+</html>

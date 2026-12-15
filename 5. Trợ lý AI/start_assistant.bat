@@ -24,8 +24,9 @@ if not exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\pip.exe" install -r requirements.txt
 )
 
-echo [INFO] Dang khoi dong FastAPI Server (http://127.0.0.1:8000) & Telegram Bot...
-echo [INFO] Nhan Ctrl+C de dung he thong.
+echo [INFO] Dang khoi dong FastAPI Server (http://127.0.0.1:8000/ui) & Telegram Bot...
+echo [INFO] Tu dong mo Web Control Panel sau 2 giay. Nhan Ctrl+C de dung he thong.
 echo.
+start "" cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8000/ui"
 ".venv\Scripts\python.exe" main.py
 pause

@@ -1,6 +1,2 @@
 @echo off
-chcp 65001 >nul
-cd /d "%~dp0"
-echo [TEST] Dang chay toan bo bo kiem thu chuc nang va bao mat...
-".venv\Scripts\python.exe" -m pytest tests -v
-pause
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '%~dp0.venv\Scripts\python.exe' -m pytest '%~dp0tests' -v; Read-Host 'Press Enter to close'"

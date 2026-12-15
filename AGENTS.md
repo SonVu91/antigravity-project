@@ -45,6 +45,10 @@ Mỗi khi người dùng bắt đầu một phiên làm việc mới trên bất
    * Khi tạo dự án mới, luôn đặt trong một thư mục con được đánh số thứ tự (ví dụ: `2. Tên Dự Án`).
 3. **Kết thúc phiên làm việc & Đóng gói phát hành (Auto-Push Protocol):**
    * **Tự động đẩy khi đóng gói phát hành:** Mỗi khi hoàn tất việc kiểm thử và đóng gói một phiên bản mới (Release), Trợ lý AI tự động cập nhật bản build Web PWA (với `<base href="/antigravity-project/">`), tạo commit chuẩn Semantic Commit (`release: ...`) và tự động đẩy (`git push origin main`) lên GitHub để người dùng có thể sử dụng ngay trên điện thoại và đồng bộ đa máy.
+   * **Quy tắc tự động xuất bản Web cho Dự án 2 (`2. App trình bầy slide PDF từ các ảnh` — Interior Portfolio Studio):** Sau **mọi lần chỉnh sửa** dự án này (không cần người dùng nhắc lại), Trợ lý AI **BẮT BUỘC** tự động thực hiện đủ chuỗi bước:
+     1. Chạy `npm run test -- --run` (đảm bảo mọi test pass).
+     2. Chạy `npm run build:pages` (build bản Web PWA vào `E:\Antigravity\portfolio-studio\`).
+     3. Commit cả mã nguồn trong `2. App trình bầy slide PDF từ các ảnh/` lẫn bản build trong `portfolio-studio/` và `git push origin main` để bản Web tại `https://sonvu91.github.io/antigravity-project/portfolio-studio/` cập nhật ngay lập tức cho người dùng sử dụng.
    * Ngoài ra, kết thúc mỗi phiên làm việc, hỗ trợ người dùng chạy `sync_push.bat` để gom toàn bộ thay đổi còn lại.
    * Nhờ đó, khi người dùng sang máy tính khác hoặc mở điện thoại, dữ liệu luôn ở trạng thái mới nhất.
 

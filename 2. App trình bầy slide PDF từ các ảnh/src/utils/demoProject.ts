@@ -1,5 +1,6 @@
 import { saveMediaRecord, saveProjectToDb } from '../db/database';
 import type { MediaRecord, PageImageSlot, PortfolioPage, PortfolioProject } from '../types/portfolio';
+import { formatTodayDate } from './dateUtils';
 
 function escapeXml(text: string): string {
   return text
@@ -133,7 +134,7 @@ function makeSlot(imageId?: string, caption?: string): PageImageSlot {
   return {
     id: crypto.randomUUID(),
     imageId,
-    fitMode: 'cover',
+    fitMode: 'contain',
     zoom: 1,
     offsetX: 0,
     offsetY: 0,
@@ -282,6 +283,12 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
       layoutId: 'content-1',
       roomName: 'PHÒNG KHÁCH - BẾP',
       materialNotes: 'Gỗ óc chó tự nhiên phủ dầu lau mờ, đá Vicostone Calacatta, sofa da bò Ý màu kem ấm.',
+      materialSwatches: [
+        { hex: '#2A2521', label: 'Gỗ óc chó' },
+        { hex: '#4E4237', label: 'Gỗ trầm' },
+        { hex: '#C2A890', label: 'Gỗ sồi tự nhiên' },
+        { hex: '#E7DDD2', label: 'Kem sáng' },
+      ],
       images: [makeSlot(ids.living1, 'Góc nhìn chính từ cửa ra vào')],
       cameraPin: { x: 26, y: 74, angle: 315, visible: true },
       paddingMode: 'bleed',
@@ -348,12 +355,14 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
     updatedAt: now,
     settings: {
       projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
-      investorName: 'Mr. Nguyễn Đình Diễn',
-      address: 'THANH HOÁ',
+      investorName: 'Mr. A',
+      address: 'HÀ NỘI',
       scope: 'Thiết kế Nội thất Trọn gói',
-      documentDate: '12/2026',
+      documentDate: formatTodayDate(),
+      documentDateAuto: true,
       documentCode: 'HS-01',
-      studioName: 'XHOME Design',
+      studioName: '3S DECOR',
+      logoScale: 1,
       floorPlans: [
         { id: fp1Id, name: 'Tầng 1', imageId: ids.fp1 },
         { id: fp2Id, name: 'Tầng 2', imageId: ids.fp2 },
@@ -382,12 +391,14 @@ export async function createBlankProject(name = 'Dự án mới'): Promise<Portf
     updatedAt: now,
     settings: {
       projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
-      investorName: 'Chủ đầu tư',
+      investorName: 'Mr. A',
       address: 'HÀ NỘI',
       scope: 'Thiết kế Nội thất',
-      documentDate: new Intl.DateTimeFormat('vi-VN', { month: '2-digit', year: 'numeric' }).format(new Date()),
+      documentDate: formatTodayDate(),
+      documentDateAuto: true,
       documentCode: 'HS-01',
-      studioName: 'Interior Studio',
+      studioName: '3S DECOR',
+      logoScale: 1,
       floorPlans: [],
       showFloorPlanBox: true,
       labelLanguage: 'vi',

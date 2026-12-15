@@ -46,10 +46,19 @@ export function ImageSlotFrame({
     rectH: number;
   } | null>(null);
 
-  const fitMode = slot?.fitMode ?? 'cover';
+  const fitMode = slot?.fitMode ?? 'contain';
   const zoom = slot?.zoom ?? 1;
   const offsetX = slot?.offsetX ?? 0;
   const offsetY = slot?.offsetY ?? 0;
+
+  const isLightBg = (() => {
+    const hex = bgColor.replace('#', '');
+    if (hex.length !== 6) return false;
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 155;
+  })();
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     if (!interactive) return;
@@ -129,6 +138,8 @@ export function ImageSlotFrame({
         backgroundColor: bgColor,
         width: '100%',
         height: '100%',
+        minWidth: 0,
+        minHeight: 0,
         outline:
           interactive && isDragOver
             ? `4px dashed ${accentColor}`
@@ -146,10 +157,12 @@ export function ImageSlotFrame({
           alt={slot?.caption || `Ảnh ${slotIndex + 1}`}
           draggable={false}
           style={{
+            position: 'absolute',
+            inset: 0,
             width: '100%',
             height: '100%',
             objectFit: fitMode,
-            objectPosition: `${50 + offsetX}% ${50 + offsetY}%`,
+            objectPosition: fitMode === 'cover' ? `${50 + offsetX}% ${50 + offsetY}%` : 'center center',
             transform: fitMode === 'cover' && zoom !== 1 ? `scale(${zoom})` : undefined,
             transformOrigin: `${50 + offsetX}% ${50 + offsetY}%`,
             display: 'block',
@@ -159,6 +172,8 @@ export function ImageSlotFrame({
       ) : (
         <div
           style={{
+            position: 'absolute',
+            inset: 0,
             width: '100%',
             height: '100%',
             display: 'flex',
@@ -166,8 +181,8 @@ export function ImageSlotFrame({
             alignItems: 'center',
             justifyContent: 'center',
             gap: 14,
-            color: 'rgba(255,255,255,0.45)',
-            border: '2px dashed rgba(255,255,255,0.14)',
+            color: isLightBg ? 'rgba(30,28,26,0.45)' : 'rgba(255,255,255,0.45)',
+            border: isLightBg ? '2px dashed rgba(30,28,26,0.16)' : '2px dashed rgba(255,255,255,0.14)',
           }}
         >
           <ImagePlus size={44} strokeWidth={1.4} />

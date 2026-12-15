@@ -1,16 +1,24 @@
 import {
+  CalendarCheck,
   Compass,
   Copy,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   LayoutGrid,
+  Loader2,
   MapPin,
+  Maximize,
+  Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Settings2,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useRef, useState, type MouseEvent } from 'react';
+import { useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { requiredSlotCountForLayout, usePortfolioStore } from '../../store/usePortfolioStore';
 import type {
   FontPairingId,
@@ -18,7 +26,17 @@ import type {
   LayoutId,
   ThemeId,
 } from '../../types/portfolio';
+import { formatTodayDate } from '../../utils/dateUtils';
+import {
+  importFloorPlanFiles,
+  importFloorPlanReplacement,
+} from '../../utils/floorPlanImporter';
 import { processAndStoreImage, useMediaUrl } from '../../utils/imageProcessor';
+import {
+  analyzeMaterialsWithGemini,
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+} from '../../utils/materialExtractor';
 import { resolvePageContext } from '../../utils/pageInheritance';
 import { FONT_PAIRINGS, THEMES } from '../../utils/themes';
 
@@ -53,9 +71,12 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
   const selectedSlotIndex = usePortfolioStore((s) => s.selectedSlotIndex);
   const selectSlot = usePortfolioStore((s) => s.selectSlot);
   const updateSettings = usePortfolioStore((s) => s.updateSettings);
-  const addFloorPlan = usePortfolioStore((s) => s.addFloorPlan);
+  const addFloorPlansAndAutoMatch = usePortfolioStore((s) => s.addFloorPlansAndAutoMatch);
+  const replaceFloorPlanImage = usePortfolioStore((s) => s.replaceFloorPlanImage);
   const renameFloorPlan = usePortfolioStore((s) => s.renameFloorPlan);
   const removeFloorPlan = usePortfolioStore((s) => s.removeFloorPlan);
+  const applyFitModeToAllPages = usePortfolioStore((s) => s.applyFitModeToAllPages);
+  const autoExtractSwatchesForPage = usePortfolioStore((s) => s.autoExtractSwatchesForPage);
   const updatePage = usePortfolioStore((s) => s.updatePage);
   const changePageLayout = usePortfolioStore((s) => s.changePageLayout);
   const updateSlot = usePortfolioStore((s) => s.updateSlot);
@@ -64,8 +85,18 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
   const copyPinFromPreviousPage = usePortfolioStore((s) => s.copyPinFromPreviousPage);
 
   const [activeTab, setActiveTab] = useState<InspectorTab>('global');
+  const [geminiKey, setGeminiKey] = useState<string>(() => getStoredGeminiApiKey());
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [isImportingFloorPlan, setIsImportingFloorPlan] = useState(false);
+  const [floorPlanProgress, setFloorPlanProgress] = useState('');
+  const [replacingFloorPlanId, setReplacingFloorPlanId] = useState<string | null>(null);
+  const [isExtractingPage, setIsExtractingPage] = useState(false);
+  const [isExtractingAll, setIsExtractingAll] = useState(false);
+  const [extractAllProgress, setExtractAllProgress] = useState('');
+
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const floorPlanInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFloorPlanInputRef = useRef<HTMLInputElement | null>(null);
   const slotImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const pageIndex = project
@@ -90,7 +121,7 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
   const handleUploadLogo = async (file: File) => {
     try {
       const rec = await processAndStoreImage(file, project.id, {
-        maxEdge: 800,
+        maxEdge: 1200,
         preserveTransparency: true,
       });
       updateSettings({ studioLogoId: rec.id });
@@ -100,21 +131,133 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
     }
   };
 
-  const handleUploadFloorPlan = async (file: File) => {
+  const handleUploadFloorPlans = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0 || isImportingFloorPlan) return;
+    setIsImportingFloorPlan(true);
+    setFloorPlanProgress('Đang xử lý mặt bằng...');
     try {
-      const rec = await processAndStoreImage(file, project.id, {
-        maxEdge: 1800,
-        preserveTransparency: true,
-      });
-      const defaultName = `Tầng ${settings.floorPlans.length + 1}`;
-      addFloorPlan({
-        id: crypto.randomUUID(),
-        name: defaultName,
-        imageId: rec.id,
-      });
-      onToast(`Đã thêm mặt bằng "${defaultName}"`, 'success');
+      const imported = await importFloorPlanFiles(files, project.id, (msg) =>
+        setFloorPlanProgress(msg),
+      );
+      if (imported.length === 0) {
+        onToast('Không tìm thấy file ảnh hoặc PDF hợp lệ', 'error');
+        return;
+      }
+      const result = addFloorPlansAndAutoMatch(imported);
+      const parts: string[] = [];
+      if (result.added > 0) parts.push(`thêm ${result.added} mặt bằng`);
+      if (result.updated > 0) parts.push(`cập nhật ${result.updated} mặt bằng`);
+      if (result.matchedPages > 0) parts.push(`tự gắn cho ${result.matchedPages} phân khu/trang`);
+      onToast(`Đã ${parts.join(', ')}`, 'success');
     } catch (err) {
       onToast(`Lỗi tải mặt bằng: ${(err as Error).message}`, 'error');
+    } finally {
+      setIsImportingFloorPlan(false);
+      setFloorPlanProgress('');
+    }
+  };
+
+  const handleReplaceFloorPlan = async (floorPlanId: string, file: File) => {
+    setIsImportingFloorPlan(true);
+    setFloorPlanProgress('Đang cập nhật mặt bằng...');
+    try {
+      const newImageId = await importFloorPlanReplacement(file, project.id);
+      replaceFloorPlanImage(floorPlanId, newImageId);
+      onToast('Đã cập nhật mặt bằng mới cho toàn bộ slide liên quan', 'success');
+    } catch (err) {
+      onToast(`Lỗi cập nhật mặt bằng: ${(err as Error).message}`, 'error');
+    } finally {
+      setIsImportingFloorPlan(false);
+      setFloorPlanProgress('');
+      setReplacingFloorPlanId(null);
+    }
+  };
+
+  const handleFloorPlanDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer.files?.length) {
+      void handleUploadFloorPlans(e.dataTransfer.files);
+    }
+  };
+
+  const handleAutoExtractCurrentPage = async () => {
+    const primaryImageId = page.images.find((s) => s.imageId)?.imageId;
+    if (!primaryImageId) {
+      onToast('Trang này chưa có ảnh để trích vật liệu', 'info');
+      return;
+    }
+    setIsExtractingPage(true);
+    try {
+      const swatches = await autoExtractSwatchesForPage(page.id, primaryImageId);
+      const key = geminiKey.trim();
+      if (!key) {
+        onToast(
+          `Đã trích ${swatches.length} tông màu offline. Nhập Gemini API Key ở tab Dự án để AI viết tên vật liệu chi tiết.`,
+          'info',
+        );
+        return;
+      }
+      const notes = await analyzeMaterialsWithGemini(primaryImageId, resolvedCtx.roomName, key);
+      updatePage(page.id, { materialNotes: notes });
+      onToast('Đã tự động trích bảng màu & mô tả vật liệu bằng AI', 'success');
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setIsExtractingPage(false);
+    }
+  };
+
+  const handleAutoExtractAllPages = async () => {
+    const contentPages = project.pages.filter(
+      (p) => p.type === 'content' && p.images.some((s) => Boolean(s.imageId)),
+    );
+    if (contentPages.length === 0) {
+      onToast('Chưa có trang nội dung nào có ảnh để trích vật liệu', 'info');
+      return;
+    }
+    const key = geminiKey.trim();
+    setIsExtractingAll(true);
+    let aiCount = 0;
+    let swatchCount = 0;
+    try {
+      for (let i = 0; i < contentPages.length; i++) {
+        const target = contentPages[i];
+        const imgId = target.images.find((s) => s.imageId)?.imageId;
+        if (!imgId) continue;
+
+        setExtractAllProgress(
+          key
+            ? `Đang phân tích AI trang ${i + 1}/${contentPages.length}...`
+            : `Đang trích bảng màu trang ${i + 1}/${contentPages.length}...`,
+        );
+
+        const sw = await autoExtractSwatchesForPage(target.id, imgId);
+        if (sw.length > 0) swatchCount += 1;
+
+        if (key) {
+          const idxInProject = project.pages.findIndex((p) => p.id === target.id);
+          const ctx = resolvePageContext(project.pages, Math.max(0, idxInProject), project.settings);
+          const notes = await analyzeMaterialsWithGemini(imgId, ctx.roomName, key);
+          updatePage(target.id, { materialNotes: notes });
+          aiCount += 1;
+        }
+      }
+
+      if (key) {
+        onToast(`Đã AI trích vật liệu cho ${aiCount}/${contentPages.length} trang`, 'success');
+      } else {
+        onToast(
+          `Đã trích bảng màu offline cho ${swatchCount} trang (chưa có Gemini API Key cho mô tả chữ)`,
+          'info',
+        );
+      }
+    } catch (err) {
+      onToast(`Dừng giữa chừng: ${(err as Error).message}`, 'error');
+    } finally {
+      setIsExtractingAll(false);
+      setExtractAllProgress('');
     }
   };
 
@@ -229,16 +372,41 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="block space-y-1">
-                    <span className="text-zinc-400">Ngày tháng</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-zinc-400">Ngày tháng</span>
+                      {settings.documentDateAuto ? (
+                        <span className="text-[10px] text-emerald-400 font-medium">Tự động</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSettings({
+                              documentDate: formatTodayDate(),
+                              documentDateAuto: true,
+                            })
+                          }
+                          className="flex items-center gap-0.5 text-[10px] text-amber-300 hover:underline"
+                          title="Đặt lại tự động cập nhật theo ngày hôm nay"
+                        >
+                          <CalendarCheck className="w-3 h-3" />
+                          <span>Hôm nay</span>
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="text"
                       value={settings.documentDate}
-                      onChange={(e) => updateSettings({ documentDate: e.target.value })}
-                      placeholder="12/2026"
+                      onChange={(e) =>
+                        updateSettings({
+                          documentDate: e.target.value,
+                          documentDateAuto: false,
+                        })
+                      }
+                      placeholder="15/12/2026"
                       className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-zinc-100 focus:border-amber-300/70 focus:outline-none"
                     />
-                  </label>
+                  </div>
                   <label className="block space-y-1">
                     <span className="text-zinc-400">Mã hồ sơ</span>
                     <input
@@ -261,50 +429,84 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                   />
                 </label>
 
-                {/* Studio Logo Upload */}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {logoUrl ? (
-                      <img
-                        src={logoUrl}
-                        alt="Logo"
-                        className="h-8 max-w-[96px] object-contain bg-zinc-800 rounded p-1"
-                      />
-                    ) : (
-                      <span className="text-zinc-500">Chưa có logo ảnh</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => logoInputRef.current?.click()}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Tải Logo</span>
-                    </button>
-                    {settings.studioLogoId && (
+                {/* Studio Logo Upload & Size Control */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {logoUrl ? (
+                        <img
+                          src={logoUrl}
+                          alt="Logo"
+                          className="h-10 max-w-[116px] object-contain bg-zinc-800 rounded p-1"
+                        />
+                      ) : (
+                        <span className="text-zinc-500">Chưa có logo ảnh</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => updateSettings({ studioLogoId: undefined })}
-                        className="p-1.5 rounded-lg bg-zinc-800 hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
-                        title="Xóa logo"
+                        onClick={() => logoInputRef.current?.click()}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Tải Logo</span>
                       </button>
-                    )}
+                      {settings.studioLogoId && (
+                        <button
+                          type="button"
+                          onClick={() => updateSettings({ studioLogoId: undefined })}
+                          className="p-1.5 rounded-lg bg-zinc-800 hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
+                          title="Xóa logo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleUploadLogo(f);
+                        e.target.value = '';
+                      }}
+                    />
                   </div>
-                  <input
-                    ref={logoInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleUploadLogo(f);
-                      e.target.value = '';
-                    }}
-                  />
+
+                  {settings.studioLogoId && (
+                    <div className="space-y-1 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-2">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Cỡ hiển thị Logo</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-amber-200">
+                            {Math.round((settings.logoScale ?? 1) * 100)}%
+                          </span>
+                          {(settings.logoScale ?? 1) !== 1 && (
+                            <button
+                              type="button"
+                              onClick={() => updateSettings({ logoScale: 1 })}
+                              className="text-[10px] text-zinc-400 hover:text-amber-300"
+                              title="Đặt lại 100%"
+                            >
+                              100%
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2}
+                        step={0.05}
+                        value={settings.logoScale ?? 1}
+                        onChange={(e) => updateSettings({ logoScale: Number(e.target.value) })}
+                        className="w-full accent-amber-300"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -405,32 +607,67 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
               </div>
             </section>
 
-            {/* Multi-Floor Plans */}
-            <section className="space-y-2.5 pt-3 border-t border-zinc-800">
+            {/* Multi-Floor Plans (Images & PDF with Auto-Update) */}
+            <section
+              className="space-y-2.5 pt-3 border-t border-zinc-800"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={handleFloorPlanDrop}
+            >
               <div className="flex items-center justify-between">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   Mặt bằng 2D ({settings.floorPlans.length})
                 </h3>
                 <button
                   type="button"
+                  disabled={isImportingFloorPlan}
                   onClick={() => floorPlanInputRef.current?.click()}
-                  className="flex items-center gap-1 px-2 py-1 rounded-md bg-amber-300/15 hover:bg-amber-300/25 text-amber-200 border border-amber-300/40"
+                  className="flex items-center gap-1 px-2 py-1 rounded-md bg-amber-300/15 hover:bg-amber-300/25 text-amber-200 border border-amber-300/40 disabled:opacity-50"
                 >
-                  <Plus className="w-3 h-3" />
-                  <span>Thêm tầng</span>
+                  {isImportingFloorPlan ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Plus className="w-3 h-3" />
+                  )}
+                  <span>Thêm ảnh / PDF</span>
                 </button>
                 <input
                   ref={floorPlanInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf,application/pdf"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) {
+                      void handleUploadFloorPlans(e.target.files);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={replaceFloorPlanInputRef}
+                  type="file"
+                  accept="image/*,.pdf,application/pdf"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) handleUploadFloorPlan(f);
+                    if (f && replacingFloorPlanId) {
+                      void handleReplaceFloorPlan(replacingFloorPlanId, f);
+                    }
                     e.target.value = '';
                   }}
                 />
               </div>
+
+              {floorPlanProgress && (
+                <div className="text-[11px] text-amber-300 flex items-center gap-1.5 bg-amber-300/10 border border-amber-300/30 rounded-lg px-2.5 py-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="truncate">{floorPlanProgress}</span>
+                </div>
+              )}
+
+              <p className="text-[10px] text-zinc-500 leading-relaxed">
+                Kéo thả nhiều ảnh hoặc file PDF bản vẽ vào đây để tự tách tầng, cập nhật mặt bằng trùng tên và tự gắn vào phân khu.
+              </p>
 
               <label className="flex items-center justify-between py-1 text-zinc-300 cursor-pointer">
                 <span>Hiển thị khung Vị trí mặt bằng</span>
@@ -457,7 +694,7 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                   {settings.floorPlans.map((fp) => (
                     <div
                       key={fp.id}
-                      className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5"
+                      className="flex items-center gap-1.5 bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5"
                     >
                       <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                       <input
@@ -466,6 +703,18 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                         onChange={(e) => renameFloorPlan(fp.id, e.target.value)}
                         className="flex-1 bg-transparent text-zinc-100 focus:outline-none min-w-0"
                       />
+                      <button
+                        type="button"
+                        disabled={isImportingFloorPlan}
+                        onClick={() => {
+                          setReplacingFloorPlanId(fp.id);
+                          replaceFloorPlanInputRef.current?.click();
+                        }}
+                        className="text-zinc-400 hover:text-amber-300 p-1"
+                        title="Thay ảnh/PDF mới để tự cập nhật các trang đang dùng mặt bằng này"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => removeFloorPlan(fp.id)}
@@ -478,6 +727,69 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                   ))}
                 </div>
               )}
+            </section>
+
+            {/* AI Material Extraction & Quick Batch Actions */}
+            <section className="space-y-2.5 pt-3 border-t border-zinc-800">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Auto trích vật liệu (AI & Bảng màu)</span>
+              </h3>
+
+              <div className="space-y-1">
+                <span className="text-zinc-400">Gemini API Key (lưu cục bộ trên máy)</span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type={showGeminiKey ? 'text' : 'password'}
+                    value={geminiKey}
+                    onChange={(e) => {
+                      setGeminiKey(e.target.value);
+                      setStoredGeminiApiKey(e.target.value);
+                    }}
+                    placeholder="AIzaSy..."
+                    className="flex-1 min-w-0 rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-zinc-100 focus:border-amber-300/70 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey((v) => !v)}
+                    className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700"
+                    title={showGeminiKey ? 'Ẩn API key' : 'Hiện API key'}
+                  >
+                    {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isExtractingAll}
+                onClick={handleAutoExtractAllPages}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/40 text-amber-200 font-medium transition disabled:opacity-50"
+              >
+                {isExtractingAll ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{extractAllProgress || 'Đang trích vật liệu...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Auto trích vật liệu tất cả trang</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  applyFitModeToAllPages('contain');
+                  onToast('Đã áp dụng Fit (Nguyên ảnh) cho toàn bộ trang', 'success');
+                }}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 transition"
+              >
+                <Maximize className="w-3.5 h-3.5 text-amber-300" />
+                <span>Áp dụng Fit nguyên ảnh cho tất cả trang</span>
+              </button>
             </section>
           </>
         )}
@@ -737,8 +1049,24 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                     </div>
                   )}
 
-                  <label className="block space-y-1">
-                    <span className="text-zinc-400">Ghi chú vật liệu (để trống sẽ tự ẩn)</span>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Ghi chú vật liệu</span>
+                      <button
+                        type="button"
+                        disabled={isExtractingPage}
+                        onClick={handleAutoExtractCurrentPage}
+                        className="flex items-center gap-1 px-2 py-1 rounded-md bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/40 text-amber-200 text-[11px] font-medium disabled:opacity-50"
+                        title="Tự trích bảng màu offline + phân tích tên vật liệu bằng Gemini AI"
+                      >
+                        {isExtractingPage ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>{isExtractingPage ? 'Đang trích...' : 'Auto trích'}</span>
+                      </button>
+                    </div>
                     <textarea
                       rows={3}
                       value={page.materialNotes || ''}
@@ -746,7 +1074,59 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                       placeholder="VD: Gỗ óc chó tự nhiên, đá Vicostone..."
                       className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-zinc-100 focus:border-amber-300/70 focus:outline-none resize-none"
                     />
-                  </label>
+
+                    {/* Offline Extracted Material Color Swatches */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span className="flex items-center gap-1">
+                          <Palette className="w-3 h-3 text-amber-300" />
+                          <span>Bảng màu vật liệu ({page.materialSwatches?.length ?? 0})</span>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const sw = await autoExtractSwatchesForPage(page.id);
+                              if (sw.length > 0) {
+                                onToast(`Đã trích ${sw.length} tông màu từ ảnh`, 'success');
+                              } else {
+                                onToast('Trang chưa có ảnh để trích màu', 'info');
+                              }
+                            }}
+                            className="text-amber-300 hover:underline"
+                          >
+                            Trích màu
+                          </button>
+                          {page.materialSwatches && page.materialSwatches.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => updatePage(page.id, { materialSwatches: [] })}
+                              className="text-zinc-500 hover:text-red-400"
+                            >
+                              Ẩn
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {page.materialSwatches && page.materialSwatches.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {page.materialSwatches.map((sw, idx) => (
+                            <span
+                              key={`${sw.hex}-${idx}`}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-300"
+                              title={sw.hex}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                              <span>{sw.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </>
               )}
             </section>
@@ -839,31 +1219,41 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => updateSlot(page.id, safeSlotIdx, { fitMode: 'cover' })}
-                    className={`py-1.5 rounded-lg border font-medium ${
-                      (currentSlot?.fitMode ?? 'cover') === 'cover'
-                        ? 'bg-zinc-800 border-amber-300/60 text-amber-200'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    Fill (Lấp đầy)
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => updateSlot(page.id, safeSlotIdx, { fitMode: 'contain', zoom: 1, offsetX: 0, offsetY: 0 })}
                     className={`py-1.5 rounded-lg border font-medium ${
-                      currentSlot?.fitMode === 'contain'
+                      (currentSlot?.fitMode ?? 'contain') === 'contain'
                         ? 'bg-zinc-800 border-amber-300/60 text-amber-200'
                         : 'bg-zinc-950 border-zinc-800 text-zinc-400'
                     }`}
                   >
                     Fit (Nguyên ảnh)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSlot(page.id, safeSlotIdx, { fitMode: 'cover' })}
+                    className={`py-1.5 rounded-lg border font-medium ${
+                      (currentSlot?.fitMode ?? 'contain') === 'cover'
+                        ? 'bg-zinc-800 border-amber-300/60 text-amber-200'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    Fill (Lấp đầy)
+                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyFitModeToAllPages('contain');
+                    onToast('Đã áp dụng Fit (Nguyên ảnh) cho toàn bộ trang', 'success');
+                  }}
+                  className="w-full text-[11px] text-zinc-400 hover:text-amber-300 text-left py-0.5 transition"
+                >
+                  ↺ Áp dụng Fit (Nguyên ảnh) cho tất cả trang
+                </button>
               </div>
 
               {/* Zoom Slider */}
-              {(currentSlot?.fitMode ?? 'cover') === 'cover' && (
+              {(currentSlot?.fitMode ?? 'contain') === 'cover' && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-zinc-400">
                     <span>Phóng to ảnh (Zoom)</span>
@@ -1020,15 +1410,28 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                     </button>
                   </>
                 ) : (
-                  <div className="p-3 rounded-xl border border-dashed border-zinc-700 text-zinc-400 text-center space-y-2">
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={handleFloorPlanDrop}
+                    className="p-3 rounded-xl border border-dashed border-zinc-700 text-zinc-400 text-center space-y-2"
+                  >
                     <p>Chưa có ảnh mặt bằng cho trang này.</p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('global')}
-                      className="text-amber-300 hover:underline font-medium"
-                    >
-                      Tải mặt bằng ở tab Dự án →
-                    </button>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/40 text-amber-200 font-medium cursor-pointer transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Thêm ảnh / PDF mặt bằng</span>
+                      <input
+                        type="file"
+                        accept="image/*,.pdf,application/pdf"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.length) {
+                            void handleUploadFloorPlans(e.target.files);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
                   </div>
                 )}
               </section>

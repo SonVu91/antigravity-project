@@ -1,4 +1,5 @@
 import type { PortfolioPage, ProjectSettings } from '../../types/portfolio';
+import { useMediaUrl } from '../../utils/imageProcessor';
 import { formatArchitecturalTitle } from '../../utils/labels';
 import type { ResolvedPageContext } from '../../utils/pageInheritance';
 import type { FontPairingConfig, ThemePalette } from '../../utils/themes';
@@ -37,6 +38,28 @@ export function DividerLayouts(props: DividerLayoutProps) {
   } = props;
 
   const formattedRoom = formatArchitecturalTitle(page.roomName || 'KHÔNG GIAN');
+  const logoUrl = useMediaUrl(settings.studioLogoId, preferThumb);
+  const logoScale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
+  const compactLogoHeight = Math.round(36 * logoScale);
+  const compactLogoMaxWidth = Math.round(160 * logoScale);
+
+  const renderBrandFooter = () => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      {logoUrl && (
+        <img
+          src={logoUrl}
+          alt={settings.studioName}
+          style={{
+            height: compactLogoHeight,
+            maxWidth: compactLogoMaxWidth,
+            objectFit: 'contain',
+            display: 'block',
+          }}
+        />
+      )}
+      {settings.studioName?.trim() && <span>{settings.studioName}</span>}
+    </div>
+  );
   const sectionCode = String(Math.max(1, context.sectionIndex)).padStart(2, '0');
   const sectionLabel =
     settings.labelLanguage === 'en'
@@ -158,7 +181,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             textTransform: 'uppercase',
           }}
         >
-          <span>{settings.studioName}</span>
+          {renderBrandFooter()}
           {pageNumberLabel && <span>{pageNumberLabel}</span>}
         </div>
       </div>
@@ -270,6 +293,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
           style={{
             display: 'flex',
             justifyContent: 'space-between',
+            alignItems: 'center',
             paddingTop: 24,
             borderTop: `1px solid ${theme.borderLight}`,
             fontSize: 15,
@@ -278,7 +302,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             textTransform: 'uppercase',
           }}
         >
-          <span>{settings.studioName}</span>
+          {renderBrandFooter()}
           {pageNumberLabel && <span>{pageNumberLabel}</span>}
         </div>
       </div>
@@ -295,7 +319,8 @@ export function DividerLayouts(props: DividerLayoutProps) {
         color: theme.textOnDark,
         fontFamily: fonts.bodyFamily,
         display: 'grid',
-        gridTemplateColumns: '44% 56%',
+        gridTemplateColumns: 'minmax(0, 44%) minmax(0, 56%)',
+        gridTemplateRows: 'minmax(0, 1fr)',
         overflow: 'hidden',
       }}
     >
@@ -358,13 +383,14 @@ export function DividerLayouts(props: DividerLayoutProps) {
           style={{
             display: 'flex',
             justifyContent: 'space-between',
+            alignItems: 'center',
             fontSize: 15,
             letterSpacing: '0.2em',
             color: theme.mutedOnDark,
             textTransform: 'uppercase',
           }}
         >
-          <span>{settings.studioName}</span>
+          {renderBrandFooter()}
           {pageNumberLabel && <span>{pageNumberLabel}</span>}
         </div>
       </div>
@@ -374,13 +400,16 @@ export function DividerLayouts(props: DividerLayoutProps) {
         style={{
           padding: 48,
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gridTemplateRows: 'minmax(0, 1fr)',
           gap: 24,
           height: '100%',
+          minHeight: 0,
+          minWidth: 0,
         }}
       >
         {[0, 1, 2].map((idx) => (
-          <div key={idx} style={{ height: '100%', borderRadius: 6, overflow: 'hidden' }}>
+          <div key={idx} style={{ height: '100%', minHeight: 0, minWidth: 0, borderRadius: 6, overflow: 'hidden' }}>
             <ImageSlotFrame
               slot={page.images[idx]}
               overrideImageId={context.dividerPreviewImageIds[idx]}

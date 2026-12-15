@@ -152,7 +152,7 @@ export async function importProjectFromZip(file: File): Promise<PortfolioProject
       images: (page.images ?? []).map((slot) => ({
         ...slot,
         id: crypto.randomUUID(),
-        fitMode: slot.fitMode ?? 'cover',
+        fitMode: slot.fitMode ?? 'contain',
         imageId: remap(slot.imageId),
       })),
     })),

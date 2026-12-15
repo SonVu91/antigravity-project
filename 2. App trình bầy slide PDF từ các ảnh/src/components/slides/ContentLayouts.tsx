@@ -1,4 +1,5 @@
 import type { PortfolioPage, ProjectSettings } from '../../types/portfolio';
+import { useMediaUrl } from '../../utils/imageProcessor';
 import { formatArchitecturalTitle, getLabels } from '../../utils/labels';
 import type { ResolvedPageContext } from '../../utils/pageInheritance';
 import type { FontPairingConfig, ThemePalette } from '../../utils/themes';
@@ -44,8 +45,63 @@ export function ContentLayouts(props: ContentLayoutProps) {
     ? `${String(context.pageNumber).padStart(2, '0')} / ${String(context.totalPages).padStart(2, '0')}`
     : '';
   const hasKeyPlan = settings.showFloorPlanBox && Boolean(context.floorPlan?.imageId);
-  const hasMaterials = Boolean(page.materialNotes?.trim());
+  const swatches = page.materialSwatches ?? [];
+  const hasMaterials = Boolean(page.materialNotes?.trim()) || swatches.length > 0;
   const pad = page.paddingMode === 'framed' ? 32 : 0;
+
+  const logoUrl = useMediaUrl(settings.studioLogoId, preferThumb);
+  const logoScale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
+  const compactLogoHeight = Math.round(34 * logoScale);
+  const compactLogoMaxWidth = Math.round(145 * logoScale);
+
+  const slotBgForLightLayout = (slotIndex: number) => {
+    const mode = page.images[slotIndex]?.fitMode ?? 'contain';
+    return mode === 'contain' ? theme.surfaceBg : theme.darkBg;
+  };
+
+  const renderSwatchStrip = (onDark = false) => {
+    if (swatches.length === 0) return null;
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {swatches.map((sw, idx) => (
+          <div
+            key={`${sw.hex}-${idx}`}
+            title={`${sw.label} (${sw.hex})`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '3px 8px 3px 4px',
+              borderRadius: 999,
+              backgroundColor: onDark ? 'rgba(255,255,255,0.1)' : theme.surfaceBg,
+              border: `1px solid ${onDark ? 'rgba(255,255,255,0.2)' : theme.borderLight}`,
+            }}
+          >
+            <span
+              style={{
+                width: 14,
+                height: 14,
+                borderRadius: '50%',
+                backgroundColor: sw.hex,
+                border: `1px solid ${onDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.18)'}`,
+                flexShrink: 0,
+              }}
+            />
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 500,
+                color: onDark ? 'rgba(255,255,255,0.9)' : theme.textOnLight,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {sw.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   // CONTENT 01: Sidebar Info (72% Render Left / 28% Info Right)
   if (page.layoutId === 'content-1') {
@@ -57,11 +113,21 @@ export function ContentLayouts(props: ContentLayoutProps) {
           backgroundColor: theme.surfaceBg,
           fontFamily: fonts.bodyFamily,
           display: 'grid',
-          gridTemplateColumns: '72% 28%',
+          gridTemplateColumns: 'minmax(0, 72%) minmax(0, 28%)',
+          gridTemplateRows: 'minmax(0, 1fr)',
           overflow: 'hidden',
         }}
       >
-        <div style={{ padding: pad, backgroundColor: theme.surfaceBg, height: '100%' }}>
+        <div
+          style={{
+            padding: pad,
+            backgroundColor: theme.surfaceBg,
+            height: '100%',
+            minHeight: 0,
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
           <ImageSlotFrame
             slot={page.images[0]}
             slotIndex={0}
@@ -69,7 +135,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
             interactive={interactive}
             preferThumb={preferThumb}
             accentColor={theme.accent}
-            bgColor={theme.darkBg}
+            bgColor={slotBgForLightLayout(0)}
             onSelectSlot={onSelectSlot}
             onDropFile={onDropFile}
             onPanChange={onPanChange}
@@ -144,18 +210,21 @@ export function ContentLayouts(props: ContentLayoutProps) {
               </div>
             )}
 
-            {/* 4. Material Notes (auto-hidden when empty) */}
+            {/* 4. Material Notes & Swatches (auto-hidden when empty) */}
             {hasMaterials && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 14, borderTop: `1px solid ${theme.borderLight}` }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 14, borderTop: `1px solid ${theme.borderLight}` }}>
                 <LabelHeading label={labels.materialNotes} color={theme.mutedOnLight} size="sm" />
-                <div style={{ fontSize: 16, lineHeight: 1.55, color: theme.mutedOnLight }}>
-                  <InlineEditableText
-                    value={page.materialNotes || ''}
-                    multiline
-                    interactive={interactive}
-                    onChange={(v) => onUpdatePage?.({ materialNotes: v })}
-                  />
-                </div>
+                {renderSwatchStrip(false)}
+                {page.materialNotes?.trim() && (
+                  <div style={{ fontSize: 15, lineHeight: 1.5, color: theme.mutedOnLight }}>
+                    <InlineEditableText
+                      value={page.materialNotes || ''}
+                      multiline
+                      interactive={interactive}
+                      onChange={(v) => onUpdatePage?.({ materialNotes: v })}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -166,7 +235,8 @@ export function ContentLayouts(props: ContentLayoutProps) {
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              paddingTop: 18,
+              gap: 12,
+              paddingTop: 16,
               borderTop: `1px solid ${theme.borderLight}`,
               fontSize: 14,
               letterSpacing: '0.18em',
@@ -174,8 +244,29 @@ export function ContentLayouts(props: ContentLayoutProps) {
               textTransform: 'uppercase',
             }}
           >
-            <span style={{ fontWeight: 600 }}>{settings.studioName}</span>
-            {pageNumberLabel && <span style={{ fontWeight: 700, color: theme.textOnLight }}>{pageNumberLabel}</span>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              {logoUrl && (
+                <img
+                  src={logoUrl}
+                  alt={settings.studioName}
+                  style={{
+                    height: compactLogoHeight,
+                    maxWidth: compactLogoMaxWidth,
+                    objectFit: 'contain',
+                    display: 'block',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              {settings.studioName?.trim() && (
+                <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {settings.studioName}
+                </span>
+              )}
+            </div>
+            {pageNumberLabel && (
+              <span style={{ fontWeight: 700, color: theme.textOnLight, flexShrink: 0 }}>{pageNumberLabel}</span>
+            )}
           </div>
         </aside>
       </div>
@@ -251,13 +342,18 @@ export function ContentLayouts(props: ContentLayoutProps) {
             </div>
 
             {hasMaterials && (
-              <div style={{ fontSize: 14, lineHeight: 1.5, color: 'rgba(255,255,255,0.82)' }}>
-                <InlineEditableText
-                  value={page.materialNotes || ''}
-                  multiline
-                  interactive={interactive}
-                  onChange={(v) => onUpdatePage?.({ materialNotes: v })}
-                />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {renderSwatchStrip(true)}
+                {page.materialNotes?.trim() && (
+                  <div style={{ fontSize: 14, lineHeight: 1.5, color: 'rgba(255,255,255,0.82)' }}>
+                    <InlineEditableText
+                      value={page.materialNotes || ''}
+                      multiline
+                      interactive={interactive}
+                      onChange={(v) => onUpdatePage?.({ materialNotes: v })}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -334,9 +430,25 @@ export function ContentLayouts(props: ContentLayoutProps) {
             {context.investorName}
           </span>
         )}
-        <span style={{ letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600 }}>
-          {settings.studioName}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {logoUrl && (
+            <img
+              src={logoUrl}
+              alt={settings.studioName}
+              style={{
+                height: Math.min(54, compactLogoHeight),
+                maxWidth: compactLogoMaxWidth,
+                objectFit: 'contain',
+                display: 'block',
+              }}
+            />
+          )}
+          {settings.studioName?.trim() && (
+            <span style={{ letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600 }}>
+              {settings.studioName}
+            </span>
+          )}
+        </div>
         {pageNumberLabel && (
           <span
             style={{
@@ -358,13 +470,14 @@ export function ContentLayouts(props: ContentLayoutProps) {
     return (
       <footer
         style={{
-          padding: '14px 44px',
+          padding: '12px 44px',
           borderTop: `1px solid ${theme.borderLight}`,
           backgroundColor: theme.sidebarBg,
           color: theme.mutedOnLight,
           display: 'flex',
           alignItems: 'center',
-          gap: 16,
+          flexWrap: 'wrap',
+          gap: 14,
           fontSize: 15,
           flexShrink: 0,
         }}
@@ -372,11 +485,14 @@ export function ContentLayouts(props: ContentLayoutProps) {
         <span style={{ fontWeight: 700, letterSpacing: '0.14em', color: theme.textOnLight, textTransform: 'uppercase' }}>
           {labels.materialNotes.primary}:
         </span>
-        <InlineEditableText
-          value={page.materialNotes || ''}
-          interactive={interactive}
-          onChange={(v) => onUpdatePage?.({ materialNotes: v })}
-        />
+        {renderSwatchStrip(false)}
+        {page.materialNotes?.trim() && (
+          <InlineEditableText
+            value={page.materialNotes || ''}
+            interactive={interactive}
+            onChange={(v) => onUpdatePage?.({ materialNotes: v })}
+          />
+        )}
       </footer>
     );
   };
@@ -384,7 +500,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
   // CONTENT 03: 2-Image Split (50/50 or 65/35, horizontal or vertical)
   if (page.layoutId === 'content-3') {
     const isVertical = page.splitOrientation === 'vertical';
-    const ratio = page.splitRatio === '65-35' ? '65fr 35fr' : '1fr 1fr';
+    const ratio = page.splitRatio === '65-35' ? 'minmax(0, 65fr) minmax(0, 35fr)' : 'minmax(0, 1fr) minmax(0, 1fr)';
     const gap = pad > 0 ? 22 : 8;
 
     return (
@@ -404,11 +520,13 @@ export function ContentLayouts(props: ContentLayoutProps) {
           style={{
             flex: 1,
             minHeight: 0,
+            minWidth: 0,
             padding: pad,
             display: 'grid',
-            gridTemplateColumns: isVertical ? '1fr' : ratio,
-            gridTemplateRows: isVertical ? ratio : '1fr',
+            gridTemplateColumns: isVertical ? 'minmax(0, 1fr)' : ratio,
+            gridTemplateRows: isVertical ? ratio : 'minmax(0, 1fr)',
             gap,
+            overflow: 'hidden',
           }}
         >
           {[0, 1].map((idx) => (
@@ -420,7 +538,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
               interactive={interactive}
               preferThumb={preferThumb}
               accentColor={theme.accent}
-              bgColor={theme.darkBg}
+              bgColor={slotBgForLightLayout(idx)}
               placeholderLabel={`Ảnh góc nhìn ${idx + 1}`}
               onSelectSlot={onSelectSlot}
               onDropFile={onDropFile}
@@ -452,10 +570,13 @@ export function ContentLayouts(props: ContentLayoutProps) {
         style={{
           flex: 1,
           minHeight: 0,
+          minWidth: 0,
           padding: pad,
           display: 'grid',
-          gridTemplateColumns: '64fr 36fr',
+          gridTemplateColumns: 'minmax(0, 64fr) minmax(0, 36fr)',
+          gridTemplateRows: 'minmax(0, 1fr)',
           gap,
+          overflow: 'hidden',
         }}
       >
         <ImageSlotFrame
@@ -465,13 +586,23 @@ export function ContentLayouts(props: ContentLayoutProps) {
           interactive={interactive}
           preferThumb={preferThumb}
           accentColor={theme.accent}
-          bgColor={theme.darkBg}
+          bgColor={slotBgForLightLayout(0)}
           placeholderLabel="Ảnh chính lớn"
           onSelectSlot={onSelectSlot}
           onDropFile={onDropFile}
           onPanChange={onPanChange}
         />
-        <div style={{ display: 'grid', gridTemplateRows: '1fr 1fr', gap, minHeight: 0 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateRows: 'minmax(0, 1fr) minmax(0, 1fr)',
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gap,
+            minHeight: 0,
+            minWidth: 0,
+            overflow: 'hidden',
+          }}
+        >
           {[1, 2].map((idx) => (
             <ImageSlotFrame
               key={idx}
@@ -481,7 +612,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
               interactive={interactive}
               preferThumb={preferThumb}
               accentColor={theme.accent}
-              bgColor={theme.darkBg}
+              bgColor={slotBgForLightLayout(idx)}
               placeholderLabel={`Ảnh chi tiết ${idx}`}
               onSelectSlot={onSelectSlot}
               onDropFile={onDropFile}

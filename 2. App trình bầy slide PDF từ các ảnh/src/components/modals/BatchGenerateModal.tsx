@@ -12,6 +12,7 @@ import {
 import { useRef, useState } from 'react';
 import { usePortfolioStore, type BatchRoomInput } from '../../store/usePortfolioStore';
 import type { ContentLayoutId } from '../../types/portfolio';
+import { findMatchingFloorPlanId } from '../../utils/floorPlanImporter';
 import { groupFilesBySubfolder } from '../../utils/folderParser';
 import { processAndStoreImage } from '../../utils/imageProcessor';
 
@@ -66,7 +67,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
       parsed.map((g) => ({
         id: crypto.randomUUID(),
         roomName: g.roomName,
-        floorPlanId: floorPlans[0]?.id,
+        floorPlanId: findMatchingFloorPlanId([g.roomName], floorPlans) ?? floorPlans[0]?.id,
         contentLayout: 'content-1',
         files: g.files,
       })),

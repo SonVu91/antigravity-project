@@ -14,15 +14,22 @@ export interface FloorPlan {
   imageId: string;
 }
 
+export interface MaterialSwatch {
+  hex: string;
+  label: string;
+}
+
 export interface ProjectSettings {
   projectName: string;
   investorName: string;
   address: string;
   scope: string;
   documentDate: string;
+  documentDateAuto?: boolean;
   documentCode: string;
   studioName: string;
   studioLogoId?: string;
+  logoScale?: number; // 0.5 - 2.0 (default 1)
   floorPlans: FloorPlan[];
   showFloorPlanBox: boolean;
   labelLanguage: LabelLanguageMode;
@@ -58,6 +65,7 @@ export interface PortfolioPage {
   customInvestorName?: string;
   subTitle?: string;
   materialNotes?: string;
+  materialSwatches?: MaterialSwatch[];
   floorPlanId?: string;
   floorPlanOverridden?: boolean;
   images: PageImageSlot[];

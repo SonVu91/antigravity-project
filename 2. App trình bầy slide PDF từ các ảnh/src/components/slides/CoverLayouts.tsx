@@ -26,46 +26,64 @@ function StudioBadge({
   color,
   mutedColor,
   preferThumb,
+  interactive,
+  onUpdateSettings,
 }: {
   settings: ProjectSettings;
   color: string;
   mutedColor: string;
   preferThumb?: boolean;
+  interactive?: boolean;
+  onUpdateSettings?: (patch: Partial<ProjectSettings>) => void;
 }) {
   const logoUrl = useMediaUrl(settings.studioLogoId, preferThumb);
+  const scale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
+  const logoHeight = Math.round(96 * scale);
+  const logoMaxWidth = Math.round(380 * scale);
   const metaParts = [settings.documentDate?.trim(), settings.documentCode?.trim()].filter(Boolean);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 24 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 22, minWidth: 0 }}>
         {logoUrl && (
           <img
             src={logoUrl}
             alt={settings.studioName}
-            style={{ height: 48, maxWidth: 180, objectFit: 'contain' }}
+            style={{
+              height: logoHeight,
+              maxWidth: logoMaxWidth,
+              objectFit: 'contain',
+              display: 'block',
+              flexShrink: 0,
+            }}
           />
         )}
         {settings.studioName?.trim() && (
           <span
             style={{
-              fontSize: 22,
+              fontSize: 24,
               fontWeight: 700,
               letterSpacing: '0.24em',
               textTransform: 'uppercase',
               color,
             }}
           >
-            {settings.studioName}
+            <InlineEditableText
+              value={settings.studioName}
+              interactive={interactive}
+              onChange={(v) => onUpdateSettings?.({ studioName: v })}
+            />
           </span>
         )}
       </div>
       {metaParts.length > 0 && (
         <span
           style={{
-            fontSize: 16,
+            fontSize: 17,
             letterSpacing: '0.18em',
             textTransform: 'uppercase',
             color: mutedColor,
+            flexShrink: 0,
           }}
         >
           {metaParts.join('  •  ')}
@@ -219,12 +237,14 @@ export function CoverLayouts(props: CoverLayoutProps) {
         </div>
 
         {/* Footer Studio Brand */}
-        <div style={{ padding: '0 110px 76px', zIndex: 2 }}>
+        <div style={{ padding: '0 110px 64px', zIndex: 2 }}>
           <StudioBadge
             settings={settings}
             color={theme.textOnDark}
             mutedColor={theme.mutedOnDark}
             preferThumb={preferThumb}
+            interactive={interactive}
+            onUpdateSettings={onUpdateSettings}
           />
         </div>
       </div>
@@ -340,6 +360,8 @@ export function CoverLayouts(props: CoverLayoutProps) {
               color="#FFFFFF"
               mutedColor="rgba(255,255,255,0.75)"
               preferThumb={preferThumb}
+              interactive={interactive}
+              onUpdateSettings={onUpdateSettings}
             />
           </div>
         </div>
@@ -354,7 +376,8 @@ export function CoverLayouts(props: CoverLayoutProps) {
         width: 1920,
         height: 1080,
         display: 'grid',
-        gridTemplateColumns: '42% 58%',
+        gridTemplateColumns: 'minmax(0, 42%) minmax(0, 58%)',
+        gridTemplateRows: 'minmax(0, 1fr)',
         backgroundColor: theme.surfaceBg,
         color: theme.textOnLight,
         fontFamily: fonts.bodyFamily,
@@ -440,10 +463,12 @@ export function CoverLayouts(props: CoverLayoutProps) {
           color={theme.textOnLight}
           mutedColor={theme.mutedOnLight}
           preferThumb={preferThumb}
+          interactive={interactive}
+          onUpdateSettings={onUpdateSettings}
         />
       </div>
 
-      <div style={{ width: '100%', height: '100%' }}>
+      <div style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
         <ImageSlotFrame
           slot={page.images[0]}
           slotIndex={0}
@@ -451,7 +476,7 @@ export function CoverLayouts(props: CoverLayoutProps) {
           interactive={interactive}
           preferThumb={preferThumb}
           accentColor={theme.accent}
-          bgColor={theme.darkBg}
+          bgColor={(page.images[0]?.fitMode ?? 'contain') === 'contain' ? theme.surfaceBg : theme.darkBg}
           placeholderLabel="Kéo thả ảnh phối cảnh bìa"
           onSelectSlot={onSelectSlot}
           onDropFile={onDropFile}

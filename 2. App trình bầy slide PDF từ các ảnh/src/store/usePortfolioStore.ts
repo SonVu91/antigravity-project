@@ -12,6 +12,7 @@ import type {
   ContentLayoutId,
   FloorPlan,
   LayoutId,
+  MaterialSwatch,
   PageImageSlot,
   PageType,
   PortfolioPage,
@@ -19,8 +20,11 @@ import type {
   ProjectSettings,
   ProjectSummary,
 } from '../types/portfolio';
+import { formatTodayDate } from '../utils/dateUtils';
 import { createBlankProject, createStarterDemoProject } from '../utils/demoProject';
+import { detectFloorKey, findMatchingFloorPlanId } from '../utils/floorPlanImporter';
 import { clearMediaUrlCache } from '../utils/imageProcessor';
+import { extractColorSwatchesFromMediaId } from '../utils/materialExtractor';
 import { findPreviousCameraPin } from '../utils/pageInheritance';
 
 const MAX_HISTORY = 40;
@@ -29,11 +33,27 @@ let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 function createEmptySlot(): PageImageSlot {
   return {
     id: crypto.randomUUID(),
-    fitMode: 'cover',
+    fitMode: 'contain',
     zoom: 1,
     offsetX: 0,
     offsetY: 0,
   };
+}
+
+function applyAutoDateIfEnabled(project: PortfolioProject): PortfolioProject {
+  if (project.settings.documentDateAuto) {
+    const today = formatTodayDate();
+    if (project.settings.documentDate !== today) {
+      return {
+        ...project,
+        settings: {
+          ...project.settings,
+          documentDate: today,
+        },
+      };
+    }
+  }
+  return project;
 }
 
 export function requiredSlotCountForLayout(layoutId: LayoutId): number {
@@ -109,8 +129,14 @@ interface PortfolioStoreState {
   // Settings & Floor Plans
   updateSettings: (patch: Partial<ProjectSettings>) => void;
   addFloorPlan: (fp: FloorPlan) => void;
+  addFloorPlansAndAutoMatch: (
+    items: Array<{ name: string; imageId: string }>,
+  ) => { added: number; updated: number; matchedPages: number };
+  replaceFloorPlanImage: (floorPlanId: string, imageId: string) => void;
   renameFloorPlan: (floorPlanId: string, name: string) => void;
   removeFloorPlan: (floorPlanId: string) => void;
+  applyFitModeToAllPages: (fitMode: 'contain' | 'cover') => void;
+  autoExtractSwatchesForPage: (pageId: string, imageId?: string) => Promise<MaterialSwatch[]>;
 
   // Pages
   addPage: (type: PageType, afterPageId?: string) => void;
@@ -189,7 +215,10 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
       const existing = await loadAllProjectsFromDb();
       let active: PortfolioProject;
       if (existing.length > 0) {
-        active = existing[0];
+        active = applyAutoDateIfEnabled(existing[0]);
+        if (active !== existing[0]) {
+          await saveProjectToDb(active);
+        }
       } else {
         active = await createStarterDemoProject();
       }
@@ -212,8 +241,12 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
     },
 
     switchProject: async (projectId: string) => {
-      const target = await loadProjectFromDb(projectId);
-      if (!target) return;
+      const loaded = await loadProjectFromDb(projectId);
+      if (!loaded) return;
+      const target = applyAutoDateIfEnabled(loaded);
+      if (target !== loaded) {
+        await saveProjectToDb(target);
+      }
       clearMediaUrlCache();
       set({
         activeProject: target,
@@ -297,16 +330,20 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
     },
 
     openImportedProject: async (project: PortfolioProject) => {
+      const synced = applyAutoDateIfEnabled(project);
+      if (synced !== project) {
+        await saveProjectToDb(synced);
+      }
       const summaries = await listProjectSummaries();
       clearMediaUrlCache();
       set({
-        activeProject: project,
-        selectedPageId: project.pages[0]?.id ?? null,
+        activeProject: synced,
+        selectedPageId: synced.pages[0]?.id ?? null,
         selectedSlotIndex: 0,
         projectsMeta: summaries,
         past: [],
         future: [],
-        lastSavedAt: project.updatedAt,
+        lastSavedAt: synced.updatedAt,
       });
     },
 
@@ -374,6 +411,91 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
       });
     },
 
+    addFloorPlansAndAutoMatch: (items: Array<{ name: string; imageId: string }>) => {
+      let added = 0;
+      let updated = 0;
+      let matchedPages = 0;
+
+      commitProjectChange((draft) => {
+        for (const item of items) {
+          const incomingKey = detectFloorKey(item.name);
+          const normName = item.name.trim().toLowerCase();
+
+          // If an existing floor plan matches the same floor key or exact name, update its image in-place
+          const existing = draft.settings.floorPlans.find((fp) => {
+            if (fp.name.trim().toLowerCase() === normName) return true;
+            if (incomingKey && detectFloorKey(fp.name) === incomingKey) return true;
+            return false;
+          });
+
+          if (existing) {
+            existing.imageId = item.imageId;
+            updated += 1;
+          } else {
+            draft.settings.floorPlans.push({
+              id: crypto.randomUUID(),
+              name: item.name,
+              imageId: item.imageId,
+            });
+            added += 1;
+          }
+        }
+
+        if (draft.settings.floorPlans.length > 0) {
+          draft.settings.showFloorPlanBox = true;
+        }
+
+        // Auto-match divider pages (and content pages with matching roomName/subTitle)
+        for (const page of draft.pages) {
+          if (page.type === 'divider') {
+            const matchedId = findMatchingFloorPlanId(
+              [page.roomName, page.subTitle],
+              draft.settings.floorPlans,
+            );
+            if (matchedId && page.floorPlanId !== matchedId) {
+              page.floorPlanId = matchedId;
+              matchedPages += 1;
+            }
+          } else if (page.type === 'content' && !page.floorPlanOverridden) {
+            const matchedId = findMatchingFloorPlanId(
+              [page.roomName, page.subTitle],
+              draft.settings.floorPlans,
+            );
+            if (matchedId) {
+              // Check if its section divider already has a floor plan; only override if divider doesn't match
+              const pageIdx = draft.pages.indexOf(page);
+              let prevDivider: PortfolioPage | undefined;
+              for (let i = pageIdx - 1; i >= 0; i--) {
+                if (draft.pages[i].type === 'divider') {
+                  prevDivider = draft.pages[i];
+                  break;
+                }
+              }
+              if (!prevDivider?.floorPlanId) {
+                page.floorPlanId = matchedId;
+                page.floorPlanOverridden = true;
+                matchedPages += 1;
+              }
+            }
+          }
+        }
+
+        return draft;
+      });
+
+      return { added, updated, matchedPages };
+    },
+
+    replaceFloorPlanImage: (floorPlanId: string, imageId: string) => {
+      commitProjectChange((draft) => {
+        const target = draft.settings.floorPlans.find((f) => f.id === floorPlanId);
+        if (target) {
+          target.imageId = imageId;
+        }
+        return draft;
+      });
+    },
+
     renameFloorPlan: (floorPlanId: string, name: string) => {
       commitProjectChange((draft) => {
         const target = draft.settings.floorPlans.find((f) => f.id === floorPlanId);
@@ -392,6 +514,49 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
         }
         return draft;
       });
+    },
+
+    applyFitModeToAllPages: (fitMode: 'contain' | 'cover') => {
+      commitProjectChange((draft) => {
+        for (const page of draft.pages) {
+          for (const slot of page.images) {
+            slot.fitMode = fitMode;
+            if (fitMode === 'contain') {
+              slot.zoom = 1;
+              slot.offsetX = 0;
+              slot.offsetY = 0;
+            }
+          }
+        }
+        return draft;
+      });
+    },
+
+    autoExtractSwatchesForPage: async (pageId: string, imageId?: string) => {
+      const proj = get().activeProject;
+      if (!proj) return [];
+      const page = proj.pages.find((p) => p.id === pageId);
+      if (!page) return [];
+      const targetImageId = imageId ?? page.images.find((s) => s.imageId)?.imageId;
+      if (!targetImageId) return [];
+
+      try {
+        const swatches = await extractColorSwatchesFromMediaId(targetImageId, 5);
+        if (swatches.length === 0) return [];
+        commitProjectChange(
+          (draft) => {
+            const target = draft.pages.find((p) => p.id === pageId);
+            if (target) {
+              target.materialSwatches = swatches;
+            }
+            return draft;
+          },
+          { recordHistory: false },
+        );
+        return swatches;
+      } catch {
+        return [];
+      }
     },
 
     addPage: (type: PageType, afterPageId?: string) => {
@@ -520,6 +685,7 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
     },
 
     assignImageToSlot: (pageId: string, slotIndex: number, imageId: string | undefined) => {
+      let shouldExtractSwatches = false;
       commitProjectChange((draft) => {
         const target = draft.pages.find((p) => p.id === pageId);
         if (!target) return draft;
@@ -531,8 +697,18 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
           offsetX: 0,
           offsetY: 0,
         };
+        if (target.type === 'content' && imageId && (slotIndex === 0 || !target.materialSwatches?.length)) {
+          shouldExtractSwatches = true;
+        }
+        if (target.type === 'content' && !imageId && target.images.every((s) => !s.imageId)) {
+          target.materialSwatches = undefined;
+        }
         return draft;
       });
+
+      if (shouldExtractSwatches && imageId) {
+        void get().autoExtractSwatchesForPage(pageId, imageId);
+      }
     },
 
     updateCameraPin: (pageId: string, patch: Partial<CameraPin>) => {
@@ -662,6 +838,18 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
         },
         { nextSelectedPageId: generatedPages[0].id },
       );
+
+      // Extract offline color swatches in background for all generated content pages
+      const contentPagesWithImg = generatedPages.filter(
+        (p) => p.type === 'content' && p.images[0]?.imageId,
+      );
+      if (contentPagesWithImg.length > 0) {
+        void (async () => {
+          for (const cp of contentPagesWithImg) {
+            await get().autoExtractSwatchesForPage(cp.id, cp.images[0]?.imageId);
+          }
+        })();
+      }
     },
   };
 });

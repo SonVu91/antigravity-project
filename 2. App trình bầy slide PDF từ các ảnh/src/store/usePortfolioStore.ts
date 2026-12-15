@@ -811,22 +811,33 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
       const generatedPages: PortfolioPage[] = [];
 
       if (mode === 'replace') {
+        const existingCover = get().activeProject?.pages.find((p) => p.type === 'cover');
         const firstImageId = rooms.find((r) => r.imageIds.length > 0)?.imageIds[0];
-        generatedPages.push({
-          id: crypto.randomUUID(),
-          order: 0,
-          type: 'cover',
-          layoutId: 'cover-1',
-          roomName: '',
-          subTitle: 'PHƯƠNG ÁN PHỐI CẢNH 3D NỘI THẤT',
-          images: [
-            {
-              ...createEmptySlot(),
-              imageId: firstImageId,
-            },
-          ],
-          paddingMode: 'bleed',
-        });
+        if (existingCover) {
+          const clonedCover = structuredClone(existingCover);
+          clonedCover.order = 0;
+          if (!clonedCover.images[0]?.imageId && firstImageId) {
+            clonedCover.images = ensureSlotCount(clonedCover.images, 1);
+            clonedCover.images[0].imageId = firstImageId;
+          }
+          generatedPages.push(clonedCover);
+        } else {
+          generatedPages.push({
+            id: crypto.randomUUID(),
+            order: 0,
+            type: 'cover',
+            layoutId: 'cover-1',
+            roomName: '',
+            subTitle: 'PHƯƠNG ÁN PHỐI CẢNH 3D NỘI THẤT',
+            images: [
+              {
+                ...createEmptySlot(),
+                imageId: firstImageId,
+              },
+            ],
+            paddingMode: 'bleed',
+          });
+        }
       }
 
       for (const room of rooms) {

@@ -339,8 +339,8 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
               <div className="space-y-2.5">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-zinc-400">Tiêu đề hồ sơ (Enter xuống dòng)</span>
-                    <div className="flex items-center gap-1">
+                    <span className="text-zinc-400 whitespace-nowrap">Tiêu đề hồ sơ</span>
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
@@ -360,7 +360,7 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                             coverTitleFontSize: Math.max(54, settings.coverTitleFontSize ?? 60),
                           });
                         }}
-                        className={`px-1.5 py-0.5 rounded text-[10px] border transition ${
+                        className={`px-2 py-0.5 rounded text-[10px] border whitespace-nowrap shrink-0 transition ${
                           settings.projectName.includes('\n')
                             ? 'bg-amber-300/20 border-amber-300/60 text-amber-200'
                             : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'
@@ -378,7 +378,7 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                             coverTitleFontSize: Math.min(44, settings.coverTitleFontSize ?? 60),
                           });
                         }}
-                        className={`px-1.5 py-0.5 rounded text-[10px] border transition ${
+                        className={`px-2 py-0.5 rounded text-[10px] border whitespace-nowrap shrink-0 transition ${
                           !settings.projectName.includes('\n')
                             ? 'bg-amber-300/20 border-amber-300/60 text-amber-200'
                             : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'

@@ -10,13 +10,18 @@ Implements a 2-tier scanning strategy:
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
+
+import ezdxf
 
 from agents.cad_parser import parse_dxf_geometry
 from agents.knowledge_harvester import generate_vietnamese_pdf
@@ -55,6 +60,201 @@ def find_max_batch_exe(search_roots: Optional[list[Path]] = None) -> Optional[Pa
         return None
     candidates.sort(key=lambda item: item[0], reverse=True)
     return candidates[0][1]
+
+
+def find_accoreconsole_exe(search_roots: Optional[list[Path]] = None) -> Optional[Path]:
+    """Locate AutoCAD accoreconsole.exe (for fast headless .dwg -> .dxf conversion)."""
+    configured = os.getenv("AUTOCAD_CORE_CONSOLE_PATH", "").strip()
+    if configured:
+        cfg_path = Path(configured)
+        if cfg_path.exists():
+            return cfg_path
+
+    roots = search_roots or [
+        Path(r"C:\Program Files\Autodesk"),
+        Path(r"D:\Program Files\Autodesk"),
+    ]
+    candidates: list[tuple[int, Path]] = []
+    for root in roots:
+        if not root.exists():
+            continue
+        for sub in root.glob("AutoCAD *"):
+            exe = sub / "accoreconsole.exe"
+            if exe.exists():
+                m = re.search(r"(20\d{2})", sub.name)
+                year = int(m.group(1)) if m else 0
+                candidates.append((year, exe))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
+
+
+_INSUNITS_MAP = {
+    0: "Unitless",
+    1: "Inches",
+    2: "Feet",
+    4: "mm",
+    5: "cm",
+    6: "m",
+}
+
+
+def extract_dxf_deep_summary(dxf_path: Path) -> dict[str, Any]:
+    """Extract real layers, blocks, units, entity counts, and dimension stats from a DXF file."""
+    doc = ezdxf.readfile(str(dxf_path))
+    msp = doc.modelspace()
+    entity_counts: Counter[str] = Counter()
+    layer_counts: Counter[str] = Counter()
+    block_counts: Counter[str] = Counter()
+    dim_values: list[float] = []
+    dim_count = 0
+
+    for ent in msp:
+        etype = ent.dxftype()
+        entity_counts[etype] += 1
+        layer = str(getattr(ent.dxf, "layer", "0") or "0")
+        layer_counts[layer] += 1
+        if etype == "INSERT":
+            bname = str(getattr(ent.dxf, "name", "") or "")
+            if bname and not bname.startswith("*") and not bname.startswith("A$"):
+                block_counts[bname] += 1
+        elif etype == "DIMENSION":
+            dim_count += 1
+            if len(dim_values) < 1000:
+                try:
+                    val = ent.get_measurement()
+                    if isinstance(val, (int, float)) and 50.0 <= val <= 30000.0:
+                        dim_values.append(round(float(val), 1))
+                except Exception:
+                    pass
+
+    insunits_code = int(doc.header.get("$INSUNITS", 0) or 0)
+    top_layers = [name for name, _ in layer_counts.most_common(6) if name != "0"][:5]
+    top_blocks = [f"{name}({cnt})" for name, cnt in block_counts.most_common(5)]
+
+    return {
+        "units": _INSUNITS_MAP.get(insunits_code, f"code:{insunits_code}"),
+        "total_entities": sum(entity_counts.values()),
+        "dimension_count": dim_count,
+        "dim_min": min(dim_values) if dim_values else None,
+        "dim_max": max(dim_values) if dim_values else None,
+        "top_layers": top_layers,
+        "top_blocks": top_blocks,
+        "entity_counts": dict(entity_counts.most_common(8)),
+    }
+
+
+def extract_dwg_via_accoreconsole(dwg_path: Path, timeout_sec: int = 90) -> dict[str, Any]:
+    """Convert .dwg -> temp .dxf via AutoCAD accoreconsole.exe and extract real geometry metadata."""
+    accore = find_accoreconsole_exe()
+    if not accore or not accore.exists():
+        return {"ok": False, "error": "Không tìm thấy AutoCAD accoreconsole.exe"}
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="agy_dwg_"))
+    try:
+        out_dxf = tmp_dir / "converted.dxf"
+        scr = tmp_dir / "convert.scr"
+        scr.write_text(f'_DXFOUT\n"{out_dxf}"\n16\n_QUIT\n_Y\n', encoding="utf-8")
+        subprocess.run(
+            [str(accore), "/i", str(dwg_path), "/s", str(scr), "/l", "en-US"],
+            capture_output=True,
+            timeout=timeout_sec,
+        )
+        if not out_dxf.exists() or out_dxf.stat().st_size == 0:
+            return {"ok": False, "error": "accoreconsole.exe không xuất được file .dxf"}
+        info = extract_dxf_deep_summary(out_dxf)
+        info["ok"] = True
+        info["file_name"] = dwg_path.name
+        info["size_mb"] = round(dwg_path.stat().st_size / (1024 * 1024), 2)
+        return info
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def extract_max_ole2_metadata(max_path: Path) -> dict[str, Any]:
+    """Read real 3ds Max scene metadata directly from the OLE2 DocumentSummaryInformation stream (~50ms, zero hang)."""
+    try:
+        import olefile  # type: ignore
+    except ImportError:
+        return {"ok": False, "error": "Chưa cài thư viện olefile"}
+
+    if not max_path.exists():
+        return {"ok": False, "error": f"Không tồn tại file: {max_path}"}
+
+    try:
+        with olefile.OleFileIO(str(max_path)) as ole:
+            if not ole.exists("\x05DocumentSummaryInformation"):
+                return {"ok": False, "error": "File .max không có stream DocumentSummaryInformation"}
+            props = ole.getproperties("\x05DocumentSummaryInformation", convert_time=True)
+            headers = props.get(12, [])
+            values = props.get(13, [])
+            sections: dict[str, list[str]] = {}
+            idx = 0
+            for i in range(0, len(headers), 2):
+                sec_name = headers[i].decode("utf-8", errors="replace") if isinstance(headers[i], bytes) else str(headers[i])
+                count = int(headers[i + 1])
+                chunk = [
+                    v.decode("utf-8", errors="replace") if isinstance(v, bytes) else str(v)
+                    for v in values[idx : idx + count]
+                ]
+                sections[sec_name] = chunk
+                idx += count
+
+            def _parse_kv(items: list[str], sep: str = ":") -> dict[str, str]:
+                out: dict[str, str] = {}
+                for it in items:
+                    if sep in it:
+                        k, v = it.split(sep, 1)
+                        out[k.strip()] = v.strip()
+                return out
+
+            general = _parse_kv(sections.get("General", []), ":")
+            mesh = _parse_kv(sections.get("Mesh Totals", []), ":")
+            scene = _parse_kv(sections.get("Scene Totals", []), ":")
+            render = _parse_kv(sections.get("Render Data", []), "=")
+            plugins = sections.get("Used Plug-Ins", [])
+            raw_mats = sections.get("Materials", [])
+            named_mats = [m for m in raw_mats if not m.startswith("Material #")]
+            deps = sections.get("External Dependencies", [])
+
+            plug_low = " ".join(plugins).lower()
+            cam_low = " ".join(v for k, v in render.items() if "camera" in k.lower()).lower()
+            if "corona" in plug_low or "corona" in cam_low:
+                renderer = "Chaos Corona"
+            elif "vray" in plug_low or "v-ray" in plug_low or "vray" in cam_low:
+                renderer = "V-Ray"
+            else:
+                renderer = "Standard / Arnold"
+
+            render_w = render.get("Render Width", "")
+            render_h = render.get("Render Height", "")
+            render_res = f"{render_w}x{render_h}" if render_w and render_h else "chưa ghi nhận"
+
+            return {
+                "ok": True,
+                "extractor": "ole2_native",
+                "file_name": max_path.name,
+                "size_mb": round(max_path.stat().st_size / (1024 * 1024), 2),
+                "max_version": general.get("3ds Max Version", ""),
+                "vertices": int(mesh.get("Vertices", "0") or 0),
+                "faces": int(mesh.get("Faces", "0") or 0),
+                "object_count": int(scene.get("Total", scene.get("Objects", "0")) or 0),
+                "geometry_objects": int(scene.get("Objects", "0") or 0),
+                "lights_count": int(scene.get("Lights", "0") or 0),
+                "cameras_count": int(scene.get("Cameras", "0") or 0),
+                "helpers_count": int(scene.get("Helpers", "0") or 0),
+                "materials_count": len(raw_mats),
+                "materials": (named_mats or raw_mats)[:20],
+                "external_textures_count": len(deps),
+                "plugins_count": len(plugins),
+                "renderer": renderer,
+                "render_resolution": render_res,
+            }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 _TRASH_KEYWORDS = ("autoback", "recover", "_old", "_copy", "backup", "temp", "~$")
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -380,23 +580,37 @@ class PortfolioLearner:
         return {"ok": True, "score": review.score, "pdf_path": str(pdf_path), "summary": full_text}
 
     def run_tier2_max_batch_one(self, case: dict[str, Any], output_dir: Path) -> dict[str, Any]:
-        """Run headless 3dsmaxbatch.exe on the primary .max file of a single case (resumable checkpoint)."""
-        max_batch = find_max_batch_exe()
-        if not max_batch or not max_batch.exists():
-            return {"ok": False, "error": "Không tìm thấy 3dsmaxbatch.exe (hãy kiểm tra cài đặt 3ds Max hoặc MAX_BATCH_EXE_PATH trong .env)"}
+        """Extract real .max scene metadata (fast zero-hang OLE2 native reader first, fallback to 3dsmaxbatch.exe)."""
         if not case.get("max_files"):
             return {"ok": False, "error": "Dự án không có file .max"}
 
         output_dir.mkdir(parents=True, exist_ok=True)
         scene_file = case["max_files"][0]
-        script = BASE_DIR / "bridges" / "max_startup" / "batch_extract.py"
+        scene_path = Path(scene_file)
         out_json = output_dir / f"{case['project_name']}_max.json"
+
+        # Tier 2A (Fast & zero-hang): Read real OLE2 DocumentSummaryInformation directly from .max
+        if scene_path.exists():
+            ole_res = extract_max_ole2_metadata(scene_path)
+            if ole_res.get("ok"):
+                out_json.write_text(json.dumps(ole_res, ensure_ascii=False, indent=2), encoding="utf-8")
+                case["tier2_max_status"] = "done"
+                case.setdefault("extracted_summary", {})["max_batch"] = ole_res
+                self.memory.upsert_portfolio_case(case)
+                return {"ok": True, "output_json": str(out_json), "extractor": "ole2_native"}
+
+        # Tier 2B (Fallback): Headless 3dsmaxbatch.exe with Dialog Monitor enabled (-dm on)
+        max_batch = find_max_batch_exe()
+        if not max_batch or not max_batch.exists():
+            return {"ok": False, "error": "Không tìm thấy 3dsmaxbatch.exe (hãy kiểm tra cài đặt 3ds Max hoặc MAX_BATCH_EXE_PATH trong .env)"}
+
+        script = BASE_DIR / "bridges" / "max_startup" / "batch_extract.py"
         env = os.environ.copy()
         env["ANTIGRAVITY_BATCH_OUT"] = str(out_json)
 
         try:
             subprocess.run(
-                [str(max_batch), str(script), "-sceneFile", scene_file],
+                [str(max_batch), str(script), "-sceneFile", scene_file, "-dm", "on", "-safescene", "off"],
                 env=env,
                 check=True,
                 timeout=300,
@@ -405,16 +619,18 @@ class PortfolioLearner:
             if out_json.exists():
                 case.setdefault("extracted_summary", {})["max_batch"] = json.loads(out_json.read_text(encoding="utf-8"))
             self.memory.upsert_portfolio_case(case)
-            return {"ok": True, "output_json": str(out_json)}
+            return {"ok": True, "output_json": str(out_json), "extractor": "3dsmaxbatch"}
         except Exception as exc:
             case["tier2_max_status"] = "failed"
             self.memory.upsert_portfolio_case(case)
             return {"ok": False, "error": str(exc)}
 
     def _inspect_case_cad_files(self, case: dict[str, Any]) -> dict[str, Any]:
-        """Parse real .dxf files directly with ezdxf and record truthful metadata for .dwg files."""
+        """Parse real .dxf files directly with ezdxf AND convert/parse .dwg via AutoCAD accoreconsole.exe."""
         dxf_summaries: list[str] = []
+        dwg_parsed: list[str] = []
         dwg_files: list[str] = []
+        has_accore = find_accoreconsole_exe() is not None
         for cad_path_str in case.get("cad_files", []):
             p = Path(cad_path_str)
             if not p.exists():
@@ -431,7 +647,23 @@ class PortfolioLearner:
             elif ext == ".dwg":
                 size_mb = round(p.stat().st_size / (1024 * 1024), 2)
                 dwg_files.append(f"{p.name} ({size_mb}MB)")
-        return {"dxf_parsed": dxf_summaries, "dwg_detected": dwg_files}
+                if has_accore:
+                    res = extract_dwg_via_accoreconsole(p)
+                    if res.get("ok"):
+                        layers_txt = ", ".join(res.get("top_layers", [])[:4]) or "chuẩn"
+                        blocks_txt = ", ".join(res.get("top_blocks", [])[:3]) or "không có block tên riêng"
+                        dim_txt = (
+                            f"{res['dimension_count']} dim ({res['dim_min']}-{res['dim_max']} {res['units']})"
+                            if res.get("dimension_count") and res.get("dim_min") is not None
+                            else f"{res.get('dimension_count', 0)} dim"
+                        )
+                        dwg_parsed.append(
+                            f"{p.name} ({size_mb}MB, đơn vị {res['units']}): {res['total_entities']} đối tượng, "
+                            f"{dim_txt}; layer chính: {layers_txt}; block: {blocks_txt}"
+                        )
+                    else:
+                        dwg_parsed.append(f"{p.name} ({size_mb}MB): chưa đọc được ({res.get('error', 'lỗi')})")
+        return {"dxf_parsed": dxf_summaries, "dwg_detected": dwg_files, "dwg_parsed": dwg_parsed}
 
     async def run_deep_cad_max_full(
         self,
@@ -487,24 +719,28 @@ class PortfolioLearner:
         processed = 0
         reports_created: list[int] = []
         batch_sections: list[dict[str, str]] = []
+        batch_failures = 0
         stopped = False
 
         async def _flush_batch_report(batch_idx: int) -> None:
+            nonlocal batch_failures
             if not batch_sections:
                 return
             date_prefix = datetime.now().strftime("%Y%m%d_%H%M")
             slug = re.sub(r"[^a-z0-9]+", "_", strip_accents(f"cad_max_lo_{batch_idx}")).strip("_")
             docs_dir = get_standards_docs_dir()
-            title = f"Báo cáo Học sâu CAD & 3ds Max — Lô #{batch_idx} ({len(batch_sections)} dự án)"
+            title = f"Báo cáo Học sâu CAD & 3ds Max - Lô #{batch_idx} ({len(batch_sections)} dự án)"
             summary = f"Tổng hợp dữ liệu thật đọc từ file CAD (.dxf/.dwg) và 3ds Max (.max) của {len(batch_sections)} công trình."
+            batch_score = 100 if batch_failures == 0 else max(40, 100 - batch_failures * 20)
             pdf_path = generate_vietnamese_pdf(
                 title=title,
                 summary=summary,
                 sections=batch_sections,
                 open_decisions=["Xác nhận chuẩn vật liệu Corona / layer CAD muốn khóa vào Playbook xưởng"],
-                score=100,
-                output_path=docs_dir / f"{date_prefix}_{slug}_100.pdf",
+                score=batch_score,
+                output_path=docs_dir / f"{date_prefix}_{slug}_{batch_score}.pdf",
             )
+            batch_failures = 0
             md_path = pdf_path.with_suffix(".md")
             md_lines = [f"# {title}", "", summary, ""]
             for sec in batch_sections:
@@ -560,20 +796,36 @@ class PortfolioLearner:
                 max_res = await asyncio.to_thread(self.run_tier2_max_batch_one, case, out_dir)
                 if max_res.get("ok"):
                     mb = case.get("extracted_summary", {}).get("max_batch", {})
-                    mats = mb.get("materials", [])[:6] if isinstance(mb, dict) else []
-                    objs = mb.get("object_count", len(mb.get("objects", []))) if isinstance(mb, dict) else 0
-                    max_note = f"Đã đọc 3dsmaxbatch.exe ({objs} đối tượng; vật liệu: {', '.join(str(x) for x in mats) or 'chuẩn scene'})"
+                    if isinstance(mb, dict) and mb.get("extractor") == "ole2_native":
+                        mats_cnt = mb.get("materials_count", len(mb.get("materials", [])))
+                        sample_mats = ", ".join(str(x) for x in mb.get("materials", [])[:5]) or "chuẩn scene"
+                        max_note = (
+                            f"{mb.get('file_name', 'scene.max')} ({mb.get('size_mb', 0)}MB, 3ds Max {mb.get('max_version', '')}, "
+                            f"{mb.get('renderer', '')} {mb.get('render_resolution', '')}): "
+                            f"{mb.get('object_count', 0)} đối tượng ({mb.get('geometry_objects', 0)} hình khối, "
+                            f"{mb.get('lights_count', 0)} đèn, {mb.get('cameras_count', 0)} camera), "
+                            f"{mb.get('faces', 0):,} faces, {mats_cnt} vật liệu ({sample_mats}), "
+                            f"{mb.get('external_textures_count', 0)} texture"
+                        )
+                    else:
+                        mats = mb.get("materials", [])[:6] if isinstance(mb, dict) else []
+                        objs = mb.get("object_count", len(mb.get("objects", []))) if isinstance(mb, dict) else 0
+                        max_note = f"Đã đọc 3dsmaxbatch.exe ({objs} đối tượng; vật liệu: {', '.join(str(x) for x in mats) or 'chuẩn scene'})"
                 else:
-                    max_note = f"Chưa trích xuất được .max ({max_res.get('error', 'lỗi')[:120]})"
+                    batch_failures += 1
+                    max_note = f"Chưa trích xuất được .max ({max_res.get('error', 'lỗi')})"
             elif case.get("max_files"):
                 max_note = "Đã đọc sâu .max trước đó"
 
             self.memory.upsert_portfolio_case(case)
 
+            dwg_line = "; ".join(cad_info.get("dwg_parsed") or cad_info.get("dwg_detected") or []) or "không có .dwg"
+            if any("chưa đọc được" in item for item in cad_info.get("dwg_parsed", [])):
+                batch_failures += 1
             body_parts = [
                 f"Thư mục thật: {case['folder_path']}",
                 f"CAD DXF đã đọc: {'; '.join(cad_info['dxf_parsed']) or 'không có .dxf'}",
-                f"CAD DWG ghi nhận: {'; '.join(cad_info['dwg_detected']) or 'không có .dwg'}",
+                f"CAD DWG đã đọc: {dwg_line}",
                 f"3ds Max (.max): {max_note}",
             ]
             body = "\n".join(f"- {p}" for p in body_parts)

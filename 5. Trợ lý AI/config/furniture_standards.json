@@ -4,10 +4,16 @@
   "unit": "mm",
   "board_thickness_mm": {
     "standard_carcass": 17,
-    "standard_door": 18,
+    "standard_door": 17,
+    "standard_door_acrylic_laminate": 18,
     "heavy_shelf": 25,
     "back_panel": 9,
-    "door_gap": 3
+    "back_panel_recess": 10,
+    "door_gap": 2,
+    "edge_band_standard": 1,
+    "edge_band_thick": 2,
+    "cnc_router_bit_mm": [6, 8],
+    "cnc_nesting_part_gap_min": 10
   },
   "architecture": {
     "ceiling_height": { "min": 2450, "recommended": 2700, "max": 3600 },

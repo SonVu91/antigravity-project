@@ -984,6 +984,26 @@ class MemoryStore:
             )
             return cur.rowcount > 0
 
+    @staticmethod
+    def _derive_report_title(pdf: Path, md_path: Path) -> str:
+        """Readable report title: prefer the companion .md H1 (proper Vietnamese), else a cleaned file stem.
+
+        Previously `stem.replace('_',' ').title()` produced junk such as 'Ok C C Em H C Ti P I Nh H C'.
+        """
+        try:
+            if md_path.exists():
+                for line in md_path.read_text(encoding="utf-8", errors="replace").splitlines()[:5]:
+                    m = re.match(r"^#\s+(.+?)\s*$", line)
+                    if m:
+                        return m.group(1)[:200]
+        except OSError:
+            pass
+        stem = re.sub(r"^\d{1,2}_", "", pdf.stem)           # drop '01_' ordering prefix
+        stem = re.sub(r"^\d{8}_\d{4}_", "", stem)            # drop '20261215_2000_' timestamp prefix
+        stem = re.sub(r"_(100|\d{2})$", "", stem)            # drop trailing score suffix
+        words = stem.replace("_", " ").strip()
+        return (words[:1].upper() + words[1:]) if words else pdf.stem
+
     def sync_existing_pdf_reports(self, docs_dir: Optional[Path] = None) -> int:
         """Import any existing PDFs in standards_docs/ not yet tracked in `reports`."""
         target = docs_dir or get_standards_docs_dir()
@@ -1004,8 +1024,8 @@ class MemoryStore:
                 exists = conn.execute("SELECT id FROM reports WHERE pdf_path = ?", (full,)).fetchone()
             if exists:
                 continue
-            title = kb_titles.get(full) or pdf.stem.replace("_", " ").strip().title()
             md_candidate = pdf.with_suffix(".md")
+            title = kb_titles.get(full) or self._derive_report_title(pdf, md_candidate)
             self.upsert_report(
                 title=title,
                 pdf_path=full,

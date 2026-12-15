@@ -158,6 +158,19 @@ async def max_test_box(req: TestBoxRequest) -> dict[str, Any]:
     return res.model_dump()
 
 
+@app.get("/api/commands")
+async def list_vi_commands() -> dict[str, Any]:
+    from agents.vi_intent import EXTRA_COMMANDS_HELP, VI_COMMAND_CATALOG
+
+    return {
+        "primary": [
+            {"command": f"/{cmd}", "description": desc, "group": grp}
+            for cmd, desc, grp in VI_COMMAND_CATALOG
+        ],
+        "extra": [{"command": f"/{cmd}", "description": desc} for cmd, desc in EXTRA_COMMANDS_HELP],
+    }
+
+
 @app.post("/triage")
 async def triage_message(req: MessageRequest) -> dict[str, Any]:
     return await orchestrator.handle_message(req.text, source=req.source)

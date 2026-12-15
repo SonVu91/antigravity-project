@@ -105,9 +105,14 @@
       </div>
 
       <div class="card">
-        <h2>6. Nhắn Trợ lý (Phân loại 3 luồng & Tự học quy tắc)</h2>
+        <h2>6. Nhắn Trợ lý (Sổ lệnh Tiếng Việt & Hiểu ý tự nhiên)</h2>
+        <div class="row" style="margin-bottom:8px;">
+          <select id="cmdPicker" onchange="pickCommand()" style="flex:1;padding:6px;border-radius:6px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;">
+            <option value="">-- Chọn nhanh lệnh kèm chú thích tiếng Việt --</option>
+          </select>
+        </div>
         <div class="row">
-          <input id="chatText" placeholder="VD: Từ sau nhớ tủ bếp An Cường trừ 18mm hậu tủ" />
+          <input id="chatText" placeholder="VD: xem bc | check td | dựng tb 2m4 | từ sau nhớ trừ chỉ 1mm = 2mm" />
           <button onclick="sendTriage()">Gửi</button>
         </div>
         <pre id="chatOut"></pre>
@@ -171,10 +176,31 @@
       const res = await api(endpoint, "POST", { directory: scanDir.value.trim() || null });
       document.getElementById("scanOut").textContent = JSON.stringify(res, null, 2);
     }
+    async function loadCommands() {
+      try {
+        const res = await api("/api/commands");
+        const sel = document.getElementById("cmdPicker");
+        if (!sel || !res.primary) return;
+        for (const item of res.primary) {
+          const opt = document.createElement("option");
+          opt.value = item.command;
+          opt.textContent = `${item.command} — ${item.description}`;
+          sel.appendChild(opt);
+        }
+      } catch (e) {}
+    }
+    function pickCommand() {
+      const sel = document.getElementById("cmdPicker");
+      if (sel && sel.value) {
+        document.getElementById("chatText").value = sel.value + " ";
+        document.getElementById("chatText").focus();
+      }
+    }
     async function sendTriage() {
       const res = await api("/triage", "POST", { text: chatText.value, source: "manual_input" });
       document.getElementById("chatOut").textContent = JSON.stringify(res, null, 2);
     }
+    loadCommands();
     refreshStatus();
   </script>
 </body>

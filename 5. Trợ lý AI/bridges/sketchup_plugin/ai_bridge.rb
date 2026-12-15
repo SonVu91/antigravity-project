@@ -182,11 +182,26 @@ module Antigravity3D
         res = with_undo(model, op_name) { eval(code) } # rubocop:disable Security/Eval
         { ok: true, bridge: 'sketchup', action: 'exec_ruby', message: 'Executed Ruby successfully', data: { result: res.to_s } }
 
+      when ['POST', '/undo']
+        Sketchup.undo
+        { ok: true, bridge: 'sketchup', action: 'undo', message: 'Undid last operation' }
+
       when ['POST', '/capture_viewport']
         out_path = payload['output_path'] || File.join(Dir.tmpdir, "su_viewport_#{Time.now.to_i}.png")
         FileUtils.mkdir_p(File.dirname(out_path))
-        ok = model.active_view.write_image(filename: out_path, width: payload['width'] || 1280, height: payload['height'] || 720, antialias: true)
-        { ok: ok, bridge: 'sketchup', action: 'capture_viewport', data: { output_path: out_path } }
+        cam_view = (payload['camera_view'] || 'current').to_s.downcase
+        view = model.active_view
+        if cam_view == 'front_elevation'
+          cam = Sketchup::Camera.new([0, -500.cm, 120.cm], [0, 0, 120.cm], [0, 0, 1], false)
+          view.camera = cam
+          view.zoom_extents
+        elsif cam_view == 'perspective'
+          cam = Sketchup::Camera.new([320.cm, -380.cm, 210.cm], [0, 0, 110.cm], [0, 0, 1], true)
+          view.camera = cam
+          view.zoom_extents
+        end
+        ok = view.write_image(filename: out_path, width: payload['width'] || 1280, height: payload['height'] || 720, antialias: true)
+        { ok: ok, bridge: 'sketchup', action: 'capture_viewport', data: { output_path: out_path, camera_view: cam_view } }
 
       when ['POST', '/export_fbx']
         out_path = payload['output_path'] || File.join(Dir.tmpdir, "su_export_#{Time.now.to_i}.fbx")

@@ -91,12 +91,43 @@ class MakerDraft(BaseModel):
     revision_notes: str = ""
 
 
+def validate_cnc_parameter_sanity(text: str) -> list[str]:
+    """Catch physically impossible CNC / interior parameters before a report can pass 100/100."""
+    problems: list[str] = []
+    low = (text or "").lower()
+
+    # 1. Impossible door gap (e.g. '23 mm' from stripped '2-3 mm')
+    for m in re.finditer(r"khe\s*hở\s*cánh\s*[:=]?\s*(\d+(?:\.\d+)?)\s*mm", low):
+        val = float(m.group(1))
+        if val > 6.0 or val < 1.0:
+            problems.append(f"Thông số khe hở cánh bất hợp lý ({val}mm — chuẩn xưởng 2–3mm).")
+
+    # 2. Impossible wall deviation / scribe gap (e.g. '515 mm', '510 mm' from stripped '5-15 mm')
+    for m in re.finditer(r"(?:scribe\s*gap|sai\s*lệch\s*tường)[^.\n]{0,30}?(\d+(?:\.\d+)?)\s*mm", low):
+        val = float(m.group(1))
+        if val > 50.0:
+            problems.append(f"Thông số bù tường / scribe gap bất hợp lý ({val}mm — chuẩn thực tế 5–15mm).")
+
+    # 3. Adding door gap instead of subtracting
+    if re.search(r"khe\s*hở\s*cánh[^.\n]{0,40}cộng\s*vào\s*chiều\s*rộng\s*cánh", low):
+        problems.append("Sai công thức cánh: khe hở cánh phải TRỪ ĐI khỏi chiều rộng phủ bì, không được cộng vào.")
+
+    # 4. Nesting margin smaller than router bit (< 6mm)
+    for m in re.finditer(r"(?:margin|khoảng\s*cách\s*(?:giữa\s*)?(?:các\s*)?chi\s*tiết)[^.\n]{0,35}?(?:>=|≥|giữ)?\s*(\d+(?:\.\d+)?)\s*mm", low):
+        val = float(m.group(1))
+        if val < 6.0:
+            problems.append(f"Khoảng cách chi tiết Nesting quá nhỏ ({val}mm < đường kính dao CNC 6–8mm; cần >= 10mm).")
+
+    return problems
+
+
 def validate_draft_completeness(draft: MakerDraft) -> list[str]:
-    """Hard programmatic quality gate — prevents blank or shallow drafts from EVER passing 100/100."""
+    """Hard programmatic quality gate — prevents blank, shallow, or physically wrong drafts from EVER passing 100/100."""
     problems: list[str] = []
     if len(draft.sections) < 2:
         problems.append(f"Báo cáo quá sơ sài (chỉ có {len(draft.sections)} mục, cần ít nhất 2 mục kỹ thuật chi tiết).")
     total_chars = 0
+    all_text_parts = [draft.title or "", draft.summary or ""]
     for idx, sec in enumerate(draft.sections, start=1):
         h = (sec.heading or "").strip()
         b = (sec.body or "").strip()
@@ -105,8 +136,10 @@ def validate_draft_completeness(draft: MakerDraft) -> list[str]:
         if len(b) < 35:
             problems.append(f"Mục #{idx} ('{h}') nội dung quá ngắn ({len(b)} ký tự) — cần viết chi tiết thông số thực tế.")
         total_chars += len(b)
+        all_text_parts.append(f"{h}\n{b}")
     if total_chars < 150:
         problems.append(f"Tổng nội dung kỹ thuật quá mỏng ({total_chars} ký tự) — không đạt chuẩn xuất PDF.")
+    problems.extend(validate_cnc_parameter_sanity("\n".join(all_text_parts)))
     return problems
 
 
@@ -391,24 +424,24 @@ class DebateEngine:
                 )
             return MakerDraft(
                 title=f"Quy chuẩn sản xuất CNC: {topic}",
-                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã kiểm toán cộng dồn kích thước và khắc phục toàn bộ điểm trừ.{steer_suffix}",
+                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã kiểm toán cộng dồn kích thước theo chuẩn xưởng (ván 17/18mm, khe 2mm, Nesting >= 10mm) và khắc phục toàn bộ điểm trừ.{steer_suffix}",
                 sections=[
                     ReportSection(
                         heading="Thông số ván, chỉ dán cạnh & rãnh hậu (mm)",
-                        body="[NGUỒN] Ván MDF lõi xanh An Cường dày 17/18mm, chỉ dán cạnh 1mm/2mm (cắt CNC trừ 2mm chỉ). Hậu 9mm lồng rãnh lùi 10mm. [MỤC MỞ] Ván 17 hay 18mm theo xưởng.",
+                        body="[ĐÃ CHỐT] Ván thùng MDF lõi xanh An Cường dày 17mm; ván cánh 17mm (Melamine) hoặc 18mm (Acrylic/Laminate). Chỉ dán cạnh 1mm (cắt CNC trừ 2mm/chiều) hoặc 2mm (cắt CNC trừ 4mm/chiều). Hậu 9mm lồng rãnh lùi 10mm. Khoảng cách chi tiết Nesting >= 10mm (dao CNC 6-8mm).",
                     ),
                     ReportSection(
                         heading="Kiểm toán cộng dồn chiều rộng cánh & khe hở",
-                        body="[ĐÃ CHỐT] Phủ bì tủ = Lọt lòng + 2x17mm hồi. Với tủ 2 cánh rộng 960mm: 2 cánh x 475.5mm + 3 khe hở 3mm = 960.0mm (dung sai 0.0mm <= 1.0mm). Cánh mở <= 600mm tránh xệ bản lề.",
+                        body="[ĐÃ CHỐT] Phủ bì tủ = Lọt lòng + 2x17mm hồi. Với tủ 2 cánh trùm ngoài rộng 960mm, khe hở cánh 2mm (trái 1.5mm + giữa 2mm + phải 1.5mm = 5mm): mỗi cánh rộng phủ bì = (960 - 5)/2 = 477.5mm -> 2x477.5 + 5 = 960.0mm (dung sai 0.0mm <= 1.0mm). Nếu dán chỉ 1mm 4 cạnh, kích thước cắt phôi = 475.5mm. Cánh mở <= 550mm (tối đa 600mm) tránh xệ bản lề.",
                     ),
                     ReportSection(
                         heading="Phụ kiện CNC & công thái học Việt Nam",
-                        body="[NGUỒN] Sâu lọt lòng tủ áo >= 520mm (phủ bì >= 560-600mm) để không kẹt móc treo; ray trượt Hafele/Blum/Eurogold 450-500mm; lối đi tối thiểu 600-900mm.",
+                        body="[NGUỒN] Sâu phủ bì tủ áo 600mm -> sâu lọt lòng = 600 - 18(cánh) - 10(lùi hậu) - 9(hậu) = 563mm (>= 520mm chuẩn móc treo & >= 515mm cho ray âm Blum Tandem 500mm). Lối đi mở cánh tối thiểu 700mm, khuyến nghị 850mm.",
                     ),
                 ],
-                open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm", "Chỉ dán cạnh 1mm hay 2mm", "Phào trần 50 hay >=60mm"],
-                sources=["Local CNC standards", "Verified references"],
-                revision_notes=f"Đã sửa đúng toàn bộ điểm trừ của Critic, bổ sung phép tính cộng dồn mm và nhãn nguồn gốc.{steer_suffix}",
+                open_decisions=["Chốt bề mặt cánh Melamine 17mm hay Acrylic/Laminate 18mm theo từng dự án", "Chốt phào trần 50mm hay 60mm theo độ phẳng trần thực tế"],
+                sources=["Local CNC standards", "config/furniture_standards.json"],
+                revision_notes=f"Đã sửa đúng toàn bộ điểm trừ của Critic, đồng bộ chuẩn xưởng và phép tính cộng dồn mm.{steer_suffix}",
             )
 
         sys_prompt = (

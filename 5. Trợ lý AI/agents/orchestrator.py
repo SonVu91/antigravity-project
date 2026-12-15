@@ -22,6 +22,8 @@ from agents.playbook_distiller import format_playbooks_for_prompt, infer_furnitu
 from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
+from agents.vi_intent import IntentDecision, classify_vietnamese_intent, fold_vi, normalize_vietnamese_input
+from agents.vision_qa import run_visual_self_correction_loop
 from agents.workspace_tools import (
     build_deterministic_grounded_report,
     detect_ungrounded_claims,
@@ -41,6 +43,7 @@ from config.schemas.models import (
     SelectionItem,
     SpatialLayout,
 )
+from memory.core_markdown import CoreMarkdownMemory
 from memory.db import MemoryStore, get_standards_docs_dir
 from skills.registry import SkillRegistry
 
@@ -157,6 +160,7 @@ class Orchestrator:
         registry: Optional[SkillRegistry] = None,
     ) -> None:
         self.memory = memory or MemoryStore()
+        self.core_md = CoreMarkdownMemory(root_dir=self.memory.db_path.parent.parent)
         self.router = router or UnifiedLLMRouter()
         self.bridges = bridges or BridgeClient()
         self.registry = registry or SkillRegistry()
@@ -690,15 +694,29 @@ class Orchestrator:
     async def handle_message(self, text: str, source: str = "telegram", chat_id: str = "default") -> dict[str, Any]:
         """Main conversational entrypoint with Execution Lane routing (Fast Ops vs Heavy CNC)."""
         rule_proposal = self.detect_user_rule_proposal(text)
+        md_capture = self.core_md.extract_from_chat_turn(text, memory_store=self.memory)
+        if not rule_proposal and md_capture.get("kind") == "cnc_rule_pending" and md_capture.get("approval_id"):
+            # Surface the pending CNC rule as a 1-tap Telegram approval (otherwise it would stay invisible)
+            rule_proposal = {
+                "approval_id": md_capture["approval_id"],
+                "scope": "cnc_standard",
+                "title": md_capture["entry"][:60],
+                "content": md_capture["entry"],
+            }
         triage = await self.zalo.triage_and_store(text, source=source)
         relevant_rules = self.memory.retrieve_relevant_rules(text, limit=5)
 
         intent = self.detect_autonomous_intent(text)
         decision = classify_execution_lane(text, intent=intent, mode_override=self.execution_mode)
         if decision.context_mode == "compact":
-            ctx = self.build_fast_context(text, chat_id=chat_id)
+            # Fast-ops lane has a hard 900-char budget (token saving): core memory only gets the leftover room.
+            base_ctx = self.build_fast_context(text, chat_id=chat_id)
+            room = 900 - len(base_ctx) - 2
+            core_md_ctx = self.core_md.build_prompt_context(max_chars=room) if room >= 250 else ""
+            ctx = f"{core_md_ctx}\n\n{base_ctx}" if core_md_ctx else base_ctx
         else:
-            ctx = self.build_unified_context(text, chat_id=chat_id)
+            core_md_ctx = self.core_md.build_prompt_context(max_chars=1600)
+            ctx = f"{core_md_ctx}\n\n{self.build_unified_context(text, chat_id=chat_id)}"
 
         self.memory.add_chat_message(chat_id, "user", text)
 
@@ -720,6 +738,7 @@ class Orchestrator:
             "reply": reply,
             "triage": triage.model_dump(),
             "rule_proposal": rule_proposal,
+            "core_md_capture": md_capture,
             "applied_rules_count": len(relevant_rules),
             "lane": decision.lane,
             "agent_used": decision.agent_name,
@@ -741,39 +760,74 @@ class Orchestrator:
         return candidate
 
     def detect_autonomous_intent(self, text: str) -> str:
-        """Route natural Vietnamese commands to the right autonomous multi-agent workflow."""
-        low = text.lower().strip()
+        """Route natural Vietnamese commands (including accent-free & interior slang) to the right autonomous workflow."""
+        norm = normalize_vietnamese_input(text)
+        low = norm.lower().strip()
+        folded = fold_vi(text)
+
+        def _has_any(triggers: tuple[str, ...]) -> bool:
+            return any((k in low) or (fold_vi(k) in folded) for k in triggers)
+
         if self.debate.is_running() or self.is_cad_max_running():
-            if any(k in low for k in _INTERRUPT_TRIGGERS):
+            if _has_any(_INTERRUPT_TRIGGERS):
                 return "interrupt_debate"
         if self.debate.is_running():
-            if any(low.startswith(p) for p in _STEER_PREFIXES):
+            if any(low.startswith(p) or folded.startswith(fold_vi(p)) for p in _STEER_PREFIXES):
                 return "steer_debate"
-        if low.startswith("chốt "):
+        if low.startswith("chốt ") or folded.startswith("chot "):
             return "boss_lock"
         if _WIN_PATH_RE.search(text):
             return "learn_portfolio"
-        if any(k in low for k in _VIEW_REPORTS_TRIGGERS):
+        if _has_any(_VIEW_REPORTS_TRIGGERS):
             return "view_reports"
-        if any(k in low for k in _PROGRESS_REPORT_TRIGGERS):
+        if _has_any(_PROGRESS_REPORT_TRIGGERS):
             return "progress_report"
-        has_cad_or_max = any(k in low for k in ("file cad", "autocad", "3dsmax", "3ds max", ".dwg", ".dxf", ".max", "cad và", "cad va", "file max"))
-        has_learn_verb = any(k in low for k in ("học", "quét", "đọc", "đốc thúc", "tiếp tục", "chạy"))
+        has_cad_or_max = any(
+            k in folded for k in ("file cad", "autocad", "3dsmax", "3ds max", ".dwg", ".dxf", ".max", "cad va", "file max", "cad max")
+        )
+        has_learn_verb = any(k in folded for k in ("hoc", "quet", "doc", "doc thuc", "tiep tuc", "chay"))
         if has_cad_or_max and has_learn_verb:
             return "deep_learn_cad_max"
-        if any(k in low for k in _SUPERVISOR_DISPATCH_TRIGGERS):
+        if _has_any(_SUPERVISOR_DISPATCH_TRIGGERS):
             return "supervisor_dispatch"
-        if any(k in low for k in _STUDY_TRIGGERS):
+        if _has_any(_STUDY_TRIGGERS):
             return "study_debate"
-        if any(k in low for k in _SKILL_TRIGGERS):
+        if _has_any(_SKILL_TRIGGERS):
             return "create_skill"
-        if any(k in low for k in _SHOP_DRAWING_TRIGGERS):
+        if _has_any(_SHOP_DRAWING_TRIGGERS):
             return "shop_drawing"
-        if any(k in low for k in _BUILD3D_TRIGGERS):
+        if _has_any(_BUILD3D_TRIGGERS):
             return "build_3d"
-        if any(k in low for k in _PROJECT_ANALYSIS_TRIGGERS):
+        if _has_any(_PROJECT_ANALYSIS_TRIGGERS):
             return "project_analysis"
         return "general"
+
+    async def classify_intent_smart(self, text: str, chat_id: str = "default") -> IntentDecision:
+        """2-Tier Vietnamese Intent Router using recent conversation history + confidence gating."""
+        history = self.memory.get_recent_chat(chat_id, limit=8)
+        return await classify_vietnamese_intent(text, router=self.router, recent_history=history)
+
+    async def build_layout_with_visual_qa(
+        self,
+        layout_payload: dict[str, Any],
+        max_iterations: int = 5,
+        reference_image: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Build 3D layout in SketchUp + closed-loop 2-view (Perspective + Elevation) MAI Vision QA (max 5 loops)."""
+        out_dir = Path(__file__).resolve().parent.parent / "tmp" / "visual_qa"
+        res = await run_visual_self_correction_loop(
+            bridges=self.bridges,
+            router=self.router,
+            layout_payload=layout_payload,
+            output_dir=out_dir,
+            max_iterations=max_iterations,
+            reference_image=reference_image,
+        )
+        if res.get("ok") and res.get("iterations_used", 0) > 1 and res.get("passed"):
+            self.core_md.record_lesson(
+                f"Vòng lặp Vision QA 2 góc nhìn tự sửa thành công sau {res['iterations_used']} vòng cho '{layout_payload.get('operation_name', 'layout')}'."
+            )
+        return res
 
     async def prepare_nl_3d_blueprint(self, text: str) -> dict[str, Any]:
         """Parse a natural-language 3D build command -> audit standards -> render 2D Blueprint."""

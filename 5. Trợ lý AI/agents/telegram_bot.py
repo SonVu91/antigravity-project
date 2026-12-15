@@ -7,11 +7,13 @@ import os
 import re
 import signal
 import socket
+import uuid
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from pathlib import Path
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
@@ -24,6 +26,7 @@ from telegram.ext import (
 
 from agents.orchestrator import Orchestrator
 from agents.skp_learner import ZaloFolderWatcher, index_skp_directory, learn_from_skp
+from agents.vi_intent import VI_COMMAND_CATALOG, format_vietnamese_command_guide
 from memory.db import get_memory_root, get_standards_docs_dir
 
 logger = logging.getLogger(__name__)
@@ -55,6 +58,7 @@ class InteriorTelegramBot:
         self.supervisor_app: Optional[Application] = None
         self._reminder_task: Optional[asyncio.Task] = None
         self._zalo_watcher_task: Optional[asyncio.Task] = None
+        self._pending_vi_intents: dict[str, dict[str, Any]] = {}
         self.zalo_folder_watcher = ZaloFolderWatcher(
             bridges=self.orchestrator.bridges,
             router=self.orchestrator.router,
@@ -113,31 +117,10 @@ class InteriorTelegramBot:
             return
         if not self._is_authorized(update):
             return
-        await update.message.reply_text(
-            f"Xin chào! Tôi là Trợ lý AI Thiết kế Nội thất (AutoCAD + SketchUp + 3ds Max Chaos Corona) đang trực trên máy `{get_machine_name()}`.\n\n"
-            "Các lệnh nhanh:\n"
-            "• /status — Trạng thái máy đang trực, GPU/VRAM, LLM & 3 cầu nối 3D\n"
-            "• /ping3d — Kiểm tra kết nối AutoCAD, SketchUp & 3ds Max\n"
-            "• /stop_bot — Tắt bot từ xa trên máy hiện tại để chuyển ca sang máy khác (tránh 409 Conflict)\n"
-            "• /testbox_su [W] [D] [H] — Dựng khối test (mm) trong SketchUp\n"
-            "• /testbox_max [W] [D] [H] — Dựng khối test (mm) trong 3ds Max\n"
-            "• /massing — Đọc khối thô đang chọn trong SketchUp & duyệt sơ đồ\n"
-            "• /tasks — Danh sách nhắc việc đang mở\n"
-            "• /memory — Xem quy tắc cá nhân AI đã học\n"
-            "• /skills — Quản lý chức năng (Plugin/Skill) AI tự tạo\n"
-            "• /learn_portfolio — Quét Tầng 1 kho công trình cũ (CAD + Ảnh)\n"
-            "• /learn_skp [từ khóa | số file] — Xem kho .skp thật & học sâu qua SketchUp 2023 lúc máy rảnh\n"
-            "• /learn_cad_max [số dự án | all] — Chạy học sâu FULL file CAD (.dxf/.dwg) & 3ds Max (.max), báo cáo mỗi lô 3 dự án\n"
-            "• /zalo_files [loại] — Xem & tổng hợp toàn bộ file Zalo đã tự động lưu trữ\n"
-            "• /study_add <chủ đề> [link YouTube] — Thêm chủ đề vào Hàng đợi Tự học 2 Bot (100/100)\n"
-            "• /study_start | /study_pause | /study_queue — Điều khiển 2 Bot Maker–Critic chạy liên tục\n"
-            "• /stop_task — Ngắt ngay phiên Maker–Critic đang chạy (lưu checkpoint)\n"
-            "• /steer <chỉ đạo> — Lái hướng / bổ sung yêu cầu ngay giữa phiên Maker–Critic\n"
-            "• /playbooks — Xem danh sách Mẫu Quy trình CNC 100/100 đã tự đúc kết\n"
-            "• /reports — Xem danh sách Báo cáo PDF 100/100 chờ duyệt & bấm Duyệt 1-chạm\n"
-            "• /mode [auto|fast|cnc] — Chuyển làn thực thi (Tiết kiệm Fast Ops vs Chuyên sâu CNC)\n"
-            "• /boss <câu hỏi> — Hỏi Bot Quản lý (Lan) đọc dữ liệu thật, báo tiến độ hoặc hỏi tự do\n"
-            "• Nhắn 'Chốt ...' trong nhóm để khóa các mục mở vào chuẩn SketchUp/3ds Max!"
+        await self._safe_reply(
+            update,
+            f"👋 Chào anh! Em là **MỘC** — Trợ lý AI Thiết kế Nội thất (AutoCAD + SketchUp + 3ds Max Chaos Corona) đang trực trên máy `{get_machine_name()}`.\n\n"
+            f"{format_vietnamese_command_guide()}",
         )
 
     async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -625,6 +608,11 @@ class InteriorTelegramBot:
             f"🚀 Bắt đầu mở SketchUp 2023 học sâu {len(targets)} file `.skp` (anh hạn chế thao tác SketchUp trong lúc chạy nhé):\n{preview}"
         )
 
+        self._launch_skp_batch(targets, chat_id)
+
+    def _launch_skp_batch(self, targets: list[dict], chat_id: Optional[str]) -> None:
+        """Run deep-learning over a batch of .skp files in the background (shared by /learn_skp and 1-tap confirm)."""
+
         async def _run_batch() -> None:
             done_cnt = 0
             for t in targets:
@@ -647,6 +635,151 @@ class InteriorTelegramBot:
             )
 
         asyncio.create_task(_run_batch())
+
+    # ------------------------------------------------------------------
+    # Smart Vietnamese intent routing (shared by MỘC main bot + LAN private chat)
+    # ------------------------------------------------------------------
+    _MAX_PENDING_VI_INTENTS = 50
+
+    def _remember_pending_intent(self, decision, chat_id: Optional[str]) -> str:
+        token = uuid.uuid4().hex[:8]
+        self._pending_vi_intents[token] = {
+            "intent": decision.intent,
+            "text": decision.normalized_text,
+            "summary_vi": decision.summary_vi,
+            "chat_id": chat_id,
+        }
+        while len(self._pending_vi_intents) > self._MAX_PENDING_VI_INTENTS:
+            self._pending_vi_intents.pop(next(iter(self._pending_vi_intents)))  # drop oldest
+        return token
+
+    async def _apply_smart_intent(
+        self,
+        update: Update,
+        context: Optional[ContextTypes.DEFAULT_TYPE],
+        txt: str,
+        chat_id: Optional[str],
+    ) -> bool:
+        """2-tier Vietnamese intent routing. Returns True if the message was fully handled here."""
+        decision = await self.orchestrator.classify_intent_smart(txt, chat_id=chat_id or "default")
+        if decision.intent == "chat":
+            return False
+
+        if decision.needs_confirm:
+            token = self._remember_pending_intent(decision, chat_id)
+            kb = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("✅ Đúng, chạy luôn", callback_data=f"vi_confirm:{token}"),
+                        InlineKeyboardButton("❌ Hủy / nói rõ hơn", callback_data=f"vi_cancel:{token}"),
+                    ]
+                ]
+            )
+            await self._safe_reply(update, f"🤔 Ý anh là: {decision.summary_vi} — đúng không ạ?", reply_markup=kb)
+            return True
+
+        # Safe read-only intents run immediately. Command handlers only need `.args`, so a shim is enough.
+        ctx = context if context is not None else SimpleNamespace(args=[])
+        if decision.intent == "help":
+            await self._safe_reply(update, format_vietnamese_command_guide())
+            return True
+        handlers = {
+            "status": self.cmd_status,
+            "playbooks": self.cmd_playbooks,
+            "study_queue": self.cmd_study_queue,
+            "zalo_files": self.cmd_zalo_files,
+            "view_reports": self.cmd_reports,
+        }
+        handler = handlers.get(decision.intent)
+        if handler is not None:
+            await handler(update, ctx)  # type: ignore[arg-type]
+            return True
+        if decision.intent == "progress_report":
+            res = await self.orchestrator.handle_supervisor_progress_report(txt, chat_id=chat_id or "default")
+            await self._safe_reply(update, res["reply"])
+            return True
+        return False  # e.g. project_analysis / steer: let the normal pipeline handle it
+
+    async def _execute_confirmed_intent(self, query, intent: str, text: str, chat_id: Optional[str]) -> None:
+        """Actually perform a heavy intent after the user pressed '✅ Đúng, chạy luôn'."""
+        group_chat = self.orchestrator.debate.messenger.group_chat_id or chat_id
+
+        if intent == "stop_task":
+            res = self.orchestrator.debate.interrupt_now(reason=text[:120])
+            cad_stopped = self.orchestrator.stop_cad_max_learning()
+            msg = "🛑 Không có tác vụ nền nào đang chạy để dừng ạ."
+            if res.get("was_running"):
+                msg = f"🛑 Đã dừng phiên #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu checkpoint."
+            elif cad_stopped:
+                msg = "🛑 Đã dừng luồng Học sâu CAD & 3ds Max (giữ nguyên checkpoint)."
+            await query.edit_message_text(msg)
+
+        elif intent == "learn_cad_max":
+            started = self.orchestrator.start_deep_cad_max_background(chat_id=group_chat)
+            await query.edit_message_text(
+                "🚀 Đã kích hoạt Học sâu CAD & 3ds Max trong nền (báo cáo từng lô 3 dự án vào /reports)."
+                if started
+                else "⏳ Em MỘC đang chạy học sâu CAD & 3ds Max rồi ạ!"
+            )
+
+        elif intent == "learn_skp":
+            memory = self.orchestrator.memory
+            portfolio_dir = os.getenv("PORTFOLIO_ARCHIVE_DIR", "").strip()
+            if memory.get_skp_catalog_stats()["total"] == 0 and portfolio_dir and Path(portfolio_dir).exists():
+                await asyncio.to_thread(index_skp_directory, portfolio_dir, memory, "portfolio")
+            targets = memory.list_skp_catalog(only_unlearned=True, limit=3)
+            if not targets:
+                await query.edit_message_text("✅ Không còn file .skp nào chưa học sâu trong kho ạ.")
+                return
+            preview = "\n".join(f"• {t['project_name']} / {t['file_name']}" for t in targets)
+            await query.edit_message_text(
+                f"🚀 Bắt đầu mở SketchUp 2023 học sâu {len(targets)} file .skp (anh hạn chế thao tác SketchUp trong lúc chạy nhé):\n{preview}"
+            )
+            self._launch_skp_batch(targets, group_chat)
+
+        elif intent == "learn_portfolio":
+            target_dir = self.orchestrator.extract_windows_path(text) or os.getenv("PORTFOLIO_ARCHIVE_DIR", "").strip()
+            if not target_dir or not Path(target_dir).exists():
+                await query.edit_message_text(
+                    "❓ Em chưa biết quét thư mục nào. Anh gửi kèm đường dẫn, VD: D:\\2026 (hoặc cấu hình PORTFOLIO_ARCHIVE_DIR)."
+                )
+                return
+            await query.edit_message_text(f"📂 Em bắt đầu quét kho công trình: {target_dir}")
+            asyncio.create_task(
+                self.orchestrator.portfolio.run_tier1_with_vision(
+                    target_dir,
+                    self.orchestrator.router,
+                    self.orchestrator.debate.messenger,
+                    group_chat,
+                    debate_engine=self.orchestrator.debate,
+                )
+            )
+
+        elif intent == "study_start":
+            res = await self.orchestrator.handle_supervisor_dispatch_study(text, chat_id=group_chat)
+            await query.edit_message_text(res["reply"][:3900])
+
+        elif intent == "build_3d":
+            await query.edit_message_text("📐 Em MỘC đang lập kế hoạch dựng 3D & kiểm định chuẩn VN...")
+            res = await self.orchestrator.prepare_nl_3d_blueprint(text)
+            aid = res["approval_id"]
+            audit = res["audit"]
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Dựng vào SketchUp", callback_data=f"approve_bp:{aid}")]])
+            caption = f"📐 Kế hoạch dựng 3D ({len(res['layout']['items'])} món)\n• Kiểm định chuẩn VN: {audit['summary']}"
+            with open(res["blueprint_image_path"], "rb") as img:
+                await query.message.reply_photo(photo=img, caption=caption[:1000], reply_markup=kb)
+            await self._mai_audit_3d_stage(
+                stage_name=f"Ý tưởng dựng 3D: {text[:80]}",
+                layout_data=res["layout"],
+                audit_data=audit,
+                chat_id=chat_id,
+            )
+
+        else:
+            # Never claim to run something we don't actually execute.
+            await query.edit_message_text(
+                f"⚠️ Em hiểu ý anh là: {intent}, nhưng chưa có thao tác tự động cho việc này. Anh dùng lệnh / tương ứng giúp em nhé."
+            )
 
     async def cmd_zalo_files(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message:
@@ -783,7 +916,13 @@ class InteriorTelegramBot:
         except Exception as exc:
             await update.message.reply_text(f"❌ Lỗi phân tích ảnh mẫu: {exc}")
 
-    async def _process_natural_text(self, update: Update, txt: str, source: str = "telegram") -> None:
+    async def _process_natural_text(
+        self,
+        update: Update,
+        txt: str,
+        source: str = "telegram",
+        context: Optional[ContextTypes.DEFAULT_TYPE] = None,
+    ) -> None:
         if not update.message:
             return
         intent = self.orchestrator.detect_autonomous_intent(txt)
@@ -945,6 +1084,10 @@ class InteriorTelegramBot:
             await self.orchestrator.debate.messenger.send_message("critic", reply, chat_id)
             return
 
+        # Nothing specific matched: try accent-free / slang / follow-up understanding before general chat.
+        if await self._apply_smart_intent(update, context, txt, chat_id):
+            return
+
         result = await self.orchestrator.handle_message(txt, source=source, chat_id=chat_id or "default")
         reply_markup = None
         extra = ""
@@ -1014,7 +1157,7 @@ class InteriorTelegramBot:
             return
         async with self._typing_indicator(update, context):
             try:
-                await self._process_natural_text(update, update.message.text.strip(), source="telegram")
+                await self._process_natural_text(update, update.message.text.strip(), source="telegram", context=context)
             except Exception as exc:
                 logger.exception("Error in on_text: %s", exc)
                 try:
@@ -1043,13 +1186,32 @@ class InteriorTelegramBot:
         await query.answer()
         action, _, aid = (query.data or "").partition(":")
 
+        if action == "vi_cancel":
+            self._pending_vi_intents.pop(aid, None)
+            await query.edit_message_text("👌 Dạ vâng ạ, em đã hủy. Anh nhắn lại ý cụ thể hơn để em làm đúng 100% nhé!")
+            return
+        if action == "vi_confirm":
+            pending = self._pending_vi_intents.pop(aid, None)
+            if not pending:
+                await query.edit_message_text("⚠️ Yêu cầu xác nhận đã hết hạn, anh nhắn lại giúp em nhé!")
+                return
+            try:
+                await self._execute_confirmed_intent(query, pending["intent"], pending["text"], pending["chat_id"])
+            except Exception as exc:
+                logger.exception("vi_confirm failed: %s", exc)
+                await query.message.reply_text(f"❌ Em chạy chưa được ({type(exc).__name__}): {str(exc)[:250]}")
+            return
+
         if action == "approve_rule":
             rec = self.orchestrator.memory.get_approval(aid)
             if rec:
                 p = rec["payload"]
                 rid = self.orchestrator.memory.add_user_rule(p["title"], p["content"], scope=p["scope"])
+                self.orchestrator.core_md.approve_cnc_rule(p["content"])
                 self.orchestrator.memory.update_approval_status(aid, "approved")
-                await query.edit_message_text(f"✅ Đã lưu quy tắc #{rid} vào Bộ nhớ dài hạn (/memory).")
+                await query.edit_message_text(
+                    f"✅ Đã lưu quy tắc #{rid} vào Bộ nhớ dài hạn (`/memory`) và chốt vào `USER.md` trên Google Drive."
+                )
         elif action == "reject_rule":
             self.orchestrator.memory.update_approval_status(aid, "rejected")
             await query.edit_message_text("👌 Đã bỏ qua, không lưu quy tắc.")
@@ -1252,15 +1414,11 @@ class InteriorTelegramBot:
     async def _cmd_supervisor_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message:
             return
-        await update.message.reply_text(
-            f"👋 Em là **{self.orchestrator.debate.messenger.supervisor_name}** (Bot Quản lý điều phối MỘC & MAI).\n"
-            "Anh có thể nhắn trực tiếp cho em tại đây hoặc gọi tên `Lan` / `Quản lý` trong nhóm chung:\n"
-            "• `tập trung cho anh vào bếp` — Lọc dữ liệu thật mới nhất từ ổ đĩa/DB\n"
-            "• `2 em làm việc đến đâu rồi` — Xem báo cáo tiến độ thật của MỘC & MAI\n"
-            "• `/reports` — Xem & Duyệt 1-chạm các Báo cáo PDF 100/100\n"
-            "• `đốc thúc 2 em tiếp tục học tiêu chuẩn kỹ thuật` — Kiểm tra & kích hoạt MỘC–MAI chạy 100/100\n"
-            "• Hoặc hỏi em bất kỳ vấn đề nào ngoài luồng như hỏi Gemini trực tiếp!\n"
-            "• `/status` — Xem trạng thái toàn hệ thống"
+        await self._safe_reply(
+            update,
+            f"👋 Chào anh! Em là **{self.orchestrator.debate.messenger.supervisor_name}** (Bot Quản lý điều phối MỘC & MAI).\n"
+            "Anh có thể nhắn tiếng Việt tự nhiên (kể cả không dấu/viết tắt) hoặc bấm dấu `/` để chọn nhanh:\n\n"
+            f"{format_vietnamese_command_guide()}",
         )
 
     async def _on_supervisor_private_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1313,6 +1471,10 @@ class InteriorTelegramBot:
             if intent in ("supervisor_dispatch", "study_debate"):
                 res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=group_chat)
                 await self._safe_reply(update, res["reply"])
+                return
+
+            # 2-Tier Smart Vietnamese Intent Router for natural/follow-up/slang messages
+            if await self._apply_smart_intent(update, context, txt, chat_id):
                 return
 
             res = await self.orchestrator.handle_supervisor_query(txt, chat_id=chat_id)
@@ -1376,6 +1538,12 @@ class InteriorTelegramBot:
         self.orchestrator.memory.sync_existing_pdf_reports(get_standards_docs_dir())
 
         await self.app.initialize()
+        try:
+            bot_cmds = [BotCommand(cmd, desc) for cmd, desc, _ in VI_COMMAND_CATALOG]
+            await self.app.bot.set_my_commands(bot_cmds)
+            logger.info("Registered %d Vietnamese commands on main Telegram bot (MỘC).", len(bot_cmds))
+        except Exception as exc:
+            logger.warning("Could not register set_my_commands on main bot: %s", exc)
         await self.app.start()
         await self.app.updater.start_polling(drop_pending_updates=True)
 
@@ -1384,33 +1552,37 @@ class InteriorTelegramBot:
             try:
                 sup_token = self.orchestrator.debate.messenger.supervisor_token
                 self.supervisor_app = Application.builder().token(sup_token).build()
-                self.supervisor_app.add_handler(
-                    CommandHandler(["start", "help"], self._cmd_supervisor_start, filters=filters.ChatType.PRIVATE)
-                )
-                self.supervisor_app.add_handler(
-                    CommandHandler("status", self.cmd_status, filters=filters.ChatType.PRIVATE)
-                )
-                self.supervisor_app.add_handler(
-                    CommandHandler("stop_task", self.cmd_stop_task, filters=filters.ChatType.PRIVATE)
-                )
-                self.supervisor_app.add_handler(
-                    CommandHandler("playbooks", self.cmd_playbooks, filters=filters.ChatType.PRIVATE)
-                )
-                self.supervisor_app.add_handler(
-                    CommandHandler("reports", self.cmd_reports, filters=filters.ChatType.PRIVATE)
-                )
-                self.supervisor_app.add_handler(
-                    CommandHandler("learn_cad_max", self.cmd_learn_cad_max, filters=filters.ChatType.PRIVATE)
-                )
+                priv = filters.ChatType.PRIVATE
+                self.supervisor_app.add_handler(CommandHandler(["start", "help"], self._cmd_supervisor_start, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("status", self.cmd_status, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("reports", self.cmd_reports, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("playbooks", self.cmd_playbooks, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("study_start", self.cmd_study_start, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("study_add", self.cmd_study_add, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("study_queue", self.cmd_study_queue, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("learn_cad_max", self.cmd_learn_cad_max, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("learn_skp", self.cmd_learn_skp, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("zalo_files", self.cmd_zalo_files, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("steer", self.cmd_steer, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("stop_task", self.cmd_stop_task, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("mode", self.cmd_mode, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("ping3d", self.cmd_ping3d, filters=priv))
+                self.supervisor_app.add_handler(CommandHandler("massing", self.cmd_massing, filters=priv))
                 self.supervisor_app.add_handler(
                     MessageHandler(
-                        filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,
+                        priv & filters.TEXT & ~filters.COMMAND,
                         self._on_supervisor_private_text,
                     )
                 )
                 self.supervisor_app.add_handler(CallbackQueryHandler(self.on_callback))
                 self.supervisor_app.add_error_handler(self.on_error)
                 await self.supervisor_app.initialize()
+                try:
+                    sup_cmds = [BotCommand(cmd, desc) for cmd, desc, _ in VI_COMMAND_CATALOG]
+                    await self.supervisor_app.bot.set_my_commands(sup_cmds)
+                    logger.info("Registered %d Vietnamese commands on Supervisor bot (LAN).", len(sup_cmds))
+                except Exception as exc:
+                    logger.warning("Could not register set_my_commands on Supervisor bot: %s", exc)
                 await self.supervisor_app.start()
                 await self.supervisor_app.updater.start_polling(drop_pending_updates=True)
                 logger.info("Supervisor Bot (LAN) started private-DM & callback polling.")

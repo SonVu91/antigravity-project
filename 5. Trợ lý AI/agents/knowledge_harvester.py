@@ -66,6 +66,27 @@ def fetch_youtube_transcript(url_or_id: str, max_chars: int = 8000) -> dict[str,
         return {"ok": False, "video_id": vid, "error": str(exc)}
 
 
+def _normalize_pdf_text(text: str) -> str:
+    """Normalize Unicode punctuation that Arial TTF drops silently (e.g. U+2011 turning '2-3 mm' into '23 mm')."""
+    if not text:
+        return ""
+    replacements = {
+        "\u2010": "-",   # hyphen
+        "\u2011": "-",   # non-breaking hyphen (commonly dropped by Arial TTF!)
+        "\u2012": "-",   # figure dash
+        "\u2013": "-",   # en dash
+        "\u2014": " - ", # em dash
+        "\u2212": "-",   # minus sign
+        "\u00a0": " ",   # nbsp
+        "\u202f": " ",   # narrow nbsp
+        "\u200b": "",    # zero-width space
+    }
+    out = text
+    for k, v in replacements.items():
+        out = out.replace(k, v)
+    return out
+
+
 def generate_vietnamese_pdf(
     title: str,
     summary: str,
@@ -94,7 +115,8 @@ def generate_vietnamese_pdf(
         font_family = "Helvetica"
 
     def _safe(text: str) -> str:
-        return text if use_unicode else text.encode("latin-1", "replace").decode("latin-1")
+        norm = _normalize_pdf_text(str(text))
+        return norm if use_unicode else norm.encode("latin-1", "replace").decode("latin-1")
 
     pdf.set_font(font_family, "B", 15)
     pdf.multi_cell(pdf.epw, 9, _safe(title), new_x="LMARGIN", new_y="NEXT")

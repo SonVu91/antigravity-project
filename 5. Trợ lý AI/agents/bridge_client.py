@@ -120,8 +120,23 @@ class BridgeClient:
         payload = {"camera_pos_mm": camera_pos_mm} if camera_pos_mm else {}
         return await self._request("3dsmax", "POST", "/setup_corona", payload)
 
-    async def capture_viewport(self, bridge: Literal["sketchup", "3dsmax"], output_path: str) -> BridgeResponse:
-        return await self._request(bridge, "POST", "/capture_viewport", {"output_path": output_path})
+    async def capture_viewport(
+        self,
+        bridge: Literal["sketchup", "3dsmax"],
+        output_path: str,
+        camera_view: str = "current",
+        width: int = 1280,
+        height: int = 720,
+    ) -> BridgeResponse:
+        return await self._request(
+            bridge,
+            "POST",
+            "/capture_viewport",
+            {"output_path": output_path, "camera_view": camera_view, "width": width, "height": height},
+        )
+
+    async def undo_sketchup(self) -> BridgeResponse:
+        return await self._request("sketchup", "POST", "/undo", {})
 
     async def extract_skp(self, skp_path: str, output_json: Optional[str] = None) -> BridgeResponse:
         payload: dict[str, Any] = {"skp_path": skp_path}

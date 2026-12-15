@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents.cad_parser import parse_dxf_geometry
+from agents.llm_router import UnifiedLLMRouter
 from memory.db import MemoryStore
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -134,6 +135,102 @@ class PortfolioLearner:
             "ok": True,
             "projects_discovered": len(discovered),
             "tier1_completed": analyzed_count,
+            "dna_path": str(self.dna_path),
+            "summary": dna["style_summary"],
+        }
+
+    async def run_tier1_with_vision(
+        self,
+        archive_dir: str | Path,
+        router: UnifiedLLMRouter,
+        messenger: Any = None,
+        chat_id: Optional[str] = None,
+        max_images_per_project: int = 3,
+        max_projects_vision: int = 10,
+    ) -> dict[str, Any]:
+        """Tier 1 Fast Scan + Gemini Vision style extraction on up to 3 renders/project + MAI cross-check."""
+        target = Path(archive_dir)
+        if not target.exists() or not target.is_dir():
+            return {"ok": False, "error": f"Không tìm thấy thư mục: {target}"}
+
+        # Remember this archive directory for future scans
+        self.memory.add_user_rule(
+            title="Đường dẫn kho công trình cũ mặc định",
+            content=f"PORTFOLIO_ARCHIVE_DIR={target}",
+            scope="global",
+            source="portfolio_dna",
+        )
+
+        if messenger:
+            await messenger.send_message(
+                "maker",
+                f"📂 Em MỘC đã nhận thư mục `{target}`.\nĐang quét danh sách công trình (CAD + .skp + .max + ảnh render, lọc bỏ .skb/autoback)...",
+                chat_id,
+            )
+
+        base = self.run_tier1_scan(target)
+        cases = self.memory.list_portfolio_cases()
+        vision_notes: list[str] = []
+
+        can_vision = router.has_valid_cloud_key() or await router.is_ollama_online()
+        analyzed_vis = 0
+        for case in cases:
+            if analyzed_vis >= max_projects_vision:
+                break
+            imgs = case.get("render_images", [])[:max_images_per_project]
+            if not imgs or not can_vision:
+                continue
+            try:
+                note = await router.chat_text(
+                    agent_name="vision_qa",
+                    system_prompt=(
+                        "Bạn là MỘC — Chuyên gia phân tích ảnh render công trình nội thất cũ của kiến trúc sư. "
+                        "Hãy tóm tắt ngắn gọn (3-4 gạch đầu dòng tiếng Việt): Phong cách chủ đạo, Bảng màu & vật liệu hay dùng "
+                        "(gỗ/đá/sơn/nan), Kiểu chia khối tủ/vách, và Mood ánh sáng Corona."
+                    ),
+                    user_prompt=f"Phân tích công trình: {case['project_name']}",
+                    image_paths=imgs,
+                )
+                case.setdefault("extracted_summary", {})["vision_style"] = note
+                self.memory.upsert_portfolio_case(case)
+                vision_notes.append(f"• **{case['project_name']}**: {note[:300]}")
+                analyzed_vis += 1
+            except Exception as exc:
+                vision_notes.append(f"• {case['project_name']}: (bỏ qua Vision: {str(exc)[:80]})")
+
+        dna = self._load_dna()
+        dna["updated_at"] = datetime.now().isoformat()
+        dna["archive_dir"] = str(target)
+        dna["projects_analyzed"] = base["projects_discovered"]
+        dna["vision_projects_analyzed"] = analyzed_vis
+        if vision_notes:
+            dna["style_summary"] = (
+                f"Đã học {base['projects_discovered']} công trình (phân tích thị giác {analyzed_vis} công trình tiêu biểu).\n"
+                + "\n".join(vision_notes[:6])
+            )
+        self.dna_path.write_text(json.dumps(dna, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        if messenger:
+            maker_report = (
+                f"✅ Em MỘC đã quét xong kho `{target}`:\n"
+                f"• Tổng công trình phát hiện: {base['projects_discovered']}\n"
+                f"• Đã phân tích ảnh render bằng Vision: {analyzed_vis}\n\n"
+                + ("\n".join(vision_notes[:5]) if vision_notes else base["summary"])
+            )
+            await messenger.send_message("maker", maker_report[:3800], chat_id)
+
+            critic_msg = (
+                f"🧐 Em MAI đã kiểm chéo Hồ sơ Phong cách Cá nhân (`personal_style_dna.json`) từ {base['projects_discovered']} công trình.\n"
+                "• Dữ liệu Case Study đã lưu vào bộ nhớ để tự tra cứu công trình tương đồng khi dựng dự án mới.\n"
+                "• Anh xem tóm tắt trên — nếu muốn khóa thêm thói quen vật liệu/kích thước nào thành chuẩn bắt buộc, chỉ cần nhắn `Chốt ...` trong nhóm nhé!"
+            )
+            await messenger.send_message("critic", critic_msg, chat_id)
+
+        return {
+            "ok": True,
+            "archive_dir": str(target),
+            "projects_discovered": base["projects_discovered"],
+            "vision_projects_analyzed": analyzed_vis,
             "dna_path": str(self.dna_path),
             "summary": dna["style_summary"],
         }

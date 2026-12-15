@@ -13,6 +13,8 @@ from skills.registry import SkillRegistry
 
 def test_detect_autonomous_intents():
     orch = Orchestrator()
+    assert orch.detect_autonomous_intent("Học kho công trình cũ ở D:\\CongTrinhDaLam đi các em") == "learn_portfolio"
+    assert orch.extract_windows_path("Quét C:\\Windows\\System32") is None
     assert orch.detect_autonomous_intent("Lên học tiếp các kênh vẽ tủ bếp SketchUp đi các em") == "study_debate"
     assert orch.detect_autonomous_intent("Dựng tủ bếp chữ I dài 2400 sâu 600 cao 820") == "build_3d"
     assert orch.detect_autonomous_intent("Tạo chức năng tính diện tích sơn tường giúp anh") == "create_skill"

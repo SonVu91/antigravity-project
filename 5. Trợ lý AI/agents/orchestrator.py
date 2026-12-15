@@ -38,6 +38,8 @@ _RULE_TRIGGERS = ("từ sau", "nhớ rằng", "luôn luôn", "quy tắc", "mặc
 _STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu kênh", "tìm hiểu kênh", "soạn quy chuẩn", "chấm chéo")
 _SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
 _BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
+_WIN_PATH_RE = re.compile(r'([A-Za-z]:\\[^\n\r"<>*?|]+)')
+_FORBIDDEN_PATHS = ("c:\\windows", "c:\\program files", "c:\\programdata", "\\appdata\\")
 
 
 class Orchestrator:
@@ -185,11 +187,26 @@ class Orchestrator:
             "applied_rules_count": len(relevant_rules),
         }
 
+    def extract_windows_path(self, text: str) -> Optional[str]:
+        """Extract a Windows folder path (e.g. D:\\CongTrinh) from natural text, blocking OS folders."""
+        m = _WIN_PATH_RE.search(text)
+        if not m:
+            return None
+        candidate = m.group(1).strip().rstrip(".,;!?")
+        # Trim trailing Vietnamese words if user wrote "D:\CongTrinh đi các em" and full path doesn't exist
+        while candidate and not Path(candidate).exists() and " " in candidate:
+            candidate = candidate.rsplit(" ", 1)[0].strip()
+        if any(bad in candidate.lower() for bad in _FORBIDDEN_PATHS):
+            return None
+        return candidate
+
     def detect_autonomous_intent(self, text: str) -> str:
         """Route natural Vietnamese commands to the right autonomous multi-agent workflow."""
         low = text.lower().strip()
         if low.startswith("chốt "):
             return "boss_lock"
+        if _WIN_PATH_RE.search(text):
+            return "learn_portfolio"
         if any(k in low for k in _STUDY_TRIGGERS):
             return "study_debate"
         if any(k in low for k in _SKILL_TRIGGERS):

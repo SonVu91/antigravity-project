@@ -182,8 +182,17 @@ class InteriorTelegramBot:
     async def cmd_learn_portfolio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
-        res = self.orchestrator.portfolio.run_tier1_scan()
-        await update.message.reply_text(f"📚 Kết quả quét Tầng 1 kho công trình:\n{res['summary']}")
+        chat_id = str(update.effective_chat.id) if update.effective_chat else None
+        arg_path = " ".join(context.args or []).strip()
+        target_dir = arg_path or os.getenv("PORTFOLIO_ARCHIVE_DIR", "").strip()
+        if not target_dir:
+            await update.message.reply_text("Hãy gửi kèm đường dẫn thư mục kho công trình, VD: `/learn_portfolio D:\\CongTrinh` hoặc dán thẳng đường dẫn vào nhóm!")
+            return
+        asyncio.create_task(
+            self.orchestrator.portfolio.run_tier1_with_vision(
+                target_dir, self.orchestrator.router, self.orchestrator.debate.messenger, chat_id
+            )
+        )
 
     async def cmd_study_add(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -315,6 +324,21 @@ class InteriorTelegramBot:
                 f"🔒 Đã chốt & lưu vào quy tắc #{res['rule_id']} "
                 f"(cập nhật chuẩn: {', '.join(res['updated_standards']) or 'quy tắc chung'}, "
                 f"đã khóa {res['locked_open_decisions']} mục mở)."
+            )
+            return
+
+        if intent == "learn_portfolio":
+            folder = self.orchestrator.extract_windows_path(txt)
+            if not folder or not Path(folder).exists():
+                await update.message.reply_text(
+                    f"❌ Không tìm thấy thư mục hợp lệ trên máy PC (hoặc bị chặn bảo mật hệ thống). "
+                    "Hãy kiểm tra lại đúng đường dẫn Windows, VD: `D:\\CongTrinhDaLam`."
+                )
+                return
+            asyncio.create_task(
+                self.orchestrator.portfolio.run_tier1_with_vision(
+                    folder, self.orchestrator.router, self.orchestrator.debate.messenger, chat_id
+                )
             )
             return
 

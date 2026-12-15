@@ -123,3 +123,37 @@ async def test_confirm_unknown_intent_never_claims_to_have_run(tmp_path: Path) -
     await bot._execute_confirmed_intent(q, "something_new", "x", "42")
     msg = q.edit_message_text.await_args.args[0]
     assert "chưa có thao tác tự động" in msg
+
+
+@pytest.mark.asyncio
+async def test_reports_summary_table_has_approve_all_revise_all_and_all_numbers(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MEMORY_DIR", str(tmp_path))
+    bot = _bot(tmp_path)
+    for i in range(1, 10):
+        pdf = tmp_path / f"0{i}_report.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+        bot.orchestrator.memory.upsert_report(
+            title=f"Báo cáo #{i}",
+            pdf_path=str(pdf),
+            md_path="",
+            summary=f"Tóm tắt #{i}",
+            status="pending_review",
+        )
+    upd = _fake_update()
+    await bot._send_reports_inbox(upd, "42", via_private=True)
+    text = upd.message.reply_text.await_args.args[0]
+    kb = upd.message.reply_text.await_args.kwargs["reply_markup"]
+    all_callbacks = [btn.callback_data for row in kb.inline_keyboard for btn in row]
+
+    assert "#9" in text
+    assert "rpt_approve_all:all" in all_callbacks
+    assert "rpt_revise_all:all" in all_callbacks
+    for i in range(1, 10):
+        assert f"rpt_view:{i}" in all_callbacks
+
+
+def test_lan_summary_reports_phrase_hits_view_reports() -> None:
+    dec = classify_tier1_instant("Lan ơi cho anh xem bảng tổng hợp báo cáo để duyệt")
+    assert dec is not None
+    assert dec.intent == "view_reports"
+    assert dec.needs_confirm is False

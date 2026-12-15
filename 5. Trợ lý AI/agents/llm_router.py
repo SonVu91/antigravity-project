@@ -471,12 +471,13 @@ class UnifiedLLMRouter:
                 last_err = exc
                 slot_name = route.get("slot_name", "")
                 err_code = "404" if isinstance(exc, NotFoundError) else "429"
-                cd = 1800.0 if slot_name.startswith("supervisor_") else (20.0 * (attempt + 1))
+                is_gemini_exhausted = slot_name.startswith("supervisor_") or "gemini" in slot_name.lower()
+                cd = 600.0 if is_gemini_exhausted else (20.0 * (attempt + 1))
                 self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
                 next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
                 fb_label = f"{next_slot.name} ({next_slot.model_smart})" if next_slot else "Free Pool"
                 await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
-                if not slot_name.startswith("supervisor_"):
+                if not is_gemini_exhausted:
                     await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
             except Exception as exc:
                 last_err = exc
@@ -484,12 +485,13 @@ class UnifiedLLMRouter:
                 if "429" in err_s or "404" in err_s:
                     slot_name = route.get("slot_name", "")
                     err_code = "404" if "404" in err_s else "429"
-                    cd = 1800.0 if slot_name.startswith("supervisor_") else (20.0 * (attempt + 1))
+                    is_gemini_exhausted = slot_name.startswith("supervisor_") or "gemini" in slot_name.lower()
+                    cd = 600.0 if is_gemini_exhausted else (20.0 * (attempt + 1))
                     self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
                     next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
                     fb_label = f"{next_slot.name} ({next_slot.model_smart})" if next_slot else "Free Pool"
                     await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
-                    if not slot_name.startswith("supervisor_"):
+                    if not is_gemini_exhausted:
                         await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
                 else:
                     raise
@@ -516,7 +518,21 @@ class UnifiedLLMRouter:
             user_prompt=user_prompt,
             image_paths=image_paths,
         )
-        return response_model.model_validate_json(_extract_json_block(raw))
+        cleaned = _extract_json_block(raw).replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
+        try:
+            return response_model.model_validate_json(cleaned)
+        except Exception as first_err:
+            # Auto-repair malformed JSON once so DebateEngine never crashes mid-run
+            repair_raw = await self.chat_text(
+                agent_name="zalo_watcher",
+                system_prompt=(
+                    "Bạn là bộ sửa lỗi JSON. Chỉ trả về DUY NHẤT 1 đối tượng JSON hợp lệ khớp đúng schema sau, "
+                    f"không thêm chữ nào khác:\n{schema_str}"
+                ),
+                user_prompt=f"Sửa lỗi JSON ({first_err}):\n{cleaned[:3500]}",
+            )
+            repaired = _extract_json_block(repair_raw).replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
+            return response_model.model_validate_json(repaired)
 
     async def transcribe_audio_groq(self, audio_path: str | Path, language: str = "vi") -> str:
         """Zero-cost Vietnamese speech-to-text via Groq Whisper Large-v3-Turbo Free API."""

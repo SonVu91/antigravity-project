@@ -202,9 +202,10 @@ _TIER1_RULES: tuple[tuple[str, tuple[str, ...], str, bool], ...] = (
         (
             "xem bao cao", "bao cao cho duyet", "duyet bao cao", "danh sach bao cao",
             "cac bao cao", "bao cao nao", "mo bao cao", "gui bao cao", "kiem tra bao cao",
-            "xem cac file bao cao", "xem file pdf",
+            "xem cac file bao cao", "xem file pdf", "bang tong hop bao cao", "tong hop bao cao",
+            "duyet het bao cao", "duyet tat ca bao cao", "xem tat ca bao cao", "toan bo bao cao",
         ),
-        "Mở danh sách báo cáo PDF chờ duyệt (/reports)",
+        "Mở bảng tổng hợp toàn bộ báo cáo để duyệt 1 lần hoặc từng báo cáo (/reports)",
         False,
     ),
     (

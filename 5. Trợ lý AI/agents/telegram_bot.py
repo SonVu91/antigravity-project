@@ -13,7 +13,14 @@ from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import (
+    BotCommand,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllPrivateChats,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Update,
+)
 from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
@@ -482,9 +489,9 @@ class InteriorTelegramBot:
             await self._deliver_supervisor_response(update, res, chat_id)
 
     async def _send_reports_inbox(self, update: Update, chat_id: Optional[str], via_private: bool = False) -> None:
-        """Show all stored PDF/MD reports (pending & approved) with 1-tap Review/Download/Approve buttons."""
+        """Show COMPLETE summary table of all reports (#1..#N) with 1-tap Approve ALL, Revise ALL & per-report buttons."""
         self.orchestrator.memory.sync_existing_pdf_reports(get_standards_docs_dir())
-        reports = self.orchestrator.memory.list_reports(limit=10)
+        reports = sorted(self.orchestrator.memory.list_reports(limit=20), key=lambda r: int(r["id"]))
         open_ods = self.orchestrator.memory.list_open_decisions("open")
 
         if not reports:
@@ -503,46 +510,54 @@ class InteriorTelegramBot:
             "approved": "✅ Đã duyệt",
             "revision_requested": "✏️ Đang sửa",
         }
+        pending = [r for r in reports if r["status"] == "pending_review"]
+        approved_cnt = sum(1 for r in reports if r["status"] == "approved")
         lines = [
-            f"📑 HỘP THƯ BÁO CÁO TỔNG HỢP ({len(reports)} báo cáo | {len(open_ods)} mục mở chờ chốt):",
+            f"📑 BẢNG TỔNG HỢP BÁO CÁO ({len(reports)} báo cáo | {len(pending)} chờ duyệt | {approved_cnt} đã duyệt | {len(open_ods)} mục mở):",
             f"📂 Thư mục đồng bộ: `{get_standards_docs_dir()}`\n",
         ]
-        for r in reports[:8]:
+        for r in reports:
             st = status_icon.get(r["status"], r["status"])
             fname = Path(r["pdf_path"]).name if r.get("pdf_path") else ""
             lines.append(f"• **#{r['id']}** [{st}] {r['title']}\n  File: `{fname}`")
 
-        # Attach 1-tap action buttons for the latest pending report (or latest report overall)
-        pending = [r for r in reports if r["status"] == "pending_review"]
-        focus = pending[0] if pending else reports[0]
-        fid = focus["id"]
-        lines.append(f"\n👉 Nút thao tác nhanh bên dưới cho **Báo cáo #{fid}** ({focus['title']}):")
+        lines.append("\n👉 Anh bấm nút bên dưới để **Duyệt / Sửa lại TẤT CẢ** 1 lần, hoặc bấm số **#1..#9** để xem & xử lý riêng từng báo cáo:")
 
-        buttons = [
-            [
-                InlineKeyboardButton(f"✅ Duyệt #{fid}", callback_data=f"rpt_approve:{fid}"),
-                InlineKeyboardButton(f"📄 Tải PDF #{fid}", callback_data=f"rpt_pdf:{fid}"),
-            ],
-            [
-                InlineKeyboardButton(f"📌 Mục mở ({len(open_ods)})", callback_data=f"rpt_open:{fid}"),
-                InlineKeyboardButton(f"✏️ Yêu cầu sửa #{fid}", callback_data=f"rpt_revise:{fid}"),
-            ],
-        ]
-        # Add quick PDF download buttons for up to 2 more recent reports
-        extra_row = [
-            InlineKeyboardButton(f"📄 PDF #{r['id']}", callback_data=f"rpt_pdf:{r['id']}")
-            for r in reports[1:3]
-            if r["id"] != fid
-        ]
-        if extra_row:
-            buttons.append(extra_row)
+        buttons: list[list[InlineKeyboardButton]] = []
+        if pending:
+            buttons.append(
+                [
+                    InlineKeyboardButton(f"✅ Duyệt TẤT CẢ ({len(pending)})", callback_data="rpt_approve_all:all"),
+                    InlineKeyboardButton(f"✏️ Sửa lại TẤT CẢ ({len(pending)})", callback_data="rpt_revise_all:all"),
+                ]
+            )
+        else:
+            buttons.append(
+                [
+                    InlineKeyboardButton(f"✏️ Sửa lại TẤT CẢ ({len(reports)})", callback_data="rpt_revise_all:all"),
+                ]
+            )
+
+        # Numbered grid (5 buttons per row) so Boss can open any report (#1..#20) in 1 tap
+        row: list[InlineKeyboardButton] = []
+        for r in reports:
+            badge = "⏳" if r["status"] == "pending_review" else ("✅" if r["status"] == "approved" else "✏️")
+            row.append(InlineKeyboardButton(f"{badge} #{r['id']}", callback_data=f"rpt_view:{r['id']}"))
+            if len(row) == 5:
+                buttons.append(row)
+                row = []
+        if row:
+            buttons.append(row)
+
+        if open_ods:
+            buttons.append([InlineKeyboardButton(f"📌 Xem {len(open_ods)} Mục mở chờ chốt", callback_data="rpt_open:0")])
 
         text_out = "\n".join(lines)
         if via_private or not self.orchestrator.debate.messenger.has_dedicated_supervisor_bot():
             await self._safe_reply(update, text_out, reply_markup=InlineKeyboardMarkup(buttons))
         else:
             markup_dict = {
-                "inline_keyboard": [[{"text": b.text, "callback_data": b.callback_data} for b in row] for row in buttons]
+                "inline_keyboard": [[{"text": b.text, "callback_data": b.callback_data} for b in r_row] for r_row in buttons]
             }
             await self.orchestrator.debate.messenger.send_message("supervisor", text_out, chat_id, reply_markup=markup_dict)
 
@@ -1074,6 +1089,11 @@ class InteriorTelegramBot:
             await self._deliver_supervisor_response(update, res, chat_id)
             return
 
+        # Try accent-free / slang / action-first intent understanding BEFORE persona chat
+        # so "Lan ơi xem bảng tổng hợp báo cáo" or "Lan duyệt hết báo cáo" executes immediately!
+        if await self._apply_smart_intent(update, context, txt, chat_id):
+            return
+
         persona = self.orchestrator.detect_addressed_persona(txt)
         if persona == "supervisor":
             res = await self.orchestrator.handle_supervisor_query(txt, chat_id=chat_id or "default")
@@ -1082,10 +1102,6 @@ class InteriorTelegramBot:
         if persona == "critic":
             reply = await self.orchestrator.handle_critic_message(txt, chat_id=chat_id or "default")
             await self.orchestrator.debate.messenger.send_message("critic", reply, chat_id)
-            return
-
-        # Nothing specific matched: try accent-free / slang / follow-up understanding before general chat.
-        if await self._apply_smart_intent(update, context, txt, chat_id):
             return
 
         result = await self.orchestrator.handle_message(txt, source=source, chat_id=chat_id or "default")
@@ -1263,6 +1279,72 @@ class InteriorTelegramBot:
                         chat_id,
                     )
                 )
+        elif action == "rpt_approve_all":
+            reports = self.orchestrator.memory.list_reports(limit=50)
+            targets = [r for r in reports if r["status"] == "pending_review"]
+            if not targets:
+                await query.message.reply_text("✅ Tất cả báo cáo đã được duyệt trước đó rồi ạ!")
+            else:
+                approved_ids = []
+                for r in targets:
+                    rid = int(r["id"])
+                    self.orchestrator.memory.update_report_status(rid, "approved", "Sếp duyệt hàng loạt 1-chạm trên Telegram")
+                    if r.get("playbook_id"):
+                        self.orchestrator.memory.set_playbook_active(int(r["playbook_id"]), True)
+                    approved_ids.append(f"#{rid}")
+                await query.message.reply_text(
+                    f"✅ Đã **DUYỆT & CHỐT CHUẨN TẤT CẢ {len(approved_ids)} BÁO CÁO** ({', '.join(approved_ids)})!\n"
+                    "Toàn bộ quy chuẩn đã được kích hoạt trong kho Playbooks để MỘC–MAI áp dụng cho các dự án tới."
+                )
+        elif action == "rpt_revise_all":
+            reports = self.orchestrator.memory.list_reports(limit=50)
+            targets = [r for r in reports if r["status"] == "pending_review"] or reports
+            if not targets:
+                await query.message.reply_text("📭 Không có báo cáo nào để yêu cầu sửa lại.")
+            else:
+                rev_ids = []
+                for r in targets:
+                    rid = int(r["id"])
+                    self.orchestrator.memory.update_report_status(rid, "revision_requested", "Sếp yêu cầu sửa lại toàn bộ báo cáo")
+                    self.orchestrator.memory.enqueue_study_topic(f"Sửa & hoàn thiện lại: {r['title']}", [])
+                    rev_ids.append(f"#{rid}")
+                group_chat = self.orchestrator.debate.messenger.group_chat_id or (
+                    str(update.effective_chat.id) if update.effective_chat else None
+                )
+                self.orchestrator.debate.start_queue_background(chat_id=group_chat)
+                await query.message.reply_text(
+                    f"✏️ Em Lan đã đánh dấu **SỬA LẠI TẤT CẢ {len(rev_ids)} BÁO CÁO** ({', '.join(rev_ids)}) và đưa vào hàng đợi cho MỘC–MAI chấm chéo lại.\n"
+                    "💡 Anh có thể nhắn `/steer <yêu cầu sửa cụ thể>` để lái hướng hoặc `/stop_task` để dừng bất cứ lúc nào!"
+                )
+        elif action == "rpt_view":
+            rpt = self.orchestrator.memory.get_report(int(aid)) if aid.isdigit() else None
+            if not rpt:
+                await query.message.reply_text(f"❌ Không tìm thấy Báo cáo #{aid}.")
+            else:
+                fname = Path(rpt["pdf_path"]).name if rpt.get("pdf_path") else "(không có file)"
+                detail = (
+                    f"📄 **BÁO CÁO #{rpt['id']}** [{rpt['status']}]\n"
+                    f"• Tiêu đề: {rpt['title']}\n"
+                    f"• Tóm tắt: {rpt.get('summary') or '(chuẩn sản xuất 100/100)'}\n"
+                    f"• File: `{fname}`"
+                )
+                kb = InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(f"✅ Duyệt #{rpt['id']}", callback_data=f"rpt_approve:{rpt['id']}"),
+                            InlineKeyboardButton(f"📄 Tải PDF #{rpt['id']}", callback_data=f"rpt_pdf:{rpt['id']}"),
+                        ],
+                        [
+                            InlineKeyboardButton(f"✏️ Sửa lại #{rpt['id']}", callback_data=f"rpt_revise:{rpt['id']}"),
+                            InlineKeyboardButton("⬅️ Về bảng tổng hợp", callback_data="rpt_back:0"),
+                        ],
+                    ]
+                )
+                await query.message.reply_text(detail, reply_markup=kb)
+        elif action == "rpt_back":
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            is_private = bool(update.effective_chat and update.effective_chat.type == "private")
+            await self._send_reports_inbox(update, chat_id, via_private=is_private)
         elif action == "rpt_pdf":
             rpt = self.orchestrator.memory.get_report(int(aid)) if aid.isdigit() else None
             if not rpt or not rpt.get("pdf_path") or not Path(rpt["pdf_path"]).exists():
@@ -1581,34 +1663,37 @@ class InteriorTelegramBot:
         await self.app.initialize()
         try:
             bot_cmds = [BotCommand(cmd, desc) for cmd, desc, _ in VI_COMMAND_CATALOG]
+            await self.app.bot.set_my_commands(bot_cmds, scope=BotCommandScopeAllGroupChats())
+            await self.app.bot.set_my_commands(bot_cmds, scope=BotCommandScopeAllPrivateChats())
             await self.app.bot.set_my_commands(bot_cmds)
-            logger.info("Registered %d Vietnamese commands on main Telegram bot (MỘC).", len(bot_cmds))
+            logger.info("Registered %d Vietnamese commands on main Telegram bot (MỘC: groups + private).", len(bot_cmds))
         except Exception as exc:
             logger.warning("Could not register set_my_commands on main bot: %s", exc)
         await self.app.start()
         await self.app.updater.start_polling(drop_pending_updates=True)
 
-        # Optional 3rd Bot (Supervisor LAN) poller strictly for 1-1 private DMs + button callbacks
+        # Optional 3rd Bot (Supervisor LAN) poller: handles 1-1 private DMs + button callbacks + @LAN commands in groups
         if self.orchestrator.debate.messenger.has_dedicated_supervisor_bot():
             try:
                 sup_token = self.orchestrator.debate.messenger.supervisor_token
                 self.supervisor_app = Application.builder().token(sup_token).build()
                 priv = filters.ChatType.PRIVATE
-                self.supervisor_app.add_handler(CommandHandler(["start", "help"], self._cmd_supervisor_start, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("status", self.cmd_status, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("reports", self.cmd_reports, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("playbooks", self.cmd_playbooks, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("study_start", self.cmd_study_start, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("study_add", self.cmd_study_add, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("study_queue", self.cmd_study_queue, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("learn_cad_max", self.cmd_learn_cad_max, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("learn_skp", self.cmd_learn_skp, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("zalo_files", self.cmd_zalo_files, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("steer", self.cmd_steer, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("stop_task", self.cmd_stop_task, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("mode", self.cmd_mode, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("ping3d", self.cmd_ping3d, filters=priv))
-                self.supervisor_app.add_handler(CommandHandler("massing", self.cmd_massing, filters=priv))
+                # Allow LAN commands both in private DM AND when explicitly invoked as /cmd@LAN_bot in groups
+                self.supervisor_app.add_handler(CommandHandler(["start", "help"], self._cmd_supervisor_start))
+                self.supervisor_app.add_handler(CommandHandler("status", self.cmd_status))
+                self.supervisor_app.add_handler(CommandHandler("reports", self.cmd_reports))
+                self.supervisor_app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
+                self.supervisor_app.add_handler(CommandHandler("study_start", self.cmd_study_start))
+                self.supervisor_app.add_handler(CommandHandler("study_add", self.cmd_study_add))
+                self.supervisor_app.add_handler(CommandHandler("study_queue", self.cmd_study_queue))
+                self.supervisor_app.add_handler(CommandHandler("learn_cad_max", self.cmd_learn_cad_max))
+                self.supervisor_app.add_handler(CommandHandler("learn_skp", self.cmd_learn_skp))
+                self.supervisor_app.add_handler(CommandHandler("zalo_files", self.cmd_zalo_files))
+                self.supervisor_app.add_handler(CommandHandler("steer", self.cmd_steer))
+                self.supervisor_app.add_handler(CommandHandler("stop_task", self.cmd_stop_task))
+                self.supervisor_app.add_handler(CommandHandler("mode", self.cmd_mode))
+                self.supervisor_app.add_handler(CommandHandler("ping3d", self.cmd_ping3d))
+                self.supervisor_app.add_handler(CommandHandler("massing", self.cmd_massing))
                 self.supervisor_app.add_handler(
                     MessageHandler(
                         priv & filters.TEXT & ~filters.COMMAND,
@@ -1620,8 +1705,10 @@ class InteriorTelegramBot:
                 await self.supervisor_app.initialize()
                 try:
                     sup_cmds = [BotCommand(cmd, desc) for cmd, desc, _ in VI_COMMAND_CATALOG]
-                    await self.supervisor_app.bot.set_my_commands(sup_cmds)
-                    logger.info("Registered %d Vietnamese commands on Supervisor bot (LAN).", len(sup_cmds))
+                    # Only show LAN's menu in Private Chats so Group `/` picker stays clean (MỘC only)
+                    await self.supervisor_app.bot.delete_my_commands(scope=BotCommandScopeAllGroupChats())
+                    await self.supervisor_app.bot.set_my_commands(sup_cmds, scope=BotCommandScopeAllPrivateChats())
+                    logger.info("Registered %d Vietnamese commands on Supervisor bot (LAN: private scope).", len(sup_cmds))
                 except Exception as exc:
                     logger.warning("Could not register set_my_commands on Supervisor bot: %s", exc)
                 await self.supervisor_app.start()

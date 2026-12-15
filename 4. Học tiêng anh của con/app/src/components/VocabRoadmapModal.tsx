@@ -95,6 +95,7 @@ export function VocabRoadmapModal({
   const [customMeaning, setCustomMeaning] = useState("");
   const [aiTopicInput, setAiTopicInput] = useState("");
   const [generatingUnit, setGeneratingUnit] = useState(false);
+  const [syncingHistory, setSyncingHistory] = useState(false);
   const [expandedUnitId, setExpandedUnitId] = useState<string | null>(
     initialData?.progress.currentUnitId ?? null
   );
@@ -246,6 +247,50 @@ export function VocabRoadmapModal({
       showToast("error", "Lỗi kết nối mạng, vui lòng thử lại.");
     } finally {
       setGeneratingUnit(false);
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncHistory() {
+    setSyncingHistory(true);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/vocab/progress", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_from_history" }),
+      });
+      const json = (await res.json()) as VocabModalPayload & {
+        error?: string;
+        syncedSessionsCount?: number;
+        wordsUpdatedCount?: number;
+      };
+      if (!res.ok) {
+        showToast("error", json.error || "Không thể quét lịch sử buổi học.");
+        return;
+      }
+      const nextPayload: VocabModalPayload = {
+        stats: json.stats,
+        progress: json.progress,
+        units: json.units,
+        todayHint: json.todayHint,
+      };
+      setData(nextPayload);
+      onDataUpdatedRef.current(nextPayload);
+      const updated = json.wordsUpdatedCount ?? 0;
+      const sessionsCount = json.syncedSessionsCount ?? 0;
+      showToast(
+        "success",
+        updated > 0
+          ? `Đã quét ${sessionsCount} buổi học và tick bổ sung ${updated} từ đã nói được!`
+          : sessionsCount > 0
+            ? `Đã quét ${sessionsCount} buổi học — mọi từ đã được đồng bộ đầy đủ.`
+            : "Tất cả buổi học cũ đã được đồng bộ trước đó."
+      );
+    } catch {
+      showToast("error", "Lỗi kết nối mạng, vui lòng thử lại.");
+    } finally {
+      setSyncingHistory(false);
       setBusy(false);
     }
   }
@@ -596,9 +641,22 @@ export function VocabRoadmapModal({
                     {data.units.reduce((sum, u) => sum + u.words.length, 0)} từ chuẩn Anh–Mỹ)
                   </h3>
                   {unlocked && (
-                    <span className="text-[11px] text-slate-500">
-                      Bấm vào từng Unit để mở/thu gọn danh sách từ
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSyncHistory}
+                        disabled={busy || syncingHistory}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                        title="Quét lại toàn bộ transcript các buổi học trước để tick bù các từ bé đã nói được"
+                      >
+                        <RotateCcw
+                          className={`h-3 w-3 ${syncingHistory ? "animate-spin" : ""}`}
+                        />
+                        {syncingHistory
+                          ? "Đang quét lịch sử..."
+                          : "Quét lịch sử buổi học cũ"}
+                      </button>
+                    </div>
                   )}
                 </div>
 

@@ -4,8 +4,10 @@ import {
   applySessionVocabUpdate,
   buildSessionVocabPlan,
   createDefaultVocabProgress,
+  extractSpokenOutcomesFromTranscript,
   getVocabSummaryStats,
   setWordStatusManually,
+  syncVocabProgressFromSessions,
 } from "./engine";
 
 describe("Vocabulary Roadmap & SRS Engine", () => {
@@ -194,5 +196,85 @@ describe("Vocabulary Roadmap & SRS Engine", () => {
       "2026-12-13T10:00:00Z"
     );
     expect(reset.wordStates["u912_science"]).toBeUndefined();
+  });
+
+  it("scans cross-unit spoken words, excludes repeated/mastered words from new targets, and syncs past history idempotently", () => {
+    const transcript = [
+      {
+        role: "assistant" as const,
+        text: "Look, a dog! Woof woof! Can you say dog?",
+        timestamp: "2026-12-14T10:00:00Z",
+      },
+      {
+        role: "user" as const,
+        text: "dog",
+        timestamp: "2026-12-14T10:00:05Z",
+      },
+      {
+        role: "assistant" as const,
+        text: "Yay! What snack do you like?",
+        timestamp: "2026-12-14T10:00:10Z",
+      },
+      {
+        role: "user" as const,
+        text: "I like red apples and mom!",
+        timestamp: "2026-12-14T10:00:15Z",
+      },
+    ];
+
+    const outcomes = extractSpokenOutcomesFromTranscript(transcript, "2-3");
+    const byId = new Map(outcomes.map((o) => [o.wordId, o.outcome]));
+    // Echoed right after teacher -> repeated
+    expect(byId.get("u23_dog")).toBe("repeated");
+    // Spoken spontaneously from other units (Colors, Fruits, Family) -> used_independently
+    expect(byId.get("u23_red")).toBe("used_independently");
+    expect(byId.get("u23_apple")).toBe("used_independently");
+    expect(byId.get("u23_mom")).toBe("used_independently");
+
+    const initial = createDefaultVocabProgress("acc_sync", "2-3", {
+      placementStatus: "completed",
+      currentUnitId: "u23_animals",
+      now: "2026-12-14T09:00:00Z",
+    });
+
+    const sessions = [
+      {
+        id: "sess_hist_1",
+        accountId: "acc_sync",
+        avatarId: "puppy" as const,
+        startedAt: "2026-12-14T10:00:00Z",
+        endedAt: "2026-12-14T10:05:00Z",
+        durationSec: 300,
+        transcript,
+      },
+    ];
+
+    const firstSync = syncVocabProgressFromSessions(
+      initial,
+      sessions,
+      "2026-12-14T10:06:00Z"
+    );
+    expect(firstSync.syncedSessionsCount).toBe(1);
+    expect(firstSync.progress.wordStates["u23_dog"]?.status).toBe("learning");
+    expect(firstSync.progress.wordStates["u23_red"]?.status).toBe("mastered");
+    expect(firstSync.progress.wordStates["u23_apple"]?.status).toBe("mastered");
+    expect(firstSync.progress.wordStates["u23_mom"]?.status).toBe("mastered");
+
+    // Next session plan must exclude BOTH "learning" (dog) AND "mastered" words from targetWords (new words)
+    const nextPlan = buildSessionVocabPlan(
+      firstSync.progress,
+      "2026-12-14T11:00:00Z"
+    );
+    expect(nextPlan.targetWords.map((w) => w.id)).not.toContain("u23_dog");
+    expect(nextPlan.targetWords).toHaveLength(2);
+
+    // Running sync a second time must be idempotent (does not double-count dog into mastered)
+    const secondSync = syncVocabProgressFromSessions(
+      firstSync.progress,
+      sessions,
+      "2026-12-14T12:00:00Z"
+    );
+    expect(secondSync.syncedSessionsCount).toBe(0);
+    expect(secondSync.progress.wordStates["u23_dog"]?.status).toBe("learning");
   });
 });

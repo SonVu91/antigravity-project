@@ -9,7 +9,9 @@ import { getStorage } from "@/lib/storage";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   applySessionVocabUpdate,
+  extractSpokenOutcomesFromTranscript,
   getVocabSummaryStats,
+  mergeVocabOutcomes,
 } from "@/lib/vocab/engine";
 import type {
   AvatarId,
@@ -131,18 +133,45 @@ export async function POST(request: Request) {
     }
 
     let vocabStats: VocabSummaryStats | undefined;
-    if (body.vocabEvaluation) {
-      const currentVocab = await storage.getVocabProgress(
-        validAccount.id,
-        validAccount.ageGroup
-      );
+    const currentVocab = await storage.getVocabProgress(
+      validAccount.id,
+      validAccount.ageGroup
+    );
+    const transcriptOutcomes = extractSpokenOutcomesFromTranscript(
+      record.transcript,
+      validAccount.ageGroup,
+      currentVocab.customWords,
+      currentVocab.generatedUnits
+    );
+    const mergedOutcomes = mergeVocabOutcomes(
+      body.vocabEvaluation?.wordOutcomes ?? [],
+      transcriptOutcomes
+    );
+
+    if (body.vocabEvaluation || mergedOutcomes.length > 0) {
+      const effectiveEval: SessionVocabEvaluation = body.vocabEvaluation
+        ? {
+            ...body.vocabEvaluation,
+            wordOutcomes: mergedOutcomes,
+          }
+        : {
+            mode: "roadmap",
+            wordOutcomes: mergedOutcomes,
+          };
       const updatedVocab = applySessionVocabUpdate(
         currentVocab,
-        body.vocabEvaluation,
+        effectiveEval,
         now
       );
-      await storage.saveVocabProgress(updatedVocab);
-      vocabStats = getVocabSummaryStats(updatedVocab, now);
+      const nextSynced = Array.from(
+        new Set([...(updatedVocab.syncedSessionIds ?? []), record.id])
+      ).slice(-300);
+      const finalVocab = {
+        ...updatedVocab,
+        syncedSessionIds: nextSynced,
+      };
+      await storage.saveVocabProgress(finalVocab);
+      vocabStats = getVocabSummaryStats(finalVocab, now);
     }
 
     return NextResponse.json({ session: record, vocabStats }, { status: 201 });

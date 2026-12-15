@@ -14,6 +14,7 @@ import {
 import {
   getVocabSummaryStats,
   setWordStatusManually,
+  syncVocabProgressFromSessions,
 } from "@/lib/vocab/engine";
 import { generateAiExpansionUnit } from "@/lib/vocab/generator";
 import type { PlacementStatus, VocabWordStatus } from "@/lib/types";
@@ -81,7 +82,8 @@ export async function PATCH(request: Request) {
       | "add_custom_word"
       | "remove_custom_word"
       | "set_today_hint"
-      | "generate_unit";
+      | "generate_unit"
+      | "sync_from_history";
     unitId?: string;
     placementStatus?: PlacementStatus;
     wordId?: string;
@@ -95,6 +97,9 @@ export async function PATCH(request: Request) {
   const now = new Date().toISOString();
   let progress = await storage.getVocabProgress(account.id, account.ageGroup);
   let nextTodayHint = account.todayHint || "";
+
+  let syncedSessionsCount: number | undefined;
+  let wordsUpdatedCount: number | undefined;
 
   switch (body.action) {
     case "set_today_hint": {
@@ -276,6 +281,16 @@ export async function PATCH(request: Request) {
       break;
     }
 
+    case "sync_from_history": {
+      const pastSessions = await storage.listSessions(account.id, 100);
+      const synced = syncVocabProgressFromSessions(progress, pastSessions, now);
+      progress = synced.progress;
+      syncedSessionsCount = synced.syncedSessionsCount;
+      wordsUpdatedCount = synced.wordsUpdatedCount;
+      await storage.saveVocabProgress(progress);
+      break;
+    }
+
     default:
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
@@ -288,5 +303,8 @@ export async function PATCH(request: Request) {
     progress,
     units,
     todayHint: nextTodayHint,
+    ...(typeof syncedSessionsCount === "number"
+      ? { syncedSessionsCount, wordsUpdatedCount }
+      : {}),
   });
 }

@@ -7,6 +7,10 @@ import {
 import { getStorage } from "@/lib/storage";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getUnitsForAgeGroup } from "@/lib/vocab/curriculum";
+import {
+  extractSpokenOutcomesFromTranscript,
+  mergeVocabOutcomes,
+} from "@/lib/vocab/engine";
 import type {
   SessionSummary,
   SessionVocabEvaluation,
@@ -66,16 +70,37 @@ export async function POST(request: Request) {
       });
     }
 
+    const currentVocab = await storage.getVocabProgress(
+      account.id,
+      account.ageGroup
+    );
+    const transcriptOutcomes = extractSpokenOutcomesFromTranscript(
+      transcript,
+      account.ageGroup,
+      currentVocab.customWords,
+      currentVocab.generatedUnits
+    );
+
     const apiKey = process.env.GEMINI_API_KEY?.trim();
 
     if (!apiKey) {
+      const fallbackEval: SessionVocabEvaluation | null =
+        transcriptOutcomes.length > 0
+          ? {
+              mode: vocabPlan?.mode ?? "roadmap",
+              wordOutcomes: transcriptOutcomes,
+            }
+          : null;
       return NextResponse.json({
         summary: {
           greatJob: ["Great effort speaking English today!"],
           tipsAndNewWords: ["Keep practicing a few minutes every day."],
           shortMemoryNote: `Practiced English conversation (${transcript.length} turns).`,
+          ...(transcriptOutcomes.length > 0
+            ? { vocabPracticed: transcriptOutcomes }
+            : {}),
         } satisfies SessionSummary,
-        vocabEvaluation: null,
+        vocabEvaluation: fallbackEval,
       });
     }
 
@@ -88,7 +113,10 @@ export async function POST(request: Request) {
     const plannedWords = vocabPlan
       ? [...vocabPlan.targetWords, ...vocabPlan.reviewWords]
       : [];
-    const availableUnits = getUnitsForAgeGroup(account.ageGroup);
+    const availableUnits = getUnitsForAgeGroup(
+      account.ageGroup,
+      currentVocab.generatedUnits
+    );
 
     const vocabPromptSection = vocabPlan
       ? vocabPlan.mode === "placement"
@@ -166,7 +194,7 @@ ${formatted}`;
     let vocabEvaluation: SessionVocabEvaluation | null = null;
     if (vocabPlan && parsed.vocabEvaluation) {
       const ev = parsed.vocabEvaluation;
-      const wordOutcomes: VocabWordOutcome[] = Array.isArray(ev.wordOutcomes)
+      const aiWordOutcomes: VocabWordOutcome[] = Array.isArray(ev.wordOutcomes)
         ? ev.wordOutcomes
             .filter(
               (o): o is VocabWordOutcome =>
@@ -175,12 +203,13 @@ ${formatted}`;
                 typeof o.word === "string" &&
                 validOutcomes.has(o.outcome as VocabOutcomeKind)
             )
-            .slice(0, 12)
+            .slice(0, 30)
         : [];
+      const mergedOutcomes = mergeVocabOutcomes(aiWordOutcomes, transcriptOutcomes).slice(0, 30);
 
       vocabEvaluation = {
         mode: vocabPlan.mode,
-        wordOutcomes,
+        wordOutcomes: mergedOutcomes,
         recommendedUnitId:
           typeof ev.recommendedUnitId === "string"
             ? ev.recommendedUnitId
@@ -192,6 +221,11 @@ ${formatted}`;
           typeof ev.placementNote === "string"
             ? ev.placementNote.slice(0, 300)
             : undefined,
+      };
+    } else if (transcriptOutcomes.length > 0) {
+      vocabEvaluation = {
+        mode: vocabPlan?.mode ?? "roadmap",
+        wordOutcomes: transcriptOutcomes.slice(0, 30),
       };
     }
 

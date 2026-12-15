@@ -180,6 +180,7 @@ export interface VocabProgress {
   customWords: CustomVocabItem[];
   generatedUnits?: CurriculumUnit[];
   placementNote?: string;
+  syncedSessionIds?: string[];
   updatedAt: string;
 }
 

@@ -3,11 +3,15 @@ import type {
   CurriculumUnit,
   CustomVocabItem,
   PlacementStatus,
+  SessionRecord,
   SessionVocabEvaluation,
   SessionVocabPlan,
   SessionVocabWordRef,
+  TranscriptTurn,
+  VocabOutcomeKind,
   VocabProgress,
   VocabSummaryStats,
+  VocabWordOutcome,
   VocabWordStatus,
   WordProgress,
 } from "@/lib/types";
@@ -88,6 +92,9 @@ export function normalizeVocabProgress(
     customWords: Array.isArray(raw.customWords) ? raw.customWords : [],
     generatedUnits,
     placementNote: raw.placementNote,
+    syncedSessionIds: Array.isArray(raw.syncedSessionIds)
+      ? raw.syncedSessionIds.filter((id): id is string => typeof id === "string")
+      : [],
     updatedAt: raw.updatedAt || new Date().toISOString(),
   };
 }
@@ -158,11 +165,11 @@ export function buildSessionVocabPlan(
   const targetWords: SessionVocabWordRef[] = [];
   const pickedIds = new Set<string>();
 
-  // 1. Prioritize parent-added custom words that aren't mastered yet
+  // 1. Prioritize parent-added custom words that are still truly "new"
   for (const cw of progress.customWords) {
     if (targetWords.length >= targetLimit) break;
     const state = progress.wordStates[cw.id];
-    if (!state || state.status !== "mastered") {
+    if (!state || state.status === "new") {
       targetWords.push({
         id: cw.id,
         word: cw.word,
@@ -173,20 +180,16 @@ export function buildSessionVocabPlan(
     }
   }
 
-  // 2. Fill remaining target slots from current unit (new first, then learning)
-  const unitNotMastered = currentUnit.words
-    .filter((w) => {
-      if (pickedIds.has(w.id)) return false;
-      const st = progress.wordStates[w.id];
-      return !st || st.status !== "mastered";
-    })
-    .sort((a, b) => {
-      const aExp = progress.wordStates[a.id]?.exposures ?? 0;
-      const bExp = progress.wordStates[b.id]?.exposures ?? 0;
-      return aExp - bExp;
-    });
+  // 2. Fill remaining target slots from current unit using ONLY truly "new" words
+  // (words already repeated -> "learning" or mastered -> "mastered" are excluded from new words
+  // and handled via spaced-repetition reviewWords instead)
+  const unitNewWords = currentUnit.words.filter((w) => {
+    if (pickedIds.has(w.id)) return false;
+    const st = progress.wordStates[w.id];
+    return !st || st.status === "new";
+  });
 
-  for (const w of unitNotMastered) {
+  for (const w of unitNewWords) {
     if (targetWords.length >= targetLimit) break;
     targetWords.push({
       id: w.id,
@@ -197,15 +200,16 @@ export function buildSessionVocabPlan(
     pickedIds.add(w.id);
   }
 
-  // 3. If current unit is completely mastered, peek into next unit
+  // 3. If current unit has fewer new words left than targetLimit, peek into upcoming units
   if (targetWords.length < targetLimit) {
-    const nextUnit = units.find((u) => u.order === currentUnit.order + 1);
-    if (nextUnit) {
+    const upcomingUnits = units.filter((u) => u.order > currentUnit.order);
+    for (const nextUnit of upcomingUnits) {
+      if (targetWords.length >= targetLimit) break;
       for (const w of nextUnit.words) {
         if (targetWords.length >= targetLimit) break;
         if (pickedIds.has(w.id)) continue;
         const st = progress.wordStates[w.id];
-        if (!st || st.status !== "mastered") {
+        if (!st || st.status === "new") {
           targetWords.push({
             id: w.id,
             word: w.word,
@@ -269,8 +273,6 @@ export function applySessionVocabUpdate(
     generatedUnits
   );
   const nextStates: Record<string, WordProgress> = { ...progress.wordStates };
-  const isYoungChild =
-    progress.ageGroup === "2-3" || progress.ageGroup === "4-5";
 
   // Apply placement results if applicable
   let nextPlacementStatus = progress.placementStatus;
@@ -329,22 +331,17 @@ export function applySessionVocabUpdate(
       reviewStage = Math.max(1, prev.reviewStage);
     } else if (item.outcome === "repeated") {
       correctUses += 1;
-      if (isYoungChild && correctUses >= 2) {
+      if (correctUses >= 2 || prev.status === "mastered") {
         status = "mastered";
         reviewStage = Math.min(REVIEW_INTERVAL_DAYS.length - 1, Math.max(2, prev.reviewStage + 1));
       } else {
-        status = prev.status === "mastered" ? "mastered" : "learning";
+        status = "learning";
         reviewStage = Math.max(1, prev.reviewStage);
       }
     } else if (item.outcome === "used_independently") {
       correctUses += 1;
       reviewStage = Math.min(REVIEW_INTERVAL_DAYS.length - 1, Math.max(2, prev.reviewStage + 1));
-      const masteryThreshold = isYoungChild ? 1 : 2;
-      if (correctUses >= masteryThreshold || prev.status === "mastered") {
-        status = "mastered";
-      } else {
-        status = "learning";
-      }
+      status = "mastered";
     }
 
     const intervalDays = REVIEW_INTERVAL_DAYS[reviewStage] ?? 1;
@@ -475,5 +472,176 @@ export function getVocabSummaryStats(
     totalLearning,
     dueForReview,
     customWordsCount: progress.customWords.length,
+  };
+}
+
+const OUTCOME_RANK: Record<VocabOutcomeKind, number> = {
+  heard: 1,
+  repeated: 2,
+  used_independently: 3,
+};
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildWordMatcher(rawWord: string): RegExp | null {
+  const cleaned = rawWord.trim().toLowerCase();
+  if (!cleaned) return null;
+  if (cleaned.includes(" ") || cleaned.includes("-")) {
+    return new RegExp(`\\b${escapeRegExp(cleaned).replace(/\s+/g, "\\s+")}\\b`, "i");
+  }
+  const escaped = escapeRegExp(cleaned);
+  if (cleaned.length <= 2) {
+    return new RegExp(`\\b${escaped}\\b`, "i");
+  }
+  // Allow common English inflections (plural -s/-es, -ing, -ed) without matching unrelated words
+  return new RegExp(`\\b${escaped}(?:s|es|ed|ing)?\\b`, "i");
+}
+
+/**
+ * Deterministically scans learner turns in a transcript against ALL curriculum units
+ * (including AI-generated units) and custom parent words so any word the learner
+ * actually spoke is guaranteed to be ticked in unit history, even outside today's planned words.
+ */
+export function extractSpokenOutcomesFromTranscript(
+  transcript: TranscriptTurn[],
+  ageGroup: AgeGroup,
+  customWords: CustomVocabItem[] = [],
+  generatedUnits?: CurriculumUnit[]
+): VocabWordOutcome[] {
+  if (!Array.isArray(transcript) || transcript.length === 0) return [];
+
+  const allWordsMap = getAllWordsMap(ageGroup, customWords, generatedUnits);
+  const matchers: Array<{ id: string; word: string; regex: RegExp }> = [];
+  for (const ref of allWordsMap.values()) {
+    const regex = buildWordMatcher(ref.word);
+    if (regex) {
+      matchers.push({ id: ref.id, word: ref.word, regex });
+    }
+  }
+
+  const detected = new Map<string, VocabWordOutcome>();
+
+  for (let i = 0; i < transcript.length; i++) {
+    const turn = transcript[i];
+    if (turn.role !== "user" || !turn.text) continue;
+
+    // Look at the immediately preceding assistant turn (if any) to tell repeated vs independent
+    let prevAssistantText = "";
+    for (let j = i - 1; j >= 0; j--) {
+      if (transcript[j].role === "assistant") {
+        prevAssistantText = transcript[j].text || "";
+        break;
+      }
+      if (transcript[j].role === "user") break;
+    }
+
+    for (const m of matchers) {
+      if (!m.regex.test(turn.text)) continue;
+      const echoedTeacher = prevAssistantText ? m.regex.test(prevAssistantText) : false;
+      const outcome: VocabOutcomeKind = echoedTeacher
+        ? "repeated"
+        : "used_independently";
+
+      const existing = detected.get(m.id);
+      if (!existing || OUTCOME_RANK[outcome] > OUTCOME_RANK[existing.outcome]) {
+        detected.set(m.id, { wordId: m.id, word: m.word, outcome });
+      }
+    }
+  }
+
+  return Array.from(detected.values());
+}
+
+/**
+ * Merges two outcome arrays (e.g., AI evaluation + deterministic transcript scan),
+ * preserving the stronger mastery outcome per wordId.
+ */
+export function mergeVocabOutcomes(
+  primary: VocabWordOutcome[],
+  secondary: VocabWordOutcome[]
+): VocabWordOutcome[] {
+  const map = new Map<string, VocabWordOutcome>();
+  for (const item of [...primary, ...secondary]) {
+    const existing = map.get(item.wordId);
+    if (!existing || OUTCOME_RANK[item.outcome] > OUTCOME_RANK[existing.outcome]) {
+      map.set(item.wordId, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/**
+ * Retroactively scans saved past sessions (idempotently via syncedSessionIds) so any
+ * curriculum words the learner already spoke in earlier sessions get ticked in unit history
+ * and removed from the new-words queue.
+ */
+export function syncVocabProgressFromSessions(
+  progress: VocabProgress,
+  sessions: SessionRecord[],
+  nowIso: string = new Date().toISOString()
+): {
+  progress: VocabProgress;
+  syncedSessionsCount: number;
+  wordsUpdatedCount: number;
+} {
+  const alreadySynced = new Set(progress.syncedSessionIds ?? []);
+  const chronological = [...sessions].sort((a, b) =>
+    (a.startedAt || "").localeCompare(b.startedAt || "")
+  );
+
+  let current = progress;
+  let syncedSessionsCount = 0;
+  const updatedWordIds = new Set<string>();
+
+  for (const sess of chronological) {
+    if (!sess.id || alreadySynced.has(sess.id)) continue;
+
+    const fromTranscript = extractSpokenOutcomesFromTranscript(
+      sess.transcript ?? [],
+      current.ageGroup,
+      current.customWords,
+      current.generatedUnits
+    );
+    const fromSummary = Array.isArray(sess.summary?.vocabPracticed)
+      ? sess.summary.vocabPracticed
+      : [];
+    const merged = mergeVocabOutcomes(fromSummary, fromTranscript);
+
+    if (merged.length > 0) {
+      const beforeStates = current.wordStates;
+      current = applySessionVocabUpdate(
+        current,
+        {
+          mode: "roadmap",
+          wordOutcomes: merged,
+        },
+        sess.endedAt || sess.startedAt || nowIso
+      );
+      for (const item of merged) {
+        const before = beforeStates[item.wordId]?.status ?? "new";
+        const after = current.wordStates[item.wordId]?.status ?? "new";
+        if (after !== before || !beforeStates[item.wordId]) {
+          updatedWordIds.add(item.wordId);
+        }
+      }
+    }
+
+    alreadySynced.add(sess.id);
+    syncedSessionsCount += 1;
+  }
+
+  const nextSyncedIds = Array.from(alreadySynced).slice(-300);
+  current = {
+    ...current,
+    syncedSessionIds: nextSyncedIds,
+    updatedAt: nowIso,
+  };
+
+  return {
+    progress: current,
+    syncedSessionsCount,
+    wordsUpdatedCount: updatedWordIds.size,
   };
 }

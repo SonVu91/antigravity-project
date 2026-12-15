@@ -7,6 +7,13 @@ vram_guardrails:
   ollama_keep_alive: "2m"
 
 agents:
+  supervisor:
+    role: "Bot Quản lý (Supervisor) — Suy luận sâu, đọc dữ liệu thật & điều phối MỘC–MAI"
+    local_model: "gemma3:12b"
+    cloud_tier: "supervisor"
+    temperature: 0.15
+    supports_vision: true
+
   orchestrator:
     role: "Điều phối, Tự học & Chuẩn hóa JSON"
     local_model: "gemma3:12b"

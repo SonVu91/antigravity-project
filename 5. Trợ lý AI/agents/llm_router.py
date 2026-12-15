@@ -125,7 +125,35 @@ class UnifiedLLMRouter:
         self.groq_whisper_model: str = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
 
         self.free_pool: list[FreeProviderSlot] = self._build_free_pool()
+        self.supervisor_slot: Optional[FreeProviderSlot] = self._build_supervisor_slot()
         self._pool_cursor: int = 0
+
+    def _build_supervisor_slot(self) -> Optional[FreeProviderSlot]:
+        """Dedicated Supervisor slot: optional paid API override, or 0-cost Gemini 2.5 Pro Free."""
+        sup_key = os.getenv("SUPERVISOR_API_KEY", "").strip()
+        sup_model = os.getenv("SUPERVISOR_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
+        if _is_real_key(sup_key):
+            sup_url = os.getenv("SUPERVISOR_BASE_URL", self.cloud_base_url).strip() or self.cloud_base_url
+            return FreeProviderSlot(
+                name="supervisor_custom",
+                base_url=sup_url,
+                api_key=sup_key,
+                model_smart=sup_model,
+                model_fast=sup_model,
+                model_vision=sup_model,
+                supports_vision=True,
+            )
+        if _is_real_key(self.cloud_api_key):
+            return FreeProviderSlot(
+                name="supervisor_gemini_free",
+                base_url=self.cloud_base_url,
+                api_key=self.cloud_api_key,
+                model_smart=sup_model,
+                model_fast=self.cloud_models["fast"],
+                model_vision=sup_model,
+                supports_vision=True,
+            )
+        return None
 
     def _build_free_pool(self) -> list[FreeProviderSlot]:
         pool: list[FreeProviderSlot] = []
@@ -171,13 +199,20 @@ class UnifiedLLMRouter:
         return pool
 
     def has_valid_cloud_key(self) -> bool:
-        return len(self.free_pool) > 0
+        has_custom_sup = self.supervisor_slot is not None and self.supervisor_slot.name == "supervisor_custom"
+        return len(self.free_pool) > 0 or has_custom_sup
 
     def pick_free_slot(self, tier: str = "smart", need_vision: bool = False) -> Optional[FreeProviderSlot]:
-        """Select next available (non-cooled-down) Free-Tier provider slot."""
+        """Select next available (non-cooled-down) provider slot (prioritizes supervisor_slot for supervisor tier)."""
         now = time.time()
+        if tier == "supervisor" and self.supervisor_slot is not None:
+            if (not need_vision or self.supervisor_slot.supports_vision) and self.supervisor_slot.cooldown_until <= now:
+                return self.supervisor_slot
+
         candidates = [s for s in self.free_pool if (not need_vision or s.supports_vision)]
         if not candidates:
+            if tier == "supervisor" and self.supervisor_slot is not None and (not need_vision or self.supervisor_slot.supports_vision):
+                return self.supervisor_slot
             return None
         ready = [s for s in candidates if s.cooldown_until <= now]
         if ready:
@@ -189,6 +224,8 @@ class UnifiedLLMRouter:
         return candidates[0]
 
     def mark_slot_rate_limited(self, slot_name: str, cooldown_seconds: float = 20.0) -> None:
+        if self.supervisor_slot is not None and self.supervisor_slot.name == slot_name:
+            self.supervisor_slot.cooldown_until = time.time() + cooldown_seconds
         for slot in self.free_pool:
             if slot.name == slot_name:
                 slot.cooldown_until = time.time() + cooldown_seconds

@@ -14,10 +14,26 @@ ExecutionLane = Literal["fast_ops", "heavy_cnc", "sandbox_skill"]
 ExecutionMode = Literal["auto", "fast", "cnc"]
 
 _HEAVY_INTENTS = frozenset(
-    {"build_3d", "shop_drawing", "study_debate", "boss_lock", "learn_portfolio"}
+    {"build_3d", "shop_drawing", "study_debate", "boss_lock", "learn_portfolio", "project_analysis"}
 )
 
 _HEAVY_CNC_KEYWORDS: tuple[str, ...] = (
+    "bếp",
+    "phòng ngủ",
+    "phòng khách",
+    "phòng thờ",
+    "dự án",
+    "công trình",
+    "thư mục",
+    "skp",
+    "dxf",
+    "dwg",
+    "lọc",
+    "quét",
+    "phân tích",
+    "mới nhất",
+    "tổng hợp",
+    "vật liệu",
     "ván",
     "chỉ dán cạnh",
     "dán cạnh",
@@ -59,6 +75,7 @@ _HEAVY_CNC_KEYWORDS: tuple[str, ...] = (
 )
 
 _MM_DIMENSION_RE = re.compile(r"\b\d{2,4}\s*mm\b", re.IGNORECASE)
+_WIN_DRIVE_RE = re.compile(r"\b[A-Za-z]:\\")
 
 
 @dataclass(frozen=True)
@@ -123,15 +140,19 @@ def classify_execution_lane(
             reason="Chế độ thủ công /mode cnc (đầy đủ trí nhớ + Playbooks)",
         )
 
-    # Auto mode: escalate to heavy_cnc only when technical interior/CNC signals appear
+    # Auto mode: escalate to heavy_cnc when technical interior/CNC or real-project signals appear
     low = (text or "").lower()
-    if _MM_DIMENSION_RE.search(text or "") or any(kw in low for kw in _HEAVY_CNC_KEYWORDS):
+    if (
+        _MM_DIMENSION_RE.search(text or "")
+        or _WIN_DRIVE_RE.search(text or "")
+        or any(kw in low for kw in _HEAVY_CNC_KEYWORDS)
+    ):
         return PolicyDecision(
             lane="heavy_cnc",
             agent_name="orchestrator",
             context_mode="full",
             use_playbooks=True,
-            reason="Phát hiện từ khóa/thông số kỹ thuật nội thất CNC",
+            reason="Phát hiện từ khóa/thông số kỹ thuật nội thất CNC hoặc truy vấn dự án thật",
         )
 
     return PolicyDecision(

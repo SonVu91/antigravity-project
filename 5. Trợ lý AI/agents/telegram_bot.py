@@ -104,6 +104,7 @@ class InteriorTelegramBot:
             "• /steer <chỉ đạo> — Lái hướng / bổ sung yêu cầu ngay giữa phiên Maker–Critic\n"
             "• /playbooks — Xem danh sách Mẫu Quy trình CNC 100/100 đã tự đúc kết\n"
             "• /mode [auto|fast|cnc] — Chuyển làn thực thi (Tiết kiệm Fast Ops vs Chuyên sâu CNC)\n"
+            "• /boss <câu hỏi> — Hỏi Bot Quản lý (Supervisor) đọc dữ liệu thật & điều phối MỘC–MAI\n"
             "• Nhắn 'Chốt ...' trong nhóm để khóa các mục mở vào chuẩn SketchUp/3ds Max!"
         )
 
@@ -136,6 +137,13 @@ class InteriorTelegramBot:
             if debate_st["running"]
             else "⚪ Đang nghỉ"
         )
+        sup_slot = self.orchestrator.router.supervisor_slot
+        sup_model = f"{sup_slot.name} (`{sup_slot.model_smart}`)" if sup_slot else "Free Pool Fallback"
+        sup_bot_st = (
+            f"🟢 Bot thứ 3 riêng (`{self.orchestrator.debate.messenger.supervisor_name}`)"
+            if self.orchestrator.debate.messenger.has_dedicated_supervisor_bot()
+            else f"🟡 Chế độ gộp `[{self.orchestrator.debate.messenger.supervisor_name}]` (thêm `TELEGRAM_SUPERVISOR_BOT_TOKEN` để bật avatar riêng)"
+        )
         await update.message.reply_text(
             f"📊 TRẠNG THÁI HỆ THỐNG\n"
             f"• Máy đang trực: `{get_machine_name()}`\n"
@@ -143,6 +151,8 @@ class InteriorTelegramBot:
             f"• GPU: {gpu['name']} ({gpu['total_vram_gb']}GB VRAM, đang dùng {gpu['used_pct']}%)\n"
             f"• LLM Route: {route['provider'].upper()} — `{route['model']}`\n"
             f"  ({route['reason']})\n"
+            f"• Supervisor Bot: {sup_bot_st}\n"
+            f"• Supervisor Model: {sup_model}\n"
             f"• Execution Mode: `{self.orchestrator.execution_mode.upper()}` (Fast Ops / Heavy CNC)\n"
             f"• Maker–Critic: {debate_line}\n"
             f"• Playbooks 100/100: {playbooks_count} mẫu sẵn sàng tái sử dụng\n"
@@ -393,6 +403,44 @@ class InteriorTelegramBot:
             return
         new_mode = self.orchestrator.set_execution_mode(args[0])
         await update.message.reply_text(f"✅ Đã chuyển Execution Mode sang `{new_mode.upper()}`.")
+
+    async def _deliver_supervisor_response(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
+        unlearned = res.get("unlearned_skp") or []
+        buttons = [
+            [
+                InlineKeyboardButton(
+                    f"🧠 Học sâu .skp: {s['file_name'][:28]}",
+                    callback_data=f"learn_skp_id:{s['id']}",
+                )
+            ]
+            for s in unlearned[:2]
+        ]
+        messenger = self.orchestrator.debate.messenger
+        if messenger.has_dedicated_supervisor_bot():
+            markup_dict = (
+                {"inline_keyboard": [[{"text": b.text, "callback_data": b.callback_data} for b in row] for row in buttons]}
+                if buttons
+                else None
+            )
+            await messenger.send_message("supervisor", res["reply"], chat_id, reply_markup=markup_dict)
+        else:
+            kb = InlineKeyboardMarkup(buttons) if buttons else None
+            prefix = f"[{messenger.supervisor_name}] "
+            await self._safe_reply(update, prefix + res["reply"], reply_markup=kb)
+
+    async def cmd_boss(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        query = " ".join(context.args or []).strip()
+        if not query:
+            await update.message.reply_text(
+                "Cách dùng: `/boss tập trung cho anh vào bếp` hoặc `/boss lọc các dự án mới nhất trong D:\\2026`"
+            )
+            return
+        chat_id = str(update.effective_chat.id) if update.effective_chat else "default"
+        async with self._typing_indicator(update, context):
+            res = await self.orchestrator.handle_supervisor_query(query, chat_id=chat_id)
+            await self._deliver_supervisor_response(update, res, chat_id)
 
     async def cmd_study_queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -714,7 +762,16 @@ class InteriorTelegramBot:
             )
             return
 
+        if intent == "project_analysis":
+            res = await self.orchestrator.handle_supervisor_query(txt, chat_id=chat_id or "default")
+            await self._deliver_supervisor_response(update, res, chat_id)
+            return
+
         persona = self.orchestrator.detect_addressed_persona(txt)
+        if persona == "supervisor":
+            res = await self.orchestrator.handle_supervisor_query(txt, chat_id=chat_id or "default")
+            await self._deliver_supervisor_response(update, res, chat_id)
+            return
         if persona == "critic":
             reply = await self.orchestrator.handle_critic_message(txt, chat_id=chat_id or "default")
             await self.orchestrator.debate.messenger.send_message("critic", reply, chat_id)
@@ -874,6 +931,25 @@ class InteriorTelegramBot:
         elif action == "cancel_skill":
             self.orchestrator.registry.delete_skill(aid)
             await query.edit_message_text(f"🗑️ Đã hủy và xóa bản nháp Skill `{aid}`.")
+        elif action == "learn_skp_id":
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            target = next((s for s in self.orchestrator.memory.list_skp_catalog(limit=500) if str(s["id"]) == str(aid)), None)
+            if not target:
+                await query.message.reply_text(f"❌ Không tìm thấy file `.skp` #{aid} trong danh mục.")
+            else:
+                await query.message.reply_text(
+                    f"🧠 Bot Quản lý đã giao em MỘC mở học sâu file `{target['file_name']}` ({target['project_name']})..."
+                )
+                asyncio.create_task(
+                    learn_from_skp(
+                        target["file_path"],
+                        self.orchestrator.bridges,
+                        self.orchestrator.router,
+                        self.orchestrator.memory,
+                        self.orchestrator.debate.messenger,
+                        chat_id,
+                    )
+                )
 
     async def _deliver_shop_drawing(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
         aid = res["approval_id"]
@@ -982,6 +1058,7 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("steer", self.cmd_steer))
         self.app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
         self.app.add_handler(CommandHandler("mode", self.cmd_mode))
+        self.app.add_handler(CommandHandler(["boss", "supervisor"], self.cmd_boss))
         self.app.add_handler(MessageHandler(filters.Document.ALL, self.on_document))
         self.app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
         self.app.add_handler(MessageHandler(filters.PHOTO, self.on_photo))

@@ -21,12 +21,18 @@ from agents.playbook_distiller import format_playbooks_for_prompt, infer_furnitu
 from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
+from agents.workspace_tools import (
+    build_deterministic_grounded_report,
+    detect_ungrounded_claims,
+    format_grounded_evidence,
+    query_real_projects,
+)
 from agents.zalo_watcher import ZaloWatcher
 from config.execution_policy import (
     classify_execution_lane,
     normalize_execution_mode,
 )
-from config.persona_rules import PERSONA_MAI, PERSONA_MOC
+from config.persona_rules import PERSONA_MAI, PERSONA_MOC, PERSONA_SUPERVISOR
 from config.schemas.models import (
     BriefItem,
     DimensionsMM,
@@ -45,6 +51,25 @@ _STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu k�
 _SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
 _BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
 _SHOP_DRAWING_TRIGGERS = ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án")
+_PROJECT_ANALYSIS_TRIGGERS = (
+    "tập trung",
+    "lọc dự án",
+    "lọc các dự án",
+    "lọc công trình",
+    "xem dự án",
+    "dự án nào",
+    "công trình nào",
+    "dự án mới nhất",
+    "công trình mới nhất",
+    "file mới nhất",
+    "phân tích dự án",
+    "phân tích công trình",
+    "tổng hợp dự án",
+    "trong kho",
+    "vào bếp",
+    "vào phòng ngủ",
+    "vào phòng khách",
+)
 _INTERRUPT_TRIGGERS = ("dừng lại", "dừng học", "ngừng học", "hủy phiên", "hủy đi", "thôi không làm nữa", "thôi không học", "stop task")
 _STEER_PREFIXES = ("sửa lại:", "đổi sang:", "bổ sung:", "lái hướng:", "chỉ đạo:")
 _WIN_PATH_RE = re.compile(r'([A-Za-z]:\\[^\n\r"<>*?|]+)')
@@ -275,8 +300,10 @@ class Orchestrator:
         return "\n\n".join(parts) if parts else "(Chưa có tri thức nền lưu trước đó)"
 
     def detect_addressed_persona(self, text: str) -> str:
-        """Return 'critic' (MAI), 'both' (MỘC + MAI), or 'maker' (MỘC)."""
+        """Return 'supervisor', 'critic' (MAI), 'both' (MỘC + MAI), or 'maker' (MỘC)."""
         low = text.lower().strip()
+        if any(k in low for k in ("tổng quản", "bot quản lý", "quản lý ơi", "em quản lý", "sếp phó")):
+            return "supervisor"
         if any(k in low for k in ("các em", "2 em", "hai em", "cả 2", "cả hai", "mộc và mai", "mai và mộc")):
             return "both"
         if any(k in low for k in ("em mai", "mai ơi", "mai cũng", "mai hãy", "mai kiểm", "@mai_phe_binh_bot")):
@@ -284,6 +311,51 @@ class Orchestrator:
         if re.match(r"^mai[\s,.:!]", low):
             return "critic"
         return "maker"
+
+    async def handle_supervisor_query(self, text: str, chat_id: str = "default") -> dict[str, Any]:
+        """Supervisor Bot entrypoint: ALWAYS queries real SQLite/disk data first + anti-hallucination guard."""
+        evidence = query_real_projects(self.memory, text, limit=10)
+        evidence_text = format_grounded_evidence(evidence)
+        recent = self.memory.get_recent_chat(chat_id, limit=6)
+        hist_block = ""
+        if recent:
+            hist_block = "\n\nLỊCH SỬ HỘI THOẠI GẦN NHẤT:\n" + "\n".join(
+                f"{m['role'].upper()}: {m['content'][:160]}" for m in recent
+            )
+
+        self.memory.add_chat_message(chat_id, "user", text)
+
+        reply = ""
+        violations: list[str] = []
+        grounded_fallback_used = False
+
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                reply = await self.router.chat_text(
+                    agent_name="supervisor",
+                    system_prompt=f"{PERSONA_SUPERVISOR}\n\n{evidence_text}{hist_block}",
+                    user_prompt=text,
+                    image_paths=evidence["real_images"] or None,
+                )
+                violations = detect_ungrounded_claims(reply, evidence)
+                if violations:
+                    grounded_fallback_used = True
+                    reply = build_deterministic_grounded_report(evidence)
+            except Exception:
+                grounded_fallback_used = True
+                reply = build_deterministic_grounded_report(evidence)
+        else:
+            grounded_fallback_used = True
+            reply = build_deterministic_grounded_report(evidence)
+
+        self.memory.add_chat_message(chat_id, "supervisor", reply)
+        return {
+            "reply": reply,
+            "evidence": evidence,
+            "unlearned_skp": evidence["unlearned_skp"][:3],
+            "violations": violations,
+            "grounded_fallback_used": grounded_fallback_used,
+        }
 
     async def handle_critic_message(self, text: str, chat_id: str = "default") -> str:
         """Respond strictly as MAI (Critic / QA persona) using shared Unified Recall memory."""
@@ -376,6 +448,8 @@ class Orchestrator:
             return "shop_drawing"
         if any(k in low for k in _BUILD3D_TRIGGERS):
             return "build_3d"
+        if any(k in low for k in _PROJECT_ANALYSIS_TRIGGERS):
+            return "project_analysis"
         return "general"
 
     async def prepare_nl_3d_blueprint(self, text: str) -> dict[str, Any]:

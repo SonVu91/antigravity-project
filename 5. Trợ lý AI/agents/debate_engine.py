@@ -150,29 +150,55 @@ def format_mai_scorecard(round_num: int, review: CriticReview) -> str:
 
 
 class DualBotMessenger:
-    """Posts Maker & Critic turns into the shared Telegram group using their own Bot tokens."""
+    """Posts Maker, Critic & optional 3rd Supervisor Bot turns into the shared Telegram group."""
 
     def __init__(self) -> None:
         self.maker_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         self.critic_token = os.getenv("TELEGRAM_CRITIC_BOT_TOKEN", "").strip()
-        self.maker_name = os.getenv("TELEGRAM_MAKER_NAME", "Tino").strip() or "Tino"
-        self.critic_name = os.getenv("TELEGRAM_CRITIC_NAME", "Đồng Đồng").strip() or "Đồng Đồng"
+        self.supervisor_token = os.getenv("TELEGRAM_SUPERVISOR_BOT_TOKEN", "").strip()
+        self.maker_name = os.getenv("TELEGRAM_MAKER_NAME", "MỘC").strip() or "MỘC"
+        self.critic_name = os.getenv("TELEGRAM_CRITIC_NAME", "MAI").strip() or "MAI"
+        self.supervisor_name = os.getenv("TELEGRAM_SUPERVISOR_NAME", "TỔNG QUẢN").strip() or "TỔNG QUẢN"
         self.group_chat_id = os.getenv("TELEGRAM_GROUP_CHAT_ID", "").strip()
         self.transcript_log: list[dict[str, str]] = []
 
-    async def send_message(self, role: Literal["maker", "critic"], text: str, chat_id: Optional[str] = None) -> None:
-        name = self.maker_name if role == "maker" else self.critic_name
-        token = self.maker_token if role == "maker" else (self.critic_token or self.maker_token)
+    def has_dedicated_supervisor_bot(self) -> bool:
+        return bool(self.supervisor_token and self.supervisor_token != self.maker_token)
+
+    async def send_message(
+        self,
+        role: Literal["maker", "critic", "supervisor"],
+        text: str,
+        chat_id: Optional[str] = None,
+        reply_markup: Optional[dict[str, Any]] = None,
+    ) -> None:
+        if role == "maker":
+            name = self.maker_name
+            token = self.maker_token
+        elif role == "critic":
+            name = self.critic_name
+            token = self.critic_token or self.maker_token
+        else:
+            name = self.supervisor_name
+            token = self.supervisor_token or self.maker_token
+
         target_chat = chat_id or self.group_chat_id
         self.transcript_log.append({"role": role, "name": name, "text": text})
 
         if not token or not target_chat:
             return
         url = f"https://api.telegram.org/bot{token}/sendMessage"
-        payload = {"chat_id": target_chat, "text": f"[{name}] {text}" if token == self.maker_token and role == "critic" else text}
+        needs_prefix = token == self.maker_token and role in ("critic", "supervisor")
+        clean_text = (text or "").strip() or "(Đã xử lý xong)"
+        out_text = f"[{name}] {clean_text}" if needs_prefix else clean_text
+        chunks = [out_text[i : i + 3800] for i in range(0, len(out_text), 3800)]
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                await client.post(url, json=payload)
+                for idx, chunk in enumerate(chunks):
+                    payload: dict[str, Any] = {"chat_id": target_chat, "text": chunk}
+                    if reply_markup and idx == len(chunks) - 1:
+                        payload["reply_markup"] = reply_markup
+                    await client.post(url, json=payload)
         except Exception:
             pass
 

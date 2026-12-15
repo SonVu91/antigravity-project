@@ -348,6 +348,13 @@ class InteriorTelegramBot:
         tg_file = await photo.get_file()
         await tg_file.download_to_drive(str(local_img))
         caption = (update.message.caption or "Phân tích ảnh mẫu nội thất này: phong cách, bảng vật liệu, tỷ lệ chia cánh/vách và đề xuất thông số dựng SketchUp.").strip()
+        cap_low = caption.lower()
+        if any(k in cap_low for k in ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án", "cad")):
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            await update.message.reply_text("📐 Em MỘC đang đọc ảnh phương án CAD & lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu...")
+            res = await self.orchestrator.prepare_shop_drawing(caption, image_paths=[str(local_img)])
+            await self._deliver_shop_drawing(update, res, chat_id)
+            return
         try:
             analysis = await self.orchestrator.router.chat_text(
                 agent_name="vision_qa",
@@ -429,6 +436,12 @@ class InteriorTelegramBot:
                 ]
             )
             await update.message.reply_text(f"🧩 {res['message']}", reply_markup=kb)
+            return
+
+        if intent == "shop_drawing":
+            await update.message.reply_text("📐 Em MỘC đang lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mặt đứng, Mặt cắt A-A/B-B, Mặt bằng, Bảng phụ kiện)...")
+            res = await self.orchestrator.prepare_shop_drawing(txt)
+            await self._deliver_shop_drawing(update, res, chat_id)
             return
 
         if intent == "build_3d":
@@ -518,6 +531,21 @@ class InteriorTelegramBot:
                     )
             else:
                 await query.message.reply_text(f"❌ Không dựng được vào SketchUp: {res.get('error')}")
+        elif action == "approve_shop":
+            res = await self.orchestrator.execute_approved_shop_drawing(aid)
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            if res.get("ok"):
+                await query.message.reply_text(f"✅ Em MỘC đã dựng xong toàn bộ các khoang theo Bản vẽ Bổ Kỹ thuật vào SketchUp 2023 ({res.get('message')}).")
+                vp = TMP_DIR / f"postshop_{aid}.png"
+                cap = await self.orchestrator.bridges.capture_viewport("sketchup", str(vp))
+                if cap.ok and vp.exists():
+                    await self.orchestrator.debate.messenger.send_photo(
+                        vp,
+                        f"🧐 Em MAI đã chụp viewport nghiệm thu sau khi MỘC dựng từ Bản vẽ Bổ Kỹ thuật ({res.get('message')}). Bấm Ctrl+Z 1 lần nếu cần hoàn tác ạ.",
+                        chat_id,
+                    )
+            else:
+                await query.message.reply_text(f"❌ Lỗi dựng SketchUp: {res.get('error')}")
         elif action == "enable_skill":
             rec = self.orchestrator.memory.get_approval(aid)
             if rec:
@@ -534,6 +562,31 @@ class InteriorTelegramBot:
         elif action == "cancel_skill":
             self.orchestrator.registry.delete_skill(aid)
             await query.edit_message_text(f"🗑️ Đã hủy và xóa bản nháp Skill `{aid}`.")
+
+    async def _deliver_shop_drawing(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
+        aid = res["approval_id"]
+        math_info = res["math"]
+        spec = res["spec"]
+        kb = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("✅ Chốt & Dựng SketchUp 3D", callback_data=f"approve_shop:{aid}")]]
+        )
+        caption = (
+            f"📐 {spec['title']}\n"
+            f"• Cộng dồn: {math_info.get('width_equation')} mm ({'✅ ĐẠT' if math_info.get('ok') else '⚠️ LỆCH'})\n"
+            f"• Tổng số khoang: {len(spec['modules'])}"
+        )
+        with open(res["png_path"], "rb") as img:
+            await update.message.reply_photo(photo=img, caption=caption[:1000], reply_markup=kb)
+        if res.get("pdf_path") and Path(res["pdf_path"]).exists():
+            await self.orchestrator.debate.messenger.send_pdf(
+                Path(res["pdf_path"]), f"📄 File PDF Bản vẽ Bổ Kỹ thuật: {spec['title']}", chat_id
+            )
+        mai_msg = (
+            f"🧐 Em MAI đã kiểm toán cộng dồn Bản vẽ Bổ Kỹ thuật `{spec['title']}`: "
+            f"{math_info.get('width_equation')} mm ({'ĐẠT <= 1.0mm' if math_info.get('ok') else '; '.join(math_info.get('errors', []))}).\n"
+            "• Các mục mở giữ nguyên chờ anh chốt: " + (" • ".join(spec.get("open_decisions", [])) or "(đã đủ thông số)")
+        )
+        await self.orchestrator.debate.messenger.send_message("critic", mai_msg, chat_id)
 
     async def _mai_audit_3d_stage(
         self,

@@ -1,0 +1,49 @@
+{
+  "version": "1.0",
+  "brands": ["Eurogold", "Hafele", "Blum"],
+  "kitchen": {
+    "rice_bin": [
+      { "code": "EGA300", "brand": "Eurogold", "cabinet_width_mm": 300, "dims_mm": "260x390x480", "min_internal_width_mm": 264 }
+    ],
+    "dish_rack": [
+      { "code": "EPV9070", "brand": "Eurogold", "cabinet_width_mm": 700, "dims_mm": "663x265x546", "min_internal_width_mm": 664 },
+      { "code": "EPV9080", "brand": "Eurogold", "cabinet_width_mm": 800, "dims_mm": "763x265x546", "min_internal_width_mm": 764 },
+      { "code": "EPV9090", "brand": "Eurogold", "cabinet_width_mm": 900, "dims_mm": "863x265x546", "min_internal_width_mm": 864 }
+    ],
+    "knife_board": [
+      { "code": "EP30", "brand": "Eurogold", "cabinet_width_mm": 300, "dims_mm": "260x475x455", "min_internal_width_mm": 264 },
+      { "code": "EP35", "brand": "Eurogold", "cabinet_width_mm": 350, "dims_mm": "310x475x455", "min_internal_width_mm": 314 },
+      { "code": "EP40", "brand": "Eurogold", "cabinet_width_mm": 400, "dims_mm": "360x475x455", "min_internal_width_mm": 364 }
+    ],
+    "pot_drawer": [
+      { "code": "EPV6070", "brand": "Eurogold", "cabinet_width_mm": 700, "dims_mm": "664x490", "min_internal_width_mm": 664 },
+      { "code": "EPV6080", "brand": "Eurogold", "cabinet_width_mm": 800, "dims_mm": "764x490", "min_internal_width_mm": 764 },
+      { "code": "EPV6090", "brand": "Eurogold", "cabinet_width_mm": 900, "dims_mm": "864x490", "min_internal_width_mm": 864 }
+    ],
+    "spice_rack": [
+      { "code": "EP25B", "brand": "Eurogold", "cabinet_width_mm": 250, "dims_mm": "210x475x465", "min_internal_width_mm": 214 },
+      { "code": "EP30B", "brand": "Eurogold", "cabinet_width_mm": 300, "dims_mm": "260x475x465", "min_internal_width_mm": 264 }
+    ],
+    "lift_system": [
+      { "code": "Aventos HF", "brand": "Blum", "notes": "Tay nâng 2 cánh gập đôi cho khoang giá bát 700-900mm" },
+      { "code": "Free Fold", "brand": "Hafele", "notes": "Tay nâng 2 cánh gập đôi tương đương Blum" }
+    ]
+  },
+  "wardrobe": {
+    "hanging_rod": [
+      { "code": "Hafele 801.20.210", "brand": "Hafele", "notes": "Thanh treo nhôm oval chịu lực + bát đỡ" }
+    ],
+    "trouser_rack": [
+      { "code": "EUA2060", "brand": "Eurogold", "cabinet_width_mm": 600, "min_internal_width_mm": 564 },
+      { "code": "EUA2080", "brand": "Eurogold", "cabinet_width_mm": 800, "min_internal_width_mm": 764 }
+    ],
+    "drawer_slide": [
+      { "code": "Blum Tandem 500mm", "brand": "Blum", "notes": "Ray âm giảm chấn sâu 500mm (yêu cầu sâu lọt lòng >= 515mm)" },
+      { "code": "Hafele 433.03.325", "brand": "Hafele", "notes": "Ray âm giảm chấn mở toàn phần 450/500mm" }
+    ],
+    "hinge": [
+      { "code": "Blum Clip Top Blumotion", "brand": "Blum", "notes": "Bản lề giảm chấn trùm ngoài / trùm nửa / lọt lòng" },
+      { "code": "Hafele Metalla 310", "brand": "Hafele", "notes": "Bản lề giảm chấn 110 độ" }
+    ]
+  }
+}

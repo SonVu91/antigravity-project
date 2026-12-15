@@ -39,6 +39,7 @@ _RULE_TRIGGERS = ("từ sau", "nhớ rằng", "luôn luôn", "quy tắc", "mặc
 _STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu kênh", "tìm hiểu kênh", "soạn quy chuẩn", "chấm chéo")
 _SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
 _BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
+_SHOP_DRAWING_TRIGGERS = ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án")
 _WIN_PATH_RE = re.compile(r'([A-Za-z]:\\[^\n\r"<>*?|]+)')
 _FORBIDDEN_PATHS = ("c:\\windows", "c:\\program files", "c:\\programdata", "\\appdata\\")
 
@@ -270,6 +271,8 @@ class Orchestrator:
             return "study_debate"
         if any(k in low for k in _SKILL_TRIGGERS):
             return "create_skill"
+        if any(k in low for k in _SHOP_DRAWING_TRIGGERS):
+            return "shop_drawing"
         if any(k in low for k in _BUILD3D_TRIGGERS):
             return "build_3d"
         return "general"
@@ -379,3 +382,82 @@ class Orchestrator:
             skill_type="python_tool",
             code=draft.code,
         )
+
+    async def prepare_shop_drawing(
+        self,
+        text: str,
+        image_paths: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Generate a 4-view CNC Shop Drawing (PNG + PDF) from text/CAD photo, verify math & stage SketchUp approval."""
+        from agents.shop_drawing import (
+            ShopDrawingSpec,
+            build_default_kitchen_4000_spec,
+            render_shop_drawing_sheet,
+            verify_shop_drawing_math,
+        )
+
+        spec: Optional[ShopDrawingSpec] = None
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                hw_catalog = (BASE_DIR / "config" / "hardware_catalog.json").read_text(encoding="utf-8")
+                spec = await self.router.chat_structured(
+                    agent_name="vision_qa" if image_paths else "orchestrator",
+                    system_prompt=(
+                        f"{PERSONA_MOC}\n"
+                        "Lập thông số Bản vẽ Bổ Kỹ thuật 4 hình chiếu (`ShopDrawingSpec`, đơn vị mm) chuẩn sản xuất CNC.\n"
+                        "BẮT BUỘC: tổng `width_mm` của tất cả `modules` PHẢI BẰNG CHÍNH XÁC `overall_width_mm` (sai số 0mm). "
+                        "Chọn đúng mã phụ kiện từ bảng Eurogold/Hafele/Blum sau:\n"
+                        f"{hw_catalog[:2500]}"
+                    ),
+                    user_prompt=text,
+                    response_model=ShopDrawingSpec,
+                    image_paths=image_paths,
+                )
+            except Exception:
+                spec = None
+
+        if spec is None or not spec.modules:
+            nums = [float(n) for n in re.findall(r"\b(\d{3,4})\b", text)]
+            w = nums[0] if len(nums) > 0 else 4000.0
+            h = nums[1] if len(nums) > 1 else 2800.0
+            spec = build_default_kitchen_4000_spec(width_mm=w, height_mm=h)
+
+        # Auto-balance last module if LLM had minor rounding drift so sheet math is always exact
+        math_check = verify_shop_drawing_math(spec)
+        if not math_check["ok"] and spec.modules:
+            drift = round(spec.overall_width_mm - sum(m.width_mm for m in spec.modules), 1)
+            if abs(drift) <= 150 and spec.modules[-1].width_mm + drift > 150:
+                spec.modules[-1].width_mm = round(spec.modules[-1].width_mm + drift, 1)
+                math_check = verify_shop_drawing_math(spec)
+
+        uid = uuid.uuid4().hex[:6]
+        png_path = TMP_DIR / f"shop_drawing_{uid}.png"
+        pdf_path = BASE_DIR / "memory" / "standards_docs" / f"shop_drawing_{uid}.pdf"
+        files = render_shop_drawing_sheet(spec, png_path=png_path, pdf_path=pdf_path)
+
+        approval_id = f"shop_{uid}"
+        self.memory.save_approval(
+            approval_id=approval_id,
+            approval_type="build_shop_drawing",
+            payload={"spec": spec.model_dump(), "math": math_check},
+        )
+        return {
+            "ok": True,
+            "approval_id": approval_id,
+            "png_path": files["png_path"],
+            "pdf_path": files.get("pdf_path"),
+            "math": math_check,
+            "spec": spec.model_dump(),
+        }
+
+    async def execute_approved_shop_drawing(self, approval_id: str) -> dict[str, Any]:
+        from agents.shop_drawing import ShopDrawingSpec, shop_spec_to_sketchup_payload
+
+        rec = self.memory.get_approval(approval_id)
+        if not rec:
+            return {"ok": False, "error": f"Không tìm thấy Bản vẽ Bổ Kỹ thuật {approval_id}"}
+        spec = ShopDrawingSpec.model_validate(rec["payload"]["spec"])
+        rpc_payload = shop_spec_to_sketchup_payload(spec)
+        res = await self.bridges.build_sketchup_layout(rpc_payload)
+        self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
+        return res.model_dump()

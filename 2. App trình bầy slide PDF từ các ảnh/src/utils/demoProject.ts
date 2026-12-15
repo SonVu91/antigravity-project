@@ -350,7 +350,8 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
 
   const project: PortfolioProject = {
     id: projectId,
-    name: 'Hồ sơ Mẫu — Biệt thự Thanh Hoá',
+    name: 'Hồ sơ Mẫu — 3S DECOR',
+    schemaVersion: 2,
     createdAt: now,
     updatedAt: now,
     settings: {
@@ -387,6 +388,7 @@ export async function createBlankProject(name = 'Dự án mới'): Promise<Portf
   const project: PortfolioProject = {
     id: projectId,
     name,
+    schemaVersion: 2,
     createdAt: now,
     updatedAt: now,
     settings: {

@@ -46,9 +46,10 @@ Mỗi khi người dùng bắt đầu một phiên làm việc mới trên bất
 3. **Kết thúc phiên làm việc & Đóng gói phát hành (Auto-Push Protocol):**
    * **Tự động đẩy khi đóng gói phát hành:** Mỗi khi hoàn tất việc kiểm thử và đóng gói một phiên bản mới (Release), Trợ lý AI tự động cập nhật bản build Web PWA (với `<base href="/antigravity-project/">`), tạo commit chuẩn Semantic Commit (`release: ...`) và tự động đẩy (`git push origin main`) lên GitHub để người dùng có thể sử dụng ngay trên điện thoại và đồng bộ đa máy.
    * **Quy tắc tự động xuất bản Web cho Dự án 2 (`2. App trình bầy slide PDF từ các ảnh` — Interior Portfolio Studio):** Sau **mọi lần chỉnh sửa** dự án này (không cần người dùng nhắc lại), Trợ lý AI **BẮT BUỘC** tự động thực hiện đủ chuỗi bước:
-     1. Chạy `npm run test -- --run` (đảm bảo mọi test pass).
-     2. Chạy `npm run build:pages` (build bản Web PWA vào `E:\Antigravity\portfolio-studio\`).
-     3. Commit cả mã nguồn trong `2. App trình bầy slide PDF từ các ảnh/` lẫn bản build trong `portfolio-studio/` và `git push origin main` để bản Web tại `https://sonvu91.github.io/antigravity-project/portfolio-studio/` cập nhật ngay lập tức cho người dùng sử dụng.
+     1. Tăng patch version trong `package.json` (nếu có thay đổi tính năng/giao diện) và chạy `npm run test -- --run` (đảm bảo mọi test pass).
+     2. Chạy `npm run build:pages` (build bản Web PWA kèm `version.json` mới vào `E:\Antigravity\portfolio-studio\`).
+     3. Commit cả mã nguồn trong `2. App trình bầy slide PDF từ các ảnh/` lẫn bản build trong `portfolio-studio/` và `git push origin main`.
+     4. **Tự kiểm tra bản live trước khi báo xong:** Chờ GitHub Pages (`pages build and deployment`) chạy xong và kiểm tra `https://sonvu91.github.io/antigravity-project/portfolio-studio/version.json` trả về đúng `buildId` & `version` vừa build (đồng thời app Web đã có cơ chế tự kiểm tra `version.json` để xóa cache PWA cũ và tự tải lại trang ngay cho người dùng).
    * Ngoài ra, kết thúc mỗi phiên làm việc, hỗ trợ người dùng chạy `sync_push.bat` để gom toàn bộ thay đổi còn lại.
    * Nhờ đó, khi người dùng sang máy tính khác hoặc mở điện thoại, dữ liệu luôn ở trạng thái mới nhất.
 

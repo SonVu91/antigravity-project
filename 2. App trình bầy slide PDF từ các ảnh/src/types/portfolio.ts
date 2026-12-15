@@ -78,6 +78,7 @@ export interface PortfolioPage {
 export interface PortfolioProject {
   id: string;
   name: string;
+  schemaVersion?: number;
   createdAt: number;
   updatedAt: number;
   settings: ProjectSettings;

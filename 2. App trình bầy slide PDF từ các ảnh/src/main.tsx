@@ -24,6 +24,9 @@ import '@fontsource/plus-jakarta-sans/700.css';
 
 import './index.css';
 import { App } from './App';
+import { setupAutoUpdateMonitor } from './utils/appVersion';
+
+setupAutoUpdateMonitor();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

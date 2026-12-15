@@ -40,20 +40,71 @@ function createEmptySlot(): PageImageSlot {
   };
 }
 
-function applyAutoDateIfEnabled(project: PortfolioProject): PortfolioProject {
-  if (project.settings.documentDateAuto) {
-    const today = formatTodayDate();
-    if (project.settings.documentDate !== today) {
-      return {
-        ...project,
-        settings: {
-          ...project.settings,
-          documentDate: today,
-        },
-      };
+export const CURRENT_SCHEMA_VERSION = 2;
+
+export function migrateAndSyncProject(project: PortfolioProject): {
+  project: PortfolioProject;
+  changed: boolean;
+} {
+  let changed = false;
+  let next = project;
+
+  const ensureClone = () => {
+    if (next === project) {
+      next = structuredClone(project);
+    }
+    changed = true;
+  };
+
+  // One-time v1 -> v2 migration: upgrade legacy starter defaults while keeping 100% of user images, logo & pages
+  if ((project.schemaVersion ?? 1) < CURRENT_SCHEMA_VERSION) {
+    ensureClone();
+    next.schemaVersion = CURRENT_SCHEMA_VERSION;
+
+    const legacyStudios = new Set(['xhome design', 'interior studio']);
+    if (legacyStudios.has((next.settings.studioName || '').trim().toLowerCase())) {
+      next.settings.studioName = '3S DECOR';
+    }
+
+    const legacyInvestors = new Set(['mr. nguyễn đình diễn', 'chủ đầu tư']);
+    if (legacyInvestors.has((next.settings.investorName || '').trim().toLowerCase())) {
+      next.settings.investorName = 'Mr. A';
+    }
+
+    if (next.settings.logoScale === undefined) {
+      next.settings.logoScale = 1;
+    }
+
+    if (next.settings.documentDateAuto === undefined) {
+      const dateStr = (next.settings.documentDate || '').trim();
+      if (!dateStr || /^\d{2}\/\d{4}$/.test(dateStr)) {
+        next.settings.documentDateAuto = true;
+        next.settings.documentDate = formatTodayDate();
+      }
+    }
+
+    for (const page of next.pages) {
+      for (const slot of page.images) {
+        if (slot.fitMode === 'cover' || !slot.fitMode) {
+          slot.fitMode = 'contain';
+          slot.zoom = 1;
+          slot.offsetX = 0;
+          slot.offsetY = 0;
+        }
+      }
     }
   }
-  return project;
+
+  // Always refresh documentDate if Auto mode is enabled
+  if (next.settings.documentDateAuto) {
+    const today = formatTodayDate();
+    if (next.settings.documentDate !== today) {
+      ensureClone();
+      next.settings.documentDate = today;
+    }
+  }
+
+  return { project: next, changed };
 }
 
 export function requiredSlotCountForLayout(layoutId: LayoutId): number {
@@ -215,8 +266,9 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
       const existing = await loadAllProjectsFromDb();
       let active: PortfolioProject;
       if (existing.length > 0) {
-        active = applyAutoDateIfEnabled(existing[0]);
-        if (active !== existing[0]) {
+        const migrated = migrateAndSyncProject(existing[0]);
+        active = migrated.project;
+        if (migrated.changed) {
           await saveProjectToDb(active);
         }
       } else {
@@ -243,8 +295,9 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
     switchProject: async (projectId: string) => {
       const loaded = await loadProjectFromDb(projectId);
       if (!loaded) return;
-      const target = applyAutoDateIfEnabled(loaded);
-      if (target !== loaded) {
+      const migrated = migrateAndSyncProject(loaded);
+      const target = migrated.project;
+      if (migrated.changed) {
         await saveProjectToDb(target);
       }
       clearMediaUrlCache();
@@ -330,8 +383,9 @@ export const usePortfolioStore = create<PortfolioStoreState>((set, get) => {
     },
 
     openImportedProject: async (project: PortfolioProject) => {
-      const synced = applyAutoDateIfEnabled(project);
-      if (synced !== project) {
+      const migrated = migrateAndSyncProject(project);
+      const synced = migrated.project;
+      if (migrated.changed) {
         await saveProjectToDb(synced);
       }
       const summaries = await listProjectSummaries();

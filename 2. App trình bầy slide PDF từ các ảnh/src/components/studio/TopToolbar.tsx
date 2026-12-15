@@ -6,11 +6,13 @@ import {
   Loader2,
   PackageOpen,
   Redo2,
+  RefreshCw,
   Save,
   Undo2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { usePortfolioStore } from '../../store/usePortfolioStore';
+import { APP_VERSION, checkForAppUpdate } from '../../utils/appVersion';
 import { exportProjectToZip, importProjectFromZip } from '../../utils/projectZip';
 
 interface TopToolbarProps {
@@ -35,7 +37,25 @@ export function TopToolbar({
   const openImportedProject = usePortfolioStore((s) => s.openImportedProject);
 
   const [zipBusy, setZipBusy] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleManualUpdateCheck = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const result = await checkForAppUpdate({ forceReload: true });
+      if (result.status === 'updating') {
+        onToast(`Đang cập nhật lên phiên bản v${result.remoteVersion || 'mới'}...`, 'info');
+      } else if (result.status === 'up-to-date') {
+        onToast(`Bạn đang dùng phiên bản mới nhất (v${APP_VERSION})`, 'success');
+      } else {
+        onToast('Không thể kiểm tra cập nhật (đang ngoại tuyến)', 'info');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleExportZip = async () => {
     if (!activeProject || zipBusy) return;
@@ -75,7 +95,19 @@ export function TopToolbar({
             <div className="text-xs font-semibold tracking-wider text-zinc-100 uppercase">
               Interior Portfolio
             </div>
-            <div className="text-[10px] text-zinc-400">Offline PDF Studio</div>
+            <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+              <span>Offline PDF Studio</span>
+              <button
+                type="button"
+                onClick={handleManualUpdateCheck}
+                disabled={checkingUpdate}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-mono text-[9px] border border-zinc-700/80 transition"
+                title={`Phiên bản v${APP_VERSION} — Nhấp để kiểm tra cập nhật mới nhất`}
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>v{APP_VERSION}</span>
+              </button>
+            </div>
           </div>
         </div>
 

@@ -47,7 +47,39 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TMP_DIR = BASE_DIR / "tmp"
 
 _RULE_TRIGGERS = ("từ sau", "nhớ rằng", "luôn luôn", "quy tắc", "mặc định", "lưu quy tắc", "lần sau nhớ")
-_STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu kênh", "tìm hiểu kênh", "soạn quy chuẩn", "chấm chéo")
+_STUDY_TRIGGERS = (
+    "lên học",
+    "học tiếp",
+    "tiếp tục học",
+    "tiếp tục công việc học",
+    "tự học",
+    "nghiên cứu kênh",
+    "tìm hiểu kênh",
+    "soạn quy chuẩn",
+    "chấm chéo",
+    "đúc kết tiêu chuẩn",
+    "học và đúc kết",
+    "học và tổng hợp",
+)
+_SUPERVISOR_DISPATCH_TRIGGERS = (
+    "đốc thúc",
+    "thúc 2 em",
+    "thúc mộc",
+    "check 2 em",
+    "kiểm tra 2 em",
+    "tiếp tục làm việc",
+    "tiếp tục công việc",
+    "giao việc cho 2 em",
+    "giao bài cho 2 em",
+)
+_CORE_CNC_CURRICULUM: tuple[tuple[str, str], ...] = (
+    ("kitchen_cabinet", "Quy chuẩn sản xuất CNC Tủ bếp chữ L & chữ I (ván 17/18mm, phụ kiện Hafele/Eurogold/Blum)"),
+    ("wardrobe", "Quy chuẩn sản xuất CNC Tủ áo cánh mở & cánh lùa kịch trần (cộng dồn khe hở & nẹp bù tường)"),
+    ("tv_console", "Quy chuẩn sản xuất CNC Kệ tivi treo & vách ốp lam sóng phòng khách"),
+    ("wall_panel", "Quy chuẩn thi công & CNC Vách ốp đầu giường, nẹp inox & đèn LED âm"),
+    ("study_desk", "Quy chuẩn sản xuất CNC Bàn làm việc, bàn học & hệ giá sách kịch trần"),
+    ("general", "Quy chuẩn sản xuất CNC Tủ lavabo & tủ giày chống ẩm (nhựa Picomat / MDF lõi xanh)"),
+)
 _SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
 _BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
 _SHOP_DRAWING_TRIGGERS = ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án")
@@ -300,9 +332,25 @@ class Orchestrator:
         return "\n\n".join(parts) if parts else "(Chưa có tri thức nền lưu trước đó)"
 
     def detect_addressed_persona(self, text: str) -> str:
-        """Return 'supervisor', 'critic' (MAI), 'both' (MỘC + MAI), or 'maker' (MỘC)."""
+        """Return 'supervisor' (LAN), 'critic' (MAI), 'both' (MỘC + MAI), or 'maker' (MỘC)."""
         low = text.lower().strip()
-        if any(k in low for k in ("tổng quản", "bot quản lý", "quản lý ơi", "em quản lý", "sếp phó")):
+        # Always check Supervisor (LAN / Quản lý) FIRST so 'Lan quản lý đốc thúc 2 em' routes to LAN, not MỘC+MAI
+        if (
+            any(
+                k in low
+                for k in (
+                    "quản lý",
+                    "tổng quản",
+                    "bot quản lý",
+                    "em lan",
+                    "lan ơi",
+                    "lan quản lý",
+                    "sếp phó",
+                    "@quan_ly_ai_noi_that_bot",
+                )
+            )
+            or re.match(r"^lan[\s,.:!]", low)
+        ):
             return "supervisor"
         if any(k in low for k in ("các em", "2 em", "hai em", "cả 2", "cả hai", "mộc và mai", "mai và mộc")):
             return "both"
@@ -311,6 +359,88 @@ class Orchestrator:
         if re.match(r"^mai[\s,.:!]", low):
             return "critic"
         return "maker"
+
+    def pick_next_missing_cnc_topic(self) -> tuple[str, str]:
+        """Select the highest-priority core CNC standard not yet completed in Playbooks or study_queue."""
+        existing_cats = {pb.get("category") for pb in self.memory.list_playbooks(active_only=True)}
+        done_topics_blob = " ".join(
+            str(s.get("topic", "")).lower()
+            for s in self.memory.list_study_queue()
+            if s.get("status") in ("completed", "running", "queued")
+        )
+        for cat, title in _CORE_CNC_CURRICULUM:
+            if cat != "general" and cat not in existing_cats and title.lower()[:28] not in done_topics_blob:
+                return cat, title
+        # Fallback: rotate to a fresh practical CNC topic if core list already covered
+        count = len(self.memory.list_study_queue()) + 1
+        return "general", f"Quy chuẩn sản xuất CNC chi tiết liên kết cam chốt, bản lề & tối ưu nesting xưởng (Đợt #{count})"
+
+    async def handle_supervisor_dispatch_study(
+        self,
+        text: str,
+        chat_id: Optional[str] = None,
+        auto_start: bool = True,
+    ) -> dict[str, Any]:
+        """Executive action for Supervisor LAN: audit real MỘC-MAI progress & actively dispatch 100/100 study."""
+        active_st = self.debate.get_active_status()
+        queue_items = self.memory.list_study_queue()
+        pending_items = [i for i in queue_items if i.get("status") in ("queued", "paused")]
+        completed_count = len([i for i in queue_items if i.get("status") == "completed"])
+        playbooks = self.memory.list_playbooks(active_only=True)
+        skp_stats = self.memory.get_skp_catalog_stats()
+
+        self.memory.add_chat_message(chat_id or "default", "user", text)
+
+        if active_st["running"]:
+            reply = (
+                f"📋 Em Lan đã kiểm tra tiến độ thật của MỘC & MAI:\n"
+                f"• Trạng thái hiện tại: **ĐANG CHẠY** chủ đề #{active_st['study_id']} (Vòng {active_st['round']}): \"{active_st['topic']}\".\n"
+                f"• Kho tri thức hiện có: {completed_count} bài đạt 100/100, {len(playbooks)} Playbooks tái sử dụng, {skp_stats['learned']}/{skp_stats['total']} file `.skp` đã học sâu.\n"
+                "• Em đang giám sát sát sao 2 em hoàn tất vòng này. Anh cần chỉnh hướng nhắn `/steer <chỉ đạo>` hoặc `dừng lại` để ngắt ngay ạ."
+            )
+            self.memory.add_chat_message(chat_id or "default", "supervisor", reply)
+            return {"ok": True, "action": "already_running", "reply": reply, "study_id": active_st["study_id"]}
+
+        dispatched_id: Optional[int] = None
+        dispatched_topic: str = ""
+        action = "resumed_queue"
+
+        if pending_items:
+            dispatched_id = int(pending_items[0]["id"])
+            dispatched_topic = str(pending_items[0]["topic"])
+            action = "resumed_queue"
+        else:
+            _, next_topic = self.pick_next_missing_cnc_topic()
+            dispatched_id = self.memory.enqueue_study_topic(next_topic, [])
+            dispatched_topic = next_topic
+            action = "auto_enqueued_and_started"
+
+        started = False
+        if auto_start:
+            started = self.debate.start_queue_background(chat_id=chat_id)
+
+        action_note = (
+            f"Em thấy hàng đợi học đang trống nên đã **tự lên chủ đề tiêu chuẩn CNC còn thiếu** và giao lệnh chạy ngay:"
+            if action == "auto_enqueued_and_started"
+            else f"Em đã **kích hoạt chạy tiếp** bài đang chờ trong hàng đợi:"
+        )
+        reply = (
+            f"📋 Em Lan (Quản lý) đã kiểm tra thực tế và phát lệnh cho 2 em MỘC & MAI làm việc ngay:\n"
+            f"• Tiến độ thật hiện tại: {completed_count} bài 100/100 | {len(playbooks)} Playbooks CNC | {skp_stats['learned']}/{skp_stats['total']} file `.skp` đã học sâu.\n"
+            f"• {action_note}\n"
+            f"  👉 **Chủ đề #{dispatched_id}:** {dispatched_topic}\n"
+            f"• MỘC đang soạn bản kỹ thuật vòng 1 và MAI sẽ chấm chéo 8 hạng mục CNC đến 100/100 rồi tự đúc kết thành Playbook (0đ).\n"
+            "• Anh muốn lái hướng giữa chừng cứ nhắn `/steer <chỉ đạo>` hoặc nhắn `dừng lại` bất cứ lúc nào ạ."
+        )
+        self.memory.add_chat_message(chat_id or "default", "supervisor", reply)
+        return {
+            "ok": True,
+            "action": action,
+            "started": started,
+            "study_id": dispatched_id,
+            "topic": dispatched_topic,
+            "reply": reply,
+        }
 
     async def handle_supervisor_query(self, text: str, chat_id: str = "default") -> dict[str, Any]:
         """Supervisor Bot entrypoint: ALWAYS queries real SQLite/disk data first + anti-hallucination guard."""
@@ -440,6 +570,8 @@ class Orchestrator:
             return "boss_lock"
         if _WIN_PATH_RE.search(text):
             return "learn_portfolio"
+        if any(k in low for k in _SUPERVISOR_DISPATCH_TRIGGERS):
+            return "supervisor_dispatch"
         if any(k in low for k in _STUDY_TRIGGERS):
             return "study_debate"
         if any(k in low for k in _SKILL_TRIGGERS):

@@ -52,6 +52,7 @@ class InteriorTelegramBot:
         self.token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         self.allowed_ids = _parse_allowed_ids()
         self.app: Optional[Application] = None
+        self.supervisor_app: Optional[Application] = None
         self._reminder_task: Optional[asyncio.Task] = None
         self._zalo_watcher_task: Optional[asyncio.Task] = None
         self.zalo_folder_watcher = ZaloFolderWatcher(
@@ -704,9 +705,24 @@ class InteriorTelegramBot:
             )
             return
 
+        if intent == "supervisor_dispatch":
+            res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=chat_id)
+            await self._deliver_supervisor_response(update, res, chat_id)
+            return
+
         if intent == "study_debate":
             urls = re.findall(r"https?://\S+", txt)
             topic = re.sub(r"https?://\S+", "", txt).strip()
+            low_topic = topic.lower()
+            is_generic_continue = (
+                not urls
+                and any(k in low_topic for k in ("tiếp tục", "học tiếp", "đúc kết", "học và tổng hợp"))
+                and not any(k in low_topic for k in ("bếp", "tủ áo", "kệ", "vách", "bàn", "lavabo", "sofa", "giường"))
+            )
+            if is_generic_continue:
+                res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=chat_id)
+                await self._deliver_supervisor_response(update, res, chat_id)
+                return
             sid = self.orchestrator.memory.enqueue_study_topic(topic, urls)
             await update.message.reply_text(
                 f"🚀 Nhận lệnh tự học #{sid}: \"{topic}\". Em MỘC và MAI bắt đầu tự tìm nguồn & chấm chéo đến 100/100 ngay! "
@@ -1031,6 +1047,61 @@ class InteriorTelegramBot:
             except Exception:
                 continue
 
+    async def _cmd_supervisor_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        await update.message.reply_text(
+            f"👋 Em là **{self.orchestrator.debate.messenger.supervisor_name}** (Bot Quản lý điều phối MỘC & MAI).\n"
+            "Anh có thể nhắn trực tiếp cho em tại đây hoặc gọi tên `Lan` / `Quản lý` trong nhóm chung:\n"
+            "• `tập trung cho anh vào bếp` — Lọc dữ liệu thật mới nhất từ ổ đĩa/DB\n"
+            "• `đốc thúc 2 em tiếp tục học tiêu chuẩn kỹ thuật` — Kiểm tra tiến độ thật & kích hoạt MỘC–MAI chạy 100/100\n"
+            "• `/status` — Xem trạng thái toàn hệ thống"
+        )
+
+    async def _on_supervisor_private_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle 1-1 private messages sent directly to @QUAN_LY_AI_NOI_THAT_BOT (never duplicates group msgs)."""
+        if not self._is_authorized(update) or not update.message or not update.message.text:
+            return
+        txt = update.message.text.strip()
+        chat_id = str(update.effective_chat.id) if update.effective_chat else "default"
+        group_chat = self.orchestrator.debate.messenger.group_chat_id or chat_id
+        intent = self.orchestrator.detect_autonomous_intent(txt)
+
+        async with self._typing_indicator(update, context):
+            if intent == "interrupt_debate":
+                res = self.orchestrator.debate.interrupt_now(reason=txt[:120])
+                await self._safe_reply(
+                    update,
+                    f"🛑 Em Lan đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ.",
+                )
+                return
+            if intent == "steer_debate":
+                clean_inst = self.orchestrator.extract_steer_instruction(txt)
+                res = self.orchestrator.debate.steer_active_debate(clean_inst)
+                await self._safe_reply(
+                    update,
+                    f"🧭 Em Lan đã tiêm chỉ đạo lái hướng vào vòng kế tiếp của phiên #{res['study_id']}: \"{clean_inst}\"",
+                )
+                return
+            if intent in ("supervisor_dispatch", "study_debate"):
+                res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=group_chat)
+                await self._safe_reply(update, res["reply"])
+                return
+
+            res = await self.orchestrator.handle_supervisor_query(txt, chat_id=chat_id)
+            unlearned = res.get("unlearned_skp") or []
+            buttons = [
+                [
+                    InlineKeyboardButton(
+                        f"🧠 Học sâu .skp: {s['file_name'][:28]}",
+                        callback_data=f"learn_skp_id:{s['id']}",
+                    )
+                ]
+                for s in unlearned[:2]
+            ]
+            kb = InlineKeyboardMarkup(buttons) if buttons else None
+            await self._safe_reply(update, res["reply"], reply_markup=kb)
+
     async def start_polling(self) -> None:
         if not self.is_configured():
             logger.info("TELEGRAM_BOT_TOKEN chưa được cấu hình — chạy ở chế độ FastAPI Local Only.")
@@ -1075,6 +1146,40 @@ class InteriorTelegramBot:
         await self.app.initialize()
         await self.app.start()
         await self.app.updater.start_polling(drop_pending_updates=True)
+
+        # Optional 3rd Bot (Supervisor LAN) poller strictly for 1-1 private DMs + button callbacks
+        if self.orchestrator.debate.messenger.has_dedicated_supervisor_bot():
+            try:
+                sup_token = self.orchestrator.debate.messenger.supervisor_token
+                self.supervisor_app = Application.builder().token(sup_token).build()
+                self.supervisor_app.add_handler(
+                    CommandHandler(["start", "help"], self._cmd_supervisor_start, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    CommandHandler("status", self.cmd_status, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    CommandHandler("stop_task", self.cmd_stop_task, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    CommandHandler("playbooks", self.cmd_playbooks, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    MessageHandler(
+                        filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,
+                        self._on_supervisor_private_text,
+                    )
+                )
+                self.supervisor_app.add_handler(CallbackQueryHandler(self.on_callback))
+                self.supervisor_app.add_error_handler(self.on_error)
+                await self.supervisor_app.initialize()
+                await self.supervisor_app.start()
+                await self.supervisor_app.updater.start_polling(drop_pending_updates=True)
+                logger.info("Supervisor Bot (LAN) started private-DM & callback polling.")
+            except Exception as exc:
+                logger.warning("Could not start Supervisor Bot private poller: %s", exc)
+                self.supervisor_app = None
+
         self._reminder_task = asyncio.create_task(self._task_reminder_loop())
         self._zalo_watcher_task = asyncio.create_task(self.zalo_folder_watcher.run_forever())
         logger.info("Telegram Bot started polling + Zalo Received Files watcher.")
@@ -1086,6 +1191,14 @@ class InteriorTelegramBot:
         if self._zalo_watcher_task:
             self._zalo_watcher_task.cancel()
             self._zalo_watcher_task = None
+        if self.supervisor_app:
+            try:
+                await self.supervisor_app.updater.stop()
+                await self.supervisor_app.stop()
+                await self.supervisor_app.shutdown()
+            except Exception:
+                pass
+            self.supervisor_app = None
         if self.app:
             await self.app.updater.stop()
             await self.app.stop()

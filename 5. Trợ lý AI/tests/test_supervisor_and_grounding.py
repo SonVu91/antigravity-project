@@ -149,3 +149,34 @@ def test_supervisor_router_tier_and_fallback_and_3rd_bot():
     assert m.has_dedicated_supervisor_bot() is False
     m.supervisor_token = "tok_supervisor_3rd"
     assert m.has_dedicated_supervisor_bot() is True
+
+
+@pytest.mark.asyncio
+async def test_lan_supervisor_persona_and_auto_dispatch_study(tmp_path: Path):
+    mem = MemoryStore(tmp_path / "lan_dispatch.db")
+    router = UnifiedLLMRouter()
+    router.free_pool = []
+    router.supervisor_slot = None
+    orch = Orchestrator(memory=mem, router=router)
+
+    # Exact user messages that previously failed:
+    assert orch.detect_addressed_persona("Lan quản lý đốc thúc 2 em là việc") == "supervisor"
+    assert orch.detect_addressed_persona("Quản lý check 2 em mộc mai cho anh. Thúc 2 em tiếp tục làm việc") == "supervisor"
+    assert orch.detect_addressed_persona("Lan ơi kiểm tra tiến độ") == "supervisor"
+
+    assert orch.detect_autonomous_intent("Lan quản lý đốc thúc 2 em là việc") == "supervisor_dispatch"
+    assert orch.detect_autonomous_intent("Quản lý check 2 em mộc mai cho anh. Thúc 2 em tiếp tục làm việc") == "supervisor_dispatch"
+    assert orch.detect_autonomous_intent("tiếp tục công việc học và đúc kết tiêu chuẩn kỹ thuật") == "supervisor_dispatch"
+
+    # When study_queue is empty, Lan auto-selects missing CNC standard and enqueues it
+    res = await orch.handle_supervisor_dispatch_study(
+        "Lan quản lý đốc thúc 2 em làm việc",
+        chat_id="grp1",
+        auto_start=False,
+    )
+    assert res["ok"] is True
+    assert res["action"] == "auto_enqueued_and_started"
+    assert res["study_id"] > 0
+    assert "Tủ bếp" in res["topic"]
+    assert len(mem.list_study_queue()) == 1
+

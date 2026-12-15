@@ -111,6 +111,7 @@ export function CoverLayouts(props: CoverLayoutProps) {
   } = props;
 
   const labels = getLabels(settings.labelLanguage).cover;
+  const coverTitleSize = Math.max(36, Math.min(84, settings.coverTitleFontSize ?? 60));
   const metadataRows = [
     { key: 'investor', label: labels.investor, value: settings.investorName, field: 'investorName' as const },
     { key: 'location', label: labels.location, value: formatArchitecturalTitle(settings.address), field: 'address' as const },
@@ -192,28 +193,29 @@ export function CoverLayouts(props: CoverLayoutProps) {
             color: theme.accentText,
             padding: '78px 110px',
             display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1.12fr) minmax(0, 0.88fr)',
-            gap: 64,
+            gridTemplateColumns: 'minmax(0, 1.18fr) minmax(0, 0.82fr)',
+            gap: 60,
             alignItems: 'center',
             zIndex: 2,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 740 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
             <div style={{ width: 68, height: 3, backgroundColor: theme.accentText, opacity: 0.72 }} />
             <h1
               style={{
                 fontFamily: fonts.headingFamily,
-                fontSize: 60,
+                fontSize: coverTitleSize,
                 fontWeight: 700,
                 lineHeight: 1.2,
-                letterSpacing: '0.07em',
+                letterSpacing: '0.06em',
                 textTransform: 'uppercase',
-                textWrap: 'balance',
+                whiteSpace: 'pre-line',
                 margin: 0,
               }}
             >
               <InlineEditableText
                 value={settings.projectName}
+                multiline
                 interactive={interactive}
                 onChange={(v) => onUpdateSettings?.({ projectName: v })}
               />
@@ -340,17 +342,18 @@ export function CoverLayouts(props: CoverLayoutProps) {
             <h1
               style={{
                 fontFamily: fonts.headingFamily,
-                fontSize: 68,
+                fontSize: Math.round(coverTitleSize * 1.1),
                 fontWeight: 700,
                 lineHeight: 1.15,
                 letterSpacing: '0.05em',
                 textTransform: 'uppercase',
-                textWrap: 'balance',
+                whiteSpace: 'pre-line',
                 margin: 0,
               }}
             >
               <InlineEditableText
                 value={settings.projectName}
+                multiline
                 interactive={interactive}
                 onChange={(v) => onUpdateSettings?.({ projectName: v })}
               />
@@ -438,18 +441,19 @@ export function CoverLayouts(props: CoverLayoutProps) {
           <h1
             style={{
               fontFamily: fonts.headingFamily,
-              fontSize: 54,
+              fontSize: Math.round(coverTitleSize * 0.9),
               fontWeight: 700,
               lineHeight: 1.18,
               letterSpacing: '0.04em',
               textTransform: 'uppercase',
-              textWrap: 'balance',
+              whiteSpace: 'pre-line',
               margin: 0,
               color: theme.textOnLight,
             }}
           >
             <InlineEditableText
               value={settings.projectName}
+              multiline
               interactive={interactive}
               onChange={(v) => onUpdateSettings?.({ projectName: v })}
             />

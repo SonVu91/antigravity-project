@@ -21,6 +21,7 @@ export interface MaterialSwatch {
 
 export interface ProjectSettings {
   projectName: string;
+  coverTitleFontSize?: number; // 36 - 84 px (default 60)
   investorName: string;
   address: string;
   scope: string;

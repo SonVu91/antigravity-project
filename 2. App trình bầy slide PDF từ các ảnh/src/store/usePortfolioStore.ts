@@ -40,7 +40,7 @@ function createEmptySlot(): PageImageSlot {
   };
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export function migrateAndSyncProject(project: PortfolioProject): {
   project: PortfolioProject;
@@ -56,10 +56,12 @@ export function migrateAndSyncProject(project: PortfolioProject): {
     changed = true;
   };
 
+  const version = project.schemaVersion ?? 1;
+
   // One-time v1 -> v2 migration: upgrade legacy starter defaults while keeping 100% of user images, logo & pages
-  if ((project.schemaVersion ?? 1) < CURRENT_SCHEMA_VERSION) {
+  if (version < 2) {
     ensureClone();
-    next.schemaVersion = CURRENT_SCHEMA_VERSION;
+    next.schemaVersion = 2;
 
     const legacyStudios = new Set(['xhome design', 'interior studio']);
     if (legacyStudios.has((next.settings.studioName || '').trim().toLowerCase())) {
@@ -92,6 +94,18 @@ export function migrateAndSyncProject(project: PortfolioProject): {
           slot.offsetY = 0;
         }
       }
+    }
+  }
+
+  // One-time v2 -> v3 migration: split default "HỒ SƠ THIẾT KẾ NỘI THẤT" cleanly into 2 balanced lines
+  if (version < 3) {
+    ensureClone();
+    next.schemaVersion = CURRENT_SCHEMA_VERSION;
+    if ((next.settings.projectName || '').trim().toLocaleUpperCase('vi-VN') === 'HỒ SƠ THIẾT KẾ NỘI THẤT') {
+      next.settings.projectName = 'HỒ SƠ THIẾT KẾ\nNỘI THẤT';
+    }
+    if (next.settings.coverTitleFontSize === undefined) {
+      next.settings.coverTitleFontSize = 60;
     }
   }
 

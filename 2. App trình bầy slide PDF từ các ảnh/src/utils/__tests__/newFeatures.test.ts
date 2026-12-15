@@ -93,6 +93,8 @@ describe('project v1 -> v2 migration', () => {
     const { project, changed } = migrateAndSyncProject(legacy);
     expect(changed).toBe(true);
     expect(project.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(project.settings.projectName).toBe('HỒ SƠ THIẾT KẾ\nNỘI THẤT');
+    expect(project.settings.coverTitleFontSize).toBe(60);
     expect(project.settings.studioName).toBe('3S DECOR');
     expect(project.settings.investorName).toBe('Mr. A');
     expect(project.settings.documentDateAuto).toBe(true);

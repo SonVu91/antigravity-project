@@ -350,7 +350,8 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
   ];
 
   const baseDemoSettings: ProjectSettings = {
-    projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
+    projectName: 'HỒ SƠ THIẾT KẾ\nNỘI THẤT',
+    coverTitleFontSize: 60,
     investorName: 'Mr. A',
     address: 'THANH HÓA',
     scope: 'THIẾT KẾ NỘI THẤT',
@@ -376,7 +377,7 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
   const project: PortfolioProject = {
     id: projectId,
     name: 'Hồ sơ Mẫu — 3S DECOR',
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: now,
     updatedAt: now,
     settings,
@@ -392,7 +393,8 @@ export async function createBlankProject(name = 'Dự án mới'): Promise<Portf
   const now = Date.now();
 
   const baseBlankSettings: ProjectSettings = {
-    projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
+    projectName: 'HỒ SƠ THIẾT KẾ\nNỘI THẤT',
+    coverTitleFontSize: 60,
     investorName: 'Mr. A',
     address: 'THANH HÓA',
     scope: 'THIẾT KẾ NỘI THẤT',
@@ -415,7 +417,7 @@ export async function createBlankProject(name = 'Dự án mới'): Promise<Portf
   const project: PortfolioProject = {
     id: projectId,
     name,
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt: now,
     updatedAt: now,
     settings,

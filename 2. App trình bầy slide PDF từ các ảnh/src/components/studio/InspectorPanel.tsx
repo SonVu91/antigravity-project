@@ -337,15 +337,94 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                 Thông tin Dự án & Thương hiệu
               </h3>
               <div className="space-y-2.5">
-                <label className="block space-y-1">
-                  <span className="text-zinc-400">Tiêu đề hồ sơ (Trang bìa)</span>
-                  <input
-                    type="text"
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400">Tiêu đề hồ sơ (Enter xuống dòng)</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const flat = settings.projectName.replace(/\s+/g, ' ').trim();
+                          let twoLine = flat;
+                          if (flat.toLocaleUpperCase('vi-VN') === 'HỒ SƠ THIẾT KẾ NỘI THẤT') {
+                            twoLine = 'HỒ SƠ THIẾT KẾ\nNỘI THẤT';
+                          } else {
+                            const words = flat.split(' ');
+                            if (words.length >= 2) {
+                              const mid = Math.ceil(words.length / 2);
+                              twoLine = `${words.slice(0, mid).join(' ')}\n${words.slice(mid).join(' ')}`;
+                            }
+                          }
+                          updateSettings({
+                            projectName: twoLine,
+                            coverTitleFontSize: Math.max(54, settings.coverTitleFontSize ?? 60),
+                          });
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[10px] border transition ${
+                          settings.projectName.includes('\n')
+                            ? 'bg-amber-300/20 border-amber-300/60 text-amber-200'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                        title="Tách thành 2 dòng cân đối"
+                      >
+                        2 dòng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const oneLine = settings.projectName.replace(/\s+/g, ' ').trim();
+                          updateSettings({
+                            projectName: oneLine,
+                            coverTitleFontSize: Math.min(44, settings.coverTitleFontSize ?? 60),
+                          });
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[10px] border transition ${
+                          !settings.projectName.includes('\n')
+                            ? 'bg-amber-300/20 border-amber-300/60 text-amber-200'
+                            : 'bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                        title="Gộp gọn trên 1 dòng"
+                      >
+                        1 dòng
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
                     value={settings.projectName}
                     onChange={(e) => updateSettings({ projectName: e.target.value })}
-                    className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-zinc-100 focus:border-amber-300/70 focus:outline-none"
+                    placeholder={'HỒ SƠ THIẾT KẾ\nNỘI THẤT'}
+                    className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 text-zinc-100 focus:border-amber-300/70 focus:outline-none resize-none leading-snug"
                   />
-                </label>
+                  <div className="space-y-1 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Cỡ chữ tiêu đề</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-amber-200">
+                          {settings.coverTitleFontSize ?? 60}px
+                        </span>
+                        {(settings.coverTitleFontSize ?? 60) !== 60 && (
+                          <button
+                            type="button"
+                            onClick={() => updateSettings({ coverTitleFontSize: 60 })}
+                            className="text-[10px] text-zinc-400 hover:text-amber-300"
+                          >
+                            60px
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={36}
+                      max={84}
+                      step={2}
+                      value={settings.coverTitleFontSize ?? 60}
+                      onChange={(e) => updateSettings({ coverTitleFontSize: Number(e.target.value) })}
+                      className="w-full accent-amber-300"
+                    />
+                  </div>
+                </div>
 
                 <label className="block space-y-1">
                   <span className="text-zinc-400">Chủ đầu tư</span>

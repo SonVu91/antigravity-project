@@ -38,6 +38,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
   } = props;
 
   const formattedRoom = formatArchitecturalTitle(page.roomName || 'KHÔNG GIAN');
+  const singleLineProjectName = (settings.projectName || '').replace(/\s+/g, ' ').trim();
   const logoUrl = useMediaUrl(settings.studioLogoId, preferThumb);
   const logoScale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
   const compactLogoHeight = Math.round(36 * logoScale);
@@ -116,7 +117,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             zIndex: 2,
           }}
         >
-          <span>{settings.projectName}</span>
+          <span>{singleLineProjectName}</span>
           <span>{sectionLabel}</span>
         </div>
 
@@ -253,7 +254,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             textTransform: 'uppercase',
           }}
         >
-          <span>{settings.projectName}</span>
+          <span>{singleLineProjectName}</span>
           <span>{settings.investorName}</span>
         </div>
 

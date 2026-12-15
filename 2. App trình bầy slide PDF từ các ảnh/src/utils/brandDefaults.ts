@@ -11,6 +11,7 @@ const BRAND_DEFAULTS_KEY = 'ips_brand_defaults_v1';
 
 export interface SavedBrandDefaults {
   projectName: string;
+  coverTitleFontSize?: number;
   investorName: string;
   address: string;
   scope: string;
@@ -83,6 +84,7 @@ export function clearBrandDefaults(): void {
 export async function saveBrandDefaultsFromSettings(settings: ProjectSettings): Promise<SavedBrandDefaults> {
   const payload: SavedBrandDefaults = {
     projectName: settings.projectName,
+    coverTitleFontSize: settings.coverTitleFontSize ?? 60,
     investorName: settings.investorName,
     address: settings.address,
     scope: settings.scope,
@@ -157,6 +159,7 @@ export async function applyBrandDefaultsToSettings(
   return {
     ...baseSettings,
     projectName: saved.projectName || baseSettings.projectName,
+    coverTitleFontSize: saved.coverTitleFontSize ?? baseSettings.coverTitleFontSize ?? 60,
     investorName: saved.investorName || baseSettings.investorName,
     address: saved.address || baseSettings.address,
     scope: saved.scope || baseSettings.scope,

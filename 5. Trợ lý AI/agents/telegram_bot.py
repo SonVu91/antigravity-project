@@ -127,6 +127,7 @@ class InteriorTelegramBot:
             "• /skills — Quản lý chức năng (Plugin/Skill) AI tự tạo\n"
             "• /learn_portfolio — Quét Tầng 1 kho công trình cũ (CAD + Ảnh)\n"
             "• /learn_skp [từ khóa | số file] — Xem kho .skp thật & học sâu qua SketchUp 2023 lúc máy rảnh\n"
+            "• /learn_cad_max [số dự án | all] — Chạy học sâu FULL file CAD (.dxf/.dwg) & 3ds Max (.max), báo cáo mỗi lô 3 dự án\n"
             "• /zalo_files [loại] — Xem & tổng hợp toàn bộ file Zalo đã tự động lưu trữ\n"
             "• /study_add <chủ đề> [link YouTube] — Thêm chủ đề vào Hàng đợi Tự học 2 Bot (100/100)\n"
             "• /study_start | /study_pause | /study_queue — Điều khiển 2 Bot Maker–Critic chạy liên tục\n"
@@ -378,12 +379,36 @@ class InteriorTelegramBot:
         if not self._is_authorized(update) or not update.message:
             return
         res = self.orchestrator.debate.interrupt_now(reason="Lệnh /stop_task từ Telegram")
+        cad_stopped = self.orchestrator.stop_cad_max_learning()
+        parts = []
         if res["was_running"]:
-            await update.message.reply_text(
+            parts.append(
                 f"🛑 Đã ngắt ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu checkpoint `paused`."
             )
+        if cad_stopped:
+            parts.append("🛑 Đã gửi lệnh dừng gọn luồng Học sâu CAD & 3ds Max (lưu nguyên checkpoint sau file đang chạy).")
+        if parts:
+            await update.message.reply_text("\n".join(parts))
         else:
-            await update.message.reply_text("ℹ️ Hiện không có phiên Maker–Critic nào đang chạy.")
+            await update.message.reply_text("ℹ️ Hiện không có phiên Maker–Critic hay Học sâu CAD/Max nào đang chạy.")
+
+    async def cmd_learn_cad_max(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        arg = " ".join(context.args or []).strip().lower()
+        max_proj = int(arg) if arg.isdigit() and int(arg) > 0 else None
+        group_chat = self.orchestrator.debate.messenger.group_chat_id or (
+            str(update.effective_chat.id) if update.effective_chat else None
+        )
+        started = self.orchestrator.start_deep_cad_max_background(chat_id=group_chat, max_projects=max_proj)
+        if not started:
+            await update.message.reply_text(
+                "⏳ Luồng Học sâu CAD & 3ds Max đang chạy nền rồi ạ! Anh dùng `/stop_task` nếu muốn dừng."
+            )
+        elif update.effective_chat and update.effective_chat.type == "private":
+            await update.message.reply_text(
+                f"🚀 Em Lan đã kích hoạt MỘC chạy học sâu {'toàn bộ kho' if max_proj is None else f'{max_proj} dự án'} CAD & 3ds Max (báo cáo từng lô 3 dự án vào `/reports`)."
+            )
 
     async def cmd_steer(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message:
@@ -766,9 +791,15 @@ class InteriorTelegramBot:
 
         if intent == "interrupt_debate":
             res = self.orchestrator.debate.interrupt_now(reason=txt[:120])
-            await update.message.reply_text(
-                f"🛑 Đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ."
-            )
+            cad_stopped = self.orchestrator.stop_cad_max_learning()
+            msg_parts = []
+            if res["was_running"]:
+                msg_parts.append(
+                    f"🛑 Đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ."
+                )
+            if cad_stopped:
+                msg_parts.append("🛑 Đã dừng gọn luồng Học sâu CAD & 3ds Max (giữ nguyên checkpoint).")
+            await update.message.reply_text("\n".join(msg_parts) or "🛑 Đã dừng tác vụ nền.")
             return
 
         if intent == "steer_debate":
@@ -814,6 +845,16 @@ class InteriorTelegramBot:
         if intent == "progress_report":
             res = await self.orchestrator.handle_supervisor_progress_report(txt, chat_id=chat_id or "default")
             await self._deliver_supervisor_response(update, res, chat_id)
+            return
+
+        if intent == "deep_learn_cad_max":
+            started = self.orchestrator.start_deep_cad_max_background(chat_id=chat_id)
+            if not started:
+                await self.orchestrator.debate.messenger.send_message(
+                    "supervisor",
+                    "⏳ Em MỘC đang chạy học sâu CAD & 3ds Max rồi ạ. Anh dùng `/reports` để xem các lô đã xong hoặc `/stop_task` để dừng.",
+                    chat_id,
+                )
             return
 
         if intent == "supervisor_dispatch":
@@ -1234,10 +1275,15 @@ class InteriorTelegramBot:
         async with self._typing_indicator(update, context):
             if intent == "interrupt_debate":
                 res = self.orchestrator.debate.interrupt_now(reason=txt[:120])
-                await self._safe_reply(
-                    update,
-                    f"🛑 Em Lan đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ.",
-                )
+                cad_stopped = self.orchestrator.stop_cad_max_learning()
+                msg_parts = []
+                if res["was_running"]:
+                    msg_parts.append(
+                        f"🛑 Em Lan đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ."
+                    )
+                if cad_stopped:
+                    msg_parts.append("🛑 Em Lan đã dừng gọn luồng Học sâu CAD & 3ds Max (giữ nguyên checkpoint).")
+                await self._safe_reply(update, "\n".join(msg_parts) or "🛑 Đã dừng tác vụ nền.")
                 return
             if intent == "steer_debate":
                 clean_inst = self.orchestrator.extract_steer_instruction(txt)
@@ -1253,6 +1299,16 @@ class InteriorTelegramBot:
             if intent == "progress_report":
                 res = await self.orchestrator.handle_supervisor_progress_report(txt, chat_id=chat_id)
                 await self._safe_reply(update, res["reply"])
+                return
+            if intent == "deep_learn_cad_max":
+                started = self.orchestrator.start_deep_cad_max_background(chat_id=group_chat)
+                if started:
+                    await self._safe_reply(
+                        update,
+                        "🚀 Em Lan đã giao MỘC chạy **Học sâu FULL** toàn bộ file CAD & 3ds Max trong kho (chia nhịp xuất báo cáo vào `/reports` sau mỗi 3 dự án). Anh nhắn `dừng lại` bất cứ lúc nào ạ.",
+                    )
+                else:
+                    await self._safe_reply(update, "⏳ Em MỘC đang chạy học sâu CAD & 3ds Max rồi ạ!")
                 return
             if intent in ("supervisor_dispatch", "study_debate"):
                 res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=group_chat)
@@ -1291,6 +1347,7 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("skills", self.cmd_skills))
         self.app.add_handler(CommandHandler("learn_portfolio", self.cmd_learn_portfolio))
         self.app.add_handler(CommandHandler("learn_skp", self.cmd_learn_skp))
+        self.app.add_handler(CommandHandler("learn_cad_max", self.cmd_learn_cad_max))
         self.app.add_handler(CommandHandler("zalo_files", self.cmd_zalo_files))
         self.app.add_handler(CommandHandler("study_add", self.cmd_study_add))
         self.app.add_handler(CommandHandler("study_start", self.cmd_study_start))
@@ -1341,6 +1398,9 @@ class InteriorTelegramBot:
                 )
                 self.supervisor_app.add_handler(
                     CommandHandler("reports", self.cmd_reports, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    CommandHandler("learn_cad_max", self.cmd_learn_cad_max, filters=filters.ChatType.PRIVATE)
                 )
                 self.supervisor_app.add_handler(
                     MessageHandler(

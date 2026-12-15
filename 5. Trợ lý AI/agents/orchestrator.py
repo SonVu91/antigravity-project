@@ -1,6 +1,7 @@
 """Orchestrator Agent — Central Coordinator, Procedural Memory & Blueprint Flow."""
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from pathlib import Path
@@ -166,6 +167,38 @@ class Orchestrator:
         self.skill_builder = SkillBuilder(self.registry, self.memory)
         self.debate = DebateEngine(self.memory, self.router, self.critic, bridges=self.bridges)
         self.execution_mode: str = "auto"
+        self._cad_max_task: Optional[asyncio.Task[Any]] = None
+        self._cad_max_stop_event: asyncio.Event = asyncio.Event()
+
+    def is_cad_max_running(self) -> bool:
+        return self._cad_max_task is not None and not self._cad_max_task.done()
+
+    def start_deep_cad_max_background(
+        self,
+        chat_id: Optional[str] = None,
+        max_projects: Optional[int] = None,
+        batch_report_size: int = 3,
+    ) -> bool:
+        """Start full chunked CAD & 3ds Max deep learning in background if not already running."""
+        if self.is_cad_max_running():
+            return False
+        self._cad_max_stop_event.clear()
+        self._cad_max_task = asyncio.create_task(
+            self.portfolio.run_deep_cad_max_full(
+                messenger=self.debate.messenger,
+                chat_id=chat_id,
+                batch_report_size=batch_report_size,
+                max_projects=max_projects,
+                stop_event=self._cad_max_stop_event,
+            )
+        )
+        return True
+
+    def stop_cad_max_learning(self) -> bool:
+        """Signal the running CAD/Max background learner to stop cleanly after the current file."""
+        was_running = self.is_cad_max_running()
+        self._cad_max_stop_event.set()
+        return was_running
 
     def set_execution_mode(self, mode: str) -> str:
         """Set execution lane policy override: 'auto', 'fast', or 'cnc'."""
@@ -710,9 +743,10 @@ class Orchestrator:
     def detect_autonomous_intent(self, text: str) -> str:
         """Route natural Vietnamese commands to the right autonomous multi-agent workflow."""
         low = text.lower().strip()
-        if self.debate.is_running():
+        if self.debate.is_running() or self.is_cad_max_running():
             if any(k in low for k in _INTERRUPT_TRIGGERS):
                 return "interrupt_debate"
+        if self.debate.is_running():
             if any(low.startswith(p) for p in _STEER_PREFIXES):
                 return "steer_debate"
         if low.startswith("chốt "):
@@ -723,6 +757,10 @@ class Orchestrator:
             return "view_reports"
         if any(k in low for k in _PROGRESS_REPORT_TRIGGERS):
             return "progress_report"
+        has_cad_or_max = any(k in low for k in ("file cad", "autocad", "3dsmax", "3ds max", ".dwg", ".dxf", ".max", "cad và", "cad va", "file max"))
+        has_learn_verb = any(k in low for k in ("học", "quét", "đọc", "đốc thúc", "tiếp tục", "chạy"))
+        if has_cad_or_max and has_learn_verb:
+            return "deep_learn_cad_max"
         if any(k in low for k in _SUPERVISOR_DISPATCH_TRIGGERS):
             return "supervisor_dispatch"
         if any(k in low for k in _STUDY_TRIGGERS):

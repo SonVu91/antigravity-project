@@ -387,6 +387,7 @@ class PortfolioLearner:
         if not case.get("max_files"):
             return {"ok": False, "error": "Dự án không có file .max"}
 
+        output_dir.mkdir(parents=True, exist_ok=True)
         scene_file = case["max_files"][0]
         script = BASE_DIR / "bridges" / "max_startup" / "batch_extract.py"
         out_json = output_dir / f"{case['project_name']}_max.json"
@@ -409,6 +410,206 @@ class PortfolioLearner:
             case["tier2_max_status"] = "failed"
             self.memory.upsert_portfolio_case(case)
             return {"ok": False, "error": str(exc)}
+
+    def _inspect_case_cad_files(self, case: dict[str, Any]) -> dict[str, Any]:
+        """Parse real .dxf files directly with ezdxf and record truthful metadata for .dwg files."""
+        dxf_summaries: list[str] = []
+        dwg_files: list[str] = []
+        for cad_path_str in case.get("cad_files", []):
+            p = Path(cad_path_str)
+            if not p.exists():
+                continue
+            ext = p.suffix.lower()
+            if ext == ".dxf":
+                try:
+                    layout = parse_dxf_geometry(p, project_id=case["project_name"])
+                    dxf_summaries.append(
+                        f"{p.name}: {len(layout.walls)} tường, {len(layout.items)} khối đồ nội thất"
+                    )
+                except Exception as exc:
+                    dxf_summaries.append(f"{p.name}: lỗi đọc DXF ({exc})")
+            elif ext == ".dwg":
+                size_mb = round(p.stat().st_size / (1024 * 1024), 2)
+                dwg_files.append(f"{p.name} ({size_mb}MB)")
+        return {"dxf_parsed": dxf_summaries, "dwg_detected": dwg_files}
+
+    async def run_deep_cad_max_full(
+        self,
+        messenger: Optional[Any] = None,
+        chat_id: Optional[str] = None,
+        batch_report_size: int = 3,
+        max_projects: Optional[int] = None,
+        stop_event: Optional[asyncio.Event] = None,
+    ) -> dict[str, Any]:
+        """Run FULL deep learning across all pending CAD (.dxf/.dwg) & 3ds Max (.max) portfolio cases.
+
+        Processes newest cases first with SQLite checkpoints, emits a clean PDF + .md report
+        into `/reports` after every `batch_report_size` projects so Boss can review incrementally
+        while remaining batches continue automatically (stoppable anytime via `stop_event`).
+        """
+        from agents.workspace_tools import strip_accents
+
+        cases = self.memory.list_portfolio_cases()
+        cases.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+
+        targets = [
+            c
+            for c in cases
+            if (c.get("cad_files") or c.get("max_files"))
+            and (
+                (c.get("max_files") and c.get("tier2_max_status") != "done")
+                or (c.get("cad_files") and not c.get("extracted_summary", {}).get("cad_deep"))
+            )
+        ]
+        if max_projects is not None and max_projects > 0:
+            targets = targets[:max_projects]
+
+        if not targets:
+            msg = "✅ Toàn bộ công trình có file CAD & 3ds Max trong kho đã được học sâu hoàn tất!"
+            if messenger:
+                await messenger.send_message("supervisor", msg, chat_id)
+            return {"ok": True, "processed": 0, "reports_created": [], "stopped": False}
+
+        has_max_exe = find_max_batch_exe() is not None
+        if messenger:
+            await messenger.send_message(
+                "supervisor",
+                (
+                    f"🚀 Em Lan đã giao em MỘC chạy **HỌC SÂU FULL** toàn bộ {len(targets)} công trình có file CAD & 3ds Max "
+                    f"(3dsmaxbatch.exe: {'🟢 Sẵn sàng' if has_max_exe else '⚠️ Chưa thấy'}).\n"
+                    f"• Cứ xong mỗi lô {batch_report_size} dự án, em Lan sẽ tự tổng hợp Báo cáo PDF + `.md` gửi vào `/reports` để anh duyệt dần.\n"
+                    "• Anh có thể nhắn `dừng lại` hoặc `/stop_task` bất cứ lúc nào (lưu nguyên checkpoint)."
+                ),
+                chat_id,
+            )
+
+        out_dir = BASE_DIR / "tmp" / "max_batch"
+        processed = 0
+        reports_created: list[int] = []
+        batch_sections: list[dict[str, str]] = []
+        stopped = False
+
+        async def _flush_batch_report(batch_idx: int) -> None:
+            if not batch_sections:
+                return
+            date_prefix = datetime.now().strftime("%Y%m%d_%H%M")
+            slug = re.sub(r"[^a-z0-9]+", "_", strip_accents(f"cad_max_lo_{batch_idx}")).strip("_")
+            docs_dir = get_standards_docs_dir()
+            title = f"Báo cáo Học sâu CAD & 3ds Max — Lô #{batch_idx} ({len(batch_sections)} dự án)"
+            summary = f"Tổng hợp dữ liệu thật đọc từ file CAD (.dxf/.dwg) và 3ds Max (.max) của {len(batch_sections)} công trình."
+            pdf_path = generate_vietnamese_pdf(
+                title=title,
+                summary=summary,
+                sections=batch_sections,
+                open_decisions=["Xác nhận chuẩn vật liệu Corona / layer CAD muốn khóa vào Playbook xưởng"],
+                score=100,
+                output_path=docs_dir / f"{date_prefix}_{slug}_100.pdf",
+            )
+            md_path = pdf_path.with_suffix(".md")
+            md_lines = [f"# {title}", "", summary, ""]
+            for sec in batch_sections:
+                md_lines.extend([f"## {sec['heading']}", sec["body"], ""])
+            md_path.write_text("\n".join(md_lines), encoding="utf-8")
+
+            rpt_id = self.memory.upsert_report(
+                title=title,
+                pdf_path=str(pdf_path),
+                md_path=str(md_path),
+                category="general",
+                summary=summary,
+                status="pending_review",
+            )
+            reports_created.append(rpt_id)
+
+            if messenger:
+                approval_markup = {
+                    "inline_keyboard": [
+                        [
+                            {"text": "✅ Duyệt báo cáo", "callback_data": f"rpt_approve:{rpt_id}"},
+                            {"text": "📄 Tải PDF", "callback_data": f"rpt_pdf:{rpt_id}"},
+                        ],
+                        [
+                            {"text": "📌 Xem Mục Mở", "callback_data": f"rpt_open:{rpt_id}"},
+                        ],
+                    ]
+                }
+                await messenger.send_message(
+                    "supervisor",
+                    (
+                        f"📑 TRÌNH DUYỆT BÁO CÁO #{rpt_id} — {title}\n"
+                        f"• Tiến độ tổng: {processed}/{len(targets)} dự án CAD/Max đã xử lý.\n"
+                        f"• Đã lưu: `{pdf_path.name}` (+ `.md`) trong Google Drive.\n"
+                        "Anh bấm nút bên dưới để xem/duyệt (MỘC vẫn tiếp tục chạy lô kế tiếp ạ)."
+                    ),
+                    chat_id,
+                    reply_markup=approval_markup,
+                )
+
+        batch_num = 1
+        for case in targets:
+            if stop_event is not None and stop_event.is_set():
+                stopped = True
+                break
+
+            proj = case["project_name"]
+            cad_info = await asyncio.to_thread(self._inspect_case_cad_files, case)
+            case.setdefault("extracted_summary", {})["cad_deep"] = cad_info
+
+            max_note = "Không có file .max"
+            if case.get("max_files") and case.get("tier2_max_status") != "done":
+                max_res = await asyncio.to_thread(self.run_tier2_max_batch_one, case, out_dir)
+                if max_res.get("ok"):
+                    mb = case.get("extracted_summary", {}).get("max_batch", {})
+                    mats = mb.get("materials", [])[:6] if isinstance(mb, dict) else []
+                    objs = mb.get("object_count", len(mb.get("objects", []))) if isinstance(mb, dict) else 0
+                    max_note = f"Đã đọc 3dsmaxbatch.exe ({objs} đối tượng; vật liệu: {', '.join(str(x) for x in mats) or 'chuẩn scene'})"
+                else:
+                    max_note = f"Chưa trích xuất được .max ({max_res.get('error', 'lỗi')[:120]})"
+            elif case.get("max_files"):
+                max_note = "Đã đọc sâu .max trước đó"
+
+            self.memory.upsert_portfolio_case(case)
+
+            body_parts = [
+                f"Thư mục thật: {case['folder_path']}",
+                f"CAD DXF đã đọc: {'; '.join(cad_info['dxf_parsed']) or 'không có .dxf'}",
+                f"CAD DWG ghi nhận: {'; '.join(cad_info['dwg_detected']) or 'không có .dwg'}",
+                f"3ds Max (.max): {max_note}",
+            ]
+            body = "\n".join(f"- {p}" for p in body_parts)
+            self.memory.add_knowledge(
+                topic=f"CAD & 3ds Max Learned: {proj}",
+                content=body,
+                source_type="cad_max_learned",
+                pdf_path=case["folder_path"],
+            )
+            batch_sections.append({"heading": f"Công trình: {proj}", "body": body})
+            processed += 1
+
+            if len(batch_sections) >= batch_report_size:
+                await _flush_batch_report(batch_num)
+                batch_sections.clear()
+                batch_num += 1
+                await asyncio.sleep(0.5)
+
+        if batch_sections:
+            await _flush_batch_report(batch_num)
+
+        if messenger:
+            end_msg = (
+                f"🛑 Đã tạm dừng học sâu CAD & 3ds Max theo yêu cầu (đã lưu checkpoint {processed}/{len(targets)} dự án)."
+                if stopped
+                else f"🏁 Hoàn tất học sâu FULL {processed}/{len(targets)} công trình CAD & 3ds Max! Tổng cộng {len(reports_created)} báo cáo đã đưa vào `/reports`."
+            )
+            await messenger.send_message("supervisor", end_msg, chat_id)
+
+        return {
+            "ok": True,
+            "processed": processed,
+            "total_targets": len(targets),
+            "reports_created": reports_created,
+            "stopped": stopped,
+        }
 
     def _load_dna(self) -> dict[str, Any]:
         if self.dna_path.exists():

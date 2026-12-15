@@ -1,8 +1,8 @@
 {
   "version": "1.0",
-  "updated_at": null,
-  "projects_analyzed": 0,
-  "style_summary": "Chưa quét kho công trình cũ. Chạy /learn_portfolio hoặc API /portfolio/scan để AI tự đúc rút phong cách cá nhân.",
+  "updated_at": "2026-12-15T14:06:51.956313",
+  "projects_analyzed": 43,
+  "style_summary": "Đã quét Tầng 1 cho 43 công trình (trung bình 0 đoạn tường, 0 đồ nội thất nhận diện từ CAD).",
   "preferred_palettes": [],
   "frequent_materials": [],
   "sketchup_habits": {
@@ -10,10 +10,20 @@
     "cabinet_proportions": {}
   },
   "corona_habits": {
-    "camera_height_mm": { "min": 1100, "recommended": 1200, "max": 1350 },
-    "camera_fov_deg": { "min": 24, "recommended": 28, "max": 35 },
+    "camera_height_mm": {
+      "min": 1100,
+      "recommended": 1200,
+      "max": 1350
+    },
+    "camera_fov_deg": {
+      "min": 24,
+      "recommended": 28,
+      "max": 35
+    },
     "lighting_mood": "natural_daylight_warm_accent",
     "frequent_materials": []
   },
-  "pending_standard_proposals": []
+  "pending_standard_proposals": [],
+  "archive_dir": "D:\\2026",
+  "vision_projects_analyzed": 10
 }

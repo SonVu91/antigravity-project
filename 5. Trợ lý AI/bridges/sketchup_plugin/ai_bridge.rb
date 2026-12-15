@@ -19,7 +19,10 @@ module Antigravity3D
       stop if @server
       @server = TCPServer.new('127.0.0.1', port)
       @timer_id = UI.start_timer(0.1, true) { poll_requests }
-      puts "[Antigravity] SketchUp 2023 Bridge listening on http://127.0.0.1:#{port}"
+      ver = defined?(Sketchup) ? Sketchup.version : ''
+      puts "[Antigravity] SketchUp #{ver} Bridge listening on http://127.0.0.1:#{port}"
+    rescue Errno::EADDRINUSE
+      puts "[Antigravity] Port #{port} already held by primary SketchUp window — secondary window running without bridge."
     rescue StandardError => e
       puts "[Antigravity] Failed to start SketchUp Bridge: #{e.message}"
     end

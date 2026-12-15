@@ -32,7 +32,7 @@ from agents.knowledge_harvester import (
 from agents.llm_router import UnifiedLLMRouter
 from agents.standard_critic import StandardCritic
 from config.persona_rules import PERSONA_MAI, PERSONA_MOC
-from memory.db import MemoryStore
+from memory.db import MemoryStore, get_standards_docs_dir
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STANDARDS_DOCS_DIR = BASE_DIR / "memory" / "standards_docs"
@@ -505,7 +505,7 @@ class DebateEngine:
                     sections=draft.sections,
                     open_decisions=review.open_decisions_verified or draft.open_decisions,
                     score=100,
-                    output_path=STANDARDS_DOCS_DIR / f"{safe_slug}_100.pdf",
+                    output_path=get_standards_docs_dir() / f"{safe_slug}_100.pdf",
                 )
                 open_list = review.open_decisions_verified or draft.open_decisions
                 for idx, od in enumerate(open_list, start=1):

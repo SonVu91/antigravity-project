@@ -29,7 +29,7 @@ from config.schemas.models import (
     SelectionItem,
     SpatialLayout,
 )
-from memory.db import MemoryStore
+from memory.db import MemoryStore, get_standards_docs_dir
 from skills.registry import SkillRegistry
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -432,7 +432,7 @@ class Orchestrator:
 
         uid = uuid.uuid4().hex[:6]
         png_path = TMP_DIR / f"shop_drawing_{uid}.png"
-        pdf_path = BASE_DIR / "memory" / "standards_docs" / f"shop_drawing_{uid}.pdf"
+        pdf_path = get_standards_docs_dir() / f"shop_drawing_{uid}.pdf"
         files = render_shop_drawing_sheet(spec, png_path=png_path, pdf_path=pdf_path)
 
         approval_id = f"shop_{uid}"

@@ -40,10 +40,20 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_bridges.ps1
 
 ## 4. Các lệnh chính trên Telegram Bot
 
-- `/status` — Kiểm tra GPU/VRAM, chế độ LLM (Cloud/Local) và trạng thái kết nối SketchUp 2023 & 3ds Max 2023.
-- `/ping3d` — Kiểm tra kết nối 2 cầu nối 3D.
+- `/status` — Kiểm tra tên máy đang trực (`MACHINE_NAME`), GPU/VRAM, chế độ LLM (Cloud/Local) và trạng thái kết nối AutoCAD, SketchUp & 3ds Max (mọi phiên bản 2021–2026).
+- `/stop_bot` — Tắt gọn bot từ xa trên máy hiện tại để chuyển ca sang máy khác (tránh lỗi `409 Conflict` của Telegram).
+- `/ping3d` — Kiểm tra kết nối 3 cầu nối 3D.
 - `/testbox_su [W] [D] [H]` / `/testbox_max [W] [D] [H]` — Dựng nhanh khối hộp chuẩn `mm` (có hỗ trợ 1-step `Ctrl+Z`).
 - `/memory` — Xem và quản lý các quy tắc, sở thích cá nhân AI đã học từ hội thoại.
 - `/skills` — Xem, bật/tắt hoặc xóa các chức năng (Plugin/Skill rời) do AI tự viết trong `skills/custom/`.
 - `/tasks` — Xem danh sách nhắc việc & lịch hẹn.
 - `/learn_portfolio` — Quét kho công trình cũ (CAD + `.skp` + `.max` + Ảnh) để đúc rút `Personal Design DNA`.
+
+## 5. Dùng tiếp trên máy ở nhà (Chuyển ca Công ty ↔ Ở nhà)
+
+1. **Thiết lập lần đầu ở máy nhà:**
+   - Chạy `sync_pull.bat` ở thư mục gốc monorepo để kéo code mới nhất từ GitHub.
+   - Chạy `powershell -ExecutionPolicy Bypass -File .\scripts\setup_machine.ps1` (tự tạo `.venv`, cài thư viện và tự quét cài Bridge cho **tất cả các phiên bản** SketchUp & 3ds Max 2021–2026 đang cài trên máy).
+   - Copy file `.env` cá nhân sang máy nhà (không commit lên GitHub), chỉnh `MACHINE_NAME=PC-O-NHA` và trỏ `MEMORY_DIR` vào cùng thư mục Google Drive / OneDrive đã cài trên cả 2 máy để tự động đồng bộ `ops_tasks.db` + `standards_docs/*.pdf`.
+2. **Quy trình chuyển ca hằng ngày:**
+   - Nếu lỡ quên tắt bot ở máy công ty, nhắn `/stop_bot` trên Telegram từ điện thoại → chờ 3 giây → mở `start_assistant.bat` trên máy ở nhà là tiếp tục làm việc liền mạch.

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -21,11 +22,39 @@ from agents.cad_parser import parse_dxf_geometry
 from agents.knowledge_harvester import generate_vietnamese_pdf
 from agents.llm_router import UnifiedLLMRouter
 from config.persona_rules import PERSONA_MAI, PERSONA_MOC
-from memory.db import MemoryStore
+from memory.db import MemoryStore, get_standards_docs_dir
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DNA_PATH = BASE_DIR / "config" / "personal_style_dna.json"
 STANDARDS_DOCS_DIR = BASE_DIR / "memory" / "standards_docs"
+
+
+def find_max_batch_exe(search_roots: Optional[list[Path]] = None) -> Optional[Path]:
+    """Locate 3dsmaxbatch.exe: prefer MAX_BATCH_EXE_PATH env var, else auto-detect newest 3ds Max 2021-2026+."""
+    configured = os.getenv("MAX_BATCH_EXE_PATH", "").strip()
+    if configured:
+        cfg_path = Path(configured)
+        if cfg_path.exists():
+            return cfg_path
+
+    roots = search_roots or [
+        Path(r"C:\Program Files\Autodesk"),
+        Path(r"D:\Program Files\Autodesk"),
+    ]
+    candidates: list[tuple[int, Path]] = []
+    for root in roots:
+        if not root.exists():
+            continue
+        for sub in root.glob("3ds Max *"):
+            exe = sub / "3dsmaxbatch.exe"
+            if exe.exists():
+                m = re.search(r"(20\d{2})", sub.name)
+                year = int(m.group(1)) if m else 0
+                candidates.append((year, exe))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
 
 _TRASH_KEYWORDS = ("autoback", "recover", "_old", "_copy", "backup", "temp", "~$")
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -264,7 +293,7 @@ class PortfolioLearner:
                 sections=[{"heading": "Tổng hợp kỹ thuật & phong cách", "body": final_summary}],
                 open_decisions=["Xác nhận bộ vật liệu & quy cách chuẩn muốn khóa vào furniture_standards.json"],
                 score=100,
-                output_path=STANDARDS_DOCS_DIR / f"bao_cao_cong_trinh_{target.name}_100.pdf",
+                output_path=get_standards_docs_dir() / f"bao_cao_cong_trinh_{target.name}_100.pdf",
             )
             if messenger:
                 await messenger.send_pdf(pdf_path, f"📄 Báo cáo đầy đủ {base['projects_discovered']} công trình ({target.name})", chat_id)
@@ -333,7 +362,7 @@ class PortfolioLearner:
             sections=draft.sections,
             open_decisions=open_list,
             score=review.score,
-            output_path=STANDARDS_DOCS_DIR / f"bao_cao_phong_cach_{archive_name}_{review.score}.pdf",
+            output_path=get_standards_docs_dir() / f"bao_cao_phong_cach_{archive_name}_{review.score}.pdf",
         )
         await debate_engine.messenger.send_pdf(
             pdf_path,
@@ -352,9 +381,9 @@ class PortfolioLearner:
 
     def run_tier2_max_batch_one(self, case: dict[str, Any], output_dir: Path) -> dict[str, Any]:
         """Run headless 3dsmaxbatch.exe on the primary .max file of a single case (resumable checkpoint)."""
-        max_batch = Path(os.getenv("MAX_BATCH_EXE_PATH", r"C:\Program Files\Autodesk\3ds Max 2023\3dsmaxbatch.exe"))
-        if not max_batch.exists():
-            return {"ok": False, "error": f"Không tìm thấy 3dsmaxbatch.exe tại {max_batch}"}
+        max_batch = find_max_batch_exe()
+        if not max_batch or not max_batch.exists():
+            return {"ok": False, "error": "Không tìm thấy 3dsmaxbatch.exe (hãy kiểm tra cài đặt 3ds Max hoặc MAX_BATCH_EXE_PATH trong .env)"}
         if not case.get("max_files"):
             return {"ok": False, "error": "Dự án không có file .max"}
 

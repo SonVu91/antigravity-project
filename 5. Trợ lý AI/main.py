@@ -14,8 +14,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from agents.orchestrator import Orchestrator
-from agents.telegram_bot import InteriorTelegramBot
+from agents.telegram_bot import InteriorTelegramBot, get_machine_name
 from config.schemas.models import ProjectBrief
+from memory.db import get_memory_root
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -119,6 +120,8 @@ async def health() -> dict[str, Any]:
 @app.get("/status")
 async def system_status() -> dict[str, Any]:
     return {
+        "machine_name": get_machine_name(),
+        "memory_dir": str(get_memory_root()),
         "llm": await orchestrator.router.get_runtime_status(),
         "bridges": await orchestrator.bridges.status_all(),
         "telegram_configured": telegram_bot.is_configured(),

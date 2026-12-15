@@ -5,6 +5,8 @@ import asyncio
 import logging
 import os
 import re
+import signal
+import socket
 from pathlib import Path
 from typing import Optional
 
@@ -20,10 +22,16 @@ from telegram.ext import (
 
 from agents.orchestrator import Orchestrator
 from agents.skp_learner import ZaloFolderWatcher, learn_from_skp
+from memory.db import get_memory_root
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent.parent
 TMP_DIR = BASE_DIR / "tmp"
+
+
+def get_machine_name() -> str:
+    """Return friendly machine label from MACHINE_NAME env var or Windows hostname."""
+    return os.getenv("MACHINE_NAME", "").strip() or socket.gethostname()
 
 
 def _parse_allowed_ids() -> set[int]:
@@ -74,10 +82,11 @@ class InteriorTelegramBot:
         if not self._is_authorized(update):
             return
         await update.message.reply_text(
-            "Xin chào! Tôi là Trợ lý AI Thiết kế Nội thất (SketchUp 2023 + 3ds Max 2023 Chaos Corona).\n\n"
+            f"Xin chào! Tôi là Trợ lý AI Thiết kế Nội thất (AutoCAD + SketchUp + 3ds Max Chaos Corona) đang trực trên máy `{get_machine_name()}`.\n\n"
             "Các lệnh nhanh:\n"
-            "• /status — Trạng thái GPU/VRAM, LLM & 2 cầu nối 3D\n"
-            "• /ping3d — Kiểm tra kết nối SketchUp & 3ds Max\n"
+            "• /status — Trạng thái máy đang trực, GPU/VRAM, LLM & 3 cầu nối 3D\n"
+            "• /ping3d — Kiểm tra kết nối AutoCAD, SketchUp & 3ds Max\n"
+            "• /stop_bot — Tắt bot từ xa trên máy hiện tại để chuyển ca sang máy khác (tránh 409 Conflict)\n"
             "• /testbox_su [W] [D] [H] — Dựng khối test (mm) trong SketchUp\n"
             "• /testbox_max [W] [D] [H] — Dựng khối test (mm) trong 3ds Max\n"
             "• /massing — Đọc khối thô đang chọn trong SketchUp & duyệt sơ đồ\n"
@@ -97,19 +106,54 @@ class InteriorTelegramBot:
         bridges = await self.orchestrator.bridges.status_all()
         gpu = llm["gpu"]
         route = llm["active_route"]
-        su_ok = "🟢 Online" if bridges["sketchup"]["ok"] else "🔴 Offline"
-        mx_ok = "🟢 Online" if bridges["3dsmax"]["ok"] else "🔴 Offline"
-        acad_ok = "🟢 Online" if bridges.get("autocad", {}).get("ok") else "🔴 Offline"
+        acad_info = bridges.get("autocad", {})
+        su_info = bridges["sketchup"]
+        mx_info = bridges["3dsmax"]
+
+        acad_ver = acad_info.get("data", {}).get("version", "") if acad_info.get("ok") else ""
+        su_ver = su_info.get("data", {}).get("version", "") if su_info.get("ok") else ""
+        mx_release = mx_info.get("data", {}).get("max_release", "3ds Max") if mx_info.get("ok") else "3ds Max"
+        mx_qt = mx_info.get("data", {}).get("qt_backend", "") if mx_info.get("ok") else ""
+
+        acad_ok = f"🟢 Online ({acad_ver})" if acad_info.get("ok") else "🔴 Offline"
+        su_ok = f"🟢 Online ({su_ver})" if su_info.get("ok") else "🔴 Offline"
+        mx_ok = f"🟢 Online ({mx_release}{f' / {mx_qt}' if mx_qt else ''})" if mx_info.get("ok") else "🔴 Offline"
+        mem_root = str(get_memory_root())
         await update.message.reply_text(
             f"📊 TRẠNG THÁI HỆ THỐNG\n"
+            f"• Máy đang trực: `{get_machine_name()}`\n"
+            f"• Kho bộ nhớ: `{mem_root}`\n"
             f"• GPU: {gpu['name']} ({gpu['total_vram_gb']}GB VRAM, đang dùng {gpu['used_pct']}%)\n"
             f"• LLM Route: {route['provider'].upper()} — `{route['model']}`\n"
             f"  ({route['reason']})\n"
-            f"• AutoCAD 2022 (COM): {acad_ok}\n"
-            f"• SketchUp 2023 (:8081): {su_ok}\n"
-            f"• 3ds Max 2023 (:8082): {mx_ok}\n"
+            f"• AutoCAD (COM): {acad_ok}\n"
+            f"• SketchUp (:8081): {su_ok}\n"
+            f"• 3ds Max (:8082): {mx_ok}\n"
             f"• Skills đang bật: {len([s for s in self.orchestrator.registry.list_skills() if s.enabled])}"
         )
+
+    async def cmd_stop_bot(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Gracefully stop the bot on the current machine so another machine can take over cleanly."""
+        if not self._is_authorized(update):
+            return
+        machine = get_machine_name()
+        await update.message.reply_text(
+            f"🛑 Đang tắt bot trên máy `{machine}`...\n"
+            "Sau khoảng 3 giây anh có thể bật bot trên máy khác mà không lo lỗi 409 Conflict."
+        )
+
+        async def _delayed_shutdown() -> None:
+            await asyncio.sleep(1.2)
+            try:
+                await self.stop_polling()
+            except Exception as exc:
+                logger.warning("stop_polling during /stop_bot: %s", exc)
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+            except Exception:
+                os._exit(0)
+
+        asyncio.create_task(_delayed_shutdown())
 
     async def cmd_ping3d(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -119,7 +163,12 @@ class InteriorTelegramBot:
         ac_msg = f"Online ({ac.get('data', {}).get('document_name', '')})" if ac.get("ok") else ac.get("error", "Offline")
         su_msg = st["sketchup"]["message"] if st["sketchup"]["ok"] else st["sketchup"]["error"]
         mx_msg = st["3dsmax"]["message"] if st["3dsmax"]["ok"] else st["3dsmax"]["error"]
-        await update.message.reply_text(f"AutoCAD 2022: {ac_msg}\nSketchUp 2023: {su_msg}\n3ds Max 2023: {mx_msg}")
+        await update.message.reply_text(
+            f"[{get_machine_name()}]\n"
+            f"AutoCAD: {ac_msg}\n"
+            f"SketchUp: {su_msg}\n"
+            f"3ds Max: {mx_msg}"
+        )
 
     async def cmd_cad_read(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -650,6 +699,7 @@ class InteriorTelegramBot:
         self.app = Application.builder().token(self.token).build()
         self.app.add_handler(CommandHandler(["start", "help"], self.cmd_start))
         self.app.add_handler(CommandHandler("status", self.cmd_status))
+        self.app.add_handler(CommandHandler("stop_bot", self.cmd_stop_bot))
         self.app.add_handler(CommandHandler("ping3d", self.cmd_ping3d))
         self.app.add_handler(CommandHandler("cad_read", self.cmd_cad_read))
         self.app.add_handler(CommandHandler("testbox_su", self.cmd_testbox_su))

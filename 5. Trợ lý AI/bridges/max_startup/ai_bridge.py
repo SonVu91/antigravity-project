@@ -1,11 +1,14 @@
-"""Antigravity AI Bridge for 3ds Max 2023 (Local HTTP RPC on 127.0.0.1:8082).
+"""Antigravity AI Bridge for 3ds Max 2021–2026 (Local HTTP RPC on 127.0.0.1:8082).
 
 Runs a lightweight ThreadingHTTPServer in a background thread and safely dispatches
-all pymxs scene mutations onto 3ds Max's Main UI Thread via PySide2 QTimer.
-Includes automatic mm unit conversion, Chaos Corona support, and 1-step Undo.
+all pymxs scene mutations onto 3ds Max's Main UI Thread via PySide6 (2025–2026) or
+PySide2 (2021–2024) QTimer.
+Includes automatic mm unit conversion, Chaos Corona 6–12+ support, graceful multi-window
+port handling, and 1-step Undo.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import queue
@@ -22,10 +25,16 @@ except ImportError:
     pymxs = None
     rt = None
 
+_QT_BACKEND = "none"
 try:
-    from PySide2 import QtCore
+    from PySide6 import QtCore  # 3ds Max 2025+ (Qt6)
+    _QT_BACKEND = "PySide6"
 except ImportError:
-    QtCore = None
+    try:
+        from PySide2 import QtCore  # 3ds Max 2021–2024 (Qt5)
+        _QT_BACKEND = "PySide2"
+    except ImportError:
+        QtCore = None
 
 PORT = 8082
 _TASK_QUEUE: "queue.Queue[tuple[Callable[[], Any], threading.Event, dict[str, Any]]]" = queue.Queue()
@@ -53,13 +62,66 @@ def _to_mm_factor() -> float:
     return 1.0 / scale if scale else 1.0
 
 
-def _has_corona() -> bool:
-    if rt is None:
-        return False
+def parse_max_release_label(max_ver: Any) -> str:
+    """Convert rt.maxVersion() tuple/array (e.g. #(27000, 62, 0)) into '3ds Max 2025'."""
     try:
-        return hasattr(rt, "CoronaPhysicalMtl") or hasattr(rt, "CoronaMtl")
+        major = int(max_ver[0]) if hasattr(max_ver, "__getitem__") else int(max_ver)
+        if major >= 10000:
+            year = 1998 + (major // 1000)
+            return f"3ds Max {year}"
     except Exception:
-        return False
+        pass
+    return "3ds Max"
+
+
+def _detect_max_release() -> str:
+    if rt is None:
+        return "3ds Max"
+    try:
+        return parse_max_release_label(rt.maxVersion())
+    except Exception:
+        return "3ds Max"
+
+
+def _corona_material_class() -> tuple[str, Any]:
+    """Return the preferred Chaos Corona material constructor across Corona 6–12+."""
+    if rt is None:
+        return ("", None)
+    for cls_name in ("CoronaPhysicalMtl", "CoronaLegacyMtl", "CoronaMtl"):
+        try:
+            if hasattr(rt, cls_name):
+                ctor = getattr(rt, cls_name)
+                if ctor is not None:
+                    return (cls_name, ctor)
+        except Exception:
+            continue
+    return ("", None)
+
+
+def _has_corona() -> bool:
+    cls_name, _ = _corona_material_class()
+    return bool(cls_name)
+
+
+def _create_corona_camera(cam_pos: list[float], cam_target: list[float], scale: float) -> str:
+    """Create a CoronaCam if available, falling back to Physical or Targetcamera."""
+    pos_pt = rt.Point3(cam_pos[0] * scale, cam_pos[1] * scale, cam_pos[2] * scale)
+    tgt_pt = rt.Point3(cam_target[0] * scale, cam_target[1] * scale, cam_target[2] * scale)
+    if hasattr(rt, "CoronaCam"):
+        cam = rt.CoronaCam(name="Antigravity_CoronaCam_01", pos=pos_pt)
+        cam.targeted = True
+        cam.target.pos = tgt_pt
+        return "CoronaCam"
+    if hasattr(rt, "Physical"):
+        cam = rt.Physical(name="Antigravity_PhysicalCam_01", pos=pos_pt)
+        cam.targeted = True
+        cam.target.pos = tgt_pt
+        return "Physical"
+    if hasattr(rt, "Targetcamera"):
+        tgt = rt.Targetobject(pos=tgt_pt)
+        rt.Targetcamera(name="Antigravity_TargetCam_01", pos=pos_pt, target=tgt)
+        return "Targetcamera"
+    return "none"
 
 
 def _run_on_main_thread(fn: Callable[[], Any], timeout: float = 30.0) -> Any:
@@ -97,16 +159,21 @@ def _handle_action(method: str, path: str, payload: dict[str, Any]) -> dict[str,
     to_mm = _to_mm_factor()
 
     if method == "GET" and path == "/ping":
+        release_label = _detect_max_release()
+        corona_cls, _ = _corona_material_class()
         return {
             "ok": True,
             "bridge": "3dsmax",
             "action": "ping",
-            "message": "3ds Max Bridge Online",
+            "message": f"{release_label} Bridge Online",
             "data": {
+                "max_release": release_label,
                 "max_version": str(rt.maxVersion()),
+                "qt_backend": _QT_BACKEND,
                 "scene_file": str(rt.maxFileName) or "Untitled.max",
                 "system_units": str(rt.units.SystemType),
-                "corona_available": _has_corona(),
+                "corona_available": bool(corona_cls),
+                "corona_material_class": corona_cls or None,
                 "object_count": len(rt.objects),
             },
         }
@@ -203,27 +270,31 @@ def _handle_action(method: str, path: str, payload: dict[str, Any]) -> dict[str,
         return {"ok": True, "bridge": "3dsmax", "action": "replace_proxies", "data": {"replaced": replaced}}
 
     if method == "POST" and path == "/setup_corona":
-        if not _has_corona():
+        corona_cls, corona_ctor = _corona_material_class()
+        if not corona_ctor:
             return {"ok": False, "bridge": "3dsmax", "action": "setup_corona", "error": "Chaos Corona is not installed"}
         converted = []
         with pymxs.undo(True, "Antigravity Setup Chaos Corona"):
             for obj in rt.objects:
                 mat = obj.material
                 if mat and str(mat.name).startswith("MAT_") and not str(rt.classOf(mat)).startswith("Corona"):
-                    cmat = rt.CoronaPhysicalMtl(name=f"CORONA_{mat.name}")
+                    cmat = corona_ctor(name=f"CORONA_{mat.name}")
                     obj.material = cmat
                     converted.append(str(cmat.name))
             cam_pos = payload.get("camera_pos_mm", [0, -3500, 1200])
             cam_target = payload.get("camera_target_mm", [0, 0, 1100])
-            if hasattr(rt, "CoronaCam"):
-                cam = rt.CoronaCam(
-                    name="Antigravity_CoronaCam_01",
-                    pos=rt.Point3(cam_pos[0] * scale, cam_pos[1] * scale, cam_pos[2] * scale),
-                )
-                cam.targeted = True
-                cam.target.pos = rt.Point3(cam_target[0] * scale, cam_target[1] * scale, cam_target[2] * scale)
+            cam_type = _create_corona_camera(cam_pos, cam_target, scale)
             rt.redrawViews()
-        return {"ok": True, "bridge": "3dsmax", "action": "setup_corona", "data": {"converted_materials": converted}}
+        return {
+            "ok": True,
+            "bridge": "3dsmax",
+            "action": "setup_corona",
+            "data": {
+                "converted_materials": converted,
+                "material_class": corona_cls,
+                "camera_class": cam_type,
+            },
+        }
 
     if method == "POST" and path == "/exec_maxscript":
         if os.environ.get("BRIDGE_ALLOW_RAW_EXEC", "false").lower() != "true":
@@ -299,18 +370,33 @@ class _BridgeHandler(BaseHTTPRequestHandler):
             self._send(500, {"ok": False, "bridge": "3dsmax", "action": self.path, "error": str(exc)})
 
 
-def start_bridge(port: int = PORT) -> None:
+def start_bridge(port: int = PORT) -> bool:
+    """Start local HTTP RPC server. Returns False gracefully if another 3ds Max window holds the port."""
     global _SERVER, _TIMER
     if _SERVER is not None:
-        return
+        return True
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), _BridgeHandler)
+    except OSError as exc:
+        if exc.errno in (errno.EADDRINUSE, 10048):
+            print(
+                f"[Antigravity] Port {port} already held by primary 3ds Max window — "
+                "secondary window running without bridge (no error)."
+            )
+            return False
+        print(f"[Antigravity] Could not bind 3ds Max Bridge on port {port}: {exc}")
+        return False
+
+    _SERVER = server
     if QtCore is not None:
         _TIMER = QtCore.QTimer()
         _TIMER.timeout.connect(_drain_queue)
         _TIMER.start(50)
-    _SERVER = ThreadingHTTPServer(("127.0.0.1", port), _BridgeHandler)
     t = threading.Thread(target=_SERVER.serve_forever, daemon=True)
     t.start()
-    print(f"[Antigravity] 3ds Max 2023 Bridge listening on http://127.0.0.1:{port}")
+    release_label = _detect_max_release()
+    print(f"[Antigravity] {release_label} Bridge ({_QT_BACKEND}) listening on http://127.0.0.1:{port}")
+    return True
 
 
 if __name__ == "__main__" or rt is not None:

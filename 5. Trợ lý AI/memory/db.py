@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -17,6 +18,24 @@ from typing import Any, Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "memory" / "sqlite" / "ops_tasks.db"
+
+
+def get_memory_root() -> Path:
+    """Resolve memory root directory (supports MEMORY_DIR in .env for Google Drive / OneDrive sync)."""
+    custom = os.getenv("MEMORY_DIR", "").strip()
+    if custom:
+        return Path(custom).expanduser().resolve()
+    return BASE_DIR / "memory"
+
+
+def get_default_db_path() -> Path:
+    return get_memory_root() / "sqlite" / "ops_tasks.db"
+
+
+def get_standards_docs_dir() -> Path:
+    docs_dir = get_memory_root() / "standards_docs"
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    return docs_dir
 
 
 def _tokenize(text: str) -> Counter[str]:
@@ -39,8 +58,8 @@ def _cosine_similarity(a: Counter[str], b: Counter[str]) -> float:
 class MemoryStore:
     """Thread-safe SQLite store with built-in token-vector semantic retrieval."""
 
-    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: Optional[Path | str] = None) -> None:
+        self.db_path = Path(db_path) if db_path is not None else get_default_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 

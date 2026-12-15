@@ -431,6 +431,12 @@ class InteriorTelegramBot:
                 await update.message.reply_photo(photo=img, caption=caption, reply_markup=kb)
             return
 
+        persona = self.orchestrator.detect_addressed_persona(txt)
+        if persona == "critic":
+            reply = await self.orchestrator.handle_critic_message(txt, chat_id=chat_id or "default")
+            await self.orchestrator.debate.messenger.send_message("critic", reply, chat_id)
+            return
+
         result = await self.orchestrator.handle_message(txt, source=source, chat_id=chat_id or "default")
         reply_markup = None
         extra = ""
@@ -446,6 +452,13 @@ class InteriorTelegramBot:
                 ]
             )
         await update.message.reply_text(result["reply"] + extra, reply_markup=reply_markup)
+
+        if persona == "both":
+            critic_reply = await self.orchestrator.handle_critic_message(
+                f"Sếp vừa nhắn với cả 2 em: '{txt}'. MỘC vừa trả lời: '{result['reply'][:300]}'. Em MAI hãy xác nhận ngắn vai trò kiểm chéo của mình.",
+                chat_id=chat_id or "default",
+            )
+            await self.orchestrator.debate.messenger.send_message("critic", critic_reply, chat_id)
 
     async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message or not update.message.text:

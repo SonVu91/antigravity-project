@@ -187,6 +187,40 @@ class Orchestrator:
 
         return "\n\n".join(parts) if parts else "(Chưa có tri thức nền lưu trước đó)"
 
+    def detect_addressed_persona(self, text: str) -> str:
+        """Return 'critic' (MAI), 'both' (MỘC + MAI), or 'maker' (MỘC)."""
+        low = text.lower().strip()
+        if any(k in low for k in ("các em", "2 em", "hai em", "cả 2", "cả hai", "mộc và mai", "mai và mộc")):
+            return "both"
+        if any(k in low for k in ("em mai", "mai ơi", "mai cũng", "mai hãy", "mai kiểm", "@mai_phe_binh_bot")):
+            return "critic"
+        if re.match(r"^mai[\s,.:!]", low):
+            return "critic"
+        return "maker"
+
+    async def handle_critic_message(self, text: str, chat_id: str = "default") -> str:
+        """Respond strictly as MAI (Critic / QA persona) using shared Unified Recall memory."""
+        unified_ctx = self.build_unified_context(text, chat_id=chat_id)
+        self.memory.add_chat_message(chat_id, "user", text)
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                reply = await self.router.chat_text(
+                    agent_name="standard_critic",
+                    system_prompt=(
+                        "Bạn là MAI — Chuyên gia Phê bình, Kiểm định & Chấm chéo kỹ thuật nội thất "
+                        "(chuyên đối chiếu công thái học VN, vật liệu An Cường/Corona, bắt lỗi MỘC và giữ nguyên mục mở chờ Sếp chốt). "
+                        "Xưng 'em MAI', trả lời ngắn gọn, sắc bén, tuyệt đối không nhận nhầm mình là MỘC.\n\n"
+                        f"{unified_ctx}"
+                    ),
+                    user_prompt=text,
+                )
+            except Exception as exc:
+                reply = f"Em MAI đã ghi nhận ạ (lỗi LLM tạm thời: {exc})."
+        else:
+            reply = "Em MAI đã ghi nhận và sẵn sàng chấm chéo với MỘC ạ."
+        self.memory.add_chat_message(chat_id, "critic_mai", reply)
+        return reply
+
     async def handle_message(self, text: str, source: str = "telegram", chat_id: str = "default") -> dict[str, Any]:
         """Main conversational entrypoint with Unified Recall + 10-turn Chat Memory."""
         rule_proposal = self.detect_user_rule_proposal(text)

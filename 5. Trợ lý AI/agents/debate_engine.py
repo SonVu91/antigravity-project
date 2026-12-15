@@ -688,6 +688,16 @@ class DebateEngine:
                     "maker", f"Vòng {rnd} — {draft.title}\n{draft.revision_notes or draft.summary}", chat_id
                 )
 
+                # Gentle 8s TPM pacing on live cloud APIs so Groq 8000 TPM stays green without 429
+                if self.router.has_valid_cloud_key():
+                    try:
+                        await asyncio.wait_for(self._interrupt_event.wait(), timeout=8.0)
+                    except asyncio.TimeoutError:
+                        pass
+                    if self._paused or self._interrupt_event.is_set():
+                        self.memory.update_study_item(study_id, status="paused", current_round=rnd)
+                        return {"ok": True, "status": "paused", "round": rnd, "score": last_score}
+
                 review = await self._critic_grade(topic, draft, review, rnd)
                 self.memory.update_study_item(study_id, current_round=rnd, last_score=review.score)
                 await self.messenger.send_message("critic", format_mai_scorecard(rnd, review), chat_id)
@@ -846,20 +856,47 @@ class DebateEngine:
             self._active_chat_id = None
 
     async def process_queue(self, chat_id: Optional[str] = None) -> list[dict[str, Any]]:
-        """Continuously process all queued topics one by one until empty or paused."""
+        """Continuously process all queued topics one by one with crash-proof 429 auto-resume."""
         self._paused = False
         results = []
         for item in self.memory.list_study_queue():
             if self._paused:
                 break
-            if item["status"] in ("queued", "paused"):
-                res = await self.run_study_debate(
-                    study_id=item["id"],
-                    topic=item["topic"],
-                    source_urls=item.get("source_urls", []),
-                    chat_id=chat_id,
-                )
-                results.append(res)
+            if item["status"] not in ("queued", "paused"):
+                continue
+
+            for attempt in range(3):
+                if self._paused:
+                    break
+                try:
+                    res = await self.run_study_debate(
+                        study_id=item["id"],
+                        topic=item["topic"],
+                        source_urls=item.get("source_urls", []),
+                        chat_id=chat_id,
+                    )
+                    results.append(res)
+                    break
+                except Exception as exc:
+                    err_s = str(exc)
+                    is_429 = "429" in err_s or "giới hạn tốc độ" in err_s.lower()
+                    if is_429 and attempt < 2 and not self._paused:
+                        await self.messenger.send_message(
+                            "supervisor",
+                            f"⏳ API miễn phí đang tạm chạm giới hạn tốc độ ở bài #{item['id']} — em Lan cho 2 em nghỉ 30 giây rồi tự động chạy tiếp ạ.",
+                            chat_id,
+                        )
+                        await asyncio.sleep(30.0)
+                        continue
+                    self.memory.update_study_item(item["id"], status="paused")
+                    await self.messenger.send_message(
+                        "supervisor",
+                        f"⚠️ Bài #{item['id']} ({item['topic'][:60]}) tạm dừng lưu checkpoint do lỗi: {err_s[:220]}.\n"
+                        "Anh có thể bấm `/study_start` để chạy tiếp sau ít phút ạ.",
+                        chat_id,
+                    )
+                    results.append({"ok": False, "study_id": item["id"], "error": err_s[:220]})
+                    break
         return results
 
     def apply_boss_decisions(self, text: str) -> dict[str, Any]:

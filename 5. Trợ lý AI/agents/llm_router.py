@@ -93,6 +93,17 @@ def _is_real_key(val: str) -> bool:
     return bool(v and not v.startswith("your_") and v != "none")
 
 
+def _parse_retry_after_seconds(err_text: str) -> Optional[float]:
+    """Extract provider hint like 'Please try again in 13.8225s' from Groq/OpenAI 429 errors."""
+    m = re.search(r"try\s+again\s+in\s+(\d+(?:\.\d+)?)\s*s", err_text or "", flags=re.IGNORECASE)
+    if m:
+        try:
+            return float(m.group(1))
+        except ValueError:
+            return None
+    return None
+
+
 class UnifiedLLMRouter:
     """Routes LLM calls across Local Ollama and a rotating Zero-Cost Free-Tier Cloud Pool."""
 
@@ -454,7 +465,8 @@ class UnifiedLLMRouter:
             user_content = parts
 
         last_err: Optional[Exception] = None
-        for attempt in range(max_retries):
+        attempts = max(max_retries, 4)
+        for attempt in range(attempts):
             route = await self.resolve_route(agent_name, need_vision=need_vision)
             client = self._build_client(route)
             try:
@@ -467,11 +479,23 @@ class UnifiedLLMRouter:
                     ],
                 )
                 return (resp.choices[0].message.content or "").strip()
-            except (RateLimitError, NotFoundError) as exc:
+            except Exception as exc:
                 last_err = exc
+                err_s = str(exc)
+                is_rate_or_missing = isinstance(exc, (RateLimitError, NotFoundError)) or "429" in err_s or "404" in err_s
+                if not is_rate_or_missing:
+                    raise
                 slot_name = route.get("slot_name", "")
-                err_code = "404" if isinstance(exc, NotFoundError) else "429"
+                err_code = "404" if (isinstance(exc, NotFoundError) or "404" in err_s) else "429"
+                retry_hint = _parse_retry_after_seconds(err_s) if err_code == "429" else None
                 is_gemini_exhausted = slot_name.startswith("supervisor_") or "gemini" in slot_name.lower()
+
+                if retry_hint is not None and retry_hint <= 45.0 and not is_gemini_exhausted:
+                    # Short TPM window (e.g. Groq 8000 TPM 'try again in 13.8s'): sleep exact window + 1.5s & retry!
+                    wait_sec = min(retry_hint + 1.5, 46.0)
+                    await asyncio.sleep(wait_sec)
+                    continue
+
                 cd = 600.0 if is_gemini_exhausted else (20.0 * (attempt + 1))
                 self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
                 next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
@@ -479,22 +503,6 @@ class UnifiedLLMRouter:
                 await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
                 if not is_gemini_exhausted:
                     await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
-            except Exception as exc:
-                last_err = exc
-                err_s = str(exc)
-                if "429" in err_s or "404" in err_s:
-                    slot_name = route.get("slot_name", "")
-                    err_code = "404" if "404" in err_s else "429"
-                    is_gemini_exhausted = slot_name.startswith("supervisor_") or "gemini" in slot_name.lower()
-                    cd = 600.0 if is_gemini_exhausted else (20.0 * (attempt + 1))
-                    self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
-                    next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
-                    fb_label = f"{next_slot.name} ({next_slot.model_smart})" if next_slot else "Free Pool"
-                    await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
-                    if not is_gemini_exhausted:
-                        await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
-                else:
-                    raise
         raise RuntimeError(f"Tất cả Free-Tier providers đang chạm giới hạn tốc độ: {last_err}")
 
     async def chat_structured(

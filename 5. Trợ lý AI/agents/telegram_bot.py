@@ -534,7 +534,7 @@ class InteriorTelegramBot:
                     ]
                 ]
             )
-        await update.message.reply_text(result["reply"] + extra, reply_markup=reply_markup)
+        await self._safe_reply(update, result["reply"] + extra, reply_markup=reply_markup)
 
         if persona == "both":
             critic_reply = await self.orchestrator.handle_critic_message(
@@ -542,6 +542,16 @@ class InteriorTelegramBot:
                 chat_id=chat_id or "default",
             )
             await self.orchestrator.debate.messenger.send_message("critic", critic_reply, chat_id)
+
+    async def _safe_reply(self, update: Update, text: str, reply_markup=None) -> None:
+        """Split long replies into <=3800-char chunks so Telegram never rejects with 400 Bad Request."""
+        if not update.message:
+            return
+        clean = (text or "").strip() or "(Đã xử lý xong)"
+        chunks = [clean[i : i + 3800] for i in range(0, len(clean), 3800)]
+        for idx, chunk in enumerate(chunks):
+            kb = reply_markup if idx == len(chunks) - 1 else None
+            await update.message.reply_text(chunk, reply_markup=kb)
 
     async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message or not update.message.text:

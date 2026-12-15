@@ -7,10 +7,12 @@ import os
 import re
 import signal
 import socket
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -21,7 +23,7 @@ from telegram.ext import (
 )
 
 from agents.orchestrator import Orchestrator
-from agents.skp_learner import ZaloFolderWatcher, learn_from_skp
+from agents.skp_learner import ZaloFolderWatcher, index_skp_directory, learn_from_skp
 from memory.db import get_memory_root
 
 logger = logging.getLogger(__name__)
@@ -94,8 +96,14 @@ class InteriorTelegramBot:
             "• /memory — Xem quy tắc cá nhân AI đã học\n"
             "• /skills — Quản lý chức năng (Plugin/Skill) AI tự tạo\n"
             "• /learn_portfolio — Quét Tầng 1 kho công trình cũ (CAD + Ảnh)\n"
+            "• /learn_skp [từ khóa | số file] — Xem kho .skp thật & học sâu qua SketchUp 2023 lúc máy rảnh\n"
+            "• /zalo_files [loại] — Xem & tổng hợp toàn bộ file Zalo đã tự động lưu trữ\n"
             "• /study_add <chủ đề> [link YouTube] — Thêm chủ đề vào Hàng đợi Tự học 2 Bot (100/100)\n"
             "• /study_start | /study_pause | /study_queue — Điều khiển 2 Bot Maker–Critic chạy liên tục\n"
+            "• /stop_task — Ngắt ngay phiên Maker–Critic đang chạy (lưu checkpoint)\n"
+            "• /steer <chỉ đạo> — Lái hướng / bổ sung yêu cầu ngay giữa phiên Maker–Critic\n"
+            "• /playbooks — Xem danh sách Mẫu Quy trình CNC 100/100 đã tự đúc kết\n"
+            "• /mode [auto|fast|cnc] — Chuyển làn thực thi (Tiết kiệm Fast Ops vs Chuyên sâu CNC)\n"
             "• Nhắn 'Chốt ...' trong nhóm để khóa các mục mở vào chuẩn SketchUp/3ds Max!"
         )
 
@@ -119,6 +127,15 @@ class InteriorTelegramBot:
         su_ok = f"🟢 Online ({su_ver})" if su_info.get("ok") else "🔴 Offline"
         mx_ok = f"🟢 Online ({mx_release}{f' / {mx_qt}' if mx_qt else ''})" if mx_info.get("ok") else "🔴 Offline"
         mem_root = str(get_memory_root())
+        skp_stats = self.orchestrator.memory.get_skp_catalog_stats()
+        zalo_stats = self.orchestrator.memory.get_zalo_archive_stats()
+        playbooks_count = len(self.orchestrator.memory.list_playbooks(active_only=True))
+        debate_st = self.orchestrator.debate.get_active_status()
+        debate_line = (
+            f"🟢 Đang chạy #{debate_st['study_id']} (Vòng {debate_st['round']}): {debate_st['topic']}"
+            if debate_st["running"]
+            else "⚪ Đang nghỉ"
+        )
         await update.message.reply_text(
             f"📊 TRẠNG THÁI HỆ THỐNG\n"
             f"• Máy đang trực: `{get_machine_name()}`\n"
@@ -126,9 +143,14 @@ class InteriorTelegramBot:
             f"• GPU: {gpu['name']} ({gpu['total_vram_gb']}GB VRAM, đang dùng {gpu['used_pct']}%)\n"
             f"• LLM Route: {route['provider'].upper()} — `{route['model']}`\n"
             f"  ({route['reason']})\n"
+            f"• Execution Mode: `{self.orchestrator.execution_mode.upper()}` (Fast Ops / Heavy CNC)\n"
+            f"• Maker–Critic: {debate_line}\n"
+            f"• Playbooks 100/100: {playbooks_count} mẫu sẵn sàng tái sử dụng\n"
             f"• AutoCAD (COM): {acad_ok}\n"
             f"• SketchUp (:8081): {su_ok}\n"
             f"• 3ds Max (:8082): {mx_ok}\n"
+            f"• Kho .skp đã lập chỉ mục: {skp_stats['total']} file (đã học sâu: {skp_stats['learned']})\n"
+            f"• Kho file Zalo tự lưu: {zalo_stats['total']} file (canh `{self.zalo_folder_watcher.watch_dir}` -> `{self.zalo_folder_watcher.archive_dir}`)\n"
             f"• Skills đang bật: {len([s for s in self.orchestrator.registry.list_skills() if s.enabled])}"
         )
 
@@ -292,15 +314,85 @@ class InteriorTelegramBot:
         if not self._is_authorized(update):
             return
         chat_id = str(update.effective_chat.id) if update.effective_chat else None
-        await update.message.reply_text("🚀 Bắt đầu chạy Hàng đợi Tự học 2 Bot Maker–Critic (0đ, chấm đến 100/100)...")
-        results = await self.orchestrator.debate.process_queue(chat_id=chat_id)
-        await update.message.reply_text(f"🏁 Đã hoàn tất {len(results)} chủ đề trong hàng đợi.")
+        started = self.orchestrator.debate.start_queue_background(chat_id=chat_id)
+        if started:
+            await update.message.reply_text(
+                "🚀 Bắt đầu chạy nền Hàng đợi Tự học 2 Bot Maker–Critic (0đ, chấm đến 100/100).\n"
+                "💡 Anh có thể nhắn `/steer <chỉ đạo>` để lái hướng hoặc `/stop_task` để dừng ngay bất cứ lúc nào."
+            )
+        else:
+            st = self.orchestrator.debate.get_active_status()
+            await update.message.reply_text(
+                f"⏳ 2 Bot đang chạy chủ đề #{st['study_id']} (Vòng {st['round']}): {st['topic']}. "
+                "Dùng `/steer` để bổ sung hoặc `/stop_task` để dừng."
+            )
 
     async def cmd_study_pause(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
         self.orchestrator.debate.pause()
         await update.message.reply_text("⏸ Đã tạm dừng Hàng đợi Tự học 2 Bot.")
+
+    async def cmd_stop_task(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        res = self.orchestrator.debate.interrupt_now(reason="Lệnh /stop_task từ Telegram")
+        if res["was_running"]:
+            await update.message.reply_text(
+                f"🛑 Đã ngắt ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu checkpoint `paused`."
+            )
+        else:
+            await update.message.reply_text("ℹ️ Hiện không có phiên Maker–Critic nào đang chạy.")
+
+    async def cmd_steer(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        instruction = " ".join(context.args or []).strip()
+        if not instruction:
+            await update.message.reply_text("Cách dùng: `/steer đổi sang ván 18mm và ray âm Hafele`")
+            return
+        res = self.orchestrator.debate.steer_active_debate(instruction)
+        if not res.get("ok"):
+            await update.message.reply_text(f"❌ {res.get('error')}")
+            return
+        if res["running"]:
+            await update.message.reply_text(
+                f"🧭 Đã ghi nhận chỉ đạo lái hướng cho phiên #{res['study_id']} (sẽ áp dụng ngay vòng tiếp theo): \"{instruction}\""
+            )
+        else:
+            await update.message.reply_text(
+                f"🧭 Đã xếp hàng chỉ đạo (sẽ áp dụng khi phiên tự học tiếp theo chạy): \"{instruction}\""
+            )
+
+    async def cmd_playbooks(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        pbs = self.orchestrator.memory.list_playbooks(active_only=False)
+        if not pbs:
+            await update.message.reply_text(
+                "📘 Chưa có Procedural Playbook nào. Mỗi khi 2 Bot chốt xong 100/100 một chủ đề CNC, hệ thống sẽ tự đúc kết vào đây (0đ)."
+            )
+            return
+        lines = [
+            f"#{p['id']} [{'ON' if p['active'] else 'OFF'}][{p['category']}] {p['title']} — tái sử dụng: {p['usage_count']} lần"
+            for p in pbs[:15]
+        ]
+        await self._safe_reply(update, "📘 MẪU QUY TRÌNH ĐÃ TỰ ĐÚC KẾT (PLAYBOOKS 100/100):\n" + "\n".join(lines))
+
+    async def cmd_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        args = context.args or []
+        if not args:
+            await update.message.reply_text(
+                f"⚙️ Chế độ làn thực thi hiện tại: `{self.orchestrator.execution_mode.upper()}`\n"
+                "• `/mode auto` — Tự phân luồng Fast Ops (tiết kiệm) vs Heavy CNC (mặc định)\n"
+                "• `/mode fast` — Ép hội thoại thường sang làn Fast Ops 1-turn\n"
+                "• `/mode cnc` — Ép nạp đầy đủ ngữ cảnh CNC + Playbooks"
+            )
+            return
+        new_mode = self.orchestrator.set_execution_mode(args[0])
+        await update.message.reply_text(f"✅ Đã chuyển Execution Mode sang `{new_mode.upper()}`.")
 
     async def cmd_study_queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -311,6 +403,96 @@ class InteriorTelegramBot:
             return
         lines = [f"#{i['id']} [{i['status']}] {i['topic']} (Vòng {i['current_round']}, Điểm {i['last_score']}/100)" for i in items[-15:]]
         await update.message.reply_text("📚 HÀNG ĐỢI TỰ HỌC 2 BOT:\n" + "\n".join(lines))
+
+    async def cmd_learn_skp(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        chat_id = str(update.effective_chat.id) if update.effective_chat else None
+        arg = " ".join(context.args or []).strip()
+
+        # Refresh index quickly if empty and PORTFOLIO_ARCHIVE_DIR is configured
+        stats = self.orchestrator.memory.get_skp_catalog_stats()
+        portfolio_dir = os.getenv("PORTFOLIO_ARCHIVE_DIR", "").strip()
+        if stats["total"] == 0 and portfolio_dir and Path(portfolio_dir).exists():
+            await asyncio.to_thread(index_skp_directory, portfolio_dir, self.orchestrator.memory, "portfolio")
+            stats = self.orchestrator.memory.get_skp_catalog_stats()
+
+        if not arg:
+            sample = self.orchestrator.memory.list_skp_catalog(only_unlearned=True, limit=10)
+            lines = [
+                f"• {s['project_name']} / `{s['file_name']}` ({round(s['size_bytes'] / (1024 * 1024), 1)}MB)"
+                for s in sample
+            ]
+            msg = (
+                f"📦 KHO FILE SKETCHUP (.SKP) THẬT: {stats['total']} file "
+                f"(đã học sâu: {stats['learned']} | chưa học: {stats['unlearned']})\n"
+                + ("\n".join(lines) if lines else "(Tất cả file đã được học sâu)")
+                + "\n\nCách học sâu (mở SketchUp 2023 khi máy rảnh):\n"
+                "• `/learn_skp Kiên` — học các file khớp tên công trình\n"
+                "• `/learn_skp 3` — học lần lượt 3 file chưa học"
+            )
+            await self._safe_reply(update, msg)
+            return
+
+        if arg.isdigit():
+            batch_n = max(1, min(int(arg), 10))
+            targets = self.orchestrator.memory.list_skp_catalog(only_unlearned=True, limit=batch_n)
+        else:
+            targets = self.orchestrator.memory.search_skp_catalog(arg, only_unlearned=False, limit=5)
+
+        if not targets:
+            await update.message.reply_text(f"❌ Không tìm thấy file `.skp` nào khớp với `{arg}` trong kho.")
+            return
+
+        preview = "\n".join(f"• {t['project_name']} / `{t['file_name']}`" for t in targets)
+        await update.message.reply_text(
+            f"🚀 Bắt đầu mở SketchUp 2023 học sâu {len(targets)} file `.skp` (anh hạn chế thao tác SketchUp trong lúc chạy nhé):\n{preview}"
+        )
+
+        async def _run_batch() -> None:
+            done_cnt = 0
+            for t in targets:
+                try:
+                    res = await learn_from_skp(
+                        t["file_path"],
+                        bridges=self.orchestrator.bridges,
+                        router=self.orchestrator.router,
+                        memory=self.orchestrator.memory,
+                        messenger=self.orchestrator.debate.messenger,
+                        chat_id=chat_id,
+                        source_label=f"Kho {t['source_group']} ({t['project_name']})",
+                    )
+                    if res.get("ok"):
+                        done_cnt += 1
+                except Exception as exc:
+                    logger.warning("learn_from_skp failed for %s: %s", t["file_path"], exc)
+            await self.orchestrator.debate.messenger.send_message(
+                "maker", f"🏁 Đã hoàn tất lô học sâu {done_cnt}/{len(targets)} file `.skp`.", chat_id
+            )
+
+        asyncio.create_task(_run_batch())
+
+    async def cmd_zalo_files(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        cat_arg = (context.args[0].strip().lower() if context.args else "") or None
+        # Trigger an immediate lightweight archive sweep first so the list is up to date
+        newly = await asyncio.to_thread(self.zalo_folder_watcher.archive_new_files)
+        stats = self.orchestrator.memory.get_zalo_archive_stats()
+        files = self.orchestrator.memory.list_zalo_archived_files(category=cat_arg, limit=15)
+        cats = ", ".join(f"{k}: {v}" for k, v in sorted(stats["by_category"].items())) or "chưa có"
+        lines = [
+            f"• [{f['category']}] `{f['file_name']}` ({round(f['size_bytes'] / (1024 * 1024), 2)}MB) — {f['received_at'][:16]}"
+            for f in files
+        ]
+        header = (
+            f"🗂️ KHO FILE ZALO TỰ ĐỘNG LƯU: {stats['total']} file ({cats})\n"
+            f"• Canh thư mục: `{self.zalo_folder_watcher.watch_dir}`\n"
+            f"• Lưu vĩnh viễn tại: `{self.zalo_folder_watcher.archive_dir}`"
+            + (f"\n• Vừa gom thêm: {len(newly)} file mới" if newly else "")
+        )
+        body = "\n".join(lines) if lines else "(Chưa có file nào được tải vào thư mục canh Zalo)"
+        await self._safe_reply(update, f"{header}\n\n{body}")
 
     async def on_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message.document:
@@ -382,9 +564,10 @@ class InteriorTelegramBot:
         tg_file = await voice.get_file()
         await tg_file.download_to_drive(str(local_audio))
         try:
-            transcript = await self.orchestrator.router.transcribe_audio_groq(local_audio, language="vi")
-            await update.message.reply_text(f"🎙️ Em nghe được: \"{transcript}\"")
-            await self._process_natural_text(update, transcript, source="voice_note")
+            async with self._typing_indicator(update, context):
+                transcript = await self.orchestrator.router.transcribe_audio_groq(local_audio, language="vi")
+                await update.message.reply_text(f"🎙️ Em nghe được: \"{transcript}\"")
+                await self._process_natural_text(update, transcript, source="voice_note")
         except Exception as exc:
             await update.message.reply_text(f"❌ Lỗi nhận diện giọng nói: {exc}")
 
@@ -405,21 +588,22 @@ class InteriorTelegramBot:
             await self._deliver_shop_drawing(update, res, chat_id)
             return
         try:
-            analysis = await self.orchestrator.router.chat_text(
-                agent_name="vision_qa",
-                system_prompt=(
-                    "Bạn là MỘC — Chuyên gia phân tích ảnh mẫu thiết kế nội thất (SketchUp + 3ds Max Chaos Corona). "
-                    "Trích xuất ngắn gọn bằng tiếng Việt: (1) Phong cách & bảng màu, (2) Mã/nhóm vật liệu gợi ý (An Cường, đá, nan gỗ...), "
-                    "(3) Tỷ lệ chia khoang/cánh/vách ốp để dựng SketchUp, (4) Đồ rời cần tìm từ thư viện .max."
-                ),
-                user_prompt=caption,
-                image_paths=[str(local_img)],
-            )
-            self.orchestrator.memory.add_note(
-                content=f"[Ảnh mẫu {local_img.name}] {analysis[:400]}",
-                source="telegram",
-            )
-            await update.message.reply_text(f"🖼️ Phân tích ảnh mẫu:\n\n{analysis}")
+            async with self._typing_indicator(update, context):
+                analysis = await self.orchestrator.router.chat_text(
+                    agent_name="vision_qa",
+                    system_prompt=(
+                        "Bạn là MỘC — Chuyên gia phân tích ảnh mẫu thiết kế nội thất (SketchUp + 3ds Max Chaos Corona). "
+                        "Trích xuất ngắn gọn (<1200 ký tự) bằng tiếng Việt: (1) Phong cách & bảng màu, (2) Mã/nhóm vật liệu gợi ý (An Cường, đá, nan gỗ...), "
+                        "(3) Tỷ lệ chia khoang/cánh/vách ốp để dựng SketchUp, (4) Đồ rời cần tìm từ thư viện .max."
+                    ),
+                    user_prompt=caption,
+                    image_paths=[str(local_img)],
+                )
+                self.orchestrator.memory.add_note(
+                    content=f"[Ảnh mẫu {local_img.name}] {analysis[:400]}",
+                    source="telegram",
+                )
+                await self._safe_reply(update, f"🖼️ Phân tích ảnh mẫu:\n\n{analysis}")
         except Exception as exc:
             await update.message.reply_text(f"❌ Lỗi phân tích ảnh mẫu: {exc}")
 
@@ -428,6 +612,21 @@ class InteriorTelegramBot:
             return
         intent = self.orchestrator.detect_autonomous_intent(txt)
         chat_id = str(update.effective_chat.id) if update.effective_chat else None
+
+        if intent == "interrupt_debate":
+            res = self.orchestrator.debate.interrupt_now(reason=txt[:120])
+            await update.message.reply_text(
+                f"🛑 Đã dừng ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu tiến độ."
+            )
+            return
+
+        if intent == "steer_debate":
+            clean_inst = self.orchestrator.extract_steer_instruction(txt)
+            res = self.orchestrator.debate.steer_active_debate(clean_inst)
+            await update.message.reply_text(
+                f"🧭 Đã tiêm chỉ đạo lái hướng vào vòng kế tiếp của phiên #{res['study_id']}: \"{clean_inst}\""
+            )
+            return
 
         if intent == "boss_lock":
             res = self.orchestrator.debate.apply_boss_decisions(txt)
@@ -462,9 +661,10 @@ class InteriorTelegramBot:
             topic = re.sub(r"https?://\S+", "", txt).strip()
             sid = self.orchestrator.memory.enqueue_study_topic(topic, urls)
             await update.message.reply_text(
-                f"🚀 Nhận lệnh tự học #{sid}: \"{topic}\". Em MỘC và MAI bắt đầu tự tìm nguồn & chấm chéo đến 100/100 ngay!"
+                f"🚀 Nhận lệnh tự học #{sid}: \"{topic}\". Em MỘC và MAI bắt đầu tự tìm nguồn & chấm chéo đến 100/100 ngay! "
+                "(Nhắn `dừng lại` hoặc `đổi sang: ...` bất cứ lúc nào để ngắt/lái hướng)"
             )
-            asyncio.create_task(self.orchestrator.debate.process_queue(chat_id=chat_id))
+            self.orchestrator.debate.start_queue_background(chat_id=chat_id)
             return
 
         if intent == "create_skill":
@@ -543,6 +743,37 @@ class InteriorTelegramBot:
             )
             await self.orchestrator.debate.messenger.send_message("critic", critic_reply, chat_id)
 
+    @asynccontextmanager
+    async def _typing_indicator(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> AsyncIterator[None]:
+        """Keep Telegram's 'typing...' indicator alive while the bot is thinking."""
+        chat_id = update.effective_chat.id if update.effective_chat else None
+        stop_evt = asyncio.Event()
+
+        async def _pulse() -> None:
+            while not stop_evt.is_set() and chat_id is not None:
+                try:
+                    await context.bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
+                except Exception:
+                    pass
+                try:
+                    await asyncio.wait_for(stop_evt.wait(), timeout=4.0)
+                except asyncio.TimeoutError:
+                    continue
+
+        task = asyncio.create_task(_pulse()) if chat_id is not None else None
+        try:
+            yield
+        finally:
+            stop_evt.set()
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except BaseException:
+                    pass
+
     async def _safe_reply(self, update: Update, text: str, reply_markup=None) -> None:
         """Split long replies into <=3800-char chunks so Telegram never rejects with 400 Bad Request."""
         if not update.message:
@@ -556,7 +787,29 @@ class InteriorTelegramBot:
     async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message or not update.message.text:
             return
-        await self._process_natural_text(update, update.message.text.strip(), source="telegram")
+        async with self._typing_indicator(update, context):
+            try:
+                await self._process_natural_text(update, update.message.text.strip(), source="telegram")
+            except Exception as exc:
+                logger.exception("Error in on_text: %s", exc)
+                try:
+                    await self._safe_reply(
+                        update,
+                        f"❌ Em gặp lỗi khi xử lý tin nhắn ({type(exc).__name__}): {str(exc)[:300]}",
+                    )
+                except Exception:
+                    pass
+
+    async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Global error handler so Telegram failures are never completely silent."""
+        logger.exception("Unhandled Telegram error: %s", context.error)
+        if isinstance(update, Update) and update.effective_message:
+            try:
+                await update.effective_message.reply_text(
+                    f"⚠️ Lỗi hệ thống tạm thời ({type(context.error).__name__}): {str(context.error)[:280]}"
+                )
+            except Exception:
+                pass
 
     async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -719,15 +972,28 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("memory", self.cmd_memory))
         self.app.add_handler(CommandHandler("skills", self.cmd_skills))
         self.app.add_handler(CommandHandler("learn_portfolio", self.cmd_learn_portfolio))
+        self.app.add_handler(CommandHandler("learn_skp", self.cmd_learn_skp))
+        self.app.add_handler(CommandHandler("zalo_files", self.cmd_zalo_files))
         self.app.add_handler(CommandHandler("study_add", self.cmd_study_add))
         self.app.add_handler(CommandHandler("study_start", self.cmd_study_start))
         self.app.add_handler(CommandHandler("study_pause", self.cmd_study_pause))
         self.app.add_handler(CommandHandler("study_queue", self.cmd_study_queue))
+        self.app.add_handler(CommandHandler("stop_task", self.cmd_stop_task))
+        self.app.add_handler(CommandHandler("steer", self.cmd_steer))
+        self.app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
+        self.app.add_handler(CommandHandler("mode", self.cmd_mode))
         self.app.add_handler(MessageHandler(filters.Document.ALL, self.on_document))
         self.app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
         self.app.add_handler(MessageHandler(filters.PHOTO, self.on_photo))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         self.app.add_handler(CallbackQueryHandler(self.on_callback))
+        self.app.add_error_handler(self.on_error)
+
+        portfolio_dir = os.getenv("PORTFOLIO_ARCHIVE_DIR", "").strip()
+        if portfolio_dir and Path(portfolio_dir).exists():
+            asyncio.create_task(
+                asyncio.to_thread(index_skp_directory, portfolio_dir, self.orchestrator.memory, "portfolio")
+            )
 
         await self.app.initialize()
         await self.app.start()

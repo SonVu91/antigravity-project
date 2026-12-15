@@ -30,6 +30,11 @@ from agents.knowledge_harvester import (
     search_youtube_videos,
 )
 from agents.llm_router import UnifiedLLMRouter
+from agents.playbook_distiller import (
+    distill_playbook_from_debate,
+    format_playbooks_for_prompt,
+    infer_furniture_category,
+)
 from agents.standard_critic import StandardCritic
 from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from memory.db import MemoryStore, get_standards_docs_dir
@@ -221,15 +226,95 @@ class DebateEngine:
         self.bridges = bridges or BridgeClient()
         self._paused: bool = False
         self._worker_task: Optional[asyncio.Task[Any]] = None
+        self._interrupt_event: asyncio.Event = asyncio.Event()
+        self._steer_queue: list[str] = []
+        self._active_study_id: Optional[int] = None
+        self._active_topic: Optional[str] = None
+        self._active_round: int = 0
+        self._active_chat_id: Optional[str] = None
+        self.last_maker_prompt: str = ""
 
     def pause(self) -> None:
         self._paused = True
+        self._interrupt_event.set()
 
     def resume(self) -> None:
         self._paused = False
+        self._interrupt_event.clear()
 
     def is_paused(self) -> bool:
         return self._paused
+
+    def is_running(self) -> bool:
+        task_alive = self._worker_task is not None and not self._worker_task.done()
+        return task_alive or self._active_study_id is not None
+
+    def get_active_status(self) -> dict[str, Any]:
+        return {
+            "running": self.is_running(),
+            "paused": self._paused,
+            "study_id": self._active_study_id,
+            "topic": self._active_topic,
+            "round": self._active_round,
+            "pending_steers": len(self._steer_queue),
+        }
+
+    def start_queue_background(self, chat_id: Optional[str] = None) -> bool:
+        """Start processing study_queue in background if no worker is already running."""
+        if self._worker_task is not None and not self._worker_task.done():
+            return False
+        self._paused = False
+        self._interrupt_event.clear()
+        self._worker_task = asyncio.create_task(self.process_queue(chat_id=chat_id))
+        return True
+
+    def interrupt_now(self, reason: str = "Sếp yêu cầu dừng") -> dict[str, Any]:
+        """Hermes-style immediate mid-task interruption with clean SQLite checkpoint."""
+        was_running = self.is_running()
+        study_id = self._active_study_id
+        topic = self._active_topic
+        rnd = self._active_round
+
+        self._paused = True
+        self._interrupt_event.set()
+        self._steer_queue.clear()
+
+        if self._worker_task is not None and not self._worker_task.done():
+            self._worker_task.cancel()
+
+        if study_id is not None:
+            self.memory.update_study_item(study_id, status="paused", current_round=rnd)
+
+        return {
+            "ok": True,
+            "was_running": was_running,
+            "study_id": study_id,
+            "topic": topic,
+            "round": rnd,
+            "reason": reason,
+        }
+
+    def steer_active_debate(self, instruction: str) -> dict[str, Any]:
+        """Queue a mid-task steering instruction injected into the next Maker turn."""
+        clean = (instruction or "").strip()
+        if not clean:
+            return {"ok": False, "error": "Nội dung chỉ đạo trống."}
+        self._steer_queue.append(clean)
+        return {
+            "ok": True,
+            "running": self.is_running(),
+            "study_id": self._active_study_id,
+            "topic": self._active_topic,
+            "queued_count": len(self._steer_queue),
+            "instruction": clean,
+        }
+
+    def _drain_steer_instructions(self) -> list[str]:
+        if not self._steer_queue:
+            return []
+        items = list(self._steer_queue)
+        self._steer_queue.clear()
+        return items
 
     async def _maker_produce(
         self,
@@ -238,13 +323,23 @@ class DebateEngine:
         previous_draft: Optional[MakerDraft],
         previous_review: Optional[CriticReview],
         round_num: int,
+        steer_notes: Optional[list[str]] = None,
     ) -> MakerDraft:
+        steer_block = ""
+        if steer_notes:
+            steer_block = (
+                "\n\nCHỈ ĐẠO BỔ SUNG TỪ SẾP GIỮA CHỪNG (BẮT BUỘC ÁP DỤNG NGAY VÒNG NÀY):\n"
+                + "\n".join(f"- {note}" for note in steer_notes)
+            )
+
         if not self.router.has_valid_cloud_key() and not await self.router.is_ollama_online():
             # Deterministic offline fallback for tests / dry-runs
+            self.last_maker_prompt = f"Chủ đề: {topic} | Vòng {round_num}\n{source_context[:600]}{steer_block}"
+            steer_suffix = f" (Đã áp dụng chỉ đạo giữa chừng: {'; '.join(steer_notes)})" if steer_notes else ""
             if round_num == 1:
                 return MakerDraft(
                     title=f"Quy chuẩn kỹ thuật: {topic}",
-                    summary=f"Bản nháp vòng 1 tổng hợp cho chủ đề {topic}.",
+                    summary=f"Bản nháp vòng 1 tổng hợp cho chủ đề {topic}.{steer_suffix}",
                     sections=[
                         ReportSection(
                             heading="Thông số ván & kết cấu cơ bản",
@@ -257,11 +352,11 @@ class DebateEngine:
                     ],
                     open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm"],
                     sources=["Local standards"],
-                    revision_notes="Bản nháp đầu tiên.",
+                    revision_notes=f"Bản nháp đầu tiên.{steer_suffix}",
                 )
             return MakerDraft(
                 title=f"Quy chuẩn sản xuất CNC: {topic}",
-                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã kiểm toán cộng dồn kích thước và khắc phục toàn bộ điểm trừ.",
+                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã kiểm toán cộng dồn kích thước và khắc phục toàn bộ điểm trừ.{steer_suffix}",
                 sections=[
                     ReportSection(
                         heading="Thông số ván, chỉ dán cạnh & rãnh hậu (mm)",
@@ -278,7 +373,7 @@ class DebateEngine:
                 ],
                 open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm", "Chỉ dán cạnh 1mm hay 2mm", "Phào trần 50 hay >=60mm"],
                 sources=["Local CNC standards", "Verified references"],
-                revision_notes="Đã sửa đúng toàn bộ điểm trừ của Critic, bổ sung phép tính cộng dồn mm và nhãn nguồn gốc.",
+                revision_notes=f"Đã sửa đúng toàn bộ điểm trừ của Critic, bổ sung phép tính cộng dồn mm và nhãn nguồn gốc.{steer_suffix}",
             )
 
         sys_prompt = (
@@ -291,15 +386,16 @@ class DebateEngine:
             "- TUYỆT ĐỐI KHÔNG tự ý khóa thông số xưởng — đưa hết vào `open_decisions`."
         )
         if round_num == 1 or previous_draft is None or previous_review is None:
-            user_prompt = f"Chủ đề cần học & soạn quy chuẩn: {topic}\n\nTài liệu nguồn thu thập được:\n{source_context}"
+            user_prompt = f"Chủ đề cần học & soạn quy chuẩn: {topic}\n\nTài liệu nguồn thu thập được:\n{source_context}{steer_block}"
         else:
             user_prompt = (
                 f"Chủ đề: {topic}\nVòng sửa thứ {round_num}.\n"
                 f"Bản nháp trước:\n{previous_draft.model_dump_json(ensure_ascii=False)}\n\n"
                 f"Điểm Critic chấm: {previous_review.score}/100.\n"
                 f"Các lỗi bị trừ điểm cần sửa dứt điểm:\n" + "\n".join(f"- {d}" for d in previous_review.deductions) + "\n"
-                "CHỈ sửa đúng các lỗi bị trừ điểm, KHÔNG làm thay đổi các số kỹ thuật đã đúng."
+                f"CHỈ sửa đúng các lỗi bị trừ điểm, KHÔNG làm thay đổi các số kỹ thuật đã đúng.{steer_block}"
             )
+        self.last_maker_prompt = user_prompt
         return await self.router.chat_structured("orchestrator", sys_prompt, user_prompt, MakerDraft)
 
     async def _critic_grade(
@@ -452,11 +548,29 @@ class DebateEngine:
         max_rounds: int = 6,
         chat_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Run Maker <-> Critic loop until 100/100 or convergence cap."""
+        """Run Maker <-> Critic loop until 100/100, mid-task interrupt, or convergence cap."""
+        self._active_study_id = study_id
+        self._active_topic = topic
+        self._active_round = 0
+        self._active_chat_id = chat_id
+        self._interrupt_event.clear()
+
         self.memory.update_study_item(study_id, status="running", current_round=0)
         await self.messenger.send_message(
             "maker", f"Em nhận lệnh học chủ đề: '{topic}'. Em đang thu thập nguồn & soạn quy chuẩn để chấm chéo ạ.", chat_id
         )
+
+        # Recall matching Procedural Playbooks (Hermes-style reuse to converge faster & save tokens)
+        cat = infer_furniture_category(topic)
+        matched_pbs = self.memory.search_playbooks(topic, category=cat, limit=2)
+        playbook_block = ""
+        if matched_pbs:
+            for pb in matched_pbs:
+                self.memory.increment_playbook_usage(pb["id"])
+            playbook_block = (
+                "\n\nMẪU QUY TRÌNH ĐÃ ĐÚC KẾT 100/100 TỪ CÁC CA TRƯỚC (TÁI SỬ DỤNG ĐỂ HỘI TỤ NHANH):\n"
+                + format_playbooks_for_prompt(matched_pbs)
+            )
 
         # Auto-discover YouTube videos if none were explicitly provided (0 cost)
         urls_to_harvest = list(source_urls or [])
@@ -473,101 +587,136 @@ class DebateEngine:
         # Harvest YouTube transcripts (0 cost)
         transcripts: list[str] = []
         for url in urls_to_harvest:
+            if self._paused or self._interrupt_event.is_set():
+                break
             res = fetch_youtube_transcript(url)
             if res.get("ok"):
                 transcripts.append(f"[YouTube {res['url']}]: {res['transcript']}")
-        source_context = "\n\n".join(transcripts) if transcripts else "(Sử dụng kiến thức chuẩn nội thất Việt Nam + tài liệu nội bộ)"
+        base_context = "\n\n".join(transcripts) if transcripts else "(Sử dụng kiến thức chuẩn nội thất Việt Nam + tài liệu nội bộ)"
+        source_context = base_context + playbook_block
 
         draft: Optional[MakerDraft] = None
         review: Optional[CriticReview] = None
         last_score = -1
         stall_count = 0
 
-        for rnd in range(1, max_rounds + 1):
-            if self._paused:
-                self.memory.update_study_item(study_id, status="paused", current_round=rnd - 1)
-                return {"ok": True, "status": "paused", "round": rnd - 1, "score": last_score}
+        try:
+            for rnd in range(1, max_rounds + 1):
+                self._active_round = rnd
+                if self._paused or self._interrupt_event.is_set():
+                    self.memory.update_study_item(study_id, status="paused", current_round=rnd - 1)
+                    return {"ok": True, "status": "paused", "round": rnd - 1, "score": last_score}
 
-            draft = await self._maker_produce(topic, source_context, draft, review, rnd)
-            await self.messenger.send_message(
-                "maker", f"Vòng {rnd} — {draft.title}\n{draft.revision_notes or draft.summary}", chat_id
-            )
-
-            review = await self._critic_grade(topic, draft, review, rnd)
-            self.memory.update_study_item(study_id, current_round=rnd, last_score=review.score)
-            await self.messenger.send_message("critic", format_mai_scorecard(rnd, review), chat_id)
-
-            if review.score >= 100 or review.verdict == "pass_100":
-                safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", topic.lower())[:40].strip("_") or f"study_{study_id}"
-                pdf_path = generate_vietnamese_pdf(
-                    title=draft.title,
-                    summary=draft.summary,
-                    sections=draft.sections,
-                    open_decisions=review.open_decisions_verified or draft.open_decisions,
-                    score=100,
-                    output_path=get_standards_docs_dir() / f"{safe_slug}_100.pdf",
+                steer_notes = self._drain_steer_instructions()
+                draft = await self._maker_produce(
+                    topic, source_context, draft, review, rnd, steer_notes=steer_notes
                 )
-                open_list = review.open_decisions_verified or draft.open_decisions
-                for idx, od in enumerate(open_list, start=1):
-                    self.memory.add_open_decision(
-                        item_key=f"{safe_slug}_od_{idx}",
-                        description=od,
-                        study_id=study_id,
+
+                if self._paused or self._interrupt_event.is_set():
+                    self.memory.update_study_item(study_id, status="paused", current_round=rnd)
+                    return {"ok": True, "status": "paused", "round": rnd, "score": last_score}
+
+                await self.messenger.send_message(
+                    "maker", f"Vòng {rnd} — {draft.title}\n{draft.revision_notes or draft.summary}", chat_id
+                )
+
+                review = await self._critic_grade(topic, draft, review, rnd)
+                self.memory.update_study_item(study_id, current_round=rnd, last_score=review.score)
+                await self.messenger.send_message("critic", format_mai_scorecard(rnd, review), chat_id)
+
+                if self._paused or self._interrupt_event.is_set():
+                    self.memory.update_study_item(study_id, status="paused", current_round=rnd, last_score=review.score)
+                    return {"ok": True, "status": "paused", "round": rnd, "score": review.score}
+
+                if review.score >= 100 or review.verdict == "pass_100":
+                    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", topic.lower())[:40].strip("_") or f"study_{study_id}"
+                    pdf_path = generate_vietnamese_pdf(
+                        title=draft.title,
+                        summary=draft.summary,
+                        sections=draft.sections,
+                        open_decisions=review.open_decisions_verified or draft.open_decisions,
+                        score=100,
+                        output_path=get_standards_docs_dir() / f"{safe_slug}_100.pdf",
                     )
-                self.memory.update_study_item(
-                    study_id,
-                    status="completed",
-                    current_round=rnd,
-                    last_score=100,
-                    pdf_path=str(pdf_path),
-                    open_decisions=[{"item": x} for x in open_list],
-                )
-                # Persist full 100/100 lesson into searchable Knowledge Base for Unified Recall
-                kb_body = draft.summary + "\n" + "\n".join(
-                    f"- {s.heading}: {s.body}" for s in draft.sections
-                )
-                self.memory.add_knowledge(
-                    topic=draft.title,
-                    content=kb_body[:6000],
-                    source_type="study_100",
-                    pdf_path=str(pdf_path),
-                )
-                await self.messenger.send_pdf(pdf_path, f"✅ Bản chuẩn sản xuất 100/100: {draft.title}", chat_id)
-                # Gate 4: Live SketchUp 2023 test-build dry run (if SketchUp is open)
-                await self._run_sketchup_dry_run(topic, chat_id)
-                if open_list:
-                    od_text = "\n".join(f"• {x}" for x in open_list)
-                    await self.messenger.send_message(
-                        "critic",
-                        f"Các mục mở vẫn giữ nguyên chờ Sếp chốt (nhắn 'Chốt ...' để áp dụng vào SketchUp/3ds Max):\n{od_text}",
+                    open_list = review.open_decisions_verified or draft.open_decisions
+                    for idx, od in enumerate(open_list, start=1):
+                        self.memory.add_open_decision(
+                            item_key=f"{safe_slug}_od_{idx}",
+                            description=od,
+                            study_id=study_id,
+                        )
+                    self.memory.update_study_item(
+                        study_id,
+                        status="completed",
+                        current_round=rnd,
+                        last_score=100,
+                        pdf_path=str(pdf_path),
+                        open_decisions=[{"item": x} for x in open_list],
+                    )
+                    # Persist full 100/100 lesson into searchable Knowledge Base for Unified Recall
+                    kb_body = draft.summary + "\n" + "\n".join(
+                        f"- {s.heading}: {s.body}" for s in draft.sections
+                    )
+                    self.memory.add_knowledge(
+                        topic=draft.title,
+                        content=kb_body[:6000],
+                        source_type="study_100",
+                        pdf_path=str(pdf_path),
+                    )
+                    # Distill into 0-cost reusable Procedural Playbook
+                    pb_data = distill_playbook_from_debate(topic, draft, review, study_id=study_id)
+                    playbook_id = self.memory.upsert_playbook(**pb_data)
+
+                    await self.messenger.send_pdf(
+                        pdf_path,
+                        f"✅ Bản chuẩn sản xuất 100/100: {draft.title} (đã đúc kết thành Playbook #{playbook_id})",
                         chat_id,
                     )
-                return {
-                    "ok": True,
-                    "status": "completed",
-                    "rounds": rnd,
-                    "score": 100,
-                    "pdf_path": str(pdf_path),
-                    "open_decisions": open_list,
-                }
+                    # Gate 4: Live SketchUp 2023 test-build dry run (if SketchUp is open)
+                    await self._run_sketchup_dry_run(topic, chat_id)
+                    if open_list:
+                        od_text = "\n".join(f"• {x}" for x in open_list)
+                        await self.messenger.send_message(
+                            "critic",
+                            f"Các mục mở vẫn giữ nguyên chờ Sếp chốt (nhắn 'Chốt ...' để áp dụng vào SketchUp/3ds Max):\n{od_text}",
+                            chat_id,
+                        )
+                    return {
+                        "ok": True,
+                        "status": "completed",
+                        "rounds": rnd,
+                        "score": 100,
+                        "pdf_path": str(pdf_path),
+                        "open_decisions": open_list,
+                        "playbook_id": playbook_id,
+                        "reused_playbooks": [p["id"] for p in matched_pbs],
+                    }
 
-            if review.score <= last_score:
-                stall_count += 1
-            else:
-                stall_count = 0
-            last_score = review.score
+                if review.score <= last_score:
+                    stall_count += 1
+                else:
+                    stall_count = 0
+                last_score = review.score
 
-            if stall_count >= 2:
-                self.memory.update_study_item(study_id, status="needs_boss", current_round=rnd, last_score=review.score)
-                await self.messenger.send_message(
-                    "critic",
-                    f"⚠️ Điểm kẹt ở {review.score}/100 sau {rnd} vòng. Nhờ Sếp chốt giúp: {'; '.join(review.deductions)}",
-                    chat_id,
-                )
-                return {"ok": True, "status": "needs_boss", "rounds": rnd, "score": review.score}
+                if stall_count >= 2:
+                    self.memory.update_study_item(study_id, status="needs_boss", current_round=rnd, last_score=review.score)
+                    await self.messenger.send_message(
+                        "critic",
+                        f"⚠️ Điểm kẹt ở {review.score}/100 sau {rnd} vòng. Nhờ Sếp chốt giúp: {'; '.join(review.deductions)}",
+                        chat_id,
+                    )
+                    return {"ok": True, "status": "needs_boss", "rounds": rnd, "score": review.score}
 
-        self.memory.update_study_item(study_id, status="needs_boss", current_round=max_rounds, last_score=last_score)
-        return {"ok": True, "status": "needs_boss", "rounds": max_rounds, "score": last_score}
+            self.memory.update_study_item(study_id, status="needs_boss", current_round=max_rounds, last_score=last_score)
+            return {"ok": True, "status": "needs_boss", "rounds": max_rounds, "score": last_score}
+        except asyncio.CancelledError:
+            self.memory.update_study_item(study_id, status="paused", current_round=self._active_round)
+            return {"ok": True, "status": "paused", "round": self._active_round, "score": last_score}
+        finally:
+            self._active_study_id = None
+            self._active_topic = None
+            self._active_round = 0
+            self._active_chat_id = None
 
     async def process_queue(self, chat_id: Optional[str] = None) -> list[dict[str, Any]]:
         """Continuously process all queued topics one by one until empty or paused."""

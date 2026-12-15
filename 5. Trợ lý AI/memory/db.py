@@ -176,6 +176,48 @@ class MemoryStore:
                     pdf_path TEXT,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS skp_catalog (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_path TEXT NOT NULL UNIQUE,
+                    file_name TEXT NOT NULL,
+                    project_name TEXT NOT NULL DEFAULT '',
+                    source_group TEXT NOT NULL DEFAULT 'portfolio',
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    mtime REAL NOT NULL DEFAULT 0,
+                    learned INTEGER NOT NULL DEFAULT 0,
+                    learned_kb_id INTEGER,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS zalo_archived_files (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    original_path TEXT NOT NULL,
+                    archived_path TEXT NOT NULL UNIQUE,
+                    file_name TEXT NOT NULL,
+                    extension TEXT NOT NULL DEFAULT '',
+                    category TEXT NOT NULL DEFAULT 'other',
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    sha256 TEXT NOT NULL DEFAULT '',
+                    received_at TEXT NOT NULL,
+                    notified INTEGER NOT NULL DEFAULT 0,
+                    learned_kb_id INTEGER
+                );
+
+                CREATE TABLE IF NOT EXISTS procedural_playbooks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    category TEXT NOT NULL DEFAULT 'general',
+                    title TEXT NOT NULL,
+                    trigger_keywords TEXT DEFAULT '[]',
+                    checklist_json TEXT DEFAULT '[]',
+                    default_params_json TEXT DEFAULT '{}',
+                    open_decisions_json TEXT DEFAULT '[]',
+                    source_study_id INTEGER,
+                    usage_count INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -592,3 +634,279 @@ class MemoryStore:
                 scored.append(r)
         scored.sort(key=lambda x: (x["score"], x["id"]), reverse=True)
         return scored[:limit]
+
+    # ------------------------------------------------------------ SKP Catalog
+    def upsert_skp_catalog(
+        self,
+        file_path: str,
+        file_name: str,
+        project_name: str = "",
+        source_group: str = "portfolio",
+        size_bytes: int = 0,
+        mtime: float = 0.0,
+    ) -> None:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO skp_catalog (
+                    file_path, file_name, project_name, source_group, size_bytes, mtime, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(file_path) DO UPDATE SET
+                    file_name=excluded.file_name,
+                    project_name=excluded.project_name,
+                    source_group=excluded.source_group,
+                    size_bytes=excluded.size_bytes,
+                    mtime=excluded.mtime,
+                    updated_at=excluded.updated_at
+                """,
+                (file_path, file_name, project_name, source_group, int(size_bytes), float(mtime), now),
+            )
+
+    def list_skp_catalog(
+        self,
+        only_unlearned: bool = False,
+        source_group: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM skp_catalog WHERE 1=1"
+        params: list[Any] = []
+        if only_unlearned:
+            sql += " AND learned = 0"
+        if source_group:
+            sql += " AND source_group = ?"
+            params.append(source_group)
+        sql += " ORDER BY project_name ASC, file_name ASC LIMIT ?"
+        params.append(limit)
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def search_skp_catalog(self, query: str, only_unlearned: bool = False, limit: int = 10) -> list[dict[str, Any]]:
+        rows = self.list_skp_catalog(only_unlearned=only_unlearned, limit=500)
+        if not query.strip():
+            return rows[:limit]
+        q_low = query.lower().strip()
+        q_vec = _tokenize(query)
+        scored = []
+        for r in rows:
+            blob = f"{r['project_name']} {r['file_name']} {r['file_path']} {r['source_group']}"
+            sim = _cosine_similarity(q_vec, _tokenize(blob))
+            substr_bonus = 0.5 if q_low in blob.lower() else 0.0
+            score = round(sim + substr_bonus, 4)
+            if score > 0:
+                r["score"] = score
+                scored.append(r)
+        scored.sort(key=lambda x: (x["score"], -x["size_bytes"]), reverse=True)
+        return scored[:limit]
+
+    def mark_skp_learned(self, file_path: str, kb_id: int) -> None:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE skp_catalog SET learned = 1, learned_kb_id = ?, updated_at = ? WHERE file_path = ?",
+                (kb_id, now, file_path),
+            )
+
+    def get_skp_catalog_stats(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM skp_catalog").fetchone()[0]
+            learned = conn.execute("SELECT COUNT(*) FROM skp_catalog WHERE learned = 1").fetchone()[0]
+            by_group = {
+                r[0]: r[1]
+                for r in conn.execute(
+                    "SELECT source_group, COUNT(*) FROM skp_catalog GROUP BY source_group"
+                ).fetchall()
+            }
+        return {"total": total, "learned": learned, "unlearned": total - learned, "by_group": by_group}
+
+    # ---------------------------------------------------- Zalo Archived Files
+    def add_zalo_archived_file(
+        self,
+        original_path: str,
+        archived_path: str,
+        file_name: str,
+        extension: str,
+        category: str,
+        size_bytes: int,
+        sha256: str,
+        notified: bool = False,
+        learned_kb_id: Optional[int] = None,
+    ) -> int:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO zalo_archived_files (
+                    original_path, archived_path, file_name, extension, category,
+                    size_bytes, sha256, received_at, notified, learned_kb_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    original_path,
+                    archived_path,
+                    file_name,
+                    extension.lower(),
+                    category,
+                    int(size_bytes),
+                    sha256,
+                    now,
+                    1 if notified else 0,
+                    learned_kb_id,
+                ),
+            )
+            return int(cur.lastrowid or 0)
+
+    def has_zalo_original_path(self, original_path: str, size_bytes: int) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM zalo_archived_files WHERE original_path = ? AND size_bytes = ? LIMIT 1",
+                (original_path, int(size_bytes)),
+            ).fetchone()
+            return row is not None
+
+    def get_zalo_file_by_hash(self, sha256: str) -> Optional[dict[str, Any]]:
+        if not sha256:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM zalo_archived_files WHERE sha256 = ? LIMIT 1", (sha256,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def list_zalo_archived_files(
+        self,
+        category: Optional[str] = None,
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM zalo_archived_files WHERE 1=1"
+        params: list[Any] = []
+        if category:
+            sql += " AND category = ?"
+            params.append(category.lower())
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def get_zalo_archive_stats(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM zalo_archived_files").fetchone()[0]
+            by_cat = {
+                r[0]: r[1]
+                for r in conn.execute(
+                    "SELECT category, COUNT(*) FROM zalo_archived_files GROUP BY category"
+                ).fetchall()
+            }
+        return {"total": total, "by_category": by_cat}
+
+    # -------------------------------------------------- Procedural Playbooks
+    def _decode_playbook_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["trigger_keywords"] = json.loads(d.pop("trigger_keywords", "[]") or "[]")
+        d["checklist"] = json.loads(d.pop("checklist_json", "[]") or "[]")
+        d["default_params"] = json.loads(d.pop("default_params_json", "{}") or "{}")
+        d["open_decisions"] = json.loads(d.pop("open_decisions_json", "[]") or "[]")
+        d["active"] = bool(d.get("active", 1))
+        return d
+
+    def upsert_playbook(
+        self,
+        slug: str,
+        title: str,
+        category: str = "general",
+        trigger_keywords: Optional[list[str]] = None,
+        checklist: Optional[list[str]] = None,
+        default_params: Optional[dict[str, Any]] = None,
+        open_decisions: Optional[list[str]] = None,
+        source_study_id: Optional[int] = None,
+    ) -> int:
+        now = datetime.now().isoformat()
+        kw_json = json.dumps(trigger_keywords or [], ensure_ascii=False)
+        chk_json = json.dumps(checklist or [], ensure_ascii=False)
+        prm_json = json.dumps(default_params or {}, ensure_ascii=False)
+        od_json = json.dumps(open_decisions or [], ensure_ascii=False)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO procedural_playbooks (
+                    slug, category, title, trigger_keywords, checklist_json,
+                    default_params_json, open_decisions_json, source_study_id,
+                    usage_count, active, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?)
+                ON CONFLICT(slug) DO UPDATE SET
+                    category = excluded.category,
+                    title = excluded.title,
+                    trigger_keywords = excluded.trigger_keywords,
+                    checklist_json = excluded.checklist_json,
+                    default_params_json = excluded.default_params_json,
+                    open_decisions_json = excluded.open_decisions_json,
+                    source_study_id = COALESCE(excluded.source_study_id, procedural_playbooks.source_study_id),
+                    updated_at = excluded.updated_at
+                """,
+                (slug, category, title, kw_json, chk_json, prm_json, od_json, source_study_id, now),
+            )
+            row = conn.execute(
+                "SELECT id FROM procedural_playbooks WHERE slug = ?", (slug,)
+            ).fetchone()
+            return int(row["id"]) if row else 0
+
+    def list_playbooks(self, active_only: bool = False) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM procedural_playbooks"
+        if active_only:
+            sql += " WHERE active = 1"
+        sql += " ORDER BY usage_count DESC, id DESC"
+        with self._connect() as conn:
+            rows = conn.execute(sql).fetchall()
+            return [self._decode_playbook_row(r) for r in rows]
+
+    def search_playbooks(
+        self,
+        query: str,
+        category: Optional[str] = None,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        candidates = self.list_playbooks(active_only=True)
+        if not candidates:
+            return []
+        q_vec = _tokenize(query)
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for pb in candidates:
+            if category and pb["category"] != category and pb["category"] != "general":
+                # Keep non-matching category only if text similarity is strong
+                cat_bonus = 0.0
+            elif category and pb["category"] == category:
+                cat_bonus = 0.35
+            else:
+                cat_bonus = 0.0
+            blob = " ".join(
+                [
+                    pb["title"],
+                    pb["category"],
+                    " ".join(pb.get("trigger_keywords", [])),
+                    " ".join(pb.get("checklist", [])),
+                ]
+            )
+            sim = _cosine_similarity(q_vec, _tokenize(blob)) + cat_bonus
+            if sim > 0.05:
+                item = dict(pb)
+                item["score"] = round(sim, 4)
+                scored.append((sim, item))
+        scored.sort(key=lambda x: (x[0], x[1].get("usage_count", 0)), reverse=True)
+        return [item for _, item in scored[:limit]]
+
+    def increment_playbook_usage(self, playbook_id: int) -> None:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE procedural_playbooks SET usage_count = usage_count + 1, updated_at = ? WHERE id = ?",
+                (now, playbook_id),
+            )
+
+    def set_playbook_active(self, playbook_id: int, active: bool) -> bool:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE procedural_playbooks SET active = ?, updated_at = ? WHERE id = ?",
+                (1 if active else 0, now, playbook_id),
+            )
+            return cur.rowcount > 0

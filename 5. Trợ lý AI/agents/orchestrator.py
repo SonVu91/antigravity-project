@@ -17,10 +17,15 @@ from agents.cad_parser import (
 from agents.coder_3d import build_sketchup_layout_payload
 from agents.debate_engine import DebateEngine
 from agents.llm_router import UnifiedLLMRouter
+from agents.playbook_distiller import format_playbooks_for_prompt, infer_furniture_category
 from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
 from agents.zalo_watcher import ZaloWatcher
+from config.execution_policy import (
+    classify_execution_lane,
+    normalize_execution_mode,
+)
 from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from config.schemas.models import (
     BriefItem,
@@ -40,6 +45,8 @@ _STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu k�
 _SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
 _BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
 _SHOP_DRAWING_TRIGGERS = ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án")
+_INTERRUPT_TRIGGERS = ("dừng lại", "dừng học", "ngừng học", "hủy phiên", "hủy đi", "thôi không làm nữa", "thôi không học", "stop task")
+_STEER_PREFIXES = ("sửa lại:", "đổi sang:", "bổ sung:", "lái hướng:", "chỉ đạo:")
 _WIN_PATH_RE = re.compile(r'([A-Za-z]:\\[^\n\r"<>*?|]+)')
 _FORBIDDEN_PATHS = ("c:\\windows", "c:\\program files", "c:\\programdata", "\\appdata\\")
 
@@ -62,6 +69,21 @@ class Orchestrator:
         self.portfolio = PortfolioLearner(self.memory)
         self.skill_builder = SkillBuilder(self.registry, self.memory)
         self.debate = DebateEngine(self.memory, self.router, self.critic, bridges=self.bridges)
+        self.execution_mode: str = "auto"
+
+    def set_execution_mode(self, mode: str) -> str:
+        """Set execution lane policy override: 'auto', 'fast', or 'cnc'."""
+        self.execution_mode = normalize_execution_mode(mode)
+        return self.execution_mode
+
+    def extract_steer_instruction(self, text: str) -> str:
+        """Strip steering prefix (e.g. 'đổi sang:') and return clean instruction."""
+        raw = (text or "").strip()
+        low = raw.lower()
+        for pref in _STEER_PREFIXES:
+            if low.startswith(pref):
+                return raw[len(pref) :].strip()
+        return raw
 
     def detect_user_rule_proposal(self, text: str) -> Optional[dict[str, Any]]:
         """Detect reusable user rules/preferences from conversation and stage 1-tap approval."""
@@ -158,13 +180,40 @@ class Orchestrator:
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
 
+    def build_fast_context(self, query: str, chat_id: str = "default") -> str:
+        """Compact context for FAST_OPS lane (<900 chars) to preserve Free-Tier token quota."""
+        parts: list[str] = []
+
+        rules = self.memory.retrieve_relevant_rules(query, limit=3)
+        if rules:
+            parts.append("QUY TẮC:\n" + "\n".join(f"- {r['content'][:120]}" for r in rules))
+
+        tasks = self.memory.list_tasks("open")[:5]
+        if tasks:
+            parts.append("NHẮC VIỆC MỞ:\n" + "\n".join(f"- #{t['id']} {t['summary'][:90]}" for t in tasks))
+
+        recent = self.memory.get_recent_chat(chat_id, limit=4)
+        if recent:
+            hist = "\n".join(f"{m['role'].upper()}: {m['content'][:120]}" for m in recent)
+            parts.append(f"GẦN NHẤT:\n{hist}")
+
+        ctx = "\n\n".join(parts) if parts else "(Ngữ cảnh gọn — chế độ Fast Ops)"
+        return ctx[:900]
+
     def build_unified_context(self, query: str, chat_id: str = "default") -> str:
-        """Assemble full Unified Recall context: Rules + Notes + 100/100 Knowledge + Design DNA + Recent Chat."""
+        """Assemble full Unified Recall context: Rules + Playbooks + Notes + 100/100 Knowledge + Design DNA + Recent Chat."""
         parts: list[str] = []
 
         rules = self.memory.retrieve_relevant_rules(query, limit=5)
         if rules:
             parts.append("QUY TẮC CÁ NHÂN ĐÃ LƯU:\n" + "\n".join(f"- [{r['scope']}] {r['content']}" for r in rules))
+
+        playbooks = self.memory.search_playbooks(query, category=infer_furniture_category(query), limit=2)
+        if playbooks:
+            parts.append(
+                "MẪU QUY TRÌNH ĐÃ ĐÚC KẾT (PROCEDURAL PLAYBOOKS 100/100):\n"
+                + format_playbooks_for_prompt(playbooks, max_chars=900)
+            )
 
         kb = self.memory.search_knowledge(query, limit=3)
         if kb:
@@ -178,9 +227,45 @@ class Orchestrator:
         if dna.get("projects_analyzed", 0) > 0:
             parts.append(f"PHONG CÁCH CÁ NHÂN (PERSONAL DESIGN DNA):\n{dna.get('style_summary', '')[:500]}")
 
-        cases = self.memory.search_similar_cases(query, limit=2)
-        if cases and cases[0].get("score", 0) > 0:
-            parts.append("CÔNG TRÌNH CŨ TƯƠNG ĐỒNG:\n" + "\n".join(f"- {c['project_name']}" for c in cases))
+        all_cases = self.memory.list_portfolio_cases()
+        if all_cases:
+            matched_cases = [c for c in self.memory.search_similar_cases(query, limit=8) if c.get("score", 0) > 0]
+            show_cases = matched_cases if matched_cases else all_cases[:8]
+            case_lines = [
+                f"- {c['project_name']} | Thư mục thật: {c['folder_path']}"
+                for c in show_cases
+            ]
+            parts.append(
+                f"KHO CÔNG TRÌNH THẬT ĐÃ LẬP CHỈ MỤC (Tổng {len(all_cases)} công trình — CHỈ trích dẫn từ danh sách thật này):\n"
+                + "\n".join(case_lines)
+            )
+
+        skp_stats = self.memory.get_skp_catalog_stats()
+        if skp_stats["total"] > 0:
+            matched_skp = self.memory.search_skp_catalog(query, limit=8)
+            show_skp = matched_skp if matched_skp else self.memory.list_skp_catalog(limit=8)
+            skp_lines = [
+                f"- [{s['source_group']}] {s['project_name']} / {s['file_name']} "
+                f"({round(s['size_bytes'] / (1024 * 1024), 1)}MB, {'đã học sâu' if s['learned'] else 'chưa học sâu'}) -> {s['file_path']}"
+                for s in show_skp
+            ]
+            parts.append(
+                f"DANH MỤC FILE SKETCHUP (.SKP) THẬT (Tổng {skp_stats['total']} file, đã học sâu {skp_stats['learned']}, chưa học {skp_stats['unlearned']}):\n"
+                + "\n".join(skp_lines)
+            )
+
+        zalo_stats = self.memory.get_zalo_archive_stats()
+        if zalo_stats["total"] > 0:
+            recent_zalo = self.memory.list_zalo_archived_files(limit=6)
+            z_lines = [
+                f"- [{z['category']}] {z['file_name']} ({round(z['size_bytes'] / (1024 * 1024), 2)}MB) -> {z['archived_path']}"
+                for z in recent_zalo
+            ]
+            cats = ", ".join(f"{k}:{v}" for k, v in sorted(zalo_stats["by_category"].items()))
+            parts.append(
+                f"KHO FILE ZALO TỰ ĐỘNG LƯU (Tổng {zalo_stats['total']} file — {cats}):\n"
+                + "\n".join(z_lines)
+            )
 
         recent = self.memory.get_recent_chat(chat_id, limit=10)
         if recent:
@@ -219,19 +304,26 @@ class Orchestrator:
         return reply
 
     async def handle_message(self, text: str, source: str = "telegram", chat_id: str = "default") -> dict[str, Any]:
-        """Main conversational entrypoint with Unified Recall + 10-turn Chat Memory."""
+        """Main conversational entrypoint with Execution Lane routing (Fast Ops vs Heavy CNC)."""
         rule_proposal = self.detect_user_rule_proposal(text)
         triage = await self.zalo.triage_and_store(text, source=source)
         relevant_rules = self.memory.retrieve_relevant_rules(text, limit=5)
-        unified_ctx = self.build_unified_context(text, chat_id=chat_id)
+
+        intent = self.detect_autonomous_intent(text)
+        decision = classify_execution_lane(text, intent=intent, mode_override=self.execution_mode)
+        if decision.context_mode == "compact":
+            ctx = self.build_fast_context(text, chat_id=chat_id)
+        else:
+            ctx = self.build_unified_context(text, chat_id=chat_id)
+
         self.memory.add_chat_message(chat_id, "user", text)
 
         reply = ""
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
             try:
                 reply = await self.router.chat_text(
-                    agent_name="orchestrator",
-                    system_prompt=f"{PERSONA_MOC}\nDựa trên toàn bộ trí nhớ dưới đây để trả lời:\n\n{unified_ctx}",
+                    agent_name=decision.agent_name,
+                    system_prompt=f"{PERSONA_MOC}\nDựa trên ngữ cảnh dưới đây để trả lời ngắn gọn, chính xác:\n\n{ctx}",
                     user_prompt=text,
                 )
             except Exception as exc:
@@ -245,6 +337,10 @@ class Orchestrator:
             "triage": triage.model_dump(),
             "rule_proposal": rule_proposal,
             "applied_rules_count": len(relevant_rules),
+            "lane": decision.lane,
+            "agent_used": decision.agent_name,
+            "context_chars": len(ctx),
+            "policy_reason": decision.reason,
         }
 
     def extract_windows_path(self, text: str) -> Optional[str]:
@@ -263,6 +359,11 @@ class Orchestrator:
     def detect_autonomous_intent(self, text: str) -> str:
         """Route natural Vietnamese commands to the right autonomous multi-agent workflow."""
         low = text.lower().strip()
+        if self.debate.is_running():
+            if any(k in low for k in _INTERRUPT_TRIGGERS):
+                return "interrupt_debate"
+            if any(low.startswith(p) for p in _STEER_PREFIXES):
+                return "steer_debate"
         if low.startswith("chốt "):
             return "boss_lock"
         if _WIN_PATH_RE.search(text):
@@ -280,6 +381,14 @@ class Orchestrator:
     async def prepare_nl_3d_blueprint(self, text: str) -> dict[str, Any]:
         """Parse a natural-language 3D build command -> audit standards -> render 2D Blueprint."""
         brief: Optional[ProjectBrief] = None
+        cat_hint = infer_furniture_category(text)
+        matched_pbs = self.memory.search_playbooks(text, category=cat_hint, limit=2)
+        pb_prompt = ""
+        if matched_pbs:
+            for pb in matched_pbs:
+                self.memory.increment_playbook_usage(pb["id"])
+            pb_prompt = "\nÁp dụng các mẫu quy chuẩn đã chốt:\n" + format_playbooks_for_prompt(matched_pbs, max_chars=800)
+
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
             try:
                 brief = await self.router.chat_structured(
@@ -287,7 +396,7 @@ class Orchestrator:
                     system_prompt=(
                         "Trích xuất yêu cầu dựng đồ nội thất 3D từ câu tiếng Việt thành ProjectBrief (đơn vị mm). "
                         "category thuộc: kitchen_cabinet, wardrobe, tv_console, wall_panel, study_desk, sofa, bed, dining_table. "
-                        "Đồ đóng đo dùng build_type='parametric_ruby', đồ rời dùng 'smart_proxy'."
+                        f"Đồ đóng đo dùng build_type='parametric_ruby', đồ rời dùng 'smart_proxy'.{pb_prompt}"
                     ),
                     user_prompt=text,
                     response_model=ProjectBrief,
@@ -397,6 +506,14 @@ class Orchestrator:
         )
 
         spec: Optional[ShopDrawingSpec] = None
+        cat_hint = infer_furniture_category(text)
+        matched_pbs = self.memory.search_playbooks(text, category=cat_hint, limit=2)
+        pb_prompt = ""
+        if matched_pbs:
+            for pb in matched_pbs:
+                self.memory.increment_playbook_usage(pb["id"])
+            pb_prompt = "\nÁp dụng các Playbook CNC 100/100 đã đúc kết:\n" + format_playbooks_for_prompt(matched_pbs, max_chars=900)
+
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
             try:
                 hw_catalog = (BASE_DIR / "config" / "hardware_catalog.json").read_text(encoding="utf-8")
@@ -407,7 +524,7 @@ class Orchestrator:
                         "Lập thông số Bản vẽ Bổ Kỹ thuật 4 hình chiếu (`ShopDrawingSpec`, đơn vị mm) chuẩn sản xuất CNC.\n"
                         "BẮT BUỘC: tổng `width_mm` của tất cả `modules` PHẢI BẰNG CHÍNH XÁC `overall_width_mm` (sai số 0mm). "
                         "Chọn đúng mã phụ kiện từ bảng Eurogold/Hafele/Blum sau:\n"
-                        f"{hw_catalog[:2500]}"
+                        f"{hw_catalog[:2500]}{pb_prompt}"
                     ),
                     user_prompt=text,
                     response_model=ShopDrawingSpec,

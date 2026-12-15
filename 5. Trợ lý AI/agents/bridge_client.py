@@ -117,3 +117,9 @@ class BridgeClient:
 
     async def capture_viewport(self, bridge: Literal["sketchup", "3dsmax"], output_path: str) -> BridgeResponse:
         return await self._request(bridge, "POST", "/capture_viewport", {"output_path": output_path})
+
+    async def extract_skp(self, skp_path: str, output_json: Optional[str] = None) -> BridgeResponse:
+        payload: dict[str, Any] = {"skp_path": skp_path}
+        if output_json:
+            payload["output_json"] = output_json
+        return await self._request("sketchup", "POST", "/extract_skp", payload)

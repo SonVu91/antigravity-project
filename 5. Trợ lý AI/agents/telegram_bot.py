@@ -19,6 +19,7 @@ from telegram.ext import (
 )
 
 from agents.orchestrator import Orchestrator
+from agents.skp_learner import ZaloFolderWatcher, learn_from_skp
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -42,6 +43,13 @@ class InteriorTelegramBot:
         self.allowed_ids = _parse_allowed_ids()
         self.app: Optional[Application] = None
         self._reminder_task: Optional[asyncio.Task] = None
+        self._zalo_watcher_task: Optional[asyncio.Task] = None
+        self.zalo_folder_watcher = ZaloFolderWatcher(
+            bridges=self.orchestrator.bridges,
+            router=self.orchestrator.router,
+            memory=self.orchestrator.memory,
+            messenger=self.orchestrator.debate.messenger,
+        )
 
     def is_configured(self) -> bool:
         return bool(self.token)
@@ -239,8 +247,8 @@ class InteriorTelegramBot:
             return
         raw_name = Path(doc.file_name or "upload.dxf").name
         safe_name = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in raw_name)
-        if not safe_name.lower().endswith((".dxf", ".dwg")):
-            await update.message.reply_text("Hiện hỗ trợ file CAD `.dxf` hoặc `.dwg`.")
+        if not safe_name.lower().endswith((".dxf", ".dwg", ".skp")):
+            await update.message.reply_text("Hiện hỗ trợ file CAD `.dxf`/`.dwg` và file SketchUp `.skp`.")
             return
         TMP_DIR.mkdir(parents=True, exist_ok=True)
         local_path = (TMP_DIR / safe_name).resolve()
@@ -249,6 +257,21 @@ class InteriorTelegramBot:
             return
         tg_file = await doc.get_file()
         await tg_file.download_to_drive(str(local_path))
+
+        if safe_name.lower().endswith(".skp"):
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            asyncio.create_task(
+                learn_from_skp(
+                    local_path,
+                    bridges=self.orchestrator.bridges,
+                    router=self.orchestrator.router,
+                    memory=self.orchestrator.memory,
+                    messenger=self.orchestrator.debate.messenger,
+                    chat_id=chat_id,
+                    source_label="Telegram",
+                )
+            )
+            return
 
         try:
             res = await self.orchestrator.prepare_cad_blueprint(local_path, project_id=local_path.stem)
@@ -491,12 +514,16 @@ class InteriorTelegramBot:
         await self.app.start()
         await self.app.updater.start_polling(drop_pending_updates=True)
         self._reminder_task = asyncio.create_task(self._task_reminder_loop())
-        logger.info("Telegram Bot started polling.")
+        self._zalo_watcher_task = asyncio.create_task(self.zalo_folder_watcher.run_forever())
+        logger.info("Telegram Bot started polling + Zalo Received Files watcher.")
 
     async def stop_polling(self) -> None:
         if self._reminder_task:
             self._reminder_task.cancel()
             self._reminder_task = None
+        if self._zalo_watcher_task:
+            self._zalo_watcher_task.cancel()
+            self._zalo_watcher_task = None
         if self.app:
             await self.app.updater.stop()
             await self.app.stop()

@@ -7,6 +7,7 @@ require 'socket'
 require 'json'
 require 'fileutils'
 require_relative 'parametric_lib'
+require_relative 'batch_extract'
 
 module Antigravity3D
   module SketchUpBridge
@@ -189,6 +190,15 @@ module Antigravity3D
         FileUtils.mkdir_p(File.dirname(out_path))
         ok = model.export(out_path, false)
         { ok: ok, bridge: 'sketchup', action: 'export_fbx', data: { output_path: out_path } }
+
+      when ['POST', '/extract_skp']
+        out_json = payload['output_json'] || File.join(Dir.tmpdir, "su_extract_#{Time.now.to_i}.json")
+        skp_path = payload['skp_path'].to_s
+        if !skp_path.empty? && File.exist?(skp_path)
+          Sketchup.open_file(skp_path)
+        end
+        report = SketchUpBatchExtractor.extract_active_model(out_json)
+        { ok: true, bridge: 'sketchup', action: 'extract_skp', message: 'Extracted SketchUp metadata', data: report }
 
       else
         { ok: false, bridge: 'sketchup', action: path.to_s, error: "Unsupported route #{method} #{path}" }

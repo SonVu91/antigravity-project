@@ -73,25 +73,29 @@ def convert_dwg_to_dxf(dwg_path: str | Path, output_dir: str | Path | None = Non
     if src.suffix.lower() == ".dxf":
         return src
 
-    oda_exe = Path(os.getenv("ODA_CONVERTER_PATH", r"C:\Program Files\ODA\ODAFileConverter\ODAFileConverter.exe"))
-    if not oda_exe.exists():
-        raise RuntimeError(
-            f"Chưa tìm thấy ODA File Converter tại '{oda_exe}'. "
-            "Vui lòng cài ODA File Converter (miễn phí) hoặc xuất file sang .dxf."
-        )
-
     out_dir = Path(output_dir) if output_dir else Path(tempfile.mkdtemp(prefix="ag_dxf_"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    # ODA CLI: ODAFileConverter <InputDir> <OutputDir> <Version> <FileType> <Recurse> <Audit> [Filter]
-    subprocess.run(
-        [str(oda_exe), str(src.parent), str(out_dir), "ACAD2018", "DXF", "0", "1", src.name],
-        check=True,
-        timeout=90,
-    )
     out_dxf = out_dir / f"{src.stem}.dxf"
-    if not out_dxf.exists():
-        raise RuntimeError(f"ODA chuyển đổi không tạo ra file {out_dxf}")
-    return out_dxf
+
+    oda_exe = Path(os.getenv("ODA_CONVERTER_PATH", r"C:\Program Files\ODA\ODAFileConverter\ODAFileConverter.exe"))
+    if oda_exe.exists():
+        subprocess.run(
+            [str(oda_exe), str(src.parent), str(out_dir), "ACAD2018", "DXF", "0", "1", src.name],
+            check=True,
+            timeout=90,
+        )
+        if out_dxf.exists():
+            return out_dxf
+
+    # Native AutoCAD 2022 COM fallback (no ODA File Converter required!)
+    try:
+        from bridges.autocad_bridge import export_dwg_to_dxf_via_autocad
+        return export_dwg_to_dxf_via_autocad(src, out_dxf)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Không chuyển được .dwg → .dxf (chưa cài ODA và AutoCAD COM báo lỗi: {exc}). "
+            "Hãy mở AutoCAD 2022 hoặc xuất file sang .dxf."
+        ) from exc
 
 
 def parse_dxf_geometry(

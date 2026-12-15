@@ -133,6 +133,12 @@ async def bridges_status() -> dict[str, Any]:
     return await orchestrator.bridges.status_all()
 
 
+@app.get("/bridges/autocad/summary")
+async def autocad_summary() -> dict[str, Any]:
+    from bridges.autocad_bridge import get_active_document_summary
+    return get_active_document_summary()
+
+
 @app.post("/bridges/sketchup/test-box")
 async def sketchup_test_box(req: TestBoxRequest) -> dict[str, Any]:
     res = await orchestrator.bridges.create_box(

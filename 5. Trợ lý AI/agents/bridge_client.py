@@ -68,7 +68,12 @@ class BridgeClient:
     async def status_all(self) -> dict[str, dict[str, Any]]:
         su = await self.ping("sketchup")
         mx = await self.ping("3dsmax")
-        return {"sketchup": su.model_dump(), "3dsmax": mx.model_dump()}
+        try:
+            from bridges.autocad_bridge import ping_autocad
+            acad = ping_autocad()
+        except Exception as exc:
+            acad = {"ok": False, "bridge": "autocad", "action": "ping", "error": str(exc)}
+        return {"autocad": acad, "sketchup": su.model_dump(), "3dsmax": mx.model_dump()}
 
     async def create_box(
         self,

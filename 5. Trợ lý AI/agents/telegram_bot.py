@@ -99,11 +99,13 @@ class InteriorTelegramBot:
         route = llm["active_route"]
         su_ok = "🟢 Online" if bridges["sketchup"]["ok"] else "🔴 Offline"
         mx_ok = "🟢 Online" if bridges["3dsmax"]["ok"] else "🔴 Offline"
+        acad_ok = "🟢 Online" if bridges.get("autocad", {}).get("ok") else "🔴 Offline"
         await update.message.reply_text(
             f"📊 TRẠNG THÁI HỆ THỐNG\n"
             f"• GPU: {gpu['name']} ({gpu['total_vram_gb']}GB VRAM, đang dùng {gpu['used_pct']}%)\n"
             f"• LLM Route: {route['provider'].upper()} — `{route['model']}`\n"
             f"  ({route['reason']})\n"
+            f"• AutoCAD 2022 (COM): {acad_ok}\n"
             f"• SketchUp 2023 (:8081): {su_ok}\n"
             f"• 3ds Max 2023 (:8082): {mx_ok}\n"
             f"• Skills đang bật: {len([s for s in self.orchestrator.registry.list_skills() if s.enabled])}"
@@ -113,9 +115,28 @@ class InteriorTelegramBot:
         if not self._is_authorized(update):
             return
         st = await self.orchestrator.bridges.status_all()
+        ac = st.get("autocad", {})
+        ac_msg = f"Online ({ac.get('data', {}).get('document_name', '')})" if ac.get("ok") else ac.get("error", "Offline")
         su_msg = st["sketchup"]["message"] if st["sketchup"]["ok"] else st["sketchup"]["error"]
         mx_msg = st["3dsmax"]["message"] if st["3dsmax"]["ok"] else st["3dsmax"]["error"]
-        await update.message.reply_text(f"SketchUp 2023: {su_msg}\n3ds Max 2023: {mx_msg}")
+        await update.message.reply_text(f"AutoCAD 2022: {ac_msg}\nSketchUp 2023: {su_msg}\n3ds Max 2023: {mx_msg}")
+
+    async def cmd_cad_read(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        from bridges.autocad_bridge import get_active_document_summary
+        res = get_active_document_summary()
+        if not res.get("ok"):
+            await update.message.reply_text(f"❌ Không đọc được AutoCAD: {res.get('error')}")
+            return
+        d = res["data"]
+        await update.message.reply_text(
+            f"📐 BẢN VẼ AUTOCAD ĐANG MỞ: `{d['document_name']}`\n"
+            f"• Tổng đối tượng ModelSpace: {d['total_modelspace_entities']}\n"
+            f"• Số Layer: {len(d['layers'])} ({', '.join(d['layers'][:12])})\n"
+            f"• Block tiêu biểu: {', '.join(d['blocks'][:10]) or '(không có)'}\n"
+            f"• Text/Phòng mẫu: {', '.join(d['texts'][:10]) or '(không có)'}"
+        )
 
     async def _run_testbox(self, update: Update, context: ContextTypes.DEFAULT_TYPE, bridge: str) -> None:
         if not self._is_authorized(update):
@@ -493,6 +514,7 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler(["start", "help"], self.cmd_start))
         self.app.add_handler(CommandHandler("status", self.cmd_status))
         self.app.add_handler(CommandHandler("ping3d", self.cmd_ping3d))
+        self.app.add_handler(CommandHandler("cad_read", self.cmd_cad_read))
         self.app.add_handler(CommandHandler("testbox_su", self.cmd_testbox_su))
         self.app.add_handler(CommandHandler("testbox_max", self.cmd_testbox_max))
         self.app.add_handler(CommandHandler("massing", self.cmd_massing))

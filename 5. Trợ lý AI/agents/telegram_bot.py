@@ -387,7 +387,7 @@ class InteriorTelegramBot:
                 await update.message.reply_photo(photo=img, caption=caption, reply_markup=kb)
             return
 
-        result = await self.orchestrator.handle_message(txt, source=source)
+        result = await self.orchestrator.handle_message(txt, source=source, chat_id=chat_id or "default")
         reply_markup = None
         extra = ""
         if result.get("rule_proposal"):

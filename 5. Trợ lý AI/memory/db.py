@@ -140,6 +140,23 @@ class MemoryStore:
                     locked_value TEXT,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS chat_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS knowledge_base (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    topic TEXT NOT NULL,
+                    source_type TEXT NOT NULL DEFAULT 'study_100',
+                    content TEXT NOT NULL,
+                    pdf_path TEXT,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -507,3 +524,52 @@ class MemoryStore:
                 (locked_value, now, decision_id),
             )
             return cur.rowcount > 0
+
+    # ----------------------------------------------------------- Chat History
+    def add_chat_message(self, chat_id: str, role: str, content: str) -> int:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO chat_history (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                (str(chat_id), role, content[:4000], now),
+            )
+            return int(cur.lastrowid)
+
+    def get_recent_chat(self, chat_id: str, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT role, content, created_at FROM chat_history WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
+                (str(chat_id), limit),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    # --------------------------------------------------------- Knowledge Base
+    def add_knowledge(
+        self,
+        topic: str,
+        content: str,
+        source_type: str = "study_100",
+        pdf_path: Optional[str] = None,
+    ) -> int:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO knowledge_base (topic, source_type, content, pdf_path, created_at) VALUES (?, ?, ?, ?, ?)",
+                (topic, source_type, content, pdf_path, now),
+            )
+            return int(cur.lastrowid)
+
+    def search_knowledge(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
+        q_vec = _tokenize(query)
+        with self._connect() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM knowledge_base ORDER BY id DESC").fetchall()]
+        if not query.strip():
+            return rows[:limit]
+        scored = []
+        for r in rows:
+            score = _cosine_similarity(q_vec, _tokenize(f"{r['topic']} {r['content']}"))
+            if score > 0:
+                r["score"] = round(score, 4)
+                scored.append(r)
+        scored.sort(key=lambda x: (x["score"], x["id"]), reverse=True)
+        return scored[:limit]

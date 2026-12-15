@@ -156,22 +156,54 @@ class Orchestrator:
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
 
-    async def handle_message(self, text: str, source: str = "telegram") -> dict[str, Any]:
-        """Main conversational entrypoint: checks rules -> triages -> queries LLM with memory."""
+    def build_unified_context(self, query: str, chat_id: str = "default") -> str:
+        """Assemble full Unified Recall context: Rules + Notes + 100/100 Knowledge + Design DNA + Recent Chat."""
+        parts: list[str] = []
+
+        rules = self.memory.retrieve_relevant_rules(query, limit=5)
+        if rules:
+            parts.append("QUY TẮC CÁ NHÂN ĐÃ LƯU:\n" + "\n".join(f"- [{r['scope']}] {r['content']}" for r in rules))
+
+        kb = self.memory.search_knowledge(query, limit=3)
+        if kb:
+            parts.append("KIẾN THỨC ĐÃ TỰ HỌC (100/100):\n" + "\n".join(f"- {k['topic']}: {k['content'][:450]}" for k in kb))
+
+        notes = self.memory.search_notes(query, limit=3)
+        if notes:
+            parts.append("GHI CHÚ KỸ THUẬT / VẬT LIỆU LIÊN QUAN:\n" + "\n".join(f"- {n['content'][:250]}" for n in notes))
+
+        dna = self.portfolio._load_dna()
+        if dna.get("projects_analyzed", 0) > 0:
+            parts.append(f"PHONG CÁCH CÁ NHÂN (PERSONAL DESIGN DNA):\n{dna.get('style_summary', '')[:500]}")
+
+        cases = self.memory.search_similar_cases(query, limit=2)
+        if cases and cases[0].get("score", 0) > 0:
+            parts.append("CÔNG TRÌNH CŨ TƯƠNG ĐỒNG:\n" + "\n".join(f"- {c['project_name']}" for c in cases))
+
+        recent = self.memory.get_recent_chat(chat_id, limit=10)
+        if recent:
+            hist = "\n".join(f"{m['role'].upper()}: {m['content'][:220]}" for m in recent)
+            parts.append(f"LỊCH SỬ HỘI THOẠI GẦN NHẤT:\n{hist}")
+
+        return "\n\n".join(parts) if parts else "(Chưa có tri thức nền lưu trước đó)"
+
+    async def handle_message(self, text: str, source: str = "telegram", chat_id: str = "default") -> dict[str, Any]:
+        """Main conversational entrypoint with Unified Recall + 10-turn Chat Memory."""
         rule_proposal = self.detect_user_rule_proposal(text)
         triage = await self.zalo.triage_and_store(text, source=source)
         relevant_rules = self.memory.retrieve_relevant_rules(text, limit=5)
+        unified_ctx = self.build_unified_context(text, chat_id=chat_id)
+        self.memory.add_chat_message(chat_id, "user", text)
 
         reply = ""
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
-            rules_ctx = "\n".join(f"- [{r['scope']}] {r['content']}" for r in relevant_rules) or "(chưa có)"
             try:
                 reply = await self.router.chat_text(
                     agent_name="orchestrator",
                     system_prompt=(
-                        "Bạn là Trợ lý AI Thiết kế Nội thất (SketchUp 2023 + 3ds Max 2023 Chaos Corona). "
-                        "Trả lời ngắn gọn, thực tế bằng tiếng Việt.\n"
-                        f"Quy tắc cá nhân người dùng đã lưu:\n{rules_ctx}"
+                        "Bạn là MỘC — Trợ lý AI Thiết kế Nội thất (SketchUp 2023 + 3ds Max 2023 Chaos Corona). "
+                        "Trả lời ngắn gọn, chính xác, thực chiến bằng tiếng Việt dựa trên toàn bộ trí nhớ dưới đây:\n\n"
+                        f"{unified_ctx}"
                     ),
                     user_prompt=text,
                 )
@@ -180,6 +212,7 @@ class Orchestrator:
         else:
             reply = f"Đã phân loại tin nhắn: [{triage.category}] {triage.summary}"
 
+        self.memory.add_chat_message(chat_id, "assistant", reply)
         return {
             "reply": reply,
             "triage": triage.model_dump(),

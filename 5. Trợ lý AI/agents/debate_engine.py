@@ -298,6 +298,16 @@ class DebateEngine:
                     pdf_path=str(pdf_path),
                     open_decisions=[{"item": x} for x in open_list],
                 )
+                # Persist full 100/100 lesson into searchable Knowledge Base for Unified Recall
+                kb_body = draft.summary + "\n" + "\n".join(
+                    f"- {s.get('heading', '')}: {s.get('body', '')}" for s in draft.sections
+                )
+                self.memory.add_knowledge(
+                    topic=draft.title,
+                    content=kb_body[:6000],
+                    source_type="study_100",
+                    pdf_path=str(pdf_path),
+                )
                 await self.messenger.send_pdf(pdf_path, f"✅ Bản chuẩn 100/100: {draft.title}", chat_id)
                 if open_list:
                     od_text = "\n".join(f"• {x}" for x in open_list)

@@ -39,3 +39,21 @@ async def test_nl_3d_blueprint_and_skill_synthesis_offline(tmp_path: Path):
     assert sk["ok"] is True
     assert len(reg.list_skills()) == 1
     assert reg.list_skills()[0].enabled is False
+
+
+def test_unified_recall_and_chat_memory(tmp_path: Path):
+    mem = MemoryStore(tmp_path / "test.db")
+    orch = Orchestrator(memory=mem, registry=SkillRegistry(tmp_path / "skills"))
+
+    mem.add_user_rule("Hậu tủ bếp", "Tủ bếp An Cường luôn trừ 18mm hậu tủ", scope="sketchup")
+    mem.add_knowledge("Quy chuẩn tủ áo cánh mở", "Thông thủy váy dài = dài đồ + móc + khoảng nhấc móc", source_type="study_100")
+    mem.add_note("Mã gỗ An Cường MS 388 EV cho phòng khách", material_codes=["MS 388 EV"])
+    mem.add_chat_message("-5569205159", "user", "Dựng tủ áo 2400x600x2600")
+    mem.add_chat_message("-5569205159", "assistant", "Em đã tạo sơ đồ tủ áo 2400x600x2600")
+
+    ctx = orch.build_unified_context("tủ áo cánh mở An Cường", chat_id="-5569205159")
+    assert "QUY TẮC CÁ NHÂN ĐÃ LƯU" in ctx
+    assert "KIẾN THỨC ĐÃ TỰ HỌC (100/100)" in ctx
+    assert "Thông thủy váy dài" in ctx
+    assert "LỊCH SỬ HỘI THOẠI GẦN NHẤT" in ctx
+    assert "2400x600x2600" in ctx

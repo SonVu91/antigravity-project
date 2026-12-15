@@ -24,6 +24,7 @@ function addDaysIso(baseIso: string, days: number): string {
 export function getTargetCountForAgeGroup(ageGroup: AgeGroup): number {
   switch (ageGroup) {
     case "2-3":
+      return 2;
     case "4-5":
       return 3;
     case "6-8":

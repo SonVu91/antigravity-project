@@ -121,6 +121,8 @@ export interface SessionSummary {
   shortMemoryNote: string;
   vocabPracticed?: VocabWordOutcome[];
   unitProgressNote?: string;
+  pronunciationFeedbackVi?: string[];
+  homePlayTipVi?: string;
 }
 
 export type VocabWordStatus = "new" | "learning" | "mastered";

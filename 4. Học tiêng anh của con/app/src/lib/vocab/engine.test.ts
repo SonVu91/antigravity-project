@@ -56,6 +56,17 @@ describe("Vocabulary Roadmap & SRS Engine", () => {
     expect(updated.placementNote).toContain("Unit 2");
   });
 
+  it("selects 2 focused new words per session for 2-3 toddler zero-beginners", () => {
+    const progress = createDefaultVocabProgress("acc_toddler", "2-3", {
+      placementStatus: "completed",
+      currentUnitId: "u23_animals",
+      now: "2026-12-13T10:00:00Z",
+    });
+    const plan = buildSessionVocabPlan(progress, "2026-12-13T10:00:00Z");
+    expect(plan.mode).toBe("roadmap");
+    expect(plan.targetWords).toHaveLength(2);
+  });
+
   it("prioritizes parent custom words and includes due spaced-repetition review words", () => {
     let progress = createDefaultVocabProgress("acc_2", "4-5", {
       placementStatus: "completed",

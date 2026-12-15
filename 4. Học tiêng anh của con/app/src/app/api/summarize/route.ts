@@ -132,11 +132,13 @@ Also include in your JSON:
   }`
       : "";
 
-    const prompt = `You are reviewing a daily spoken American English practice session for ${account?.name || "a learner"} (age group: ${account?.ageGroup || "9-12"}).
+    const prompt = `You are reviewing a daily spoken American English practice session for ${account?.name || "a learner"} (age group: ${account?.ageGroup || "9-12"}, Vietnamese learner).
 Return ONLY valid JSON with this exact shape:
 {
   "greatJob": ["1-2 short encouraging English bullet strings celebrating what they did well"],
   "tipsAndNewWords": ["2-3 short, friendly English bullet strings highlighting useful new American English words or a gentler/more natural way to phrase something they said"],
+  "pronunciationFeedbackVi": ["1-2 short, warm Vietnamese bullet strings for the parent/learner noting pronunciation progress or 1 gentle sound to keep practicing (e.g., ending sounds -t/-d/-k/-s, word stress, or playful toddler echo progress)"],
+  "homePlayTipVi": "1 concrete, super-easy Vietnamese suggestion for a 2-minute real-life game or daily-routine moment after this call (e.g., holding 2 real objects and asking 'Apple or banana?') using today's practiced words",
   "shortMemoryNote": "1 concise sentence summarizing what the learner talked about today so the AI teacher remembers next time"${vocabPlan ? ',\n  "vocabEvaluation": { ... }' : ""}
 }
 ${vocabPromptSection}
@@ -193,6 +195,16 @@ ${formatted}`;
       };
     }
 
+    const pronunciationFeedbackVi = Array.isArray(parsed.pronunciationFeedbackVi)
+      ? parsed.pronunciationFeedbackVi
+          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+          .slice(0, 2)
+      : [];
+    const homePlayTipVi =
+      typeof parsed.homePlayTipVi === "string" && parsed.homePlayTipVi.trim()
+        ? parsed.homePlayTipVi.trim().slice(0, 350)
+        : undefined;
+
     const summary: SessionSummary = {
       greatJob: Array.isArray(parsed.greatJob)
         ? parsed.greatJob.slice(0, 3)
@@ -210,6 +222,8 @@ ${formatted}`;
       ...(vocabEvaluation?.placementNote
         ? { unitProgressNote: vocabEvaluation.placementNote }
         : {}),
+      ...(pronunciationFeedbackVi.length > 0 ? { pronunciationFeedbackVi } : {}),
+      ...(homePlayTipVi ? { homePlayTipVi } : {}),
     };
 
     return NextResponse.json({ summary, vocabEvaluation });

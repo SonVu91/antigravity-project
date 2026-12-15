@@ -87,6 +87,11 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     useState<SessionSummary | null>(null);
   const [vocabStats, setVocabStats] = useState<VocabSummaryStats | null>(null);
   const [vocabData, setVocabData] = useState<VocabModalPayload | null>(null);
+  const [activeVocabPlan, setActiveVocabPlan] =
+    useState<SessionVocabPlan | null>(null);
+  const [showParentCoach, setShowParentCoach] = useState(
+    account.ageGroup === "2-3" || account.ageGroup === "4-5"
+  );
   const [showRoadmapModal, setShowRoadmapModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
@@ -264,6 +269,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       }
 
       vocabPlanRef.current = tokenData.vocabPlan ?? null;
+      setActiveVocabPlan(tokenData.vocabPlan ?? null);
 
       const client = new GeminiLiveClient({
         onStateChange: (next) => setLiveState(next),
@@ -380,6 +386,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       let vocabEvaluation: SessionVocabEvaluation | null = null;
       const currentVocabPlan = vocabPlanRef.current;
       vocabPlanRef.current = null;
+      setActiveVocabPlan(null);
 
       if (finalTranscript.length > 0) {
         const sumRes = await fetch("/api/summarize", {
@@ -837,6 +844,79 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
             </>
           )}
         </div>
+
+        {/* In-call Parent Co-Play & Today's Target Words Card */}
+        {isInCall &&
+          activeVocabPlan &&
+          activeVocabPlan.targetWords.length > 0 && (
+            <div className="mt-5 w-full max-w-xl rounded-3xl border border-amber-200/80 bg-white/90 px-4 py-3.5 shadow-sm backdrop-blur">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-xs">
+                    👨‍👩‍👧
+                  </span>
+                  <p className="text-xs font-extrabold text-amber-900">
+                    {activeVocabPlan.mode === "placement"
+                      ? "Gợi ý Bố/Mẹ — Buổi làm quen đầu tiên"
+                      : `Gợi ý Bố/Mẹ hôm nay · ${activeVocabPlan.unitTitle}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowParentCoach((prev) => !prev)}
+                  className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-amber-700 hover:bg-amber-50"
+                >
+                  {showParentCoach ? "Thu gọn" : "Mở xem"}
+                </button>
+              </div>
+
+              {showParentCoach && (
+                <div className="mt-2.5 space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    {activeVocabPlan.targetWords.map((w) => (
+                      <div
+                        key={w.id}
+                        className="rounded-2xl border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-left"
+                      >
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-sm font-extrabold text-indigo-900">
+                            {w.word}
+                          </span>
+                          {w.viMeaning && (
+                            <span className="text-xs font-medium text-slate-600">
+                              ({w.viMeaning})
+                            </span>
+                          )}
+                        </div>
+                        {w.example && (
+                          <p className="mt-0.5 text-[11px] italic text-indigo-700/90">
+                            &ldquo;{w.example}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {activeVocabPlan.reviewWords.length > 0 && (
+                    <p className="text-[11px] text-slate-600">
+                      <span className="font-bold text-slate-700">Ôn nhẹ từ cũ:</span>{" "}
+                      {activeVocabPlan.reviewWords
+                        .map((w) =>
+                          w.viMeaning ? `${w.word} (${w.viMeaning})` : w.word
+                        )
+                        .join(" · ")}
+                    </p>
+                  )}
+
+                  <p className="rounded-2xl bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-950">
+                    {isToddler
+                      ? "💡 Mẹo cho Bố/Mẹ: Cầm đồ vật thật hoặc chỉ hình khi AI gọi tên từ. Nếu bé ngại, Bố/Mẹ cứ vui vẻ nói mẫu theo AI trước để bé bắt chước nhé!"
+                      : "💡 Mẹo đồng hành: Khuyến khích con nhắc lại chậm, rõ âm cuối khi AI sửa phát âm và đặt từ mới vào cụm câu ngắn."}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
         {/* Daily Quick Topics */}
         <section className="mt-8 w-full max-w-3xl">

@@ -149,6 +149,30 @@ export function SessionSummaryCard({
             </div>
           )}
 
+          {((summary.pronunciationFeedbackVi &&
+            summary.pronunciationFeedbackVi.length > 0) ||
+            summary.homePlayTipVi) && (
+            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/75 p-4">
+              <h3 className="mb-2 text-sm font-bold text-amber-900">
+                Phát âm &amp; Gợi ý chơi cùng con ngoài đời
+              </h3>
+              {summary.pronunciationFeedbackVi &&
+                summary.pronunciationFeedbackVi.length > 0 && (
+                  <ul className="space-y-1.5 text-sm text-amber-950">
+                    {summary.pronunciationFeedbackVi.map((item, i) => (
+                      <li key={i}>• {item}</li>
+                    ))}
+                  </ul>
+                )}
+              {summary.homePlayTipVi && (
+                <p className="mt-2.5 rounded-xl bg-white/80 px-3 py-2 text-xs font-medium leading-relaxed text-amber-950">
+                  🎯 <strong>Trò chơi 2 phút sau buổi học:</strong>{" "}
+                  {summary.homePlayTipVi}
+                </p>
+              )}
+            </div>
+          )}
+
           {viText && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 whitespace-pre-line">
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-amber-700">

@@ -82,7 +82,38 @@ describe("Pedagogy System Instruction Builder", () => {
     expect(roadmapPrompt).toContain("[Parent priority word]");
     expect(roadmapPrompt).toContain('"eraser"');
     expect(roadmapPrompt).toContain('"backpack"');
-    expect(roadmapPrompt).toContain("FLEXIBILITY RULE");
+    expect(roadmapPrompt).toContain("S.E.E.C.R FLOW & FLEXIBILITY RULE");
+  });
+
+  it("enforces age-tiered pronunciation retry and parent co-play for toddlers and older learners", () => {
+    const toddlerPrompt = buildSystemInstruction(
+      { ...baseAccount, ageGroup: "2-3" },
+      AVATARS.puppy,
+      null,
+      {
+        mode: "roadmap",
+        unitId: "u23_animals",
+        unitTitle: "Unit 1: Animals & Sounds",
+        unitThemeVi: "Động vật & tiếng kêu",
+        targetWords: [
+          { id: "u23_dog", word: "dog", viMeaning: "con chó" },
+          { id: "u23_cat", word: "cat", viMeaning: "con mèo" },
+        ],
+        reviewWords: [],
+      }
+    );
+    expect(toddlerPrompt).toContain("S.E.E.C.R WORD-TO-CONVERSATION LOOP");
+    expect(toddlerPrompt).toContain("PLAYFUL PRONUNCIATION RETRY PROTOCOL (MAX 2–3 TRIES");
+    expect(toddlerPrompt).toContain("Can Mom or Dad say 'apple' too?");
+    expect(toddlerPrompt).toContain("2 focused new words max");
+
+    const primaryPrompt = buildSystemInstruction(
+      { ...baseAccount, ageGroup: "6-8" },
+      AVATARS.dino,
+      null
+    );
+    expect(primaryPrompt).toContain("NATURAL PRONUNCIATION RETRY PROTOCOL (FIRM BUT FRIENDLY — MAX 3–4 TRIES)");
+    expect(primaryPrompt).toContain("5 classic Vietnamese learner pronunciation habits");
   });
 
   it("adapts rules for 9-12 and 13+ learners", () => {

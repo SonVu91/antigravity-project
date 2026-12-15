@@ -1215,36 +1215,19 @@ class InteriorTelegramBot:
         elif action == "reject_rule":
             self.orchestrator.memory.update_approval_status(aid, "rejected")
             await query.edit_message_text("👌 Đã bỏ qua, không lưu quy tắc.")
-        elif action == "approve_bp":
-            res = await self.orchestrator.execute_approved_blueprint(aid)
+        elif action in ("approve_bp", "approve_shop"):
             chat_id = str(update.effective_chat.id) if update.effective_chat else None
-            if res.get("ok"):
-                await query.message.reply_text(f"✅ Em MỘC đã dựng xong vào SketchUp 2023: {res.get('message')}")
-                vp = TMP_DIR / f"postbuild_{aid}.png"
-                cap = await self.orchestrator.bridges.capture_viewport("sketchup", str(vp))
-                if cap.ok and vp.exists():
-                    await self.orchestrator.debate.messenger.send_photo(
-                        vp,
-                        f"🧐 Em MAI đã kiểm tra nghiệm thu ảnh viewport sau khi MỘC dựng vào SketchUp ({res.get('message')}). Anh kiểm tra tỷ lệ & bấm Ctrl+Z nếu cần hoàn tác ạ.",
-                        chat_id,
-                    )
-            else:
-                await query.message.reply_text(f"❌ Không dựng được vào SketchUp: {res.get('error')}")
-        elif action == "approve_shop":
-            res = await self.orchestrator.execute_approved_shop_drawing(aid)
-            chat_id = str(update.effective_chat.id) if update.effective_chat else None
-            if res.get("ok"):
-                await query.message.reply_text(f"✅ Em MỘC đã dựng xong toàn bộ các khoang theo Bản vẽ Bổ Kỹ thuật vào SketchUp 2023 ({res.get('message')}).")
-                vp = TMP_DIR / f"postshop_{aid}.png"
-                cap = await self.orchestrator.bridges.capture_viewport("sketchup", str(vp))
-                if cap.ok and vp.exists():
-                    await self.orchestrator.debate.messenger.send_photo(
-                        vp,
-                        f"🧐 Em MAI đã chụp viewport nghiệm thu sau khi MỘC dựng từ Bản vẽ Bổ Kỹ thuật ({res.get('message')}). Bấm Ctrl+Z 1 lần nếu cần hoàn tác ạ.",
-                        chat_id,
-                    )
-            else:
-                await query.message.reply_text(f"❌ Lỗi dựng SketchUp: {res.get('error')}")
+            is_shop = action == "approve_shop"
+            label = "Bản vẽ Bổ Kỹ thuật" if is_shop else "Kế hoạch dựng 3D"
+            await query.message.reply_text(
+                f"🚀 Em MỘC đang dựng {label} vào SketchUp 2023 và chạy vòng lặp tự soi 2 góc nhìn (Phối cảnh + Mặt đứng, tối đa 5 vòng) cùng em MAI..."
+            )
+            res = (
+                await self.orchestrator.execute_approved_shop_drawing(aid, use_visual_qa=True, max_iterations=5)
+                if is_shop
+                else await self.orchestrator.execute_approved_blueprint(aid, use_visual_qa=True, max_iterations=5)
+            )
+            await self._deliver_visual_qa_result(query, res, label, chat_id)
         elif action == "enable_skill":
             rec = self.orchestrator.memory.get_approval(aid)
             if rec:
@@ -1330,6 +1313,54 @@ class InteriorTelegramBot:
                     f"✏️ Em Lan đã đánh dấu Báo cáo #{aid} cần sửa và giao lại chủ đề #{sid} cho MỘC–MAI chấm chéo lại.\n"
                     "💡 Anh có thể nhắn thêm `/steer <yêu cầu sửa cụ thể>` để 2 em sửa đúng điểm anh muốn!"
                 )
+
+    async def _deliver_visual_qa_result(
+        self,
+        query,
+        res: dict,
+        label: str,
+        chat_id: Optional[str],
+    ) -> None:
+        """Deliver 2-view (Perspective + Front Elevation) verified screenshots & 5-loop QA report to Telegram."""
+        if not res.get("ok"):
+            await query.message.reply_text(
+                f"❌ Không dựng được {label} vào SketchUp 2023: {res.get('error')}\n"
+                "💡 Anh kiểm tra xem SketchUp 2023 đã mở và plugin `ai_bridge.rb` đang chạy trên cổng 8081 chưa nhé."
+            )
+            return
+
+        iters = res.get("iterations_used", 1)
+        passed = bool(res.get("passed", True))
+        report = res.get("report") or {}
+        verdict = "✅ ĐẠT CHUẨN 2 GÓC NHÌN" if passed else "⚠️ CÒN ĐIỂM CẦN ANH QUYẾT SAU 5 VÒNG"
+        extra_note = ""
+        if not passed:
+            issues = (report.get("collisions") or []) + (report.get("floating_items") or [])
+            if report.get("fix_instructions"):
+                issues.append(report["fix_instructions"])
+            if issues:
+                extra_note = "\n• Lỗi còn lại: " + "; ".join(str(x) for x in issues[:4])
+
+        await query.message.reply_text(
+            f"{verdict} — {label} ({iters}/5 vòng tự soi & tự sửa)\n"
+            f"• {res.get('message', 'Đã dựng xong vào SketchUp 2023')}{extra_note}\n"
+            "• Anh bấm Ctrl+Z 1 lần trong SketchUp nếu muốn hoàn tác."
+        )
+
+        persp = res.get("perspective_image")
+        elev = res.get("elevation_image")
+        if persp and Path(persp).exists():
+            await self.orchestrator.debate.messenger.send_photo(
+                Path(persp),
+                f"🧐 [Góc 1/2 — Phối cảnh 3D] Em MAI nghiệm thu sau vòng {iters}/5 ({label}).",
+                chat_id,
+            )
+        if elev and Path(elev).exists():
+            await self.orchestrator.debate.messenger.send_photo(
+                Path(elev),
+                f"📐 [Góc 2/2 — Mặt đứng chính diện] Em MAI nghiệm thu chia cánh/tỷ lệ sau vòng {iters}/5 ({label}).",
+                chat_id,
+            )
 
     async def _deliver_shop_drawing(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
         aid = res["approval_id"]
@@ -1488,8 +1519,18 @@ class InteriorTelegramBot:
                 ]
                 for s in unlearned[:2]
             ]
+            extra = ""
+            if res.get("rule_proposal"):
+                rp = res["rule_proposal"]
+                extra = f"\n\n💡 Phát hiện quy chuẩn CNC mới ([{rp['scope']}]) — anh có muốn chốt vào `USER.md` & `/memory` không?"
+                buttons.append(
+                    [
+                        InlineKeyboardButton("✅ Lưu quy tắc", callback_data=f"approve_rule:{rp['approval_id']}"),
+                        InlineKeyboardButton("❌ Bỏ qua", callback_data=f"reject_rule:{rp['approval_id']}"),
+                    ]
+                )
             kb = InlineKeyboardMarkup(buttons) if buttons else None
-            await self._safe_reply(update, res["reply"], reply_markup=kb)
+            await self._safe_reply(update, res["reply"] + extra, reply_markup=kb)
 
     async def start_polling(self) -> None:
         if not self.is_configured():

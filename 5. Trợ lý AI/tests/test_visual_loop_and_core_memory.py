@@ -159,3 +159,76 @@ async def test_orchestrator_records_visual_qa_lesson_to_memory_md(tmp_path: Path
     assert res["passed"] is True
     assert res["iterations_used"] == 2
     assert "Wardrobe 4-bay" in orch.core_md.read_memory_md()
+
+
+@pytest.mark.asyncio
+async def test_all_three_bots_receive_core_md_and_normalized_vietnamese(tmp_path: Path) -> None:
+    """Verify MỘC, MAI, and LAN all inject USER.md/MEMORY.md, expand interior slang, and capture CNC rules."""
+    captured_calls: list[tuple[str, str, str]] = []
+
+    class _SpyRouter:
+        def has_valid_cloud_key(self) -> bool:
+            return True
+
+        async def is_ollama_online(self) -> bool:
+            return False
+
+        async def chat_text(self, agent_name: str, system_prompt: str, user_prompt: str, **kwargs) -> str:
+            captured_calls.append((agent_name, system_prompt, user_prompt))
+            return "Dạ em đã tiếp nhận ạ."
+
+        async def chat_structured(self, **kwargs):
+            raise RuntimeError("offline")
+
+    mem = MemoryStore(db_path=tmp_path / "sqlite" / "ops.db")
+    orch = Orchestrator(memory=mem, router=_SpyRouter(), bridges=_FakeBridge())  # type: ignore[arg-type]
+
+    # 1. LAN (Supervisor) general chat + CNC rule capture
+    r_lan = await orch.handle_supervisor_query("Từ nay luôn dùng ván 18mm cho tb chữ L", chat_id="u1")
+    assert r_lan.get("rule_proposal") is not None
+    assert "USER.md" in captured_calls[-1][1]
+    assert "tủ bếp" in captured_calls[-1][2].lower()
+
+    # 2. MAI (Critic) group message
+    await orch.handle_critic_message("Mai ơi kiểm tra giùm anh bộ ta 4 buồng kt", chat_id="g1")
+    assert "USER.md" in captured_calls[-1][1]
+    assert "tủ áo" in captured_calls[-1][2].lower()
+    assert "kịch trần" in captured_calls[-1][2].lower()
+
+    # 3. MỘC (Main) message
+    await orch.handle_message("Xem giùm anh kích thước tb tiêu chuẩn", chat_id="g1")
+    assert "tủ bếp" in captured_calls[-1][2].lower()
+
+
+@pytest.mark.asyncio
+async def test_execute_approved_blueprint_runs_2view_visual_qa_loop(tmp_path: Path) -> None:
+    mem = MemoryStore(db_path=tmp_path / "sqlite" / "ops.db")
+    bridge = _FakeBridge()
+    orch = Orchestrator(memory=mem, router=_OfflineRouter(), bridges=bridge)  # type: ignore[arg-type]
+    aid = "bp_test_01"
+    mem.save_approval(
+        aid,
+        "cad_blueprint",
+        {
+            "layout": {
+                "project_id": "TEST_PRJ",
+                "walls": [],
+                "items": [
+                    {
+                        "item_id": "k1",
+                        "category": "kitchen_cabinet",
+                        "build_type": "parametric_ruby",
+                        "dimensions_mm": {"width": 1200, "depth": 600, "height": 820},
+                        "position_mm": {"x": 0, "y": 0, "z": 100},
+                    }
+                ],
+            }
+        },
+    )
+    res = await orch.execute_approved_blueprint(aid, use_visual_qa=True, max_iterations=5)
+    assert res["ok"] is True
+    assert res["passed"] is True
+    assert res["iterations_used"] == 2
+    assert res["perspective_image"] and Path(res["perspective_image"]).exists()
+    assert res["elevation_image"] and Path(res["elevation_image"]).exists()
+    assert bridge.capture_views == ["perspective", "front_elevation", "perspective", "front_elevation"]

@@ -303,12 +303,25 @@ class Orchestrator:
             "layout": layout.model_dump(),
         }
 
-    async def execute_approved_blueprint(self, approval_id: str) -> dict[str, Any]:
+    async def execute_approved_blueprint(
+        self,
+        approval_id: str,
+        use_visual_qa: bool = True,
+        max_iterations: int = 5,
+    ) -> dict[str, Any]:
         record = self.memory.get_approval(approval_id)
         if not record:
             return {"ok": False, "error": f"Không tìm thấy kế hoạch {approval_id}"}
         layout = SpatialLayout.model_validate(record["payload"]["layout"])
         rpc_payload = build_sketchup_layout_payload(layout)
+        if use_visual_qa:
+            qa_res = await self.build_layout_with_visual_qa(rpc_payload, max_iterations=max_iterations)
+            self.memory.update_approval_status(approval_id, "approved" if qa_res.get("ok") else "failed")
+            qa_res.setdefault(
+                "message",
+                f"Đã dựng {len(rpc_payload.get('items', []))} hạng mục & kiểm định 2 góc ({qa_res.get('iterations_used', 1)}/{max_iterations} vòng)",
+            )
+            return qa_res
         res = await self.bridges.build_sketchup_layout(rpc_payload)
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
@@ -604,14 +617,27 @@ class Orchestrator:
                 f"{m['role'].upper()}: {m['content'][:160]}" for m in recent
             )
 
+        norm_text = normalize_vietnamese_input(text) or text
+        md_capture = self.core_md.extract_from_chat_turn(text, memory_store=self.memory)
+        rule_proposal = None
+        if md_capture.get("kind") == "cnc_rule_pending" and md_capture.get("approval_id"):
+            rule_proposal = {
+                "approval_id": md_capture["approval_id"],
+                "scope": "cnc_standard",
+                "title": md_capture["entry"][:60],
+                "content": md_capture["entry"],
+            }
+        core_md_ctx = self.core_md.build_prompt_context(max_chars=1200)
+
         # Mode B: General off-topic real-world Q&A (acts just like asking Gemini directly)
-        if not self._is_workspace_data_query(text):
+        if not self._is_workspace_data_query(norm_text):
             self.memory.add_chat_message(chat_id, "user", text)
             general_prompt = (
                 "Bạn là LAN (Quản lý AI thông minh, am hiểu sâu về thiết kế nội thất, kinh doanh, quản trị, đời sống và công nghệ).\n"
                 "- Luôn xưng 'em' hoặc 'em Lan', gọi người dùng là 'anh'.\n"
                 "- Trả lời tự nhiên, sâu sắc, thực tế và súc tích như trợ lý Gemini cao cấp.\n"
-                "- KHÔNG tự ý nhắc đến thư mục D:\\2026 hay file nội bộ nếu anh không hỏi."
+                "- KHÔNG tự ý nhắc đến thư mục D:\\2026 hay file nội bộ nếu anh không hỏi.\n\n"
+                f"{core_md_ctx}"
                 f"{hist_block}"
             )
             if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
@@ -619,7 +645,7 @@ class Orchestrator:
                     reply = await self.router.chat_text(
                         agent_name="supervisor",
                         system_prompt=general_prompt,
-                        user_prompt=text,
+                        user_prompt=norm_text,
                     )
                 except Exception as exc:
                     reply = f"Em Lan tạm thời chưa kết nối được model AI ({exc}). Anh thử lại sau ít giây nhé."
@@ -633,10 +659,12 @@ class Orchestrator:
                 "violations": [],
                 "grounded_fallback_used": False,
                 "mode": "general_gemini",
+                "core_md_capture": md_capture,
+                "rule_proposal": rule_proposal,
             }
 
         # Mode A: Strict Real-Data Grounded Project / Workspace Query
-        evidence = query_real_projects(self.memory, text, limit=10)
+        evidence = query_real_projects(self.memory, norm_text, limit=10)
         evidence_text = format_grounded_evidence(evidence)
         self.memory.add_chat_message(chat_id, "user", text)
 
@@ -648,8 +676,8 @@ class Orchestrator:
             try:
                 reply = await self.router.chat_text(
                     agent_name="supervisor",
-                    system_prompt=f"{PERSONA_SUPERVISOR}\n\n{evidence_text}{hist_block}",
-                    user_prompt=text,
+                    system_prompt=f"{PERSONA_SUPERVISOR}\n\n{core_md_ctx}\n\n{evidence_text}{hist_block}",
+                    user_prompt=norm_text,
                     image_paths=evidence["real_images"] or None,
                 )
                 violations = detect_ungrounded_claims(reply, evidence)
@@ -671,18 +699,23 @@ class Orchestrator:
             "violations": violations,
             "grounded_fallback_used": grounded_fallback_used,
             "mode": "workspace_grounded",
+            "core_md_capture": md_capture,
+            "rule_proposal": rule_proposal,
         }
 
     async def handle_critic_message(self, text: str, chat_id: str = "default") -> str:
-        """Respond strictly as MAI (Critic / QA persona) using shared Unified Recall memory."""
-        unified_ctx = self.build_unified_context(text, chat_id=chat_id)
+        """Respond strictly as MAI (Critic / QA persona) using shared Unified Recall + USER.md/MEMORY.md."""
+        norm_text = normalize_vietnamese_input(text) or text
+        self.core_md.extract_from_chat_turn(text, memory_store=self.memory)
+        core_md_ctx = self.core_md.build_prompt_context(max_chars=1200)
+        unified_ctx = self.build_unified_context(norm_text, chat_id=chat_id)
         self.memory.add_chat_message(chat_id, "user", text)
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
             try:
                 reply = await self.router.chat_text(
                     agent_name="standard_critic",
-                    system_prompt=f"{PERSONA_MAI}\nDựa trên toàn bộ trí nhớ dưới đây để trả lời:\n\n{unified_ctx}",
-                    user_prompt=text,
+                    system_prompt=f"{PERSONA_MAI}\n\n{core_md_ctx}\n\nDựa trên toàn bộ trí nhớ dưới đây để trả lời:\n\n{unified_ctx}",
+                    user_prompt=norm_text,
                 )
             except Exception as exc:
                 reply = f"Em MAI đã ghi nhận ạ (lỗi LLM tạm thời: {exc})."
@@ -720,13 +753,14 @@ class Orchestrator:
 
         self.memory.add_chat_message(chat_id, "user", text)
 
+        norm_text = normalize_vietnamese_input(text) or text
         reply = ""
         if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
             try:
                 reply = await self.router.chat_text(
                     agent_name=decision.agent_name,
                     system_prompt=f"{PERSONA_MOC}\nDựa trên ngữ cảnh dưới đây để trả lời ngắn gọn, chính xác:\n\n{ctx}",
-                    user_prompt=text,
+                    user_prompt=norm_text,
                 )
             except Exception as exc:
                 reply = f"(Chế độ ngoại tuyến LLM: {exc})"
@@ -1018,7 +1052,12 @@ class Orchestrator:
             "spec": spec.model_dump(),
         }
 
-    async def execute_approved_shop_drawing(self, approval_id: str) -> dict[str, Any]:
+    async def execute_approved_shop_drawing(
+        self,
+        approval_id: str,
+        use_visual_qa: bool = True,
+        max_iterations: int = 5,
+    ) -> dict[str, Any]:
         from agents.shop_drawing import ShopDrawingSpec, shop_spec_to_sketchup_payload
 
         rec = self.memory.get_approval(approval_id)
@@ -1026,6 +1065,14 @@ class Orchestrator:
             return {"ok": False, "error": f"Không tìm thấy Bản vẽ Bổ Kỹ thuật {approval_id}"}
         spec = ShopDrawingSpec.model_validate(rec["payload"]["spec"])
         rpc_payload = shop_spec_to_sketchup_payload(spec)
+        if use_visual_qa:
+            qa_res = await self.build_layout_with_visual_qa(rpc_payload, max_iterations=max_iterations)
+            self.memory.update_approval_status(approval_id, "approved" if qa_res.get("ok") else "failed")
+            qa_res.setdefault(
+                "message",
+                f"Đã dựng {len(rpc_payload.get('items', []))} khoang & kiểm định 2 góc ({qa_res.get('iterations_used', 1)}/{max_iterations} vòng)",
+            )
+            return qa_res
         res = await self.bridges.build_sketchup_layout(rpc_payload)
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()

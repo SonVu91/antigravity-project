@@ -1,0 +1,31 @@
+# Secrets & Environment
+.env
+.env.local
+.env.*.local
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Private Local Memory & Databases (AGENTS.md Security Invariants)
+memory/sqlite/*.db
+memory/sqlite/*.db-journal
+memory/sqlite/*.db-wal
+memory/vector_store/*
+!memory/vector_store/.gitkeep
+memory/snapshots/*
+!memory/snapshots/.gitkeep
+memory/standards_docs/*.pdf
+
+# Temp & Runtime Artifacts
+tmp/
+logs/
+*.log
+*.tmp
+*.skb
+*.bak

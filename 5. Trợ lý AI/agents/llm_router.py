@@ -1,0 +1,412 @@
+"""Unified Hybrid LLM Router (Auto-Local Ollama + Zero-Cost Free-Tier Cloud Pool).
+
+Optimized for Xeon 28T / 64GB RAM / GTX 1060 3GB (Cloud Free-Tier Pool 0đ)
+and future 16GB+ VRAM workstations (Local Ollama 0đ unlimited):
+- Automatically rotates across configured Free-Tier OpenAI-compatible providers
+  (Gemini AI Studio Free -> Groq Free -> OpenRouter :free) on HTTP 429 rate limits
+  with exponential backoff so continuous Maker-Critic loops never incur cost.
+- Supports Groq Whisper Large-v3-Turbo Free API for Vietnamese voice notes.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import re
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional, Type, TypeVar
+
+import httpx
+import yaml
+from dotenv import load_dotenv
+from openai import AsyncOpenAI, RateLimitError
+from pydantic import BaseModel
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass
+class GPUStatus:
+    available: bool
+    name: str = "Unknown"
+    total_vram_mb: int = 0
+    used_vram_mb: int = 0
+
+    @property
+    def total_vram_gb(self) -> float:
+        return round(self.total_vram_mb / 1024.0, 2)
+
+    @property
+    def used_pct(self) -> float:
+        if self.total_vram_mb <= 0:
+            return 0.0
+        return round((self.used_vram_mb / self.total_vram_mb) * 100.0, 1)
+
+
+@dataclass
+class FreeProviderSlot:
+    name: str
+    base_url: str
+    api_key: str
+    model_smart: str
+    model_fast: str
+    model_vision: str
+    supports_vision: bool = True
+    cooldown_until: float = 0.0
+
+
+def probe_gpu_status() -> GPUStatus:
+    """Query local NVIDIA GPU VRAM via nvidia-smi."""
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,memory.used",
+                "--format=csv,noheader,nounits",
+            ],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        ).strip()
+        if not out:
+            return GPUStatus(available=False)
+        parts = [p.strip() for p in out.splitlines()[0].split(",")]
+        return GPUStatus(
+            available=True,
+            name=parts[0],
+            total_vram_mb=int(float(parts[1])),
+            used_vram_mb=int(float(parts[2])),
+        )
+    except Exception:
+        return GPUStatus(available=False)
+
+
+def _is_real_key(val: str) -> bool:
+    v = (val or "").strip()
+    return bool(v and not v.startswith("your_") and v != "none")
+
+
+class UnifiedLLMRouter:
+    """Routes LLM calls across Local Ollama and a rotating Zero-Cost Free-Tier Cloud Pool."""
+
+    def __init__(self, config_path: Path | str | None = None) -> None:
+        self.config_path = Path(config_path) if config_path else BASE_DIR / "config" / "models.yaml"
+        with open(self.config_path, "r", encoding="utf-8") as f:
+            self.config: dict[str, Any] = yaml.safe_load(f)
+
+        self.llm_mode: str = os.getenv("LLM_MODE", "auto").strip().lower()
+        guard = self.config.get("vram_guardrails", {})
+        self.min_local_vram_gb: float = float(
+            os.getenv("VRAM_MIN_LOCAL_GB", guard.get("min_local_vram_gb", 12))
+        )
+        self.render_vram_threshold_pct: float = float(
+            os.getenv("VRAM_RENDER_THRESHOLD_PCT", guard.get("render_vram_threshold_pct", 85))
+        )
+
+        self.ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
+        self.cloud_base_url: str = os.getenv(
+            "CLOUD_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
+        )
+        self.cloud_api_key: str = os.getenv("CLOUD_API_KEY", "").strip()
+        self.cloud_models: dict[str, str] = {
+            "smart": os.getenv("CLOUD_MODEL_SMART", "gemini-2.5-flash"),
+            "fast": os.getenv("CLOUD_MODEL_FAST", "gemini-2.5-flash"),
+            "vision": os.getenv("CLOUD_MODEL_VISION", "gemini-2.5-flash"),
+        }
+        self.groq_api_key: str = os.getenv("GROQ_API_KEY", "").strip()
+        self.groq_base_url: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+        self.groq_whisper_model: str = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
+
+        self.free_pool: list[FreeProviderSlot] = self._build_free_pool()
+        self._pool_cursor: int = 0
+
+    def _build_free_pool(self) -> list[FreeProviderSlot]:
+        pool: list[FreeProviderSlot] = []
+        if _is_real_key(self.cloud_api_key):
+            pool.append(
+                FreeProviderSlot(
+                    name="gemini_free",
+                    base_url=self.cloud_base_url,
+                    api_key=self.cloud_api_key,
+                    model_smart=self.cloud_models["smart"],
+                    model_fast=self.cloud_models["fast"],
+                    model_vision=self.cloud_models["vision"],
+                    supports_vision=True,
+                )
+            )
+        if _is_real_key(self.groq_api_key):
+            pool.append(
+                FreeProviderSlot(
+                    name="groq_free",
+                    base_url=self.groq_base_url,
+                    api_key=self.groq_api_key,
+                    model_smart=os.getenv("GROQ_MODEL_SMART", "llama-3.3-70b-versatile"),
+                    model_fast=os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant"),
+                    model_vision=os.getenv("GROQ_MODEL_SMART", "llama-3.3-70b-versatile"),
+                    supports_vision=False,
+                )
+            )
+        or_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        if _is_real_key(or_key):
+            or_model = os.getenv("OPENROUTER_MODEL_FREE", "google/gemma-3-27b-it:free")
+            pool.append(
+                FreeProviderSlot(
+                    name="openrouter_free",
+                    base_url=os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+                    api_key=or_key,
+                    model_smart=or_model,
+                    model_fast=or_model,
+                    model_vision=or_model,
+                    supports_vision=True,
+                )
+            )
+        return pool
+
+    def has_valid_cloud_key(self) -> bool:
+        return len(self.free_pool) > 0
+
+    def pick_free_slot(self, tier: str = "smart", need_vision: bool = False) -> Optional[FreeProviderSlot]:
+        """Select next available (non-cooled-down) Free-Tier provider slot."""
+        now = time.time()
+        candidates = [s for s in self.free_pool if (not need_vision or s.supports_vision)]
+        if not candidates:
+            return None
+        ready = [s for s in candidates if s.cooldown_until <= now]
+        if ready:
+            slot = ready[self._pool_cursor % len(ready)]
+            self._pool_cursor += 1
+            return slot
+        # All in cooldown -> pick one whose cooldown ends soonest
+        candidates.sort(key=lambda s: s.cooldown_until)
+        return candidates[0]
+
+    def mark_slot_rate_limited(self, slot_name: str, cooldown_seconds: float = 20.0) -> None:
+        for slot in self.free_pool:
+            if slot.name == slot_name:
+                slot.cooldown_until = time.time() + cooldown_seconds
+
+    async def is_ollama_online(self) -> bool:
+        root_url = self.ollama_base_url.rstrip("/")
+        if root_url.endswith("/v1"):
+            root_url = root_url[:-3]
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                resp = await client.get(f"{root_url}/api/tags")
+                return resp.status_code == 200
+        except Exception:
+            return False
+
+    async def resolve_route(
+        self,
+        agent_name: str,
+        gpu: Optional[GPUStatus] = None,
+        ollama_online: Optional[bool] = None,
+        need_vision: bool = False,
+    ) -> dict[str, Any]:
+        agents_cfg = self.config.get("agents", {})
+        agent_cfg = agents_cfg.get(agent_name, agents_cfg.get("orchestrator", {}))
+        cloud_tier = agent_cfg.get("cloud_tier", "smart")
+        local_model = agent_cfg.get("local_model", "gemma3:12b")
+        temperature = float(agent_cfg.get("temperature", 0.2))
+
+        gpu_info = gpu if gpu is not None else probe_gpu_status()
+        has_ollama = ollama_online if ollama_online is not None else await self.is_ollama_online()
+
+        def _cloud_route(reason: str) -> dict[str, Any]:
+            slot = self.pick_free_slot(tier=cloud_tier, need_vision=need_vision)
+            if slot:
+                model = getattr(slot, f"model_{cloud_tier}", slot.model_smart)
+                return {
+                    "provider": "cloud",
+                    "slot_name": slot.name,
+                    "base_url": slot.base_url,
+                    "api_key": slot.api_key,
+                    "model": model,
+                    "temperature": temperature,
+                    "reason": f"{reason} -> {slot.name}",
+                }
+            return {
+                "provider": "cloud",
+                "slot_name": "unconfigured",
+                "base_url": self.cloud_base_url,
+                "api_key": self.cloud_api_key,
+                "model": self.cloud_models.get(cloud_tier, self.cloud_models["smart"]),
+                "temperature": temperature,
+                "reason": reason,
+            }
+
+        if self.llm_mode == "cloud":
+            return _cloud_route("LLM_MODE=cloud")
+
+        can_run_local = (
+            has_ollama
+            and gpu_info.available
+            and gpu_info.total_vram_gb >= self.min_local_vram_gb
+        )
+
+        if can_run_local:
+            if gpu_info.used_pct >= self.render_vram_threshold_pct:
+                if self.has_valid_cloud_key():
+                    return _cloud_route(f"VRAM busy ({gpu_info.used_pct}% >= {self.render_vram_threshold_pct}%)")
+                fast_model = agents_cfg.get("fast_guardrail", {}).get("local_model", "qwen2.5:3b")
+                return {
+                    "provider": "ollama",
+                    "slot_name": "ollama_fast",
+                    "base_url": self.ollama_base_url,
+                    "api_key": "ollama",
+                    "model": fast_model,
+                    "temperature": temperature,
+                    "reason": f"VRAM busy ({gpu_info.used_pct}%), downgraded to fast_guardrail",
+                }
+            return {
+                "provider": "ollama",
+                "slot_name": "ollama_local",
+                "base_url": self.ollama_base_url,
+                "api_key": "ollama",
+                "model": local_model,
+                "temperature": temperature,
+                "reason": f"Local GPU ready ({gpu_info.name}, {gpu_info.total_vram_gb}GB VRAM)",
+            }
+
+        reason = (
+            f"VRAM {gpu_info.total_vram_gb}GB < {self.min_local_vram_gb}GB"
+            if gpu_info.available
+            else "No local NVIDIA GPU / Ollama offline"
+        )
+        if not has_ollama and gpu_info.available and gpu_info.total_vram_gb >= self.min_local_vram_gb:
+            reason = "Ollama offline"
+        return _cloud_route(reason)
+
+    async def get_runtime_status(self) -> dict[str, Any]:
+        gpu = probe_gpu_status()
+        ollama = await self.is_ollama_online()
+        route = await self.resolve_route("orchestrator", gpu=gpu, ollama_online=ollama)
+        return {
+            "llm_mode": self.llm_mode,
+            "gpu": {
+                "available": gpu.available,
+                "name": gpu.name,
+                "total_vram_gb": gpu.total_vram_gb,
+                "used_pct": gpu.used_pct,
+            },
+            "ollama_online": ollama,
+            "cloud_configured": self.has_valid_cloud_key(),
+            "free_pool_providers": [s.name for s in self.free_pool],
+            "groq_whisper_ready": _is_real_key(self.groq_api_key),
+            "active_route": {
+                "provider": route["provider"],
+                "slot": route.get("slot_name", ""),
+                "model": route["model"],
+                "reason": route["reason"],
+            },
+        }
+
+    def _build_client(self, route: dict[str, Any]) -> AsyncOpenAI:
+        if route["provider"] == "cloud" and not self.has_valid_cloud_key():
+            raise RuntimeError(
+                "Chưa cấu hình API key miễn phí nào (CLOUD_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY) trong .env."
+            )
+        return AsyncOpenAI(base_url=route["base_url"], api_key=route["api_key"] or "none")
+
+    async def chat_text(
+        self,
+        agent_name: str,
+        system_prompt: str,
+        user_prompt: str,
+        image_paths: Optional[list[str]] = None,
+        max_retries: int = 3,
+    ) -> str:
+        need_vision = bool(image_paths)
+        user_content: Any = user_prompt
+        if image_paths:
+            parts: list[dict[str, Any]] = [{"type": "text", "text": user_prompt}]
+            for p in image_paths:
+                path_obj = Path(p)
+                if path_obj.exists():
+                    b64 = base64.b64encode(path_obj.read_bytes()).decode("ascii")
+                    ext = path_obj.suffix.lower().lstrip(".") or "jpeg"
+                    mime = "image/png" if ext == "png" else "image/jpeg"
+                    parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+            user_content = parts
+
+        last_err: Optional[Exception] = None
+        for attempt in range(max_retries):
+            route = await self.resolve_route(agent_name, need_vision=need_vision)
+            client = self._build_client(route)
+            try:
+                resp = await client.chat.completions.create(
+                    model=route["model"],
+                    temperature=route["temperature"],
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_content},
+                    ],
+                )
+                return (resp.choices[0].message.content or "").strip()
+            except RateLimitError as exc:
+                last_err = exc
+                self.mark_slot_rate_limited(route.get("slot_name", ""), cooldown_seconds=20.0 * (attempt + 1))
+                await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
+            except Exception as exc:
+                last_err = exc
+                if "429" in str(exc):
+                    self.mark_slot_rate_limited(route.get("slot_name", ""), cooldown_seconds=20.0 * (attempt + 1))
+                    await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
+                else:
+                    raise
+        raise RuntimeError(f"Tất cả Free-Tier providers đang chạm giới hạn tốc độ: {last_err}")
+
+    async def chat_structured(
+        self,
+        agent_name: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: Type[T],
+        image_paths: Optional[list[str]] = None,
+    ) -> T:
+        schema_str = json.dumps(response_model.model_json_schema(), ensure_ascii=False)
+        strict_system = (
+            f"{system_prompt}\n\n"
+            "BẮT BUỘC trả về DUY NHẤT một đối tượng JSON hợp lệ khớp đúng JSON Schema sau "
+            "(không giải thích thêm, không bọc markdown):\n"
+            f"{schema_str}"
+        )
+        raw = await self.chat_text(
+            agent_name=agent_name,
+            system_prompt=strict_system,
+            user_prompt=user_prompt,
+            image_paths=image_paths,
+        )
+        return response_model.model_validate_json(_extract_json_block(raw))
+
+    async def transcribe_audio_groq(self, audio_path: str | Path, language: str = "vi") -> str:
+        """Zero-cost Vietnamese speech-to-text via Groq Whisper Large-v3-Turbo Free API."""
+        if not _is_real_key(self.groq_api_key):
+            raise RuntimeError("Chưa cấu hình GROQ_API_KEY miễn phí để nhận diện giọng nói.")
+        client = AsyncOpenAI(base_url=self.groq_base_url, api_key=self.groq_api_key)
+        with open(audio_path, "rb") as f:
+            res = await client.audio.transcriptions.create(
+                model=self.groq_whisper_model,
+                file=f,
+                language=language,
+            )
+        return (res.text or "").strip()
+
+
+def _extract_json_block(text: str) -> str:
+    text = text.strip()
+    match = re.search(r"```(?:json)?\s*(\{.*\}|\[.*\])\s*```", text, flags=re.DOTALL)
+    if match:
+        return match.group(1).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return text[start : end + 1]
+    return text

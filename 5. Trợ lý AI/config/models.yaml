@@ -1,0 +1,64 @@
+# Unified LLM Router Configuration (Hybrid Multi-Machine: Local 16GB Ollama + Cloud OpenAI-compatible)
+
+vram_guardrails:
+  min_local_vram_gb: 12
+  render_vram_threshold_pct: 85
+  ollama_max_loaded_models: 1
+  ollama_keep_alive: "2m"
+
+agents:
+  orchestrator:
+    role: "Điều phối, Tự học & Chuẩn hóa JSON"
+    local_model: "gemma3:12b"
+    cloud_tier: "smart"
+    temperature: 0.2
+    supports_vision: false
+
+  skill_builder:
+    role: "Tổng hợp Plugin/Skill mới (skills/custom/)"
+    local_model: "qwen2.5-coder:14b"
+    cloud_tier: "smart"
+    temperature: 0.1
+    supports_vision: false
+
+  zalo_watcher:
+    role: "Trợ lý hội thoại, 3-Way Triage & Ghi chú"
+    local_model: "qwen2.5:7b"
+    cloud_tier: "fast"
+    temperature: 0.1
+    supports_vision: false
+
+  standard_critic:
+    role: "Kỹ sư Tiêu chuẩn Nội thất Việt Nam"
+    local_model: "gemma3:12b"
+    cloud_tier: "smart"
+    temperature: 0.1
+    supports_vision: false
+
+  coder_3d:
+    role: "Lập trình viên 3D (SketchUp Ruby & 3ds Max pymxs)"
+    local_model: "qwen2.5-coder:14b"
+    cloud_tier: "smart"
+    temperature: 0.1
+    supports_vision: false
+
+  vision_qa:
+    role: "Thị giác CAD 2D, Ảnh mẫu & Soi lỗi Viewport/Render"
+    local_model: "qwen2.5vl:7b"
+    cloud_tier: "vision"
+    temperature: 0.2
+    supports_vision: true
+
+  voice_transcriber:
+    role: "Nhận diện giọng nói tiếng Việt"
+    local_model: "whisper-large-v3-turbo"
+    cloud_tier: "fast"
+    temperature: 0.0
+    supports_vision: false
+
+  fast_guardrail:
+    role: "Dự phòng tốc độ cao khi GPU tải nặng (Render Corona)"
+    local_model: "qwen2.5:3b"
+    cloud_tier: "fast"
+    temperature: 0.2
+    supports_vision: false

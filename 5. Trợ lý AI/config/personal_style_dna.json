@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "updated_at": null,
+  "projects_analyzed": 0,
+  "style_summary": "Chưa quét kho công trình cũ. Chạy /learn_portfolio hoặc API /portfolio/scan để AI tự đúc rút phong cách cá nhân.",
+  "preferred_palettes": [],
+  "frequent_materials": [],
+  "sketchup_habits": {
+    "common_tags": [],
+    "cabinet_proportions": {}
+  },
+  "corona_habits": {
+    "camera_height_mm": { "min": 1100, "recommended": 1200, "max": 1350 },
+    "camera_fov_deg": { "min": 24, "recommended": 28, "max": 35 },
+    "lighting_mood": "natural_daylight_warm_accent",
+    "frequent_materials": []
+  },
+  "pending_standard_proposals": []
+}

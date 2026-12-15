@@ -1,0 +1,104 @@
+{
+  "version": "1.0",
+  "region": "VN",
+  "unit": "mm",
+  "board_thickness_mm": {
+    "standard_carcass": 17,
+    "standard_door": 18,
+    "heavy_shelf": 25,
+    "back_panel": 9,
+    "door_gap": 3
+  },
+  "architecture": {
+    "ceiling_height": { "min": 2450, "recommended": 2700, "max": 3600 },
+    "wall_thickness_partition": { "min": 100, "recommended": 110, "max": 150 },
+    "wall_thickness_exterior": { "min": 200, "recommended": 220, "max": 300 },
+    "door_main": { "width": 1000, "height": 2200 },
+    "door_bedroom": { "width": 900, "height": 2200 },
+    "door_wc": { "width": 750, "height": 2100 },
+    "window_sill_height": { "min": 750, "recommended": 900, "max": 1100 }
+  },
+  "clearance": {
+    "main_walkway": { "min": 900, "recommended": 1100 },
+    "secondary_walkway": { "min": 600, "recommended": 750 },
+    "kitchen_aisle": { "min": 950, "recommended": 1100 },
+    "dining_chair_pullout": { "min": 750, "recommended": 900 },
+    "wardrobe_swing_clearance": { "min": 700, "recommended": 850 },
+    "bed_side_clearance": { "min": 550, "recommended": 650 }
+  },
+  "categories": {
+    "kitchen_cabinet": {
+      "label": "Tủ bếp dưới",
+      "build_type": "parametric_ruby",
+      "width": { "min": 600, "recommended": 2400, "max": 6000 },
+      "depth": { "min": 550, "recommended": 600, "max": 650 },
+      "height": { "min": 810, "recommended": 820, "max": 860 },
+      "plinth_height": 100,
+      "door_width": { "min": 300, "recommended": 450, "max": 600 },
+      "backsplash_height": { "min": 600, "recommended": 650, "max": 700 },
+      "upper_cabinet_depth": { "min": 320, "recommended": 350, "max": 380 },
+      "upper_cabinet_height": { "min": 700, "recommended": 800, "max": 1000 },
+      "sink_to_hob_min": 600,
+      "notes": "Ván MDF lõi xanh chống ẩm An Cường 17/18mm; khoảng cách chậu rửa tới bếp từ khuyến nghị >= 800mm nếu dài > 3000mm."
+    },
+    "wardrobe": {
+      "label": "Tủ quần áo",
+      "build_type": "parametric_ruby",
+      "width": { "min": 800, "recommended": 2000, "max": 4800 },
+      "depth": { "min": 550, "recommended": 600, "max": 650 },
+      "height": { "min": 2000, "recommended": 2650, "max": 3200 },
+      "plinth_height": 80,
+      "swing_door_width": { "min": 350, "recommended": 480, "max": 550 },
+      "sliding_door_width": { "min": 650, "recommended": 850, "max": 1050 },
+      "notes": "Cánh mở rộng > 600mm cần cảnh báo xệ bản lề; cánh cao > 2200mm khuyến nghị tách tủ kịch trần hoặc thêm thanh chống cong."
+    },
+    "tv_console": {
+      "label": "Kệ TV",
+      "build_type": "parametric_ruby",
+      "width": { "min": 1200, "recommended": 2200, "max": 3600 },
+      "depth": { "min": 320, "recommended": 400, "max": 480 },
+      "height": { "min": 300, "recommended": 420, "max": 550 },
+      "notes": "Kệ treo tường nên cách sàn 180-220mm để robot hút bụi đi qua."
+    },
+    "wall_panel": {
+      "label": "Vách ốp trang trí (nan gỗ / đá / phào)",
+      "build_type": "parametric_ruby",
+      "width": { "min": 600, "recommended": 2400, "max": 6000 },
+      "depth": { "min": 18, "recommended": 35, "max": 120 },
+      "height": { "min": 1200, "recommended": 2700, "max": 3600 },
+      "notes": "Nan gỗ phổ biến bản 20-30mm, khe 15-20mm."
+    },
+    "study_desk": {
+      "label": "Bàn làm việc / Bàn học",
+      "build_type": "parametric_ruby",
+      "width": { "min": 900, "recommended": 1400, "max": 2400 },
+      "depth": { "min": 500, "recommended": 600, "max": 750 },
+      "height": { "min": 720, "recommended": 750, "max": 760 },
+      "notes": "Chiều cao chuẩn công thái học 750mm."
+    },
+    "dining_table": {
+      "label": "Bàn ăn",
+      "build_type": "smart_proxy",
+      "width": { "min": 1200, "recommended": 1600, "max": 2600 },
+      "depth": { "min": 750, "recommended": 850, "max": 1000 },
+      "height": { "min": 730, "recommended": 750, "max": 760 },
+      "notes": "Đồ rời — dựng Smart Proxy trong SketchUp, tự động thay bằng model .max bên 3ds Max."
+    },
+    "sofa": {
+      "label": "Sofa phòng khách",
+      "build_type": "smart_proxy",
+      "width": { "min": 1600, "recommended": 2400, "max": 3600 },
+      "depth": { "min": 800, "recommended": 900, "max": 1100 },
+      "height": { "min": 720, "recommended": 800, "max": 900 },
+      "notes": "Chiều cao mặt ngồi chuẩn 420-450mm. Dựng Smart Proxy trong SketchUp."
+    },
+    "bed": {
+      "label": "Giường ngủ",
+      "build_type": "smart_proxy",
+      "width": { "min": 1200, "recommended": 1800, "max": 2200 },
+      "depth": { "min": 2000, "recommended": 2100, "max": 2250 },
+      "height": { "min": 850, "recommended": 1050, "max": 1300 },
+      "notes": "Phổ biến đệm 1600x2000 hoặc 1800x2000; phủ bì cộng thêm 100-150mm."
+    }
+  }
+}

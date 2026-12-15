@@ -1,27 +1,36 @@
 import {
   ArrowDown,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   FolderInput,
   ImagePlus,
   Loader2,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePortfolioStore, type BatchRoomInput } from '../../store/usePortfolioStore';
 import type { ContentLayoutId } from '../../types/portfolio';
 import { findMatchingFloorPlanId } from '../../utils/floorPlanImporter';
 import { groupFilesBySubfolder } from '../../utils/folderParser';
 import { processAndStoreImage } from '../../utils/imageProcessor';
 
+interface DraftFileItem {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
 interface DraftRoomGroup {
   id: string;
   roomName: string;
   floorPlanId?: string;
   contentLayout: ContentLayoutId;
-  files: File[];
+  items: DraftFileItem[];
 }
 
 interface BatchGenerateModalProps {
@@ -37,19 +46,46 @@ const CONTENT_LAYOUT_CHOICES: Array<{ id: ContentLayoutId; label: string }> = [
   { id: 'content-4', label: '3 ảnh / trang (1 lớn + 2 nhỏ)' },
 ];
 
+function createDraftItem(file: File): DraftFileItem {
+  return {
+    id: crypto.randomUUID(),
+    file,
+    previewUrl: URL.createObjectURL(file),
+  };
+}
+
+function revokeItems(items: DraftFileItem[]): void {
+  for (const item of items) {
+    URL.revokeObjectURL(item.previewUrl);
+  }
+}
+
 export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModalProps) {
   const project = usePortfolioStore((s) => s.activeProject);
   const applyBatchGenerate = usePortfolioStore((s) => s.applyBatchGenerate);
 
   const [groups, setGroups] = useState<DraftRoomGroup[]>([
-    { id: crypto.randomUUID(), roomName: 'PHÒNG KHÁCH - BẾP', contentLayout: 'content-1', files: [] },
-    { id: crypto.randomUUID(), roomName: 'PHÒNG NGỦ MASTER', contentLayout: 'content-1', files: [] },
+    { id: crypto.randomUUID(), roomName: 'PHÒNG KHÁCH - BẾP', contentLayout: 'content-1', items: [] },
+    { id: crypto.randomUUID(), roomName: 'PHÒNG NGỦ MASTER', contentLayout: 'content-1', items: [] },
   ]);
   const [mode, setMode] = useState<'replace' | 'append'>('replace');
   const [processing, setProcessing] = useState(false);
   const [progressText, setProgressText] = useState('');
+  const [replaceTarget, setReplaceTarget] = useState<{ groupId: string; itemId: string } | null>(null);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceImageInputRef = useRef<HTMLInputElement | null>(null);
+  const groupsRef = useRef(groups);
+  groupsRef.current = groups;
+
+  // Clean up preview ObjectURLs when modal unmounts
+  useEffect(() => {
+    return () => {
+      for (const g of groupsRef.current) {
+        revokeItems(g.items);
+      }
+    };
+  }, []);
 
   if (!open || !project) return null;
 
@@ -63,15 +99,16 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
       return;
     }
 
-    setGroups(
-      parsed.map((g) => ({
+    setGroups((prev) => {
+      prev.forEach((g) => revokeItems(g.items));
+      return parsed.map((g) => ({
         id: crypto.randomUUID(),
         roomName: g.roomName,
         floorPlanId: findMatchingFloorPlanId([g.roomName], floorPlans) ?? floorPlans[0]?.id,
         contentLayout: 'content-1',
-        files: g.files,
-      })),
-    );
+        items: g.files.map(createDraftItem),
+      }));
+    });
     const totalImages = parsed.reduce((acc, g) => acc + g.files.length, 0);
     onToast(`Đã quét ${parsed.length} phân khu với ${totalImages} ảnh`, 'success');
   };
@@ -84,7 +121,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
         roomName: `PHÒNG ${prev.length + 1}`,
         floorPlanId: floorPlans[0]?.id,
         contentLayout: 'content-1',
-        files: [],
+        items: [],
       },
     ]);
   };
@@ -94,7 +131,31 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
   };
 
   const removeGroup = (id: string) => {
-    setGroups((prev) => prev.filter((g) => g.id !== id));
+    setGroups((prev) => {
+      const target = prev.find((g) => g.id === id);
+      if (target) revokeItems(target.items);
+      return prev.filter((g) => g.id !== id);
+    });
+  };
+
+  const clearGroupImages = (id: string) => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        revokeItems(g.items);
+        return { ...g, items: [] };
+      }),
+    );
+  };
+
+  const clearAllImages = () => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        revokeItems(g.items);
+        return { ...g, items: [] };
+      }),
+    );
+    onToast('Đã xóa toàn bộ danh sách ảnh đã chọn', 'info');
   };
 
   const moveGroup = (index: number, delta: -1 | 1) => {
@@ -110,9 +171,55 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
 
   const appendFilesToGroup = (id: string, fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    const incoming = Array.from(fileList)
+      .filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|avif)$/i.test(f.name))
+      .map(createDraftItem);
+    if (incoming.length === 0) return;
     setGroups((prev) =>
-      prev.map((g) => (g.id === id ? { ...g, files: [...g.files, ...incoming] } : g)),
+      prev.map((g) => (g.id === id ? { ...g, items: [...g.items, ...incoming] } : g)),
+    );
+  };
+
+  const removeImageItem = (groupId: string, itemId: string) => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== groupId) return g;
+        const target = g.items.find((it) => it.id === itemId);
+        if (target) URL.revokeObjectURL(target.previewUrl);
+        return { ...g, items: g.items.filter((it) => it.id !== itemId) };
+      }),
+    );
+  };
+
+  const replaceImageItem = (groupId: string, itemId: string, newFile: File) => {
+    const replacement = createDraftItem(newFile);
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== groupId) return g;
+        return {
+          ...g,
+          items: g.items.map((it) => {
+            if (it.id !== itemId) return it;
+            URL.revokeObjectURL(it.previewUrl);
+            return replacement;
+          }),
+        };
+      }),
+    );
+    onToast(`Đã thay ảnh "${newFile.name}"`, 'success');
+  };
+
+  const moveImageItem = (groupId: string, itemIndex: number, delta: -1 | 1) => {
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== groupId) return g;
+        const targetIndex = itemIndex + delta;
+        if (targetIndex < 0 || targetIndex >= g.items.length) return g;
+        const nextItems = [...g.items];
+        const [moved] = nextItems.splice(itemIndex, 1);
+        nextItems.splice(targetIndex, 0, moved);
+        return { ...g, items: nextItems };
+      }),
     );
   };
 
@@ -120,16 +227,16 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
     if (groups.length === 0 || processing) return;
     setProcessing(true);
     try {
-      const totalFiles = groups.reduce((acc, g) => acc + g.files.length, 0);
+      const totalFiles = groups.reduce((acc, g) => acc + g.items.length, 0);
       let processedCount = 0;
       const payload: BatchRoomInput[] = [];
 
       for (const group of groups) {
         const imageIds: string[] = [];
-        for (const file of group.files) {
+        for (const item of group.items) {
           processedCount += 1;
-          setProgressText(`Đang nén & lưu ảnh ${processedCount} / ${totalFiles}: ${file.name}`);
-          const rec = await processAndStoreImage(file, project.id, {
+          setProgressText(`Đang nén & lưu ảnh ${processedCount} / ${totalFiles}: ${item.file.name}`);
+          const rec = await processAndStoreImage(item.file, project.id, {
             maxEdge: 2560,
             jpegQuality: 0.92,
           });
@@ -154,11 +261,27 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
     }
   };
 
-  const totalImages = groups.reduce((acc, g) => acc + g.files.length, 0);
+  const totalImages = groups.reduce((acc, g) => acc + g.items.length, 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-3xl max-h-[88vh] bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Hidden single-image replacement picker */}
+        <input
+          ref={replaceImageInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && replaceTarget) {
+              replaceImageItem(replaceTarget.groupId, replaceTarget.itemId, file);
+            }
+            setReplaceTarget(null);
+            e.target.value = '';
+          }}
+        />
+
         {/* Header */}
         <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
           <div>
@@ -167,7 +290,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
               <span>Tạo nhanh theo thư mục phòng (Batch Auto-Generate)</span>
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Chọn trực tiếp thư mục cha từ Windows (thư mục con = tên phòng) hoặc tự tạo nhóm phòng & kéo thả ảnh.
+              Chọn thư mục cha từ máy hoặc kéo thả ảnh vào từng phòng — hỗ trợ xem trước, xóa lẻ, thay ảnh và sắp xếp thứ tự.
             </p>
           </div>
           <button
@@ -182,7 +305,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
 
         {/* Folder Quick Import Bar */}
         <div className="px-5 py-3 bg-zinc-950/70 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={processing}
@@ -215,6 +338,18 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm nhóm phòng</span>
             </button>
+
+            {totalImages > 0 && (
+              <button
+                type="button"
+                disabled={processing}
+                onClick={clearAllImages}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 hover:bg-red-500/15 border border-zinc-700 hover:border-red-500/40 text-zinc-300 hover:text-red-300 text-xs font-medium transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa toàn bộ ảnh</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs text-zinc-300">
@@ -303,6 +438,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
                     onClick={() => moveGroup(idx, -1)}
                     disabled={idx === 0}
                     className="p-1 rounded hover:bg-zinc-800 text-zinc-400 disabled:opacity-30"
+                    title="Di chuyển nhóm lên"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
                   </button>
@@ -311,6 +447,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
                     onClick={() => moveGroup(idx, 1)}
                     disabled={idx === groups.length - 1}
                     className="p-1 rounded hover:bg-zinc-800 text-zinc-400 disabled:opacity-30"
+                    title="Di chuyển nhóm xuống"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
@@ -318,6 +455,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
                     type="button"
                     onClick={() => removeGroup(group.id)}
                     className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-400"
+                    title="Xóa nhóm phòng này"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -327,7 +465,7 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
               <div className="flex items-center justify-between gap-2 text-xs">
                 <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-zinc-300 cursor-pointer">
                   <ImagePlus className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Chọn hoặc kéo thả ảnh vào nhóm này ({group.files.length} ảnh)</span>
+                  <span>Chọn hoặc kéo thả ảnh vào nhóm này ({group.items.length} ảnh)</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -340,32 +478,95 @@ export function BatchGenerateModal({ open, onClose, onToast }: BatchGenerateModa
                   />
                 </label>
 
-                {group.files.length > 0 && (
+                {group.items.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => updateGroup(group.id, { files: [] })}
-                    className="text-[11px] text-zinc-400 hover:text-red-400"
+                    disabled={processing}
+                    onClick={() => clearGroupImages(group.id)}
+                    className="text-[11px] text-zinc-400 hover:text-red-400 flex items-center gap-1"
                   >
-                    Xóa danh sách ảnh
+                    <Trash2 className="w-3 h-3" />
+                    <span>Xóa hết ảnh nhóm này</span>
                   </button>
                 )}
               </div>
 
-              {group.files.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {group.files.slice(0, 12).map((f, fIdx) => (
-                    <span
-                      key={`${f.name}-${fIdx}`}
-                      className="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 max-w-[180px] truncate"
+              {/* Thumbnail Grid with Per-Image Delete, Replace, and Reorder */}
+              {group.items.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 pt-1">
+                  {group.items.map((item, itemIdx) => (
+                    <div
+                      key={item.id}
+                      className="group relative rounded-lg border border-zinc-800 bg-zinc-900/90 overflow-hidden flex flex-col"
                     >
-                      {f.name}
-                    </span>
+                      <div className="relative aspect-[16/10] bg-zinc-950 overflow-hidden">
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="w-full h-full object-contain"
+                          draggable={false}
+                        />
+
+                        {/* Index badge */}
+                        <span className="absolute left-1.5 top-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-amber-300">
+                          {itemIdx + 1}
+                        </span>
+
+                        {/* Quick Delete button (always visible for easy clicking) */}
+                        <button
+                          type="button"
+                          disabled={processing}
+                          onClick={() => removeImageItem(group.id, item.id)}
+                          className="absolute right-1.5 top-1.5 p-1 rounded-md bg-black/75 hover:bg-red-600 text-zinc-200 hover:text-white transition"
+                          title="Xóa ảnh này"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Footer: filename + replace & reorder buttons */}
+                      <div className="px-2 py-1.5 flex items-center justify-between gap-1 bg-zinc-900 border-t border-zinc-800/80">
+                        <span
+                          className="text-[10px] text-zinc-300 truncate flex-1 min-w-0"
+                          title={item.file.name}
+                        >
+                          {item.file.name}
+                        </span>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={processing || itemIdx === 0}
+                            onClick={() => moveImageItem(group.id, itemIdx, -1)}
+                            className="p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 disabled:opacity-25"
+                            title="Đưa sang trái"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={processing || itemIdx === group.items.length - 1}
+                            onClick={() => moveImageItem(group.id, itemIdx, 1)}
+                            className="p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 disabled:opacity-25"
+                            title="Đưa sang phải"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={processing}
+                            onClick={() => {
+                              setReplaceTarget({ groupId: group.id, itemId: item.id });
+                              replaceImageInputRef.current?.click();
+                            }}
+                            className="p-0.5 rounded hover:bg-amber-300/20 text-zinc-400 hover:text-amber-300"
+                            title="Thay ảnh khác vào đúng vị trí này"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   ))}
-                  {group.files.length > 12 && (
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-amber-300">
-                      +{group.files.length - 12} ảnh nữa
-                    </span>
-                  )}
                 </div>
               )}
             </div>

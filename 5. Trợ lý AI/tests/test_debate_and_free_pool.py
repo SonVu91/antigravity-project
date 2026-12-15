@@ -84,3 +84,29 @@ async def test_dual_bot_debate_converges_to_100_and_boss_lock_in(tmp_path: Path)
     assert "door_gap=2.0mm" in lock_res["updated_standards"]
     assert len(mem.list_open_decisions("open")) == 0
     assert len(mem.list_user_rules()) >= 1
+
+
+def test_report_section_normalizes_aliases_and_rejects_empty_pdf(tmp_path: Path):
+    from agents.debate_engine import MakerDraft, ReportSection, validate_draft_completeness
+
+    # LLM returns 'title'/'content' instead of 'heading'/'body' -> must normalize cleanly!
+    sec = ReportSection.model_validate(
+        {"title": "Quy chuẩn tủ bếp dưới", "content": "Cao 820mm, sâu 600mm, ván MDF lõi xanh An Cường 17/18mm."}
+    )
+    assert sec.heading == "Quy chuẩn tủ bếp dưới"
+    assert "820mm" in sec.body
+
+    # Empty section body must be rejected by PDF generator
+    with pytest.raises(ValueError):
+        generate_vietnamese_pdf(
+            title="Test Empty",
+            summary="Test",
+            sections=[{"heading": "Mục 1", "body": ""}],
+            open_decisions=[],
+            score=100,
+            output_path=tmp_path / "bad.pdf",
+        )
+
+    # Shallow draft must be caught by completeness gate
+    shallow = MakerDraft(title="Test", summary="Short", sections=[sec])
+    assert len(validate_draft_completeness(shallow)) >= 1

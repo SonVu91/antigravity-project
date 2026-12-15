@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agents.knowledge_harvester import (
     fetch_youtube_transcript,
@@ -41,13 +41,59 @@ RUBRIC CHẤM ĐIỂM CỐ ĐỊNH (TỔNG 100 ĐIỂM):
 """.strip()
 
 
+class ReportSection(BaseModel):
+    heading: str = Field(..., min_length=3, description="Tiêu đề mục kỹ thuật cụ thể")
+    body: str = Field(..., min_length=20, description="Nội dung kỹ thuật chi tiết, có thông số mm")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if not out.get("heading"):
+            for k in ("title", "name", "section", "section_title", "header", "muc"):
+                if out.get(k):
+                    out["heading"] = str(out[k]).strip()
+                    break
+        if not out.get("body"):
+            for k in ("content", "text", "details", "description", "noi_dung", "items", "bullets"):
+                val = out.get(k)
+                if val:
+                    if isinstance(val, list):
+                        out["body"] = "\n".join(f"- {x}" for x in val)
+                    else:
+                        out["body"] = str(val).strip()
+                    break
+        return out
+
+
 class MakerDraft(BaseModel):
     title: str
     summary: str
-    sections: list[dict[str, str]] = Field(default_factory=list)
+    sections: list[ReportSection] = Field(default_factory=list)
     open_decisions: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
     revision_notes: str = ""
+
+
+def validate_draft_completeness(draft: MakerDraft) -> list[str]:
+    """Hard programmatic quality gate — prevents blank or shallow drafts from EVER passing 100/100."""
+    problems: list[str] = []
+    if len(draft.sections) < 2:
+        problems.append(f"Báo cáo quá sơ sài (chỉ có {len(draft.sections)} mục, cần ít nhất 2 mục kỹ thuật chi tiết).")
+    total_chars = 0
+    for idx, sec in enumerate(draft.sections, start=1):
+        h = (sec.heading or "").strip()
+        b = (sec.body or "").strip()
+        if not h or h.lower() == "mục kỹ thuật":
+            problems.append(f"Mục #{idx} thiếu tiêu đề kỹ thuật cụ thể.")
+        if len(b) < 35:
+            problems.append(f"Mục #{idx} ('{h}') nội dung quá ngắn ({len(b)} ký tự) — cần viết chi tiết thông số thực tế.")
+        total_chars += len(b)
+    if total_chars < 150:
+        problems.append(f"Tổng nội dung kỹ thuật quá mỏng ({total_chars} ký tự) — không đạt chuẩn xuất PDF.")
+    return problems
 
 
 class CriticReview(BaseModel):
@@ -142,7 +188,14 @@ class DebateEngine:
                     title=f"Quy chuẩn kỹ thuật: {topic}",
                     summary=f"Bản nháp vòng 1 tổng hợp cho chủ đề {topic}.",
                     sections=[
-                        {"heading": "Thông số cơ bản", "body": "Ván tiêu chuẩn 17/18mm, khe hở cánh 2-3mm."},
+                        ReportSection(
+                            heading="Thông số ván & kết cấu cơ bản",
+                            body="Sử dụng ván MDF lõi xanh chống ẩm An Cường dày 17/18mm, hậu tủ 9mm, khe hở cánh tiêu chuẩn 2-3mm.",
+                        ),
+                        ReportSection(
+                            heading="Quy cách lắp đặt & phụ kiện",
+                            body="Bản lề giảm chấn tiêu chuẩn, chân đế tủ cao 80-100mm lùi 40mm so với mặt cánh.",
+                        ),
                     ],
                     open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm"],
                     sources=["Local standards"],
@@ -152,8 +205,14 @@ class DebateEngine:
                 title=f"Quy chuẩn kỹ thuật: {topic}",
                 summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã khắc phục toàn bộ điểm trừ.",
                 sections=[
-                    {"heading": "Thông số kỹ thuật chuẩn", "body": "Đã thống nhất toàn bộ thông số và công thức thông thủy."},
-                    {"heading": "Kiểm tra công thái học", "body": "Đối chiếu đầy đủ với bộ tiêu chuẩn nội thất Việt Nam."},
+                    ReportSection(
+                        heading="Thông số kỹ thuật chuẩn (mm)",
+                        body="Đã thống nhất toàn bộ thông số tủ: sâu phủ bì 600mm, ván 17/18mm, công thức thông thủy váy dài = dài đồ + móc + khoảng nhấc móc.",
+                    ),
+                    ReportSection(
+                        heading="Kiểm tra công thái học Việt Nam",
+                        body="Đối chiếu đầy đủ lối đi tối thiểu 600-900mm, chiều cao thao tác chuẩn 810-860mm, cánh mở không vượt quá 600mm tránh xệ bản lề.",
+                    ),
                 ],
                 open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm", "Phào trần 50 hay >=60mm"],
                 sources=["Local standards", "Verified references"],
@@ -218,7 +277,18 @@ class DebateEngine:
             f"{FIXED_RUBRIC_PROMPT}\n{diff_rule}"
         )
         user_prompt = f"Chủ đề: {topic} (Vòng {round_num}).\nBản nộp của {self.messenger.maker_name}:\n{draft.model_dump_json(ensure_ascii=False)}"
-        return await self.router.chat_structured("standard_critic", sys_prompt, user_prompt, CriticReview)
+        review = await self.router.chat_structured("standard_critic", sys_prompt, user_prompt, CriticReview)
+
+        # Hard programmatic Quality Gate: NEVER allow blank/shallow sections to pass 100/100!
+        gate_errors = validate_draft_completeness(draft)
+        if gate_errors:
+            review.score = min(review.score, 70)
+            review.verdict = "revise"
+            review.deductions = list(dict.fromkeys(gate_errors + review.deductions))
+            review.feedback_message = (
+                f"Cổng kiểm tra chất lượng chặn 100/100 vì thiếu nội dung thực: {'; '.join(gate_errors)}"
+            )
+        return review
 
     async def run_study_debate(
         self,
@@ -302,7 +372,7 @@ class DebateEngine:
                 )
                 # Persist full 100/100 lesson into searchable Knowledge Base for Unified Recall
                 kb_body = draft.summary + "\n" + "\n".join(
-                    f"- {s.get('heading', '')}: {s.get('body', '')}" for s in draft.sections
+                    f"- {s.heading}: {s.body}" for s in draft.sections
                 )
                 self.memory.add_knowledge(
                     topic=draft.title,

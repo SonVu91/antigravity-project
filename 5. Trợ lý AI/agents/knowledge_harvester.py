@@ -114,11 +114,25 @@ def generate_vietnamese_pdf(
         pdf.ln(3)
 
     for idx, sec in enumerate(sections, start=1):
+        if hasattr(sec, "heading") and hasattr(sec, "body"):
+            heading = str(sec.heading).strip()
+            body = str(sec.body).strip()
+        elif isinstance(sec, dict):
+            heading = str(sec.get("heading") or sec.get("title") or sec.get("name") or f"Mục {idx}").strip()
+            raw_body = sec.get("body") or sec.get("content") or sec.get("details") or sec.get("text") or ""
+            body = "\n".join(f"- {x}" for x in raw_body) if isinstance(raw_body, list) else str(raw_body).strip()
+        else:
+            heading = f"Mục {idx}"
+            body = str(sec).strip()
+
+        if not body:
+            raise ValueError(f"Từ chối xuất PDF rỗng: mục '{heading}' không có nội dung kỹ thuật.")
+
         pdf.set_font(font_family, "B", 11)
-        pdf.multi_cell(pdf.epw, 7, _safe(f"{idx}. {sec.get('heading', 'Mục kỹ thuật')}"), new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(pdf.epw, 7, _safe(f"{idx}. {heading}"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_font(font_family, "", 10)
-        pdf.multi_cell(pdf.epw, 6, _safe(sec.get("body", "")), new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(2)
+        pdf.multi_cell(pdf.epw, 6, _safe(body), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(3)
 
     if open_decisions:
         pdf.ln(2)

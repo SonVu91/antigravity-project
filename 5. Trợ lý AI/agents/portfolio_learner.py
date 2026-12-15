@@ -9,6 +9,7 @@ Implements a 2-tier scanning strategy:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -213,7 +214,10 @@ class PortfolioLearner:
                     self.memory.upsert_portfolio_case(case)
                     existing_vis = note.strip()
                     analyzed_vis += 1
+                    await asyncio.sleep(6.5)  # Respect Gemini Free Tier RPM limit cleanly
                 except Exception as exc:
+                    if "429" in str(exc):
+                        await asyncio.sleep(25.0)
                     existing_vis = f"(Chưa phân tích được ảnh: {str(exc)[:100]})"
 
             meta_line = (
@@ -343,7 +347,7 @@ class PortfolioLearner:
                 + "\n".join(f"• {x}" for x in open_list),
                 chat_id,
             )
-        full_text = draft.summary + "\n" + "\n".join(f"- {s.get('heading','')}: {s.get('body','')}" for s in draft.sections)
+        full_text = draft.summary + "\n" + "\n".join(f"- {s.heading}: {s.body}" for s in draft.sections)
         return {"ok": True, "score": review.score, "pdf_path": str(pdf_path), "summary": full_text}
 
     def run_tier2_max_batch_one(self, case: dict[str, Any], output_dir: Path) -> dict[str, Any]:

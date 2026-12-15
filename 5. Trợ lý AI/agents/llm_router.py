@@ -314,7 +314,8 @@ class UnifiedLLMRouter:
             raise RuntimeError(
                 "Chưa cấu hình API key miễn phí nào (CLOUD_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY) trong .env."
             )
-        return AsyncOpenAI(base_url=route["base_url"], api_key=route["api_key"] or "none")
+        # Disable SDK's rapid internal retries so our Free-Tier Pool handles 429 cooldown cleanly
+        return AsyncOpenAI(base_url=route["base_url"], api_key=route["api_key"] or "none", max_retries=0)
 
     async def chat_text(
         self,
@@ -327,13 +328,24 @@ class UnifiedLLMRouter:
         need_vision = bool(image_paths)
         user_content: Any = user_prompt
         if image_paths:
+            from io import BytesIO
+            from PIL import Image
+
             parts: list[dict[str, Any]] = [{"type": "text", "text": user_prompt}]
             for p in image_paths:
                 path_obj = Path(p)
                 if path_obj.exists():
-                    b64 = base64.b64encode(path_obj.read_bytes()).decode("ascii")
-                    ext = path_obj.suffix.lower().lstrip(".") or "jpeg"
-                    mime = "image/png" if ext == "png" else "image/jpeg"
+                    try:
+                        with Image.open(path_obj) as im:
+                            im = im.convert("RGB")
+                            im.thumbnail((1024, 1024))
+                            buf = BytesIO()
+                            im.save(buf, format="JPEG", quality=80)
+                            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                            mime = "image/jpeg"
+                    except Exception:
+                        b64 = base64.b64encode(path_obj.read_bytes()).decode("ascii")
+                        mime = "image/png" if path_obj.suffix.lower() == ".png" else "image/jpeg"
                     parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
             user_content = parts
 

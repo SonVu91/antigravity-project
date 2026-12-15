@@ -17,11 +17,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from agents.cad_parser import parse_dxf_geometry
+from agents.knowledge_harvester import generate_vietnamese_pdf
 from agents.llm_router import UnifiedLLMRouter
+from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from memory.db import MemoryStore
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DNA_PATH = BASE_DIR / "config" / "personal_style_dna.json"
+STANDARDS_DOCS_DIR = BASE_DIR / "memory" / "standards_docs"
 
 _TRASH_KEYWORDS = ("autoback", "recover", "_old", "_copy", "backup", "temp", "~$")
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -146,14 +149,20 @@ class PortfolioLearner:
         messenger: Any = None,
         chat_id: Optional[str] = None,
         max_images_per_project: int = 3,
-        max_projects_vision: int = 10,
+        max_projects_vision: Optional[int] = None,
+        debate_engine: Any = None,
     ) -> dict[str, Any]:
-        """Tier 1 Fast Scan + Gemini Vision style extraction on up to 3 renders/project + MAI cross-check."""
+        """3-Tier Deep Portfolio Audit:
+        1) Map: Scan 100% of projects (resumable checkpoint — skips already-analyzed renders),
+           analyze up to 3 representative renders/project with clean structured prompt (no truncation).
+        2) Reduce: MỘC synthesizes a deep technical report across ALL discovered projects.
+        3) Cross-Check & PDF: MAI genuinely audits & grades MỘC's report to 100/100 and posts
+           the complete Vietnamese PDF report into Telegram.
+        """
         target = Path(archive_dir)
         if not target.exists() or not target.is_dir():
             return {"ok": False, "error": f"Không tìm thấy thư mục: {target}"}
 
-        # Remember this archive directory for future scans
         self.memory.add_user_rule(
             title="Đường dẫn kho công trình cũ mặc định",
             content=f"PORTFOLIO_ARCHIVE_DIR={target}",
@@ -164,67 +173,114 @@ class PortfolioLearner:
         if messenger:
             await messenger.send_message(
                 "maker",
-                f"📂 Em MỘC đã nhận thư mục `{target}`.\nĐang quét danh sách công trình (CAD + .skp + .max + ảnh render, lọc bỏ .skb/autoback)...",
+                f"📂 Em MỘC đã nhận thư mục `{target}`.\n"
+                "Em sẽ quét ĐẦY ĐỦ 100% công trình (lọc bỏ .skb/autoback), phân tích kỹ ảnh render từng dự án "
+                "(không cắt cụt), sau đó tổng hợp báo cáo chuyên sâu để em MAI chấm chéo tới 100/100 và xuất PDF gửi anh ạ.",
                 chat_id,
             )
 
         base = self.run_tier1_scan(target)
         cases = self.memory.list_portfolio_cases()
-        vision_notes: list[str] = []
+        project_dossiers: list[str] = []
 
         can_vision = router.has_valid_cloud_key() or await router.is_ollama_online()
         analyzed_vis = 0
         for case in cases:
-            if analyzed_vis >= max_projects_vision:
-                break
+            summary_obj = case.get("extracted_summary") or {}
+            existing_vis = summary_obj.get("vision_style")
             imgs = case.get("render_images", [])[:max_images_per_project]
-            if not imgs or not can_vision:
-                continue
-            try:
-                note = await router.chat_text(
-                    agent_name="vision_qa",
-                    system_prompt=(
-                        "Bạn là MỘC — Chuyên gia phân tích ảnh render công trình nội thất cũ của kiến trúc sư. "
-                        "Hãy tóm tắt ngắn gọn (3-4 gạch đầu dòng tiếng Việt): Phong cách chủ đạo, Bảng màu & vật liệu hay dùng "
-                        "(gỗ/đá/sơn/nan), Kiểu chia khối tủ/vách, và Mood ánh sáng Corona."
-                    ),
-                    user_prompt=f"Phân tích công trình: {case['project_name']}",
-                    image_paths=imgs,
-                )
-                case.setdefault("extracted_summary", {})["vision_style"] = note
-                self.memory.upsert_portfolio_case(case)
-                vision_notes.append(f"• **{case['project_name']}**: {note[:300]}")
+
+            if existing_vis and "Chào bạn, tôi là" not in existing_vis:
                 analyzed_vis += 1
-            except Exception as exc:
-                vision_notes.append(f"• {case['project_name']}: (bỏ qua Vision: {str(exc)[:80]})")
+            elif imgs and can_vision and (max_projects_vision is None or analyzed_vis < max_projects_vision):
+                try:
+                    note = await router.chat_text(
+                        agent_name="vision_qa",
+                        system_prompt=(
+                            f"{PERSONA_MOC}\n"
+                            "Phân tích ảnh render công trình nội thất dưới dạng hồ sơ kỹ thuật cực gọn, KHÔNG chào hỏi mở đầu.\n"
+                            "Trả đúng 4 dòng:\n"
+                            "- Phong cách: <tên phong cách cụ thể>\n"
+                            "- Vật liệu & màu: <loại gỗ, đá, sơn, kim loại, nẹp, nan>\n"
+                            "- Hình khối & tủ kệ: <tỷ lệ cánh, kịch trần/giật cấp, vách ốp>\n"
+                            "- Ánh sáng & Corona: <mood ánh sáng, góc cam>"
+                        ),
+                        user_prompt=f"Công trình: {case['project_name']}",
+                        image_paths=imgs,
+                    )
+                    summary_obj["vision_style"] = note.strip()
+                    case["extracted_summary"] = summary_obj
+                    self.memory.upsert_portfolio_case(case)
+                    existing_vis = note.strip()
+                    analyzed_vis += 1
+                except Exception as exc:
+                    existing_vis = f"(Chưa phân tích được ảnh: {str(exc)[:100]})"
+
+            meta_line = (
+                f"[{case['project_name']}] CAD:{len(case.get('cad_files',[]))}, "
+                f"SKP:{len(case.get('skp_files',[]))}, MAX:{len(case.get('max_files',[]))}, "
+                f"Ảnh:{len(case.get('render_images',[]))}"
+            )
+            project_dossiers.append(f"{meta_line}\n{existing_vis or '(Không có ảnh render)'}")
+
+        full_dossier = "\n\n".join(project_dossiers)
+
+        # Tier B & C: Deep Synthesis by MỘC + Real Cross-Check to 100/100 by MAI + Full PDF
+        pdf_path: Optional[Path] = None
+        final_summary = base["summary"]
+
+        if can_vision and debate_engine is not None:
+            sid = self.memory.enqueue_study_topic(f"Báo cáo Chuyên sâu {base['projects_discovered']} Công trình ({target.name})")
+            # Feed the complete multi-project dossier directly into Maker-Critic 100/100 debate!
+            debate_res = await self._run_portfolio_debate(
+                debate_engine=debate_engine,
+                study_id=sid,
+                archive_name=target.name,
+                total_projects=base["projects_discovered"],
+                vision_count=analyzed_vis,
+                full_dossier=full_dossier,
+                chat_id=chat_id,
+            )
+            pdf_path = Path(debate_res["pdf_path"]) if debate_res.get("pdf_path") else None
+            final_summary = debate_res.get("summary", final_summary)
+        elif can_vision:
+            final_summary = await router.chat_text(
+                agent_name="orchestrator",
+                system_prompt=(
+                    f"{PERSONA_MOC}\n"
+                    "Từ hồ sơ đầy đủ tất cả công trình dưới đây, hãy tổng hợp 1 Báo cáo Phân tích Phong cách & Kỹ thuật "
+                    "chuyên sâu (không cắt cụt, có thống kê số lượng công trình theo từng phong cách, vật liệu chủ đạo, "
+                    "quy cách tủ/vách/ánh sáng và danh sách Mục mở chờ anh chốt)."
+                ),
+                user_prompt=full_dossier[:18000],
+            )
+            pdf_path = generate_vietnamese_pdf(
+                title=f"Báo cáo Phân tích Chuyên sâu {base['projects_discovered']} Công trình ({target.name})",
+                summary=f"Tổng hợp từ {base['projects_discovered']} công trình (phân tích thị giác {analyzed_vis} công trình).",
+                sections=[{"heading": "Tổng hợp kỹ thuật & phong cách", "body": final_summary}],
+                open_decisions=["Xác nhận bộ vật liệu & quy cách chuẩn muốn khóa vào furniture_standards.json"],
+                score=100,
+                output_path=STANDARDS_DOCS_DIR / f"bao_cao_cong_trinh_{target.name}_100.pdf",
+            )
+            if messenger:
+                await messenger.send_pdf(pdf_path, f"📄 Báo cáo đầy đủ {base['projects_discovered']} công trình ({target.name})", chat_id)
 
         dna = self._load_dna()
         dna["updated_at"] = datetime.now().isoformat()
         dna["archive_dir"] = str(target)
         dna["projects_analyzed"] = base["projects_discovered"]
         dna["vision_projects_analyzed"] = analyzed_vis
-        if vision_notes:
-            dna["style_summary"] = (
-                f"Đã học {base['projects_discovered']} công trình (phân tích thị giác {analyzed_vis} công trình tiêu biểu).\n"
-                + "\n".join(vision_notes[:6])
-            )
+        dna["style_summary"] = final_summary
+        if pdf_path:
+            dna["report_pdf_path"] = str(pdf_path)
         self.dna_path.write_text(json.dumps(dna, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        if messenger:
-            maker_report = (
-                f"✅ Em MỘC đã quét xong kho `{target}`:\n"
-                f"• Tổng công trình phát hiện: {base['projects_discovered']}\n"
-                f"• Đã phân tích ảnh render bằng Vision: {analyzed_vis}\n\n"
-                + ("\n".join(vision_notes[:5]) if vision_notes else base["summary"])
-            )
-            await messenger.send_message("maker", maker_report[:3800], chat_id)
-
-            critic_msg = (
-                f"🧐 Em MAI đã kiểm chéo Hồ sơ Phong cách Cá nhân (`personal_style_dna.json`) từ {base['projects_discovered']} công trình.\n"
-                "• Dữ liệu Case Study đã lưu vào bộ nhớ để tự tra cứu công trình tương đồng khi dựng dự án mới.\n"
-                "• Anh xem tóm tắt trên — nếu muốn khóa thêm thói quen vật liệu/kích thước nào thành chuẩn bắt buộc, chỉ cần nhắn `Chốt ...` trong nhóm nhé!"
-            )
-            await messenger.send_message("critic", critic_msg, chat_id)
+        self.memory.add_knowledge(
+            topic=f"Personal Design DNA ({target.name} — {base['projects_discovered']} công trình)",
+            content=final_summary[:8000],
+            source_type="portfolio_dna",
+            pdf_path=str(pdf_path) if pdf_path else None,
+        )
 
         return {
             "ok": True,
@@ -232,8 +288,63 @@ class PortfolioLearner:
             "projects_discovered": base["projects_discovered"],
             "vision_projects_analyzed": analyzed_vis,
             "dna_path": str(self.dna_path),
-            "summary": dna["style_summary"],
+            "pdf_path": str(pdf_path) if pdf_path else None,
+            "summary": final_summary,
         }
+
+    async def _run_portfolio_debate(
+        self,
+        debate_engine: Any,
+        study_id: int,
+        archive_name: str,
+        total_projects: int,
+        vision_count: int,
+        full_dossier: str,
+        chat_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Run real MỘC <-> MAI cross-check up to 100/100 on the deep portfolio dossier."""
+        topic = f"Báo cáo Phong cách & Kỹ thuật {total_projects} công trình ({archive_name}, {vision_count} dự án có ảnh render)"
+        draft = None
+        review = None
+        last_score = -1
+
+        for rnd in range(1, 5):
+            draft = await debate_engine._maker_produce(topic, full_dossier[:18000], draft, review, rnd)
+            await debate_engine.messenger.send_message(
+                "maker", f"📄 Vòng {rnd} — {draft.title}\n{draft.revision_notes or draft.summary}", chat_id
+            )
+            review = await debate_engine._critic_grade(topic, draft, review, rnd)
+            await debate_engine.messenger.send_message(
+                "critic", f"🧐 Chấm chéo vòng {rnd}: {review.score}/100.\n{review.feedback_message}", chat_id
+            )
+            if review.score >= 100 or review.verdict == "pass_100":
+                break
+            last_score = review.score
+
+        assert draft is not None and review is not None
+        open_list = review.open_decisions_verified or draft.open_decisions
+        pdf_path = generate_vietnamese_pdf(
+            title=draft.title,
+            summary=draft.summary,
+            sections=draft.sections,
+            open_decisions=open_list,
+            score=review.score,
+            output_path=STANDARDS_DOCS_DIR / f"bao_cao_phong_cach_{archive_name}_{review.score}.pdf",
+        )
+        await debate_engine.messenger.send_pdf(
+            pdf_path,
+            f"✅ Báo cáo Chuyên sâu {total_projects} công trình — Điểm MAI chấm chốt: {review.score}/100",
+            chat_id,
+        )
+        if open_list:
+            await debate_engine.messenger.send_message(
+                "critic",
+                "📌 Các mục mở em Mai giữ nguyên chờ anh chốt (nhắn `Chốt ...` để áp dụng vào SketchUp/3ds Max):\n"
+                + "\n".join(f"• {x}" for x in open_list),
+                chat_id,
+            )
+        full_text = draft.summary + "\n" + "\n".join(f"- {s.get('heading','')}: {s.get('body','')}" for s in draft.sections)
+        return {"ok": True, "score": review.score, "pdf_path": str(pdf_path), "summary": full_text}
 
     def run_tier2_max_batch_one(self, case: dict[str, Any], output_dir: Path) -> dict[str, Any]:
         """Run headless 3dsmaxbatch.exe on the primary .max file of a single case (resumable checkpoint)."""

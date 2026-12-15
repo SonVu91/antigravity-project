@@ -129,6 +129,19 @@ class UnifiedLLMRouter:
 
     def _build_free_pool(self) -> list[FreeProviderSlot]:
         pool: list[FreeProviderSlot] = []
+        # Prefer Groq 120B flagship for fast/deep text reasoning; Gemini 3 Flash for Vision & rotation
+        if _is_real_key(self.groq_api_key):
+            pool.append(
+                FreeProviderSlot(
+                    name="groq_free",
+                    base_url=self.groq_base_url,
+                    api_key=self.groq_api_key,
+                    model_smart=os.getenv("GROQ_MODEL_SMART", "openai/gpt-oss-120b"),
+                    model_fast=os.getenv("GROQ_MODEL_FAST", "qwen/qwen3.8-27b"),
+                    model_vision=os.getenv("GROQ_MODEL_SMART", "openai/gpt-oss-120b"),
+                    supports_vision=False,
+                )
+            )
         if _is_real_key(self.cloud_api_key):
             pool.append(
                 FreeProviderSlot(
@@ -139,18 +152,6 @@ class UnifiedLLMRouter:
                     model_fast=self.cloud_models["fast"],
                     model_vision=self.cloud_models["vision"],
                     supports_vision=True,
-                )
-            )
-        if _is_real_key(self.groq_api_key):
-            pool.append(
-                FreeProviderSlot(
-                    name="groq_free",
-                    base_url=self.groq_base_url,
-                    api_key=self.groq_api_key,
-                    model_smart=os.getenv("GROQ_MODEL_SMART", "llama-3.3-70b-versatile"),
-                    model_fast=os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant"),
-                    model_vision=os.getenv("GROQ_MODEL_SMART", "llama-3.3-70b-versatile"),
-                    supports_vision=False,
                 )
             )
         or_key = os.getenv("OPENROUTER_API_KEY", "").strip()

@@ -219,7 +219,11 @@ class InteriorTelegramBot:
             return
         asyncio.create_task(
             self.orchestrator.portfolio.run_tier1_with_vision(
-                target_dir, self.orchestrator.router, self.orchestrator.debate.messenger, chat_id
+                target_dir,
+                self.orchestrator.router,
+                self.orchestrator.debate.messenger,
+                chat_id,
+                debate_engine=self.orchestrator.debate,
             )
         )
 
@@ -381,7 +385,11 @@ class InteriorTelegramBot:
                 return
             asyncio.create_task(
                 self.orchestrator.portfolio.run_tier1_with_vision(
-                    folder, self.orchestrator.router, self.orchestrator.debate.messenger, chat_id
+                    folder,
+                    self.orchestrator.router,
+                    self.orchestrator.debate.messenger,
+                    chat_id,
+                    debate_engine=self.orchestrator.debate,
                 )
             )
             return

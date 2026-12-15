@@ -25,6 +25,7 @@ from agents.knowledge_harvester import (
 )
 from agents.llm_router import UnifiedLLMRouter
 from agents.standard_critic import StandardCritic
+from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from memory.db import MemoryStore
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -160,8 +161,9 @@ class DebateEngine:
             )
 
         sys_prompt = (
-            f"Bạn là {self.messenger.maker_name} — Kỹ sư nghiên cứu & soạn quy chuẩn nội thất (SketchUp/3ds Max/CNC). "
-            "Nhiệm vụ: Tổng hợp quy trình kỹ thuật chính xác (đơn vị mm), KHÔNG bịa số, tách rõ các Mục mở chờ Sếp chốt."
+            f"{PERSONA_MOC}\n"
+            "Nhiệm vụ: Tổng hợp quy trình/báo cáo kỹ thuật chuyên sâu, có số liệu đối chiếu cụ thể (đơn vị mm), "
+            "KHÔNG bịa số, KHÔNG viết chung chung, tách rõ các Mục mở chờ anh chốt."
         )
         if round_num == 1 or previous_draft is None or previous_review is None:
             user_prompt = f"Chủ đề cần học & soạn quy chuẩn: {topic}\n\nTài liệu nguồn thu thập được:\n{source_context}"
@@ -212,7 +214,7 @@ class DebateEngine:
             )
         )
         sys_prompt = (
-            f"Bạn là {self.messenger.critic_name} — Chuyên gia Phản biện & Chấm chéo kỹ thuật nội thất.\n"
+            f"{PERSONA_MAI}\n"
             f"{FIXED_RUBRIC_PROMPT}\n{diff_rule}"
         )
         user_prompt = f"Chủ đề: {topic} (Vòng {round_num}).\nBản nộp của {self.messenger.maker_name}:\n{draft.model_dump_json(ensure_ascii=False)}"

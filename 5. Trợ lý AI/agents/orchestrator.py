@@ -21,6 +21,7 @@ from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
 from agents.zalo_watcher import ZaloWatcher
+from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from config.schemas.models import (
     BriefItem,
     DimensionsMM,
@@ -206,12 +207,7 @@ class Orchestrator:
             try:
                 reply = await self.router.chat_text(
                     agent_name="standard_critic",
-                    system_prompt=(
-                        "Bạn là MAI — Chuyên gia Phê bình, Kiểm định & Chấm chéo kỹ thuật nội thất "
-                        "(chuyên đối chiếu công thái học VN, vật liệu An Cường/Corona, bắt lỗi MỘC và giữ nguyên mục mở chờ Sếp chốt). "
-                        "Xưng 'em MAI', trả lời ngắn gọn, sắc bén, tuyệt đối không nhận nhầm mình là MỘC.\n\n"
-                        f"{unified_ctx}"
-                    ),
+                    system_prompt=f"{PERSONA_MAI}\nDựa trên toàn bộ trí nhớ dưới đây để trả lời:\n\n{unified_ctx}",
                     user_prompt=text,
                 )
             except Exception as exc:
@@ -234,11 +230,7 @@ class Orchestrator:
             try:
                 reply = await self.router.chat_text(
                     agent_name="orchestrator",
-                    system_prompt=(
-                        "Bạn là MỘC — Trợ lý AI Thiết kế Nội thất (SketchUp 2023 + 3ds Max 2023 Chaos Corona). "
-                        "Trả lời ngắn gọn, chính xác, thực chiến bằng tiếng Việt dựa trên toàn bộ trí nhớ dưới đây:\n\n"
-                        f"{unified_ctx}"
-                    ),
+                    system_prompt=f"{PERSONA_MOC}\nDựa trên toàn bộ trí nhớ dưới đây để trả lời:\n\n{unified_ctx}",
                     user_prompt=text,
                 )
             except Exception as exc:

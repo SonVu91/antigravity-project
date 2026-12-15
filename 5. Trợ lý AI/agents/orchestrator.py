@@ -72,6 +72,45 @@ _SUPERVISOR_DISPATCH_TRIGGERS = (
     "giao việc cho 2 em",
     "giao bài cho 2 em",
 )
+_PROGRESS_REPORT_TRIGGERS = (
+    "đến đâu rồi",
+    "tốc độ học",
+    "tiến độ",
+    "đang làm gì",
+    "đã học được gì",
+    "kiểm tra tiến độ",
+    "báo cáo tiến độ",
+    "làm việc như thế nào",
+    "làm đến đâu",
+)
+_VIEW_REPORTS_TRIGGERS = (
+    "xem báo cáo",
+    "báo cáo chờ duyệt",
+    "duyệt báo cáo",
+    "danh sách báo cáo",
+    "các báo cáo",
+    "báo cáo nào",
+)
+_WORKSPACE_DATA_SIGNALS = (
+    "d:\\",
+    "e:\\",
+    "2026",
+    "thư mục",
+    "file",
+    ".skp",
+    ".dwg",
+    ".dxf",
+    ".max",
+    "dự án",
+    "công trình",
+    "trong kho",
+    "lọc ",
+    "vào bếp",
+    "vào phòng",
+    "tủ bếp",
+    "tủ áo",
+    "zalo",
+)
 _CORE_CNC_CURRICULUM: tuple[tuple[str, str], ...] = (
     ("kitchen_cabinet", "Quy chuẩn sản xuất CNC Tủ bếp chữ L & chữ I (ván 17/18mm, phụ kiện Hafele/Eurogold/Blum)"),
     ("wardrobe", "Quy chuẩn sản xuất CNC Tủ áo cánh mở & cánh lùa kịch trần (cộng dồn khe hở & nẹp bù tường)"),
@@ -442,10 +481,85 @@ class Orchestrator:
             "reply": reply,
         }
 
+    def _is_workspace_data_query(self, text: str) -> bool:
+        """Return True if the question targets internal folders/projects/files rather than general Q&A."""
+        low = (text or "").lower()
+        return any(sig in low for sig in _WORKSPACE_DATA_SIGNALS) or bool(_WIN_PATH_RE.search(text or ""))
+
+    def build_real_progress_snapshot(self) -> str:
+        """Build 100% factual team progress telemetry from SQLite & LLM router."""
+        active_st = self.debate.get_active_status()
+        queue_items = self.memory.list_study_queue()
+        completed = [i for i in queue_items if i.get("status") == "completed"]
+        pending = [i for i in queue_items if i.get("status") in ("queued", "paused")]
+        needs_boss = [i for i in queue_items if i.get("status") == "needs_boss"]
+        playbooks = self.memory.list_playbooks(active_only=True)
+        reports = self.memory.list_reports(limit=20)
+        pending_reports = [r for r in reports if r.get("status") == "pending_review"]
+        approved_reports = [r for r in reports if r.get("status") == "approved"]
+        open_ods = self.memory.list_open_decisions("open")
+        skp_stats = self.memory.get_skp_catalog_stats()
+        cases = self.memory.list_portfolio_cases()
+        cad_total = sum(len(c.get("cad_files", [])) for c in cases)
+        max_total = sum(len(c.get("max_files", [])) for c in cases)
+        quota = self.router.get_quota_status()
+        sup_q = quota.get("supervisor")
+        quota_line = (
+            f"{sup_q['model']} ({'⚠️ Hết hạn mức 429 — đang chạy tạm Free Pool' if sup_q['limited'] else '✅ Sẵn sàng'})"
+            if sup_q
+            else "Free Pool 0đ"
+        )
+
+        status_line = (
+            f"🟢 Đang chạy #{active_st['study_id']} (Vòng {active_st['round']}): {active_st['topic']}"
+            if active_st["running"]
+            else "⚪ Đang rảnh (chờ lệnh tiếp theo)"
+        )
+        lines = [
+            "📊 BÁO CÁO TIẾN ĐỘ THẬT CỦA ĐỘI NGŨ (MỘC & MAI):",
+            f"• Trạng thái hiện tại: {status_line}",
+            f"• Hàng đợi tự học 100/100: {len(completed)} bài hoàn thành | {len(pending)} bài chờ | {len(needs_boss)} bài chờ Sếp chốt",
+            f"• Báo cáo PDF đã lưu: {len(reports)} báo cáo ({len(pending_reports)} chờ duyệt, {len(approved_reports)} đã duyệt) — gõ `/reports` để xem & duyệt",
+            f"• Mẫu quy trình (Playbooks): {len(playbooks)} mẫu sẵn sàng tái sử dụng",
+            f"• Kho dữ liệu thật: {len(cases)} công trình | {skp_stats['learned']}/{skp_stats['total']} file `.skp` đã học sâu | {cad_total} file CAD | {max_total} file 3ds Max",
+            f"• Mục mở chờ anh chốt: {len(open_ods)} mục",
+            f"• Trạng thái Model Quản lý: {quota_line}",
+        ]
+        if completed:
+            latest = completed[-1]
+            lines.append(f"• Bài 100/100 gần nhất: #{latest['id']} — {latest['topic']} ({latest['current_round']} vòng)")
+        return "\n".join(lines)
+
+    async def handle_supervisor_progress_report(self, text: str, chat_id: str = "default") -> dict[str, Any]:
+        """Answer team progress / learning-speed questions accurately (NEVER falls back to folder listing)."""
+        self.memory.sync_existing_pdf_reports(get_standards_docs_dir())
+        snapshot = self.build_real_progress_snapshot()
+        self.memory.add_chat_message(chat_id, "user", text)
+
+        reply = snapshot
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                reply = await self.router.chat_text(
+                    agent_name="supervisor",
+                    system_prompt=(
+                        f"{PERSONA_SUPERVISOR}\n"
+                        "Hãy trả lời trực tiếp câu hỏi về tiến độ/tốc độ làm việc của MỘC & MAI dựa ĐÚNG trên số liệu thật sau "
+                        "(không bịa số, không liệt kê tên thư mục ngẫu nhiên, trả lời ngắn gọn <1200 ký tự):\n\n"
+                        f"{snapshot}"
+                    ),
+                    user_prompt=text,
+                )
+            except Exception:
+                reply = snapshot
+
+        self.memory.add_chat_message(chat_id, "supervisor", reply)
+        return {"ok": True, "reply": reply, "snapshot": snapshot, "mode": "progress_report"}
+
     async def handle_supervisor_query(self, text: str, chat_id: str = "default") -> dict[str, Any]:
-        """Supervisor Bot entrypoint: ALWAYS queries real SQLite/disk data first + anti-hallucination guard."""
-        evidence = query_real_projects(self.memory, text, limit=10)
-        evidence_text = format_grounded_evidence(evidence)
+        """Supervisor LAN Dual-Mode:
+        1) Workspace/Project query -> STRICT real-data grounding + anti-hallucination guard.
+        2) General real-world Q&A -> Smooth Gemini-like assistant mode as Lan (no forced D:\\2026 dump).
+        """
         recent = self.memory.get_recent_chat(chat_id, limit=6)
         hist_block = ""
         if recent:
@@ -453,6 +567,40 @@ class Orchestrator:
                 f"{m['role'].upper()}: {m['content'][:160]}" for m in recent
             )
 
+        # Mode B: General off-topic real-world Q&A (acts just like asking Gemini directly)
+        if not self._is_workspace_data_query(text):
+            self.memory.add_chat_message(chat_id, "user", text)
+            general_prompt = (
+                "Bạn là LAN (Quản lý AI thông minh, am hiểu sâu về thiết kế nội thất, kinh doanh, quản trị, đời sống và công nghệ).\n"
+                "- Luôn xưng 'em' hoặc 'em Lan', gọi người dùng là 'anh'.\n"
+                "- Trả lời tự nhiên, sâu sắc, thực tế và súc tích như trợ lý Gemini cao cấp.\n"
+                "- KHÔNG tự ý nhắc đến thư mục D:\\2026 hay file nội bộ nếu anh không hỏi."
+                f"{hist_block}"
+            )
+            if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+                try:
+                    reply = await self.router.chat_text(
+                        agent_name="supervisor",
+                        system_prompt=general_prompt,
+                        user_prompt=text,
+                    )
+                except Exception as exc:
+                    reply = f"Em Lan tạm thời chưa kết nối được model AI ({exc}). Anh thử lại sau ít giây nhé."
+            else:
+                reply = "Hiện hệ thống đang ở chế độ ngoại tuyến (chưa có API key hoặc Ollama)."
+            self.memory.add_chat_message(chat_id, "supervisor", reply)
+            return {
+                "reply": reply,
+                "evidence": None,
+                "unlearned_skp": [],
+                "violations": [],
+                "grounded_fallback_used": False,
+                "mode": "general_gemini",
+            }
+
+        # Mode A: Strict Real-Data Grounded Project / Workspace Query
+        evidence = query_real_projects(self.memory, text, limit=10)
+        evidence_text = format_grounded_evidence(evidence)
         self.memory.add_chat_message(chat_id, "user", text)
 
         reply = ""
@@ -485,6 +633,7 @@ class Orchestrator:
             "unlearned_skp": evidence["unlearned_skp"][:3],
             "violations": violations,
             "grounded_fallback_used": grounded_fallback_used,
+            "mode": "workspace_grounded",
         }
 
     async def handle_critic_message(self, text: str, chat_id: str = "default") -> str:
@@ -570,6 +719,10 @@ class Orchestrator:
             return "boss_lock"
         if _WIN_PATH_RE.search(text):
             return "learn_portfolio"
+        if any(k in low for k in _VIEW_REPORTS_TRIGGERS):
+            return "view_reports"
+        if any(k in low for k in _PROGRESS_REPORT_TRIGGERS):
+            return "progress_report"
         if any(k in low for k in _SUPERVISOR_DISPATCH_TRIGGERS):
             return "supervisor_dispatch"
         if any(k in low for k in _STUDY_TRIGGERS):

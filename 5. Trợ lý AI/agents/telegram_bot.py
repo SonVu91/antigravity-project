@@ -24,7 +24,7 @@ from telegram.ext import (
 
 from agents.orchestrator import Orchestrator
 from agents.skp_learner import ZaloFolderWatcher, index_skp_directory, learn_from_skp
-from memory.db import get_memory_root
+from memory.db import get_memory_root, get_standards_docs_dir
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -61,6 +61,35 @@ class InteriorTelegramBot:
             memory=self.orchestrator.memory,
             messenger=self.orchestrator.debate.messenger,
         )
+        self.orchestrator.router.set_quota_alert_callback(self._on_quota_alert)
+
+    def _get_boss_private_chat_id(self) -> Optional[str]:
+        """Return first positive user ID (1-1 private chat with Lan), falling back to group chat."""
+        for uid in sorted(self.allowed_ids):
+            if uid > 0:
+                return str(uid)
+        return self.orchestrator.debate.messenger.group_chat_id or None
+
+    async def _on_quota_alert(self, event: dict) -> None:
+        """Send anti-spam (30-min) quota alert directly to Boss's 1-1 private chat with Lan."""
+        target_chat = self._get_boss_private_chat_id()
+        if not target_chat:
+            return
+        code = event.get("error_code", "429")
+        model = event.get("model", "unknown")
+        fb = event.get("fallback_model", "Free Pool")
+        reason_vi = (
+            "đã hết hạn mức (429 Quota Exceeded)"
+            if code == "429"
+            else "không còn khả dụng trên API (404 Not Found)"
+        )
+        msg = (
+            f"⚠️ CẢNH BÁO HẠN MỨC MODEL THÔNG MINH NHẤT:\n"
+            f"• Model `{model}` vừa báo lỗi `{code}` ({reason_vi}).\n"
+            f"• Em Lan đã tự động chuyển mượt sang `{fb}` để công việc của anh không bị gián đoạn.\n"
+            f"• (Thông báo này tự giãn nhịp 30 phút/lần để tránh spam. Nếu muốn dùng bản Pro không giới hạn, anh có thể bật billing Google AI Studio hoặc điền `SUPERVISOR_API_KEY` trong `.env`)."
+        )
+        await self.orchestrator.debate.messenger.send_message("supervisor", msg, target_chat)
 
     def is_configured(self) -> bool:
         return bool(self.token)
@@ -104,8 +133,9 @@ class InteriorTelegramBot:
             "• /stop_task — Ngắt ngay phiên Maker–Critic đang chạy (lưu checkpoint)\n"
             "• /steer <chỉ đạo> — Lái hướng / bổ sung yêu cầu ngay giữa phiên Maker–Critic\n"
             "• /playbooks — Xem danh sách Mẫu Quy trình CNC 100/100 đã tự đúc kết\n"
+            "• /reports — Xem danh sách Báo cáo PDF 100/100 chờ duyệt & bấm Duyệt 1-chạm\n"
             "• /mode [auto|fast|cnc] — Chuyển làn thực thi (Tiết kiệm Fast Ops vs Chuyên sâu CNC)\n"
-            "• /boss <câu hỏi> — Hỏi Bot Quản lý (Supervisor) đọc dữ liệu thật & điều phối MỘC–MAI\n"
+            "• /boss <câu hỏi> — Hỏi Bot Quản lý (Lan) đọc dữ liệu thật, báo tiến độ hoặc hỏi tự do\n"
             "• Nhắn 'Chốt ...' trong nhóm để khóa các mục mở vào chuẩn SketchUp/3ds Max!"
         )
 
@@ -443,6 +473,78 @@ class InteriorTelegramBot:
             res = await self.orchestrator.handle_supervisor_query(query, chat_id=chat_id)
             await self._deliver_supervisor_response(update, res, chat_id)
 
+    async def _send_reports_inbox(self, update: Update, chat_id: Optional[str], via_private: bool = False) -> None:
+        """Show all stored PDF/MD reports (pending & approved) with 1-tap Review/Download/Approve buttons."""
+        self.orchestrator.memory.sync_existing_pdf_reports(get_standards_docs_dir())
+        reports = self.orchestrator.memory.list_reports(limit=10)
+        open_ods = self.orchestrator.memory.list_open_decisions("open")
+
+        if not reports:
+            msg = (
+                "📑 Hiện chưa có Báo cáo 100/100 nào trong kho `standards_docs`.\n"
+                "Anh nhắn `Lan đốc thúc 2 em học tiêu chuẩn kỹ thuật` để MỘC–MAI bắt đầu soạn báo cáo mới ạ."
+            )
+            if via_private:
+                await self._safe_reply(update, msg)
+            else:
+                await self.orchestrator.debate.messenger.send_message("supervisor", msg, chat_id)
+            return
+
+        status_icon = {
+            "pending_review": "⏳ Chờ duyệt",
+            "approved": "✅ Đã duyệt",
+            "revision_requested": "✏️ Đang sửa",
+        }
+        lines = [
+            f"📑 HỘP THƯ BÁO CÁO TỔNG HỢP ({len(reports)} báo cáo | {len(open_ods)} mục mở chờ chốt):",
+            f"📂 Thư mục đồng bộ: `{get_standards_docs_dir()}`\n",
+        ]
+        for r in reports[:8]:
+            st = status_icon.get(r["status"], r["status"])
+            fname = Path(r["pdf_path"]).name if r.get("pdf_path") else ""
+            lines.append(f"• **#{r['id']}** [{st}] {r['title']}\n  File: `{fname}`")
+
+        # Attach 1-tap action buttons for the latest pending report (or latest report overall)
+        pending = [r for r in reports if r["status"] == "pending_review"]
+        focus = pending[0] if pending else reports[0]
+        fid = focus["id"]
+        lines.append(f"\n👉 Nút thao tác nhanh bên dưới cho **Báo cáo #{fid}** ({focus['title']}):")
+
+        buttons = [
+            [
+                InlineKeyboardButton(f"✅ Duyệt #{fid}", callback_data=f"rpt_approve:{fid}"),
+                InlineKeyboardButton(f"📄 Tải PDF #{fid}", callback_data=f"rpt_pdf:{fid}"),
+            ],
+            [
+                InlineKeyboardButton(f"📌 Mục mở ({len(open_ods)})", callback_data=f"rpt_open:{fid}"),
+                InlineKeyboardButton(f"✏️ Yêu cầu sửa #{fid}", callback_data=f"rpt_revise:{fid}"),
+            ],
+        ]
+        # Add quick PDF download buttons for up to 2 more recent reports
+        extra_row = [
+            InlineKeyboardButton(f"📄 PDF #{r['id']}", callback_data=f"rpt_pdf:{r['id']}")
+            for r in reports[1:3]
+            if r["id"] != fid
+        ]
+        if extra_row:
+            buttons.append(extra_row)
+
+        text_out = "\n".join(lines)
+        if via_private or not self.orchestrator.debate.messenger.has_dedicated_supervisor_bot():
+            await self._safe_reply(update, text_out, reply_markup=InlineKeyboardMarkup(buttons))
+        else:
+            markup_dict = {
+                "inline_keyboard": [[{"text": b.text, "callback_data": b.callback_data} for b in row] for row in buttons]
+            }
+            await self.orchestrator.debate.messenger.send_message("supervisor", text_out, chat_id, reply_markup=markup_dict)
+
+    async def cmd_reports(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        chat_id = str(update.effective_chat.id) if update.effective_chat else None
+        is_private = bool(update.effective_chat and update.effective_chat.type == "private")
+        await self._send_reports_inbox(update, chat_id, via_private=is_private)
+
     async def cmd_study_queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
@@ -703,6 +805,15 @@ class InteriorTelegramBot:
                     debate_engine=self.orchestrator.debate,
                 )
             )
+            return
+
+        if intent == "view_reports":
+            await self._send_reports_inbox(update, chat_id, via_private=False)
+            return
+
+        if intent == "progress_report":
+            res = await self.orchestrator.handle_supervisor_progress_report(txt, chat_id=chat_id or "default")
+            await self._deliver_supervisor_response(update, res, chat_id)
             return
 
         if intent == "supervisor_dispatch":
@@ -966,6 +1077,56 @@ class InteriorTelegramBot:
                         chat_id,
                     )
                 )
+        elif action == "rpt_pdf":
+            rpt = self.orchestrator.memory.get_report(int(aid)) if aid.isdigit() else None
+            if not rpt or not rpt.get("pdf_path") or not Path(rpt["pdf_path"]).exists():
+                await query.message.reply_text(f"❌ Không tìm thấy file PDF của Báo cáo #{aid}.")
+            else:
+                pdf_p = Path(rpt["pdf_path"])
+                with open(pdf_p, "rb") as doc:
+                    await query.message.reply_document(
+                        document=doc,
+                        filename=pdf_p.name,
+                        caption=f"📄 Báo cáo #{rpt['id']}: {rpt['title']} ({rpt['status']})",
+                    )
+        elif action == "rpt_approve":
+            rpt = self.orchestrator.memory.get_report(int(aid)) if aid.isdigit() else None
+            if not rpt:
+                await query.message.reply_text(f"❌ Không tìm thấy Báo cáo #{aid}.")
+            else:
+                self.orchestrator.memory.update_report_status(int(aid), "approved", "Sếp duyệt 1-chạm trên Telegram")
+                if rpt.get("playbook_id"):
+                    self.orchestrator.memory.set_playbook_active(int(rpt["playbook_id"]), True)
+                await query.message.reply_text(
+                    f"✅ Đã **DUYỆT & CHỐT CHUẨN** Báo cáo #{aid} ({rpt['title']})!\n"
+                    "Tiêu chuẩn này đã được đánh dấu chính thức trong kho Playbooks để MỘC–MAI áp dụng cho các dự án tới."
+                )
+        elif action == "rpt_open":
+            ods = self.orchestrator.memory.list_open_decisions("open")
+            if not ods:
+                await query.message.reply_text("🎉 Hiện không còn Mục mở nào chờ chốt!")
+            else:
+                od_lines = [f"• #{o['id']}: {o['description']}" for o in ods[:12]]
+                await query.message.reply_text(
+                    "📌 CÁC MỤC MỞ ĐANG CHỜ ANH CHỐT:\n"
+                    + "\n".join(od_lines)
+                    + "\n\n💡 Anh chỉ cần nhắn: `Chốt ván 17, hở cánh 3mm, chỉ dán cạnh 1mm` để khóa ngay vào chuẩn xưởng!"
+                )
+        elif action == "rpt_revise":
+            rpt = self.orchestrator.memory.get_report(int(aid)) if aid.isdigit() else None
+            if not rpt:
+                await query.message.reply_text(f"❌ Không tìm thấy Báo cáo #{aid}.")
+            else:
+                self.orchestrator.memory.update_report_status(int(aid), "revision_requested", "Sếp yêu cầu MỘC-MAI sửa lại")
+                sid = self.orchestrator.memory.enqueue_study_topic(f"Sửa & hoàn thiện lại: {rpt['title']}", [])
+                group_chat = self.orchestrator.debate.messenger.group_chat_id or (
+                    str(update.effective_chat.id) if update.effective_chat else None
+                )
+                self.orchestrator.debate.start_queue_background(chat_id=group_chat)
+                await query.message.reply_text(
+                    f"✏️ Em Lan đã đánh dấu Báo cáo #{aid} cần sửa và giao lại chủ đề #{sid} cho MỘC–MAI chấm chéo lại.\n"
+                    "💡 Anh có thể nhắn thêm `/steer <yêu cầu sửa cụ thể>` để 2 em sửa đúng điểm anh muốn!"
+                )
 
     async def _deliver_shop_drawing(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
         aid = res["approval_id"]
@@ -1054,7 +1215,10 @@ class InteriorTelegramBot:
             f"👋 Em là **{self.orchestrator.debate.messenger.supervisor_name}** (Bot Quản lý điều phối MỘC & MAI).\n"
             "Anh có thể nhắn trực tiếp cho em tại đây hoặc gọi tên `Lan` / `Quản lý` trong nhóm chung:\n"
             "• `tập trung cho anh vào bếp` — Lọc dữ liệu thật mới nhất từ ổ đĩa/DB\n"
-            "• `đốc thúc 2 em tiếp tục học tiêu chuẩn kỹ thuật` — Kiểm tra tiến độ thật & kích hoạt MỘC–MAI chạy 100/100\n"
+            "• `2 em làm việc đến đâu rồi` — Xem báo cáo tiến độ thật của MỘC & MAI\n"
+            "• `/reports` — Xem & Duyệt 1-chạm các Báo cáo PDF 100/100\n"
+            "• `đốc thúc 2 em tiếp tục học tiêu chuẩn kỹ thuật` — Kiểm tra & kích hoạt MỘC–MAI chạy 100/100\n"
+            "• Hoặc hỏi em bất kỳ vấn đề nào ngoài luồng như hỏi Gemini trực tiếp!\n"
             "• `/status` — Xem trạng thái toàn hệ thống"
         )
 
@@ -1082,6 +1246,13 @@ class InteriorTelegramBot:
                     update,
                     f"🧭 Em Lan đã tiêm chỉ đạo lái hướng vào vòng kế tiếp của phiên #{res['study_id']}: \"{clean_inst}\"",
                 )
+                return
+            if intent == "view_reports":
+                await self._send_reports_inbox(update, chat_id, via_private=True)
+                return
+            if intent == "progress_report":
+                res = await self.orchestrator.handle_supervisor_progress_report(txt, chat_id=chat_id)
+                await self._safe_reply(update, res["reply"])
                 return
             if intent in ("supervisor_dispatch", "study_debate"):
                 res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=group_chat)
@@ -1128,6 +1299,7 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("stop_task", self.cmd_stop_task))
         self.app.add_handler(CommandHandler("steer", self.cmd_steer))
         self.app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
+        self.app.add_handler(CommandHandler("reports", self.cmd_reports))
         self.app.add_handler(CommandHandler("mode", self.cmd_mode))
         self.app.add_handler(CommandHandler(["boss", "supervisor"], self.cmd_boss))
         self.app.add_handler(MessageHandler(filters.Document.ALL, self.on_document))
@@ -1142,6 +1314,9 @@ class InteriorTelegramBot:
             asyncio.create_task(
                 asyncio.to_thread(index_skp_directory, portfolio_dir, self.orchestrator.memory, "portfolio")
             )
+
+        # Import any existing PDFs in standards_docs/ so /reports shows them immediately
+        self.orchestrator.memory.sync_existing_pdf_reports(get_standards_docs_dir())
 
         await self.app.initialize()
         await self.app.start()
@@ -1163,6 +1338,9 @@ class InteriorTelegramBot:
                 )
                 self.supervisor_app.add_handler(
                     CommandHandler("playbooks", self.cmd_playbooks, filters=filters.ChatType.PRIVATE)
+                )
+                self.supervisor_app.add_handler(
+                    CommandHandler("reports", self.cmd_reports, filters=filters.ChatType.PRIVATE)
                 )
                 self.supervisor_app.add_handler(
                     MessageHandler(

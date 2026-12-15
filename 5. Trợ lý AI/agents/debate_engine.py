@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -36,6 +37,7 @@ from agents.playbook_distiller import (
     infer_furniture_category,
 )
 from agents.standard_critic import StandardCritic
+from agents.workspace_tools import strip_accents
 from config.persona_rules import PERSONA_MAI, PERSONA_MOC
 from memory.db import MemoryStore, get_standards_docs_dir
 
@@ -202,17 +204,24 @@ class DualBotMessenger:
         except Exception:
             pass
 
-    async def send_pdf(self, pdf_path: Path, caption: str, chat_id: Optional[str] = None) -> None:
+    async def send_pdf(
+        self,
+        pdf_path: Path,
+        caption: str,
+        chat_id: Optional[str] = None,
+        role: Literal["maker", "supervisor"] = "maker",
+    ) -> None:
         target_chat = chat_id or self.group_chat_id
-        if not self.maker_token or not target_chat or not pdf_path.exists():
+        token = self.supervisor_token or self.maker_token if role == "supervisor" else self.maker_token
+        if not token or not target_chat or not pdf_path.exists():
             return
-        url = f"https://api.telegram.org/bot{self.maker_token}/sendDocument"
+        url = f"https://api.telegram.org/bot{token}/sendDocument"
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 with open(pdf_path, "rb") as f:
                     await client.post(
                         url,
-                        data={"chat_id": target_chat, "caption": caption},
+                        data={"chat_id": target_chat, "caption": caption[:1000]},
                         files={"document": (pdf_path.name, f, "application/pdf")},
                     )
         except Exception:
@@ -655,16 +664,40 @@ class DebateEngine:
                     return {"ok": True, "status": "paused", "round": rnd, "score": review.score}
 
                 if review.score >= 100 or review.verdict == "pass_100":
-                    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", topic.lower())[:40].strip("_") or f"study_{study_id}"
+                    ascii_topic = strip_accents(topic)
+                    safe_slug = re.sub(r"[^a-z0-9]+", "_", ascii_topic).strip("_")[:42] or f"study_{study_id}"
+                    date_prefix = datetime.now().strftime("%Y%m%d")
+                    docs_dir = get_standards_docs_dir()
                     pdf_path = generate_vietnamese_pdf(
                         title=draft.title,
                         summary=draft.summary,
                         sections=draft.sections,
                         open_decisions=review.open_decisions_verified or draft.open_decisions,
                         score=100,
-                        output_path=get_standards_docs_dir() / f"{safe_slug}_100.pdf",
+                        output_path=docs_dir / f"{date_prefix}_{safe_slug}_100.pdf",
                     )
                     open_list = review.open_decisions_verified or draft.open_decisions
+                    # Also write a clean Markdown summary alongside PDF for instant mobile/PC reading
+                    md_path = pdf_path.with_suffix(".md")
+                    md_lines = [
+                        f"# {draft.title}",
+                        "",
+                        f"- **Điểm kiểm định CNC:** 100/100 (Vòng {rnd})",
+                        f"- **Ngày xuất:** {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+                        f"- **File PDF:** `{pdf_path.name}`",
+                        "",
+                        f"## Tóm tắt",
+                        draft.summary,
+                        "",
+                        "## Nội dung kỹ thuật chuẩn CNC",
+                    ]
+                    for s in draft.sections:
+                        md_lines.extend([f"### {s.heading}", s.body, ""])
+                    if open_list:
+                        md_lines.append("## Mục mở chờ anh chốt")
+                        md_lines.extend([f"- {od}" for od in open_list])
+                    md_path.write_text("\n".join(md_lines), encoding="utf-8")
+
                     for idx, od in enumerate(open_list, start=1):
                         self.memory.add_open_decision(
                             item_key=f"{safe_slug}_od_{idx}",
@@ -693,26 +726,61 @@ class DebateEngine:
                     pb_data = distill_playbook_from_debate(topic, draft, review, study_id=study_id)
                     playbook_id = self.memory.upsert_playbook(**pb_data)
 
+                    # Register formal report in `reports` table (pending_review) for Boss 1-tap approval
+                    report_id = self.memory.upsert_report(
+                        title=draft.title,
+                        pdf_path=str(pdf_path),
+                        md_path=str(md_path),
+                        category=pb_data["category"],
+                        summary=draft.summary[:500],
+                        study_id=study_id,
+                        playbook_id=playbook_id,
+                        status="pending_review",
+                    )
+
                     await self.messenger.send_pdf(
                         pdf_path,
-                        f"✅ Bản chuẩn sản xuất 100/100: {draft.title} (đã đúc kết thành Playbook #{playbook_id})",
+                        f"✅ Bản chuẩn sản xuất 100/100: {draft.title} (Báo cáo #{report_id} | Playbook #{playbook_id})",
                         chat_id,
                     )
                     # Gate 4: Live SketchUp 2023 test-build dry run (if SketchUp is open)
                     await self._run_sketchup_dry_run(topic, chat_id)
-                    if open_list:
-                        od_text = "\n".join(f"• {x}" for x in open_list)
-                        await self.messenger.send_message(
-                            "critic",
-                            f"Các mục mở vẫn giữ nguyên chờ Sếp chốt (nhắn 'Chốt ...' để áp dụng vào SketchUp/3ds Max):\n{od_text}",
-                            chat_id,
-                        )
+
+                    # Supervisor LAN presents a clean 1-tap Approval Card
+                    approval_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "✅ Duyệt & Chốt chuẩn", "callback_data": f"rpt_approve:{report_id}"},
+                                {"text": "📄 Tải lại PDF", "callback_data": f"rpt_pdf:{report_id}"},
+                            ],
+                            [
+                                {"text": "📌 Xem Mục Mở", "callback_data": f"rpt_open:{report_id}"},
+                                {"text": "✏️ Yêu cầu sửa", "callback_data": f"rpt_revise:{report_id}"},
+                            ],
+                        ]
+                    }
+                    od_preview = "\n".join(f"• {x}" for x in open_list[:4]) if open_list else "• (Không có mục mở)"
+                    await self.messenger.send_message(
+                        "supervisor",
+                        (
+                            f"📑 TRÌNH DUYỆT BÁO CÁO #{report_id} — {draft.title}\n"
+                            f"• Điểm kiểm định: 100/100 ({rnd} vòng) | Playbook #{playbook_id}\n"
+                            f"• Lưu Google Drive: `{pdf_path.name}` (+ file `.md` tóm tắt)\n"
+                            f"• Tóm tắt: {draft.summary[:240]}\n"
+                            f"• Mục mở chờ anh chốt:\n{od_preview}\n\n"
+                            "Anh bấm nút bên dưới để Duyệt chuẩn hoặc yêu cầu MỘC–MAI sửa lại ạ (gõ `/reports` để xem lại bất cứ lúc nào)."
+                        ),
+                        chat_id,
+                        reply_markup=approval_markup,
+                    )
                     return {
                         "ok": True,
                         "status": "completed",
                         "rounds": rnd,
                         "score": 100,
                         "pdf_path": str(pdf_path),
+                        "md_path": str(md_path),
+                        "report_id": report_id,
                         "open_decisions": open_list,
                         "playbook_id": playbook_id,
                         "reused_playbooks": [p["id"] for p in matched_pbs],

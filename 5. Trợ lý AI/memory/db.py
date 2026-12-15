@@ -218,6 +218,21 @@ class MemoryStore:
                     active INTEGER NOT NULL DEFAULT 1,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS reports (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'general',
+                    summary TEXT DEFAULT '',
+                    pdf_path TEXT NOT NULL UNIQUE,
+                    md_path TEXT DEFAULT '',
+                    study_id INTEGER,
+                    playbook_id INTEGER,
+                    status TEXT NOT NULL DEFAULT 'pending_review',
+                    boss_note TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    reviewed_at TEXT
+                );
                 """
             )
 
@@ -910,3 +925,93 @@ class MemoryStore:
                 (1 if active else 0, now, playbook_id),
             )
             return cur.rowcount > 0
+
+    # ---------------------------------------------------- Reports & Approvals
+    def upsert_report(
+        self,
+        title: str,
+        pdf_path: str,
+        category: str = "general",
+        summary: str = "",
+        md_path: str = "",
+        study_id: Optional[int] = None,
+        playbook_id: Optional[int] = None,
+        status: str = "pending_review",
+    ) -> int:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO reports (
+                    title, category, summary, pdf_path, md_path,
+                    study_id, playbook_id, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(pdf_path) DO UPDATE SET
+                    title = excluded.title,
+                    category = excluded.category,
+                    summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE reports.summary END,
+                    md_path = CASE WHEN excluded.md_path != '' THEN excluded.md_path ELSE reports.md_path END,
+                    study_id = COALESCE(excluded.study_id, reports.study_id),
+                    playbook_id = COALESCE(excluded.playbook_id, reports.playbook_id)
+                """,
+                (title, category, summary, str(pdf_path), str(md_path), study_id, playbook_id, status, now),
+            )
+            row = conn.execute("SELECT id FROM reports WHERE pdf_path = ?", (str(pdf_path),)).fetchone()
+            return int(row["id"]) if row else 0
+
+    def list_reports(self, status: Optional[str] = None, limit: int = 20) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM reports"
+        params: list[Any] = []
+        if status:
+            sql += " WHERE status = ?"
+            params.append(status)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def get_report(self, report_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM reports WHERE id = ?", (int(report_id),)).fetchone()
+            return dict(row) if row else None
+
+    def update_report_status(self, report_id: int, status: str, boss_note: str = "") -> bool:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE reports SET status = ?, boss_note = ?, reviewed_at = ? WHERE id = ?",
+                (status, boss_note, now, int(report_id)),
+            )
+            return cur.rowcount > 0
+
+    def sync_existing_pdf_reports(self, docs_dir: Optional[Path] = None) -> int:
+        """Import any existing PDFs in standards_docs/ not yet tracked in `reports`."""
+        target = docs_dir or get_standards_docs_dir()
+        if not target.exists():
+            return 0
+        # Map known PDFs from knowledge_base for nicer titles
+        kb_titles: dict[str, str] = {}
+        with self._connect() as conn:
+            for r in conn.execute("SELECT topic, pdf_path FROM knowledge_base WHERE pdf_path IS NOT NULL").fetchall():
+                if r["pdf_path"]:
+                    kb_titles[str(r["pdf_path"])] = str(r["topic"])
+
+        imported = 0
+        pdfs = sorted(target.glob("*.pdf"), key=lambda p: p.stat().st_mtime)
+        for pdf in pdfs:
+            full = str(pdf)
+            with self._connect() as conn:
+                exists = conn.execute("SELECT id FROM reports WHERE pdf_path = ?", (full,)).fetchone()
+            if exists:
+                continue
+            title = kb_titles.get(full) or pdf.stem.replace("_", " ").strip().title()
+            md_candidate = pdf.with_suffix(".md")
+            self.upsert_report(
+                title=title,
+                pdf_path=full,
+                md_path=str(md_candidate) if md_candidate.exists() else "",
+                summary="Báo cáo chuẩn sản xuất 100/100 đã lưu trong Google Drive / standards_docs.",
+                status="pending_review",
+            )
+            imported += 1
+        return imported

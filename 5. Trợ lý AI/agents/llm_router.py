@@ -18,12 +18,12 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional, Type, TypeVar
+from typing import Any, Awaitable, Callable, Optional, Type, TypeVar
 
 import httpx
 import yaml
 from dotenv import load_dotenv
-from openai import AsyncOpenAI, RateLimitError
+from openai import AsyncOpenAI, NotFoundError, RateLimitError
 from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -127,11 +127,78 @@ class UnifiedLLMRouter:
         self.free_pool: list[FreeProviderSlot] = self._build_free_pool()
         self.supervisor_slot: Optional[FreeProviderSlot] = self._build_supervisor_slot()
         self._pool_cursor: int = 0
+        self._quota_alert_cb: Optional[Callable[[dict[str, Any]], Awaitable[None]]] = None
+        self._quota_alert_last_sent: dict[str, float] = {}
+        self.quota_alert_cooldown_sec: float = 1800.0  # 30 minutes anti-spam
+        self._quota_events: list[dict[str, Any]] = []
+
+    def set_quota_alert_callback(
+        self, cb: Optional[Callable[[dict[str, Any]], Awaitable[None]]]
+    ) -> None:
+        """Register async callback invoked when a flagship/free model hits 429 or 404."""
+        self._quota_alert_cb = cb
+
+    def get_quota_status(self) -> dict[str, Any]:
+        now = time.time()
+        sup = self.supervisor_slot
+        sup_info = None
+        if sup is not None:
+            rem = max(0, int(sup.cooldown_until - now))
+            sup_info = {
+                "slot": sup.name,
+                "model": sup.model_smart,
+                "limited": rem > 0,
+                "cooldown_remaining_sec": rem,
+            }
+        pool_info = [
+            {
+                "slot": s.name,
+                "model_smart": s.model_smart,
+                "limited": s.cooldown_until > now,
+                "cooldown_remaining_sec": max(0, int(s.cooldown_until - now)),
+            }
+            for s in self.free_pool
+        ]
+        return {
+            "supervisor": sup_info,
+            "free_pool": pool_info,
+            "recent_alerts": self._quota_events[-5:],
+        }
+
+    async def _emit_quota_alert(
+        self,
+        slot_name: str,
+        model: str,
+        error_code: str,
+        fallback_model: str,
+    ) -> None:
+        now = time.time()
+        key = f"{slot_name}:{model}:{error_code}"
+        event = {
+            "slot": slot_name,
+            "model": model,
+            "error_code": error_code,
+            "fallback_model": fallback_model,
+            "timestamp": now,
+        }
+        self._quota_events.append(event)
+        if len(self._quota_events) > 20:
+            self._quota_events = self._quota_events[-20:]
+
+        last = self._quota_alert_last_sent.get(key, 0.0)
+        if now - last < self.quota_alert_cooldown_sec:
+            return
+        self._quota_alert_last_sent[key] = now
+        if self._quota_alert_cb is not None:
+            try:
+                await self._quota_alert_cb(event)
+            except Exception:
+                pass
 
     def _build_supervisor_slot(self) -> Optional[FreeProviderSlot]:
-        """Dedicated Supervisor slot: optional paid API override, or 0-cost Gemini 2.5 Pro Free."""
+        """Dedicated Supervisor slot: optional paid API override, or Gemini 3.1 Pro Preview."""
         sup_key = os.getenv("SUPERVISOR_API_KEY", "").strip()
-        sup_model = os.getenv("SUPERVISOR_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
+        sup_model = os.getenv("SUPERVISOR_MODEL", "gemini-3.1-pro-preview").strip() or "gemini-3.1-pro-preview"
         if _is_real_key(sup_key):
             sup_url = os.getenv("SUPERVISOR_BASE_URL", self.cloud_base_url).strip() or self.cloud_base_url
             return FreeProviderSlot(
@@ -400,15 +467,30 @@ class UnifiedLLMRouter:
                     ],
                 )
                 return (resp.choices[0].message.content or "").strip()
-            except RateLimitError as exc:
+            except (RateLimitError, NotFoundError) as exc:
                 last_err = exc
-                self.mark_slot_rate_limited(route.get("slot_name", ""), cooldown_seconds=20.0 * (attempt + 1))
-                await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
+                slot_name = route.get("slot_name", "")
+                err_code = "404" if isinstance(exc, NotFoundError) else "429"
+                cd = 1800.0 if slot_name.startswith("supervisor_") else (20.0 * (attempt + 1))
+                self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
+                next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
+                fb_label = f"{next_slot.name} ({next_slot.model_smart})" if next_slot else "Free Pool"
+                await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
+                if not slot_name.startswith("supervisor_"):
+                    await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
             except Exception as exc:
                 last_err = exc
-                if "429" in str(exc):
-                    self.mark_slot_rate_limited(route.get("slot_name", ""), cooldown_seconds=20.0 * (attempt + 1))
-                    await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
+                err_s = str(exc)
+                if "429" in err_s or "404" in err_s:
+                    slot_name = route.get("slot_name", "")
+                    err_code = "404" if "404" in err_s else "429"
+                    cd = 1800.0 if slot_name.startswith("supervisor_") else (20.0 * (attempt + 1))
+                    self.mark_slot_rate_limited(slot_name, cooldown_seconds=cd)
+                    next_slot = self.pick_free_slot(tier="smart", need_vision=need_vision)
+                    fb_label = f"{next_slot.name} ({next_slot.model_smart})" if next_slot else "Free Pool"
+                    await self._emit_quota_alert(slot_name, route.get("model", ""), err_code, fb_label)
+                    if not slot_name.startswith("supervisor_"):
+                        await asyncio.sleep(min(2.0 * (attempt + 1), 6.0))
                 else:
                     raise
         raise RuntimeError(f"Tất cả Free-Tier providers đang chạm giới hạn tốc độ: {last_err}")

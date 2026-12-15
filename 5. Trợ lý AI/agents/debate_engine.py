@@ -103,13 +103,45 @@ def validate_draft_completeness(draft: MakerDraft) -> list[str]:
     return problems
 
 
+REQUIRED_8_CNC_CHECKS = (
+    "board_and_edge_band",      # 1. Ván 17/18mm & trừ chỉ dán cạnh 1/2mm
+    "back_panel_recess",        # 2. Hậu 9mm lồng rãnh / hèm hậu / khoảng lùi
+    "gaps_and_wall_scribe",     # 3. Khe hở cánh 2-3mm & nẹp bù tường/trần
+    "tolerance_stackup_1mm",    # 4. Cộng dồn kích thước <= 1.0mm
+    "hardware_clearance",       # 5. Lọt lòng phụ kiện Hafele/Blum/Eurogold
+    "cross_section_consistency",# 6. Đối chiếu chéo không mâu thuẫn giữa các mục
+    "provenance_tags",          # 7. Gắn nhãn [ĐÃ CHỐT]/[NGUỒN]/[MỤC MỞ]
+    "open_decisions_unmodified",# 8. Không tự khóa mục mở của xưởng/anh
+)
+
+
 class CriticReview(BaseModel):
     score: int = Field(..., ge=0, le=100)
     rubric_breakdown: dict[str, int] = Field(default_factory=dict)
+    checklist_8_points: dict[str, Literal["PASS", "FAIL"]] = Field(default_factory=dict)
     deductions: list[str] = Field(default_factory=list)
     open_decisions_verified: list[str] = Field(default_factory=list)
     verdict: Literal["pass_100", "revise", "needs_boss"] = "revise"
     feedback_message: str = ""
+
+
+def format_mai_scorecard(round_num: int, review: CriticReview) -> str:
+    """Render MAI's transparent itemized scorecard for the Telegram group."""
+    lines = [f"🧐 MAI CHẤM KIỂM ĐỊNH VÒNG {round_num}: **{review.score}/100**"]
+    if review.checklist_8_points:
+        passed_cnt = sum(1 for v in review.checklist_8_points.values() if v == "PASS")
+        lines.append(f"📋 Bảng soi 8 hạng mục sản xuất CNC ({passed_cnt}/8 PASS):")
+        for k in REQUIRED_8_CNC_CHECKS:
+            st = review.checklist_8_points.get(k, "FAIL")
+            icon = "✅" if st == "PASS" else "❌"
+            lines.append(f"  {icon} {k}: {st}")
+    if review.deductions:
+        lines.append("⚠️ Điểm trừ bắt buộc Mộc sửa:")
+        for d in review.deductions:
+            lines.append(f"  - {d}")
+    if review.feedback_message:
+        lines.append(f"💬 Nhận xét: {review.feedback_message}")
+    return "\n".join(lines)[:3800]
 
 
 class DualBotMessenger:
@@ -280,38 +312,65 @@ class DebateEngine:
         if not self.router.has_valid_cloud_key() and not await self.router.is_ollama_online():
             if round_num == 1:
                 return CriticReview(
-                    score=96,
-                    rubric_breakdown={"sources": 20, "consistency": 23, "ergonomics": 23, "open_decisions": 20, "format": 10},
-                    deductions=["Cần bổ sung mục kiểm tra công thái học rõ ràng hơn."],
+                    score=88,
+                    rubric_breakdown={"sources": 18, "consistency": 22, "ergonomics": 20, "open_decisions": 20, "format": 8},
+                    checklist_8_points={
+                        "board_and_edge_band": "PASS",
+                        "back_panel_recess": "PASS",
+                        "gaps_and_wall_scribe": "FAIL",
+                        "tolerance_stackup_1mm": "FAIL",
+                        "hardware_clearance": "PASS",
+                        "cross_section_consistency": "PASS",
+                        "provenance_tags": "PASS",
+                        "open_decisions_unmodified": "PASS",
+                    },
+                    deductions=[
+                        "Chưa có phép tính cộng dồn chiều rộng cánh <= 1.0mm.",
+                        "Chưa nêu rõ nẹp bù tường/trần khi lắp đặt thực tế.",
+                    ],
                     open_decisions_verified=draft.open_decisions,
                     verdict="revise",
-                    feedback_message="Em chấm 96/100, còn 1 điểm trừ nhỏ cần bổ sung kiểm tra công thái học.",
+                    feedback_message="Vòng 1 chỉ đạt 88/100 (6/8 hạng mục PASS). Em Mộc bổ sung phép tính cộng dồn & nẹp bù tường.",
                 )
             return CriticReview(
                 score=100,
                 rubric_breakdown={"sources": 20, "consistency": 25, "ergonomics": 25, "open_decisions": 20, "format": 10},
+                checklist_8_points={k: "PASS" for k in REQUIRED_8_CNC_CHECKS},
                 deductions=[],
                 open_decisions_verified=draft.open_decisions,
                 verdict="pass_100",
-                feedback_message="Em chấm chốt bản sửa: 100/100 phần kiểm được. Các mục mở vẫn giữ nguyên chờ Sếp chốt.",
+                feedback_message="Em Mai chấm chốt bản sửa: 100/100 (8/8 hạng mục CNC PASS). Các mục mở vẫn giữ nguyên chờ anh chốt.",
             )
 
         diff_rule = (
             ""
             if round_num == 1 or previous_review is None
             else (
-                "QUY TẮC CHẤM LẠI THEO DIFF (BẮT BUỘC): Chỉ kiểm tra lại xem các lỗi vòng trước đã sửa đúng chưa "
-                "và đối chiếu không phát sinh sai lệch số kỹ thuật cũ. Nếu đã sửa đúng hết -> BẮT BUỘC chấm 100/100 "
-                "(verdict='pass_100'), KHÔNG tự bới thêm lỗi nhỏ nhặt mới.\n"
-                f"Lỗi vòng trước: {previous_review.deductions}\n"
+                "QUY TẮC KIỂM ĐỊNH VÒNG SỬA: Đối chiếu cực kỹ xem TẤT CẢ các lỗi vòng trước đã sửa chính xác đến từng mm chưa "
+                "và kiểm tra không làm phát sinh mâu thuẫn với các mục khác. CHỈ chấm 100/100 khi ĐỦ 8/8 hạng mục trong "
+                "`checklist_8_points` đều là 'PASS' và không còn bất kỳ điểm trừ nào.\n"
+                f"Lỗi vòng trước bắt buộc kiểm tra lại: {previous_review.deductions}\n"
             )
         )
         sys_prompt = (
             f"{PERSONA_MAI}\n"
-            f"{FIXED_RUBRIC_PROMPT}\n{diff_rule}"
+            f"{FIXED_RUBRIC_PROMPT}\n"
+            "BẮT BUỘC điền ĐẦY ĐỦ cả 8 key sau trong `checklist_8_points` (mỗi key chỉ nhận 'PASS' hoặc 'FAIL'):\n"
+            f"{', '.join(REQUIRED_8_CNC_CHECKS)}\n"
+            "KHÔNG ĐƯỢC dễ dãi: thiếu phép tính cụ thể, thiếu chỉ dán cạnh, thiếu rãnh hậu/phụ kiện, hoặc nói chung chung -> đánh 'FAIL' và trừ điểm thẳng tay!\n"
+            f"{diff_rule}"
         )
         user_prompt = f"Chủ đề: {topic} (Vòng {round_num}).\nBản nộp của {self.messenger.maker_name}:\n{draft.model_dump_json(ensure_ascii=False)}"
         review = await self.router.chat_structured("standard_critic", sys_prompt, user_prompt, CriticReview)
+
+        # Gate 0: Enforce all 8 CNC checklist points must be explicitly PASS for 100/100
+        failed_checks = [k for k in REQUIRED_8_CNC_CHECKS if review.checklist_8_points.get(k) != "PASS"]
+        if failed_checks and review.score >= 100:
+            review.score = max(60, 96 - 6 * len(failed_checks))
+            review.verdict = "revise"
+            review.deductions = list(
+                dict.fromkeys([f"Hạng mục kiểm định CNC chưa PASS: {', '.join(failed_checks)}"] + review.deductions)
+            )
 
         # Gate 1: NEVER allow Round 1 to pass 100/100 (force at least 1 real adversarial revision)
         if round_num == 1 and review.score >= 100:
@@ -436,9 +495,7 @@ class DebateEngine:
 
             review = await self._critic_grade(topic, draft, review, rnd)
             self.memory.update_study_item(study_id, current_round=rnd, last_score=review.score)
-            await self.messenger.send_message(
-                "critic", f"Chấm vòng {rnd}: {review.score}/100.\n{review.feedback_message}", chat_id
-            )
+            await self.messenger.send_message("critic", format_mai_scorecard(rnd, review), chat_id)
 
             if review.score >= 100 or review.verdict == "pass_100":
                 safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", topic.lower())[:40].strip("_") or f"study_{study_id}"

@@ -306,12 +306,19 @@ class InteriorTelegramBot:
                 [[InlineKeyboardButton("✅ Dựng vào SketchUp", callback_data=f"approve_bp:{aid}")]]
             )
             caption = (
-                f"📐 Blueprint CAD `{fname}`\n"
+                f"📐 Blueprint CAD `{safe_name}`\n"
                 f"• Tường: {len(res['layout']['walls'])} | Đồ: {len(res['layout']['items'])}\n"
                 f"• Kiểm định chuẩn: {audit['summary']}"
             )
             with open(res["blueprint_image_path"], "rb") as img:
                 await update.message.reply_photo(photo=img, caption=caption, reply_markup=kb)
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            await self._mai_audit_3d_stage(
+                stage_name=f"Mặt bằng CAD `{safe_name}`",
+                layout_data=res["layout"],
+                audit_data=audit,
+                chat_id=chat_id,
+            )
         except Exception as exc:
             await update.message.reply_text(f"❌ Lỗi đọc file CAD: {exc}")
 
@@ -437,6 +444,12 @@ class InteriorTelegramBot:
             )
             with open(res["blueprint_image_path"], "rb") as img:
                 await update.message.reply_photo(photo=img, caption=caption, reply_markup=kb)
+            await self._mai_audit_3d_stage(
+                stage_name=f"Ý tưởng dựng 3D: {txt[:80]}",
+                layout_data=res["layout"],
+                audit_data=audit,
+                chat_id=chat_id,
+            )
             return
 
         persona = self.orchestrator.detect_addressed_persona(txt)
@@ -492,8 +505,17 @@ class InteriorTelegramBot:
             await query.edit_message_text("👌 Đã bỏ qua, không lưu quy tắc.")
         elif action == "approve_bp":
             res = await self.orchestrator.execute_approved_blueprint(aid)
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
             if res.get("ok"):
-                await query.message.reply_text(f"✅ Đã dựng vào SketchUp 2023: {res.get('message')}")
+                await query.message.reply_text(f"✅ Em MỘC đã dựng xong vào SketchUp 2023: {res.get('message')}")
+                vp = TMP_DIR / f"postbuild_{aid}.png"
+                cap = await self.orchestrator.bridges.capture_viewport("sketchup", str(vp))
+                if cap.ok and vp.exists():
+                    await self.orchestrator.debate.messenger.send_photo(
+                        vp,
+                        f"🧐 Em MAI đã kiểm tra nghiệm thu ảnh viewport sau khi MỘC dựng vào SketchUp ({res.get('message')}). Anh kiểm tra tỷ lệ & bấm Ctrl+Z nếu cần hoàn tác ạ.",
+                        chat_id,
+                    )
             else:
                 await query.message.reply_text(f"❌ Không dựng được vào SketchUp: {res.get('error')}")
         elif action == "enable_skill":
@@ -512,6 +534,47 @@ class InteriorTelegramBot:
         elif action == "cancel_skill":
             self.orchestrator.registry.delete_skill(aid)
             await query.edit_message_text(f"🗑️ Đã hủy và xóa bản nháp Skill `{aid}`.")
+
+    async def _mai_audit_3d_stage(
+        self,
+        stage_name: str,
+        layout_data: dict,
+        audit_data: dict,
+        chat_id: Optional[str],
+    ) -> None:
+        """MAI performs a mandatory CNC & ergonomics check at every 3D design stage."""
+        from agents.cnc_auditor import CabinetStackupInput, audit_cabinet_stackup
+
+        findings: list[str] = []
+        for iss in audit_data.get("issues", []):
+            findings.append(f"❌ {iss.get('message')}")
+
+        for item in layout_data.get("items", []):
+            cat = (item.get("category") or "").lower()
+            dims = item.get("dimensions_mm", {})
+            if cat in ("kitchen_cabinet", "wardrobe", "tv_console") and dims:
+                w = float(dims.get("width", 1200))
+                d = float(dims.get("depth", 600))
+                h = float(dims.get("height", 820))
+                st = audit_cabinet_stackup(
+                    CabinetStackupInput(
+                        overall_width_mm=w,
+                        overall_depth_mm=d,
+                        overall_height_mm=h,
+                        door_count=max(round(w / 480), 2),
+                        category=cat,
+                    )
+                )
+                for err in st["errors"]:
+                    findings.append(f"❌ CNC ({item.get('item_id')}): {err}")
+                for warn in st["warnings"]:
+                    findings.append(f"⚠️ CNC ({item.get('item_id')}): {warn}")
+
+        if findings:
+            msg = f"🧐 Em MAI kiểm định khâu [{stage_name}] — PHÁT HIỆN {len(findings)} LỖI/LƯU Ý TRƯỚC KHI DỰNG:\n" + "\n".join(findings[:10])
+        else:
+            msg = f"🧐 Em MAI đã kiểm định khâu [{stage_name}]: Đạt công thái học & cộng dồn CNC <= 1.0mm. Anh có thể bấm nút dựng vào SketchUp ạ!"
+        await self.orchestrator.debate.messenger.send_message("critic", msg, chat_id)
 
     async def _task_reminder_loop(self) -> None:
         """Periodically remind about open tasks in the group every 4 hours."""

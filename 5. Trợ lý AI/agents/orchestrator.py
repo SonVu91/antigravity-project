@@ -21,7 +21,13 @@ from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
 from agents.zalo_watcher import ZaloWatcher
-from config.schemas.models import ProjectBrief, SelectionItem, SpatialLayout
+from config.schemas.models import (
+    BriefItem,
+    DimensionsMM,
+    ProjectBrief,
+    SelectionItem,
+    SpatialLayout,
+)
 from memory.db import MemoryStore
 from skills.registry import SkillRegistry
 
@@ -29,6 +35,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 TMP_DIR = BASE_DIR / "tmp"
 
 _RULE_TRIGGERS = ("từ sau", "nhớ rằng", "luôn luôn", "quy tắc", "mặc định", "lưu quy tắc", "lần sau nhớ")
+_STUDY_TRIGGERS = ("lên học", "học tiếp", "tự học", "nghiên cứu kênh", "tìm hiểu kênh", "soạn quy chuẩn", "chấm chéo")
+_SKILL_TRIGGERS = ("tạo chức năng", "thêm chức năng", "viết thêm lệnh", "tạo skill", "tạo tool", "thêm tính năng")
+_BUILD3D_TRIGGERS = ("dựng tủ", "vẽ tủ", "tạo tủ", "dựng kệ", "vẽ kệ", "dựng vách", "vẽ vách", "dựng bàn", "dựng khối")
 
 
 class Orchestrator:
@@ -175,3 +184,122 @@ class Orchestrator:
             "rule_proposal": rule_proposal,
             "applied_rules_count": len(relevant_rules),
         }
+
+    def detect_autonomous_intent(self, text: str) -> str:
+        """Route natural Vietnamese commands to the right autonomous multi-agent workflow."""
+        low = text.lower().strip()
+        if low.startswith("chốt "):
+            return "boss_lock"
+        if any(k in low for k in _STUDY_TRIGGERS):
+            return "study_debate"
+        if any(k in low for k in _SKILL_TRIGGERS):
+            return "create_skill"
+        if any(k in low for k in _BUILD3D_TRIGGERS):
+            return "build_3d"
+        return "general"
+
+    async def prepare_nl_3d_blueprint(self, text: str) -> dict[str, Any]:
+        """Parse a natural-language 3D build command -> audit standards -> render 2D Blueprint."""
+        brief: Optional[ProjectBrief] = None
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                brief = await self.router.chat_structured(
+                    agent_name="orchestrator",
+                    system_prompt=(
+                        "Trích xuất yêu cầu dựng đồ nội thất 3D từ câu tiếng Việt thành ProjectBrief (đơn vị mm). "
+                        "category thuộc: kitchen_cabinet, wardrobe, tv_console, wall_panel, study_desk, sofa, bed, dining_table. "
+                        "Đồ đóng đo dùng build_type='parametric_ruby', đồ rời dùng 'smart_proxy'."
+                    ),
+                    user_prompt=text,
+                    response_model=ProjectBrief,
+                )
+            except Exception:
+                brief = None
+
+        if brief is None or not brief.items:
+            low = text.lower()
+            cat = "kitchen_cabinet" if "bếp" in low else ("wardrobe" if "áo" in low else ("tv_console" if "tv" in low or "kệ" in low else "wall_panel"))
+            nums = [float(n) for n in re.findall(r"\b(\d{3,4})\b", text)]
+            w = nums[0] if len(nums) > 0 else 2000.0
+            d = nums[1] if len(nums) > 1 else 600.0
+            h = nums[2] if len(nums) > 2 else (2600.0 if cat == "wardrobe" else 820.0)
+            brief = ProjectBrief(
+                project_id=f"NL_{uuid.uuid4().hex[:5].upper()}",
+                input_mode="brief_only",
+                items=[
+                    BriefItem(
+                        item_id="ITEM_01",
+                        category=cat,
+                        build_type="parametric_ruby",
+                        custom_requirements=text,
+                        dimensions_mm=DimensionsMM(width=w, depth=d, height=h),
+                    )
+                ],
+            )
+
+        audit = self.critic.audit_brief(brief)
+        use_brief = audit.suggested_brief if (not audit.passed and audit.suggested_brief) else brief
+        layout = SpatialLayout(
+            project_id=use_brief.project_id,
+            input_mode="brief_only",
+            items=use_brief.items,
+        )
+        bp_path = TMP_DIR / f"nl_bp_{uuid.uuid4().hex[:6]}.png"
+        render_blueprint_png(layout, bp_path)
+
+        approval_id = f"bp_{uuid.uuid4().hex[:8]}"
+        self.memory.save_approval(
+            approval_id=approval_id,
+            approval_type="build_blueprint",
+            payload={"layout": layout.model_dump(), "audit": audit.model_dump()},
+        )
+        return {
+            "ok": True,
+            "approval_id": approval_id,
+            "blueprint_image_path": str(bp_path),
+            "layout": layout.model_dump(),
+            "audit": audit.model_dump(),
+        }
+
+    async def synthesize_skill_from_nl(self, text: str) -> dict[str, Any]:
+        """Use LLM to synthesize a safe python_tool skill in skills/custom/ from a natural request."""
+        from pydantic import BaseModel as _BM
+
+        class _SkillDraft(_BM):
+            name: str
+            description: str
+            code: str
+
+        draft: Optional[_SkillDraft] = None
+        if self.router.has_valid_cloud_key() or await self.router.is_ollama_online():
+            try:
+                draft = await self.router.chat_structured(
+                    agent_name="skill_builder",
+                    system_prompt=(
+                        "Viết một Python Tool skill an toàn cho hệ thống nội thất. "
+                        "Tên `name` chỉ gồm chữ thường/số/gạch dưới (3-35 ký tự). "
+                        "`code` chỉ định nghĩa hàm `def run(params: dict) -> dict:` thuần toán học/chuỗi, "
+                        "TUYỆT ĐỐI KHÔNG import subprocess, os, shutil, socket, importlib, không đọc .env."
+                    ),
+                    user_prompt=text,
+                    response_model=_SkillDraft,
+                )
+            except Exception:
+                draft = None
+
+        if draft is None:
+            draft = _SkillDraft(
+                name=f"custom_calc_{uuid.uuid4().hex[:4]}",
+                description=text[:120],
+                code="def run(params):\n    w = float(params.get('width_mm', 1000)) / 1000.0\n    h = float(params.get('height_mm', 2700)) / 1000.0\n    return {'area_m2': round(w * h, 2)}\n",
+            )
+
+        clean_name = re.sub(r"[^a-z0-9_]", "_", draft.name.lower())[:38].strip("_")
+        if len(clean_name) < 3 or not clean_name[0].isalpha():
+            clean_name = f"skill_{uuid.uuid4().hex[:6]}"
+        return self.skill_builder.propose_skill(
+            name=clean_name,
+            description=draft.description,
+            skill_type="python_tool",
+            code=draft.code,
+        )

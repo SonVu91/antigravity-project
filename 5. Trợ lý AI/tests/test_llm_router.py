@@ -31,6 +31,7 @@ async def test_16gb_gpu_busy_rendering_triggers_vram_guardrail():
     router = UnifiedLLMRouter()
     router.llm_mode = "auto"
     router.cloud_api_key = ""  # Force local fast_guardrail downgrade
+    router.free_pool = []
     busy_gpu = GPUStatus(available=True, name="NVIDIA GeForce RTX 5070 Ti", total_vram_mb=16384, used_vram_mb=15000)
     route = await router.resolve_route("orchestrator", gpu=busy_gpu, ollama_online=True)
     assert route["provider"] == "ollama"

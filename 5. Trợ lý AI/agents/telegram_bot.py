@@ -1,8 +1,10 @@
 """Telegram Bot Interface — Primary Control & Human-in-the-Loop Approval Channel."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -39,6 +41,7 @@ class InteriorTelegramBot:
         self.token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         self.allowed_ids = _parse_allowed_ids()
         self.app: Optional[Application] = None
+        self._reminder_task: Optional[asyncio.Task] = None
 
     def is_configured(self) -> bool:
         return bool(self.token)
@@ -255,11 +258,58 @@ class InteriorTelegramBot:
         except Exception as exc:
             await update.message.reply_text(f"❌ Lỗi đọc file CAD: {exc}")
 
-    async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._is_authorized(update) or not update.message or not update.message.text:
+    async def on_voice(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
             return
-        txt = update.message.text.strip()
-        if txt.lower().startswith("chốt "):
+        voice = update.message.voice or update.message.audio
+        if not voice:
+            return
+        TMP_DIR.mkdir(parents=True, exist_ok=True)
+        local_audio = TMP_DIR / f"voice_{voice.file_unique_id}.ogg"
+        tg_file = await voice.get_file()
+        await tg_file.download_to_drive(str(local_audio))
+        try:
+            transcript = await self.orchestrator.router.transcribe_audio_groq(local_audio, language="vi")
+            await update.message.reply_text(f"🎙️ Em nghe được: \"{transcript}\"")
+            await self._process_natural_text(update, transcript, source="voice_note")
+        except Exception as exc:
+            await update.message.reply_text(f"❌ Lỗi nhận diện giọng nói: {exc}")
+
+    async def on_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message or not update.message.photo:
+            return
+        photo = update.message.photo[-1]
+        TMP_DIR.mkdir(parents=True, exist_ok=True)
+        local_img = TMP_DIR / f"ref_{photo.file_unique_id}.jpg"
+        tg_file = await photo.get_file()
+        await tg_file.download_to_drive(str(local_img))
+        caption = (update.message.caption or "Phân tích ảnh mẫu nội thất này: phong cách, bảng vật liệu, tỷ lệ chia cánh/vách và đề xuất thông số dựng SketchUp.").strip()
+        try:
+            analysis = await self.orchestrator.router.chat_text(
+                agent_name="vision_qa",
+                system_prompt=(
+                    "Bạn là MỘC — Chuyên gia phân tích ảnh mẫu thiết kế nội thất (SketchUp + 3ds Max Chaos Corona). "
+                    "Trích xuất ngắn gọn bằng tiếng Việt: (1) Phong cách & bảng màu, (2) Mã/nhóm vật liệu gợi ý (An Cường, đá, nan gỗ...), "
+                    "(3) Tỷ lệ chia khoang/cánh/vách ốp để dựng SketchUp, (4) Đồ rời cần tìm từ thư viện .max."
+                ),
+                user_prompt=caption,
+                image_paths=[str(local_img)],
+            )
+            self.orchestrator.memory.add_note(
+                content=f"[Ảnh mẫu {local_img.name}] {analysis[:400]}",
+                source="telegram",
+            )
+            await update.message.reply_text(f"🖼️ Phân tích ảnh mẫu:\n\n{analysis}")
+        except Exception as exc:
+            await update.message.reply_text(f"❌ Lỗi phân tích ảnh mẫu: {exc}")
+
+    async def _process_natural_text(self, update: Update, txt: str, source: str = "telegram") -> None:
+        if not update.message:
+            return
+        intent = self.orchestrator.detect_autonomous_intent(txt)
+        chat_id = str(update.effective_chat.id) if update.effective_chat else None
+
+        if intent == "boss_lock":
             res = self.orchestrator.debate.apply_boss_decisions(txt)
             await update.message.reply_text(
                 f"🔒 Đã chốt & lưu vào quy tắc #{res['rule_id']} "
@@ -267,7 +317,53 @@ class InteriorTelegramBot:
                 f"đã khóa {res['locked_open_decisions']} mục mở)."
             )
             return
-        result = await self.orchestrator.handle_message(txt, source="telegram")
+
+        if intent == "study_debate":
+            urls = re.findall(r"https?://\S+", txt)
+            topic = re.sub(r"https?://\S+", "", txt).strip()
+            sid = self.orchestrator.memory.enqueue_study_topic(topic, urls)
+            await update.message.reply_text(
+                f"🚀 Nhận lệnh tự học #{sid}: \"{topic}\". Em MỘC và MAI bắt đầu tự tìm nguồn & chấm chéo đến 100/100 ngay!"
+            )
+            asyncio.create_task(self.orchestrator.debate.process_queue(chat_id=chat_id))
+            return
+
+        if intent == "create_skill":
+            await update.message.reply_text("🧩 Em MỘC đang tự thiết kế Skill mới & kiểm tra bảo mật tĩnh...")
+            res = await self.orchestrator.synthesize_skill_from_nl(txt)
+            if not res.get("ok"):
+                await update.message.reply_text(f"🛡️ Bị chặn bảo mật: {res.get('violations') or res.get('message')}")
+                return
+            aid = res["approval_id"]
+            sname = res["skill_name"]
+            kb = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("✅ Kích hoạt", callback_data=f"enable_skill:{aid}"),
+                        InlineKeyboardButton("👀 Xem code", callback_data=f"view_skill:{sname}"),
+                        InlineKeyboardButton("❌ Hủy", callback_data=f"cancel_skill:{sname}"),
+                    ]
+                ]
+            )
+            await update.message.reply_text(f"🧩 {res['message']}", reply_markup=kb)
+            return
+
+        if intent == "build_3d":
+            res = await self.orchestrator.prepare_nl_3d_blueprint(txt)
+            aid = res["approval_id"]
+            audit = res["audit"]
+            kb = InlineKeyboardMarkup(
+                [[InlineKeyboardButton("✅ Dựng vào SketchUp", callback_data=f"approve_bp:{aid}")]]
+            )
+            caption = (
+                f"📐 Kế hoạch dựng 3D ({len(res['layout']['items'])} món)\n"
+                f"• Kiểm định chuẩn VN: {audit['summary']}"
+            )
+            with open(res["blueprint_image_path"], "rb") as img:
+                await update.message.reply_photo(photo=img, caption=caption, reply_markup=kb)
+            return
+
+        result = await self.orchestrator.handle_message(txt, source=source)
         reply_markup = None
         extra = ""
         if result.get("rule_proposal"):
@@ -282,6 +378,11 @@ class InteriorTelegramBot:
                 ]
             )
         await update.message.reply_text(result["reply"] + extra, reply_markup=reply_markup)
+
+    async def on_text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message or not update.message.text:
+            return
+        await self._process_natural_text(update, update.message.text.strip(), source="telegram")
 
     async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
@@ -313,6 +414,29 @@ class InteriorTelegramBot:
                 self.orchestrator.registry.set_enabled(sname, True)
                 self.orchestrator.memory.update_approval_status(aid, "approved")
                 await query.edit_message_text(f"✅ Đã kích hoạt & hot-reload Skill `{sname}`!")
+        elif action == "view_skill":
+            try:
+                code = self.orchestrator.registry.get_skill_code(aid)
+                await query.message.reply_text(f"```python\n{code[:3500]}\n```")
+            except Exception as exc:
+                await query.message.reply_text(f"❌ {exc}")
+        elif action == "cancel_skill":
+            self.orchestrator.registry.delete_skill(aid)
+            await query.edit_message_text(f"🗑️ Đã hủy và xóa bản nháp Skill `{aid}`.")
+
+    async def _task_reminder_loop(self) -> None:
+        """Periodically remind about open tasks in the group every 4 hours."""
+        while True:
+            await asyncio.sleep(4 * 3600)
+            try:
+                tasks = self.orchestrator.memory.list_tasks("open")
+                if tasks:
+                    lines = "\n".join(f"• #{t['id']}: {t['summary']}" for t in tasks[:8])
+                    await self.orchestrator.debate.messenger.send_message(
+                        "maker", f"⏰ Nhắc việc định kỳ — hiện có {len(tasks)} đầu việc đang mở:\n{lines}"
+                    )
+            except Exception:
+                continue
 
     async def start_polling(self) -> None:
         if not self.is_configured():
@@ -334,15 +458,21 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("study_pause", self.cmd_study_pause))
         self.app.add_handler(CommandHandler("study_queue", self.cmd_study_queue))
         self.app.add_handler(MessageHandler(filters.Document.ALL, self.on_document))
+        self.app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
+        self.app.add_handler(MessageHandler(filters.PHOTO, self.on_photo))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         self.app.add_handler(CallbackQueryHandler(self.on_callback))
 
         await self.app.initialize()
         await self.app.start()
         await self.app.updater.start_polling(drop_pending_updates=True)
+        self._reminder_task = asyncio.create_task(self._task_reminder_loop())
         logger.info("Telegram Bot started polling.")
 
     async def stop_polling(self) -> None:
+        if self._reminder_task:
+            self._reminder_task.cancel()
+            self._reminder_task = None
         if self.app:
             await self.app.updater.stop()
             await self.app.stop()

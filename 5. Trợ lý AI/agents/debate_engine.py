@@ -18,7 +18,11 @@ from typing import Any, Literal, Optional
 import httpx
 from pydantic import BaseModel, Field
 
-from agents.knowledge_harvester import fetch_youtube_transcript, generate_vietnamese_pdf
+from agents.knowledge_harvester import (
+    fetch_youtube_transcript,
+    generate_vietnamese_pdf,
+    search_youtube_videos,
+)
 from agents.llm_router import UnifiedLLMRouter
 from agents.standard_critic import StandardCritic
 from memory.db import MemoryStore
@@ -228,9 +232,21 @@ class DebateEngine:
             "maker", f"Em nhận lệnh học chủ đề: '{topic}'. Em đang thu thập nguồn & soạn quy chuẩn để chấm chéo ạ.", chat_id
         )
 
+        # Auto-discover YouTube videos if none were explicitly provided (0 cost)
+        urls_to_harvest = list(source_urls or [])
+        if not urls_to_harvest:
+            discovered = search_youtube_videos(f"{topic} nội thất SketchUp", limit=3)
+            if discovered:
+                urls_to_harvest = discovered
+                await self.messenger.send_message(
+                    "maker",
+                    f"Em đã tự tìm thấy {len(discovered)} video YouTube liên quan:\n" + "\n".join(f"• {u}" for u in discovered),
+                    chat_id,
+                )
+
         # Harvest YouTube transcripts (0 cost)
         transcripts: list[str] = []
-        for url in source_urls or []:
+        for url in urls_to_harvest:
             res = fetch_youtube_transcript(url)
             if res.get("ok"):
                 transcripts.append(f"[YouTube {res['url']}]: {res['transcript']}")

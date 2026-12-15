@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+import httpx
 from fpdf import FPDF
 
 try:
@@ -22,6 +24,24 @@ def extract_youtube_id(url_or_id: str) -> Optional[str]:
         return s
     m = _YT_ID_RE.search(s)
     return m.group(1) if m else None
+
+
+def search_youtube_videos(query: str, limit: int = 3) -> list[str]:
+    """Zero-cost YouTube search returning up to `limit` unique watch URLs (no paid API key)."""
+    q = urllib.parse.quote_plus(query.strip())
+    url = f"https://www.youtube.com/results?search_query={q}"
+    try:
+        resp = httpx.get(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept-Language": "vi,en;q=0.9"},
+            timeout=12.0,
+            follow_redirects=True,
+        )
+        ids = re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', resp.text)
+        unique_ids = list(dict.fromkeys(ids))[:limit]
+        return [f"https://www.youtube.com/watch?v={vid}" for vid in unique_ids]
+    except Exception:
+        return []
 
 
 def fetch_youtube_transcript(url_or_id: str, max_chars: int = 8000) -> dict[str, Any]:

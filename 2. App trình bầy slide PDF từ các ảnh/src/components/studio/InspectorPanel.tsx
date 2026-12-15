@@ -1,4 +1,5 @@
 import {
+  BookmarkCheck,
   CalendarCheck,
   Compass,
   Copy,
@@ -26,6 +27,11 @@ import type {
   LayoutId,
   ThemeId,
 } from '../../types/portfolio';
+import {
+  clearBrandDefaults,
+  hasSavedBrandDefaults,
+  saveBrandDefaultsFromSettings,
+} from '../../utils/brandDefaults';
 import { formatTodayDate } from '../../utils/dateUtils';
 import {
   importFloorPlanFiles,
@@ -93,6 +99,8 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
   const [isExtractingPage, setIsExtractingPage] = useState(false);
   const [isExtractingAll, setIsExtractingAll] = useState(false);
   const [extractAllProgress, setExtractAllProgress] = useState('');
+  const [hasCustomDefaults, setHasCustomDefaults] = useState(() => hasSavedBrandDefaults());
+  const [savingDefaults, setSavingDefaults] = useState(false);
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const floorPlanInputRef = useRef<HTMLInputElement | null>(null);
@@ -477,36 +485,97 @@ export function InspectorPanel({ onToast }: InspectorPanelProps) {
                   </div>
 
                   {settings.studioLogoId && (
-                    <div className="space-y-1 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-2">
-                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                        <span>Cỡ hiển thị Logo</span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-amber-200">
-                            {Math.round((settings.logoScale ?? 1) * 100)}%
-                          </span>
-                          {(settings.logoScale ?? 1) !== 1 && (
-                            <button
-                              type="button"
-                              onClick={() => updateSettings({ logoScale: 1 })}
-                              className="text-[10px] text-zinc-400 hover:text-amber-300"
-                              title="Đặt lại 100%"
-                            >
-                              100%
-                            </button>
-                          )}
+                    <div className="space-y-2 bg-zinc-950/70 border border-zinc-800 rounded-lg px-2.5 py-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                          <span>Cỡ hiển thị Logo</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-amber-200">
+                              {Math.round((settings.logoScale ?? 1) * 100)}%
+                            </span>
+                            {(settings.logoScale ?? 1) !== 1 && (
+                              <button
+                                type="button"
+                                onClick={() => updateSettings({ logoScale: 1 })}
+                                className="text-[10px] text-zinc-400 hover:text-amber-300"
+                                title="Đặt lại 100%"
+                              >
+                                100%
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2}
+                          step={0.05}
+                          value={settings.logoScale ?? 1}
+                          onChange={(e) => updateSettings({ logoScale: Number(e.target.value) })}
+                          className="w-full accent-amber-300"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min={0.5}
-                        max={2}
-                        step={0.05}
-                        value={settings.logoScale ?? 1}
-                        onChange={(e) => updateSettings({ logoScale: Number(e.target.value) })}
-                        className="w-full accent-amber-300"
-                      />
+
+                      <label className="flex items-center justify-between text-[11px] text-zinc-300 cursor-pointer pt-1 border-t border-zinc-800/80">
+                        <span>Hiện chữ tên đơn vị cạnh logo</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.showStudioNameWithLogo !== false}
+                          onChange={(e) =>
+                            updateSettings({ showStudioNameWithLogo: e.target.checked })
+                          }
+                          className="accent-amber-300 w-3.5 h-3.5"
+                        />
+                      </label>
                     </div>
                   )}
+
+                  {/* Save Current Brand Settings & Logo as Default for New Projects */}
+                  <div className="pt-1 space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={savingDefaults}
+                      onClick={async () => {
+                        setSavingDefaults(true);
+                        try {
+                          await saveBrandDefaultsFromSettings(settings);
+                          setHasCustomDefaults(true);
+                          onToast(
+                            'Đã lưu thông tin thương hiệu & logo làm mặc định cho mọi dự án mới',
+                            'success',
+                          );
+                        } catch (err) {
+                          onToast(`Không thể lưu mặc định: ${(err as Error).message}`, 'error');
+                        } finally {
+                          setSavingDefaults(false);
+                        }
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-300/15 hover:bg-amber-300/25 border border-amber-300/40 text-amber-200 font-medium transition disabled:opacity-50"
+                    >
+                      <BookmarkCheck className="w-3.5 h-3.5" />
+                      <span>
+                        {savingDefaults
+                          ? 'Đang lưu mặc định...'
+                          : 'Lưu làm mặc định cho dự án mới'}
+                      </span>
+                    </button>
+                    {hasCustomDefaults && (
+                      <div className="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
+                        <span className="text-emerald-400">✓ Đã lưu mẫu thương hiệu mặc định</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearBrandDefaults();
+                            setHasCustomDefaults(false);
+                            onToast('Đã xóa mẫu mặc định tùy chỉnh', 'info');
+                          }}
+                          className="text-zinc-400 hover:text-red-400 underline"
+                        >
+                          Đặt lại gốc
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>

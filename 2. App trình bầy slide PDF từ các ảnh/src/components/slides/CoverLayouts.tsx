@@ -40,6 +40,7 @@ function StudioBadge({
   const scale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
   const logoHeight = Math.round(96 * scale);
   const logoMaxWidth = Math.round(380 * scale);
+  const showText = Boolean(settings.studioName?.trim()) && (!logoUrl || settings.showStudioNameWithLogo !== false);
   const metaParts = [settings.documentDate?.trim(), settings.documentCode?.trim()].filter(Boolean);
 
   return (
@@ -58,7 +59,7 @@ function StudioBadge({
             }}
           />
         )}
-        {settings.studioName?.trim() && (
+        {showText && (
           <span
             style={{
               fontSize: 24,
@@ -116,7 +117,7 @@ export function CoverLayouts(props: CoverLayoutProps) {
     { key: 'scope', label: labels.scope, value: settings.scope, field: 'scope' as const },
   ].filter((r) => r.value?.trim());
 
-  // COVER 01: Classic Band (Inherited & refined from sample)
+  // COVER 01: Classic Band (Locked vertical centering — logo scaling never shifts center band)
   if (page.layoutId === 'cover-1') {
     return (
       <div
@@ -126,9 +127,6 @@ export function CoverLayouts(props: CoverLayoutProps) {
           background: theme.darkBgGradient,
           color: theme.textOnDark,
           fontFamily: fonts.bodyFamily,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
           position: 'relative',
           overflow: 'hidden',
         }}
@@ -143,8 +141,19 @@ export function CoverLayouts(props: CoverLayoutProps) {
           }}
         />
 
-        {/* Top Header */}
-        <div style={{ padding: '78px 110px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* Top Header (fixed top zone) */}
+        <div
+          style={{
+            position: 'absolute',
+            top: 76,
+            left: 110,
+            right: 110,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            zIndex: 2,
+          }}
+        >
           <span
             style={{
               fontSize: 15,
@@ -171,30 +180,35 @@ export function CoverLayouts(props: CoverLayoutProps) {
           )}
         </div>
 
-        {/* Center Accent Band */}
+        {/* Center Accent Band (permanently centered at 50% vertical axis) */}
         <div
           style={{
+            position: 'absolute',
+            top: '50%',
+            left: 0,
+            right: 0,
+            transform: 'translateY(-50%)',
             backgroundColor: theme.accent,
             color: theme.accentText,
-            padding: '74px 110px',
+            padding: '78px 110px',
             display: 'grid',
-            gridTemplateColumns: '1.15fr 0.85fr',
-            gap: 72,
+            gridTemplateColumns: 'minmax(0, 1.12fr) minmax(0, 0.88fr)',
+            gap: 64,
             alignItems: 'center',
-            position: 'relative',
             zIndex: 2,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div style={{ width: 72, height: 3, backgroundColor: theme.accentText, opacity: 0.7 }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 740 }}>
+            <div style={{ width: 68, height: 3, backgroundColor: theme.accentText, opacity: 0.72 }} />
             <h1
               style={{
                 fontFamily: fonts.headingFamily,
-                fontSize: 64,
+                fontSize: 60,
                 fontWeight: 700,
-                lineHeight: 1.15,
-                letterSpacing: '0.06em',
+                lineHeight: 1.2,
+                letterSpacing: '0.07em',
                 textTransform: 'uppercase',
+                textWrap: 'balance',
                 margin: 0,
               }}
             >
@@ -209,14 +223,14 @@ export function CoverLayouts(props: CoverLayoutProps) {
           <div
             style={{
               borderLeft: `1px solid ${theme.accentText}40`,
-              paddingLeft: 54,
+              paddingLeft: 56,
               display: 'flex',
               flexDirection: 'column',
-              gap: 28,
+              gap: 26,
             }}
           >
             {metadataRows.map((row) => (
-              <div key={row.key} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div key={row.key} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <LabelHeading
                   label={row.label}
                   color={theme.accentText}
@@ -224,7 +238,7 @@ export function CoverLayouts(props: CoverLayoutProps) {
                   size="sm"
                   suffix=":"
                 />
-                <div style={{ fontSize: 28, fontWeight: 600, letterSpacing: '0.03em' }}>
+                <div style={{ fontSize: 27, fontWeight: 600, letterSpacing: '0.03em', lineHeight: 1.25 }}>
                   <InlineEditableText
                     value={row.field === 'address' ? settings.address : row.value}
                     interactive={interactive}
@@ -236,8 +250,19 @@ export function CoverLayouts(props: CoverLayoutProps) {
           </div>
         </div>
 
-        {/* Footer Studio Brand */}
-        <div style={{ padding: '0 110px 64px', zIndex: 2 }}>
+        {/* Footer Studio Brand (dedicated bottom zone — logo grows smoothly inside without shifting center band) */}
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 42,
+            left: 110,
+            right: 110,
+            height: 204,
+            display: 'flex',
+            alignItems: 'center',
+            zIndex: 3,
+          }}
+        >
           <StudioBadge
             settings={settings}
             color={theme.textOnDark}
@@ -315,11 +340,12 @@ export function CoverLayouts(props: CoverLayoutProps) {
             <h1
               style={{
                 fontFamily: fonts.headingFamily,
-                fontSize: 72,
+                fontSize: 68,
                 fontWeight: 700,
-                lineHeight: 1.12,
-                letterSpacing: '0.04em',
+                lineHeight: 1.15,
+                letterSpacing: '0.05em',
                 textTransform: 'uppercase',
+                textWrap: 'balance',
                 margin: 0,
               }}
             >
@@ -354,7 +380,7 @@ export function CoverLayouts(props: CoverLayoutProps) {
             </div>
           </div>
 
-          <div style={{ pointerEvents: 'auto' }}>
+          <div style={{ pointerEvents: 'auto', height: 112, display: 'flex', alignItems: 'center' }}>
             <StudioBadge
               settings={settings}
               color="#FFFFFF"
@@ -412,11 +438,12 @@ export function CoverLayouts(props: CoverLayoutProps) {
           <h1
             style={{
               fontFamily: fonts.headingFamily,
-              fontSize: 58,
+              fontSize: 54,
               fontWeight: 700,
-              lineHeight: 1.16,
-              letterSpacing: '0.03em',
+              lineHeight: 1.18,
+              letterSpacing: '0.04em',
               textTransform: 'uppercase',
+              textWrap: 'balance',
               margin: 0,
               color: theme.textOnLight,
             }}
@@ -458,14 +485,16 @@ export function CoverLayouts(props: CoverLayoutProps) {
           </div>
         </div>
 
-        <StudioBadge
-          settings={settings}
-          color={theme.textOnLight}
-          mutedColor={theme.mutedOnLight}
-          preferThumb={preferThumb}
-          interactive={interactive}
-          onUpdateSettings={onUpdateSettings}
-        />
+        <div style={{ height: 104, display: 'flex', alignItems: 'center' }}>
+          <StudioBadge
+            settings={settings}
+            color={theme.textOnLight}
+            mutedColor={theme.mutedOnLight}
+            preferThumb={preferThumb}
+            interactive={interactive}
+            onUpdateSettings={onUpdateSettings}
+          />
+        </div>
       </div>
 
       <div style={{ width: '100%', height: '100%', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>

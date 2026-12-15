@@ -53,6 +53,8 @@ export function ContentLayouts(props: ContentLayoutProps) {
   const logoScale = Math.max(0.5, Math.min(2, settings.logoScale ?? 1));
   const compactLogoHeight = Math.round(34 * logoScale);
   const compactLogoMaxWidth = Math.round(145 * logoScale);
+  const showBrandText =
+    Boolean(settings.studioName?.trim()) && (!logoUrl || settings.showStudioNameWithLogo !== false);
 
   const slotBgForLightLayout = (slotIndex: number) => {
     const mode = page.images[slotIndex]?.fitMode ?? 'contain';
@@ -258,7 +260,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
                   }}
                 />
               )}
-              {settings.studioName?.trim() && (
+              {showBrandText && (
                 <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {settings.studioName}
                 </span>
@@ -443,7 +445,7 @@ export function ContentLayouts(props: ContentLayoutProps) {
               }}
             />
           )}
-          {settings.studioName?.trim() && (
+          {showBrandText && (
             <span style={{ letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600 }}>
               {settings.studioName}
             </span>

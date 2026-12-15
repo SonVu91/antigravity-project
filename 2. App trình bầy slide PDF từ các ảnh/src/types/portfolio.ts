@@ -30,6 +30,7 @@ export interface ProjectSettings {
   studioName: string;
   studioLogoId?: string;
   logoScale?: number; // 0.5 - 2.0 (default 1)
+  showStudioNameWithLogo?: boolean; // default true
   floorPlans: FloorPlan[];
   showFloorPlanBox: boolean;
   labelLanguage: LabelLanguageMode;

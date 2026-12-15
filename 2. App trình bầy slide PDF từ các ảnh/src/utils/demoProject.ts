@@ -1,5 +1,6 @@
 import { saveMediaRecord, saveProjectToDb } from '../db/database';
-import type { MediaRecord, PageImageSlot, PortfolioPage, PortfolioProject } from '../types/portfolio';
+import type { MediaRecord, PageImageSlot, PortfolioPage, PortfolioProject, ProjectSettings } from '../types/portfolio';
+import { applyBrandDefaultsToSettings } from './brandDefaults';
 import { formatTodayDate } from './dateUtils';
 
 function escapeXml(text: string): string {
@@ -348,32 +349,37 @@ export async function createStarterDemoProject(): Promise<PortfolioProject> {
     },
   ];
 
+  const baseDemoSettings: ProjectSettings = {
+    projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
+    investorName: 'Mr. A',
+    address: 'THANH HÓA',
+    scope: 'THIẾT KẾ NỘI THẤT',
+    documentDate: formatTodayDate(),
+    documentDateAuto: true,
+    documentCode: 'HS-01',
+    studioName: '3S DECOR',
+    logoScale: 1,
+    showStudioNameWithLogo: true,
+    floorPlans: [
+      { id: fp1Id, name: 'Tầng 1', imageId: ids.fp1 },
+      { id: fp2Id, name: 'Tầng 2', imageId: ids.fp2 },
+    ],
+    showFloorPlanBox: true,
+    labelLanguage: 'vi',
+    theme: 'x-luxury',
+    fontPairing: 'sans-modern',
+    showPageNumbers: true,
+  };
+
+  const settings = await applyBrandDefaultsToSettings(projectId, baseDemoSettings);
+
   const project: PortfolioProject = {
     id: projectId,
     name: 'Hồ sơ Mẫu — 3S DECOR',
     schemaVersion: 2,
     createdAt: now,
     updatedAt: now,
-    settings: {
-      projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
-      investorName: 'Mr. A',
-      address: 'HÀ NỘI',
-      scope: 'Thiết kế Nội thất Trọn gói',
-      documentDate: formatTodayDate(),
-      documentDateAuto: true,
-      documentCode: 'HS-01',
-      studioName: '3S DECOR',
-      logoScale: 1,
-      floorPlans: [
-        { id: fp1Id, name: 'Tầng 1', imageId: ids.fp1 },
-        { id: fp2Id, name: 'Tầng 2', imageId: ids.fp2 },
-      ],
-      showFloorPlanBox: true,
-      labelLanguage: 'vi',
-      theme: 'x-luxury',
-      fontPairing: 'sans-modern',
-      showPageNumbers: true,
-    },
+    settings,
     pages,
   };
 
@@ -385,29 +391,34 @@ export async function createBlankProject(name = 'Dự án mới'): Promise<Portf
   const projectId = crypto.randomUUID();
   const now = Date.now();
 
+  const baseBlankSettings: ProjectSettings = {
+    projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
+    investorName: 'Mr. A',
+    address: 'THANH HÓA',
+    scope: 'THIẾT KẾ NỘI THẤT',
+    documentDate: formatTodayDate(),
+    documentDateAuto: true,
+    documentCode: 'HS-01',
+    studioName: '3S DECOR',
+    logoScale: 1,
+    showStudioNameWithLogo: true,
+    floorPlans: [],
+    showFloorPlanBox: true,
+    labelLanguage: 'vi',
+    theme: 'x-luxury',
+    fontPairing: 'sans-modern',
+    showPageNumbers: true,
+  };
+
+  const settings = await applyBrandDefaultsToSettings(projectId, baseBlankSettings);
+
   const project: PortfolioProject = {
     id: projectId,
     name,
     schemaVersion: 2,
     createdAt: now,
     updatedAt: now,
-    settings: {
-      projectName: 'HỒ SƠ THIẾT KẾ NỘI THẤT',
-      investorName: 'Mr. A',
-      address: 'HÀ NỘI',
-      scope: 'Thiết kế Nội thất',
-      documentDate: formatTodayDate(),
-      documentDateAuto: true,
-      documentCode: 'HS-01',
-      studioName: '3S DECOR',
-      logoScale: 1,
-      floorPlans: [],
-      showFloorPlanBox: true,
-      labelLanguage: 'vi',
-      theme: 'x-luxury',
-      fontPairing: 'sans-modern',
-      showPageNumbers: true,
-    },
+    settings,
     pages: [
       {
         id: crypto.randomUUID(),

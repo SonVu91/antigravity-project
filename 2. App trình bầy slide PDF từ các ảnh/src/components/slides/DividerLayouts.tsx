@@ -43,6 +43,9 @@ export function DividerLayouts(props: DividerLayoutProps) {
   const compactLogoHeight = Math.round(36 * logoScale);
   const compactLogoMaxWidth = Math.round(160 * logoScale);
 
+  const showBrandText =
+    Boolean(settings.studioName?.trim()) && (!logoUrl || settings.showStudioNameWithLogo !== false);
+
   const renderBrandFooter = () => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
       {logoUrl && (
@@ -57,7 +60,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
           }}
         />
       )}
-      {settings.studioName?.trim() && <span>{settings.studioName}</span>}
+      {showBrandText && <span>{settings.studioName}</span>}
     </div>
   );
   const sectionCode = String(Math.max(1, context.sectionIndex)).padStart(2, '0');
@@ -99,7 +102,10 @@ export function DividerLayouts(props: DividerLayoutProps) {
 
         <div
           style={{
-            padding: '74px 104px 0',
+            position: 'absolute',
+            top: 74,
+            left: 104,
+            right: 104,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -107,6 +113,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             letterSpacing: '0.24em',
             color: theme.mutedOnDark,
             textTransform: 'uppercase',
+            zIndex: 2,
           }}
         >
           <span>{settings.projectName}</span>
@@ -115,6 +122,11 @@ export function DividerLayouts(props: DividerLayoutProps) {
 
         <div
           style={{
+            position: 'absolute',
+            top: '50%',
+            left: 0,
+            right: 0,
+            transform: 'translateY(-50%)',
             backgroundColor: theme.accent,
             color: theme.accentText,
             padding: '88px 104px',
@@ -171,7 +183,11 @@ export function DividerLayouts(props: DividerLayoutProps) {
 
         <div
           style={{
-            padding: '0 104px 72px',
+            position: 'absolute',
+            bottom: 42,
+            left: 104,
+            right: 104,
+            height: 112,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -179,6 +195,7 @@ export function DividerLayouts(props: DividerLayoutProps) {
             letterSpacing: '0.22em',
             color: theme.mutedOnDark,
             textTransform: 'uppercase',
+            zIndex: 3,
           }}
         >
           {renderBrandFooter()}

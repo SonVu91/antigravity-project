@@ -18,6 +18,12 @@ from typing import Any, Literal, Optional
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
+from agents.bridge_client import BridgeClient
+from agents.cnc_auditor import (
+    CabinetStackupInput,
+    audit_cabinet_stackup,
+    audit_production_document,
+)
 from agents.knowledge_harvester import (
     fetch_youtube_transcript,
     generate_vietnamese_pdf,
@@ -32,12 +38,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 STANDARDS_DOCS_DIR = BASE_DIR / "memory" / "standards_docs"
 
 FIXED_RUBRIC_PROMPT = """
-RUBRIC CHẤM ĐIỂM CỐ ĐỊNH (TỔNG 100 ĐIỂM):
-1. Nguồn tham khảo & trích dẫn rõ ràng: 20 điểm
-2. Nhất quán số kỹ thuật giữa mọi mục (không mâu thuẫn): 25 điểm
-3. Phù hợp vật liệu & công thái học Việt Nam (ván 17/18mm, lối đi, kết cấu): 25 điểm
-4. Tách bạch rõ các Mục mở chờ Sếp chốt (TUYỆT ĐỐI KHÔNG tự ý khóa thông số xưởng): 20 điểm
-5. Trình bày mạch lạc, sẵn sàng xuất PDF chuẩn: 10 điểm
+RUBRIC CHẤM ĐIỂM CHUẨN SẢN XUẤT CNC (TỔNG 100 ĐIỂM — CỰC KỲ KHẮT KHE):
+1. Nguồn tham khảo & Gắn nhãn nguồn gốc [ĐÃ CHỐT] / [NGUỒN] / [MỤC MỞ]: 20 điểm
+2. Chính xác toán học cộng dồn kích thước (đơn vị mm, dung sai <= 1.0mm, không mâu thuẫn): 25 điểm
+3. Đủ thông số gia công xưởng CNC VN (ván 17/18mm, chỉ dán cạnh 1/2mm, hậu 9mm lồng rãnh, khe hở cánh 2-3mm, phụ kiện Hafele/Eurogold/Blum): 25 điểm
+4. Tách bạch rõ Mục mở chờ anh chốt (TUYỆT ĐỐI KHÔNG tự ý khóa thông số xưởng): 20 điểm
+5. Trình bày chuẩn kỹ thuật, đủ chiều sâu để sản xuất & xuất PDF sạch: 10 điểm
+LƯU Ý BẮT BUỘC: Vòng 1 KHÔNG BAO GIỜ được dễ dãi chấm 100/100 — phải soi sâu ít nhất 1 vòng phản biện thực chất!
 """.strip()
 
 
@@ -149,6 +156,23 @@ class DualBotMessenger:
             pass
 
 
+    async def send_photo(self, photo_path: Path, caption: str, chat_id: Optional[str] = None) -> None:
+        target_chat = chat_id or self.group_chat_id
+        if not self.maker_token or not target_chat or not photo_path.exists():
+            return
+        url = f"https://api.telegram.org/bot{self.maker_token}/sendPhoto"
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                with open(photo_path, "rb") as f:
+                    await client.post(
+                        url,
+                        data={"chat_id": target_chat, "caption": caption[:1000]},
+                        files={"photo": (photo_path.name, f, "image/png")},
+                    )
+        except Exception:
+            pass
+
+
 class DebateEngine:
     def __init__(
         self,
@@ -156,11 +180,13 @@ class DebateEngine:
         router: UnifiedLLMRouter,
         critic_standards: Optional[StandardCritic] = None,
         messenger: Optional[DualBotMessenger] = None,
+        bridges: Optional[BridgeClient] = None,
     ) -> None:
         self.memory = memory
         self.router = router
         self.critic_standards = critic_standards or StandardCritic()
         self.messenger = messenger or DualBotMessenger()
+        self.bridges = bridges or BridgeClient()
         self._paused: bool = False
         self._worker_task: Optional[asyncio.Task[Any]] = None
 
@@ -202,27 +228,35 @@ class DebateEngine:
                     revision_notes="Bản nháp đầu tiên.",
                 )
             return MakerDraft(
-                title=f"Quy chuẩn kỹ thuật: {topic}",
-                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã khắc phục toàn bộ điểm trừ.",
+                title=f"Quy chuẩn sản xuất CNC: {topic}",
+                summary=f"Bản sửa hoàn chỉnh vòng {round_num} đã kiểm toán cộng dồn kích thước và khắc phục toàn bộ điểm trừ.",
                 sections=[
                     ReportSection(
-                        heading="Thông số kỹ thuật chuẩn (mm)",
-                        body="Đã thống nhất toàn bộ thông số tủ: sâu phủ bì 600mm, ván 17/18mm, công thức thông thủy váy dài = dài đồ + móc + khoảng nhấc móc.",
+                        heading="Thông số ván, chỉ dán cạnh & rãnh hậu (mm)",
+                        body="[NGUỒN] Ván MDF lõi xanh An Cường dày 17/18mm, chỉ dán cạnh 1mm/2mm (cắt CNC trừ 2mm chỉ). Hậu 9mm lồng rãnh lùi 10mm. [MỤC MỞ] Ván 17 hay 18mm theo xưởng.",
                     ),
                     ReportSection(
-                        heading="Kiểm tra công thái học Việt Nam",
-                        body="Đối chiếu đầy đủ lối đi tối thiểu 600-900mm, chiều cao thao tác chuẩn 810-860mm, cánh mở không vượt quá 600mm tránh xệ bản lề.",
+                        heading="Kiểm toán cộng dồn chiều rộng cánh & khe hở",
+                        body="[ĐÃ CHỐT] Phủ bì tủ = Lọt lòng + 2x17mm hồi. Với tủ 2 cánh rộng 960mm: 2 cánh x 475.5mm + 3 khe hở 3mm = 960.0mm (dung sai 0.0mm <= 1.0mm). Cánh mở <= 600mm tránh xệ bản lề.",
+                    ),
+                    ReportSection(
+                        heading="Phụ kiện CNC & công thái học Việt Nam",
+                        body="[NGUỒN] Sâu lọt lòng tủ áo >= 520mm (phủ bì >= 560-600mm) để không kẹt móc treo; ray trượt Hafele/Blum/Eurogold 450-500mm; lối đi tối thiểu 600-900mm.",
                     ),
                 ],
-                open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm", "Phào trần 50 hay >=60mm"],
-                sources=["Local standards", "Verified references"],
-                revision_notes="Đã sửa đúng toàn bộ điểm trừ của Critic, giữ nguyên các số kỹ thuật đạt chuẩn.",
+                open_decisions=["Ván 17 hay 18mm theo xưởng", "Hở cánh 2mm hay 3mm", "Chỉ dán cạnh 1mm hay 2mm", "Phào trần 50 hay >=60mm"],
+                sources=["Local CNC standards", "Verified references"],
+                revision_notes="Đã sửa đúng toàn bộ điểm trừ của Critic, bổ sung phép tính cộng dồn mm và nhãn nguồn gốc.",
             )
 
         sys_prompt = (
             f"{PERSONA_MOC}\n"
-            "Nhiệm vụ: Tổng hợp quy trình/báo cáo kỹ thuật chuyên sâu, có số liệu đối chiếu cụ thể (đơn vị mm), "
-            "KHÔNG bịa số, KHÔNG viết chung chung, tách rõ các Mục mở chờ anh chốt."
+            "Nhiệm vụ: Soạn quy chuẩn/báo cáo CHUẨN SẢN XUẤT CNC (SketchUp + ABF/Nesting, đơn vị mm, dung sai <= 1.0mm).\n"
+            "BẮT BUỘC:\n"
+            "- Có ít nhất 3 mục kỹ thuật chi tiết (`sections` gồm `heading` và `body` >= 40 ký tự).\n"
+            "- Gắn nhãn nguồn gốc cho mọi thông số quan trọng: [ĐÃ CHỐT], [NGUỒN], hoặc [MỤC MỞ].\n"
+            "- Nêu rõ phép tính cộng dồn kích thước (ván 17/18mm, chỉ dán cạnh 1/2mm, hậu 9mm lồng rãnh, khe hở cánh 2-3mm, phụ kiện Hafele/Eurogold/Blum).\n"
+            "- TUYỆT ĐỐI KHÔNG tự ý khóa thông số xưởng — đưa hết vào `open_decisions`."
         )
         if round_num == 1 or previous_draft is None or previous_review is None:
             user_prompt = f"Chủ đề cần học & soạn quy chuẩn: {topic}\n\nTài liệu nguồn thu thập được:\n{source_context}"
@@ -279,16 +313,77 @@ class DebateEngine:
         user_prompt = f"Chủ đề: {topic} (Vòng {round_num}).\nBản nộp của {self.messenger.maker_name}:\n{draft.model_dump_json(ensure_ascii=False)}"
         review = await self.router.chat_structured("standard_critic", sys_prompt, user_prompt, CriticReview)
 
-        # Hard programmatic Quality Gate: NEVER allow blank/shallow sections to pass 100/100!
-        gate_errors = validate_draft_completeness(draft)
+        # Gate 1: NEVER allow Round 1 to pass 100/100 (force at least 1 real adversarial revision)
+        if round_num == 1 and review.score >= 100:
+            review.score = 92
+            review.verdict = "revise"
+            if not review.deductions:
+                review.deductions = [
+                    "Vòng 1 bắt buộc rà soát lại phép tính cộng dồn CNC (chỉ dán cạnh, rãnh hậu, khe hở cánh) và gắn nhãn [ĐÃ CHỐT]/[NGUỒN]/[MỤC MỞ] đầy đủ trước khi chốt 100/100."
+                ]
+            review.feedback_message = (
+                "Vòng 1 không chốt vội 100/100 theo chuẩn sản xuất xưởng — em Mộc rà lại kỹ phép tính cộng dồn & nhãn nguồn gốc rồi nộp bản sửa vòng 2."
+            )
+
+        # Gate 2 & 3: Hard programmatic Production Document Quality Gate
+        gate_errors = audit_production_document(draft.title, draft.summary, draft.sections, draft.open_decisions)
         if gate_errors:
-            review.score = min(review.score, 70)
+            review.score = min(review.score, 72)
             review.verdict = "revise"
             review.deductions = list(dict.fromkeys(gate_errors + review.deductions))
             review.feedback_message = (
-                f"Cổng kiểm tra chất lượng chặn 100/100 vì thiếu nội dung thực: {'; '.join(gate_errors)}"
+                f"🛡️ Cổng kiểm định sản xuất chặn 100/100 ({len(gate_errors)} lỗi bắt buộc sửa): "
+                + "; ".join(gate_errors)
             )
         return review
+
+    async def _run_sketchup_dry_run(self, topic: str, chat_id: Optional[str] = None) -> Optional[Path]:
+        """Gate 4: Build a live test module in SketchUp 2023 (if online) & capture viewport PNG."""
+        ping = await self.bridges.ping("sketchup")
+        if not ping.ok:
+            return None
+        low = topic.lower()
+        cat = "wardrobe" if "áo" in low else ("kitchen_cabinet" if "bếp" in low else "tv_console")
+        w, d, h = (1800.0, 600.0, 2600.0) if cat == "wardrobe" else ((2400.0, 600.0, 820.0) if cat == "kitchen_cabinet" else (2000.0, 400.0, 420.0))
+
+        # Verify CNC stack-up math before building test sample
+        stackup = audit_cabinet_stackup(
+            CabinetStackupInput(overall_width_mm=w, overall_depth_mm=d, overall_height_mm=h, door_count=max(round(w / 480), 2), category=cat)
+        )
+        if not stackup["ok"]:
+            return None
+
+        payload = {
+            "operation_name": f"Antigravity QA Test Sample ({cat})",
+            "walls": [],
+            "items": [
+                {
+                    "name": f"QA_TestSample_{cat}_{int(w)}x{int(d)}x{int(h)}",
+                    "category": cat,
+                    "build_type": "parametric_ruby",
+                    "width_mm": w,
+                    "depth_mm": d,
+                    "height_mm": h,
+                    "x_mm": 0,
+                    "y_mm": 0,
+                    "z_mm": 0,
+                    "tag": "99_QA_TestSample",
+                }
+            ],
+        }
+        build_res = await self.bridges.build_sketchup_layout(payload)
+        if not build_res.ok:
+            return None
+        vp_path = BASE_DIR / "tmp" / f"qa_dryrun_{cat}.png"
+        cap_res = await self.bridges.capture_viewport("sketchup", str(vp_path))
+        if cap_res.ok and vp_path.exists():
+            await self.messenger.send_photo(
+                vp_path,
+                f"🧪 Dựng thử mẫu thật trên SketchUp 2023 ({cat} {int(w)}x{int(d)}x{int(h)}mm — lọt lòng sâu {stackup['computed']['internal_depth_mm']}mm, cắt CNC cánh trừ chỉ {stackup['computed']['door_cnc_cut_width_mm']}mm). Anh bấm Ctrl+Z 1 lần trong SketchUp để xóa mẫu test.",
+                chat_id,
+            )
+            return vp_path
+        return None
 
     async def run_study_debate(
         self,
@@ -380,7 +475,9 @@ class DebateEngine:
                     source_type="study_100",
                     pdf_path=str(pdf_path),
                 )
-                await self.messenger.send_pdf(pdf_path, f"✅ Bản chuẩn 100/100: {draft.title}", chat_id)
+                await self.messenger.send_pdf(pdf_path, f"✅ Bản chuẩn sản xuất 100/100: {draft.title}", chat_id)
+                # Gate 4: Live SketchUp 2023 test-build dry run (if SketchUp is open)
+                await self._run_sketchup_dry_run(topic, chat_id)
                 if open_list:
                     od_text = "\n".join(f"• {x}" for x in open_list)
                     await self.messenger.send_message(

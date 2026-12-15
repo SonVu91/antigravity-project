@@ -60,7 +60,7 @@ class Orchestrator:
         self.indexer = AssetIndexer(self.memory)
         self.portfolio = PortfolioLearner(self.memory)
         self.skill_builder = SkillBuilder(self.registry, self.memory)
-        self.debate = DebateEngine(self.memory, self.router, self.critic)
+        self.debate = DebateEngine(self.memory, self.router, self.critic, bridges=self.bridges)
 
     def detect_user_rule_proposal(self, text: str) -> Optional[dict[str, Any]]:
         """Detect reusable user rules/preferences from conversation and stage 1-tap approval."""

@@ -262,7 +262,7 @@ class UnifiedLLMRouter:
             )
         or_key = os.getenv("OPENROUTER_API_KEY", "").strip()
         if _is_real_key(or_key):
-            or_model = os.getenv("OPENROUTER_MODEL_FREE", "google/gemma-3-27b-it:free")
+            or_model = os.getenv("OPENROUTER_MODEL_FREE", "openrouter/free")
             pool.append(
                 FreeProviderSlot(
                     name="openrouter_free",
@@ -272,6 +272,51 @@ class UnifiedLLMRouter:
                     model_fast=or_model,
                     model_vision=or_model,
                     supports_vision=True,
+                )
+            )
+        cerebras_key = os.getenv("CEREBRAS_API_KEY", "").strip()
+        if _is_real_key(cerebras_key):
+            cb_smart = os.getenv("CEREBRAS_MODEL_SMART", "llama-3.3-70b")
+            cb_fast = os.getenv("CEREBRAS_MODEL_FAST", "llama3.1-8b")
+            pool.append(
+                FreeProviderSlot(
+                    name="cerebras_free",
+                    base_url=os.getenv("CEREBRAS_BASE_URL", "https://api.cerebras.ai/v1"),
+                    api_key=cerebras_key,
+                    model_smart=cb_smart,
+                    model_fast=cb_fast,
+                    model_vision=cb_smart,
+                    supports_vision=False,
+                )
+            )
+        samba_key = os.getenv("SAMBANOVA_API_KEY", "").strip()
+        if _is_real_key(samba_key):
+            sn_smart = os.getenv("SAMBANOVA_MODEL_SMART", "Meta-Llama-3.3-70B-Instruct")
+            sn_fast = os.getenv("SAMBANOVA_MODEL_FAST", "Meta-Llama-3.1-8B-Instruct")
+            pool.append(
+                FreeProviderSlot(
+                    name="sambanova_free",
+                    base_url=os.getenv("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"),
+                    api_key=samba_key,
+                    model_smart=sn_smart,
+                    model_fast=sn_fast,
+                    model_vision=sn_smart,
+                    supports_vision=False,
+                )
+            )
+        mistral_key = os.getenv("MISTRAL_API_KEY", "").strip()
+        if _is_real_key(mistral_key):
+            ms_smart = os.getenv("MISTRAL_MODEL_SMART", "mistral-large-latest")
+            ms_fast = os.getenv("MISTRAL_MODEL_FAST", "mistral-small-latest")
+            pool.append(
+                FreeProviderSlot(
+                    name="mistral_free",
+                    base_url=os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
+                    api_key=mistral_key,
+                    model_smart=ms_smart,
+                    model_fast=ms_fast,
+                    model_vision=ms_smart,
+                    supports_vision=False,
                 )
             )
         return pool

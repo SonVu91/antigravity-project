@@ -157,3 +157,28 @@ def test_lan_summary_reports_phrase_hits_view_reports() -> None:
     assert dec is not None
     assert dec.intent == "view_reports"
     assert dec.needs_confirm is False
+
+
+@pytest.mark.asyncio
+async def test_lan_autopilot_recovers_stale_running_and_respects_pause_resume(tmp_path: Path) -> None:
+    mem = MemoryStore(db_path=tmp_path / "sqlite" / "t.db")
+    orch = Orchestrator(memory=mem)
+    sid = mem.enqueue_study_topic("Chuyên đề test tủ áo", [])
+    mem.update_study_item(sid, status="running")
+
+    # Stale 'running' item is recovered to 'queued' when debate isn't actually active
+    assert orch.recover_stale_running_study_items() == 1
+    assert mem.list_study_queue()[0]["status"] == "queued"
+
+    # Pause disables autopilot
+    p = orch.pause_all_work("Anh bảo tạm dừng")
+    assert p["auto_pilot_enabled"] is False
+    tick_paused = await orch.run_lan_autopilot_tick()
+    assert tick_paused["action"] == "paused_by_boss"
+
+    # Preempt puts Boss's new topic at priority #0
+    orch.debate.start_queue_background = lambda chat_id=None: True  # type: ignore[method-assign]
+    pre = orch.preempt_with_boss_study("Việc gấp của Sếp", [])
+    assert pre["ok"] is True
+    assert orch.auto_pilot_enabled is True
+    assert orch.debate._priority_study_ids[0] == pre["study_id"]

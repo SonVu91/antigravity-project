@@ -300,6 +300,14 @@ class DebateEngine:
         self._active_topic: Optional[str] = None
         self._active_round: int = 0
         self._active_chat_id: Optional[str] = None
+        self._priority_study_ids: list[int] = []
+
+    def prioritize_study(self, study_id: int) -> None:
+        """Place a Boss-requested study_id at the very front of the queue."""
+        sid = int(study_id)
+        if sid in self._priority_study_ids:
+            self._priority_study_ids.remove(sid)
+        self._priority_study_ids.insert(0, sid)
         self.last_maker_prompt: str = ""
 
     def pause(self) -> None:
@@ -856,14 +864,19 @@ class DebateEngine:
             self._active_chat_id = None
 
     async def process_queue(self, chat_id: Optional[str] = None) -> list[dict[str, Any]]:
-        """Continuously process all queued topics one by one with crash-proof 429 auto-resume."""
+        """Continuously process all queued topics (Boss-priority items first) with crash-proof 429 auto-resume."""
         self._paused = False
         results = []
-        for item in self.memory.list_study_queue():
-            if self._paused:
+        while not self._paused:
+            items = [i for i in self.memory.list_study_queue() if i["status"] in ("queued", "paused")]
+            if not items:
                 break
-            if item["status"] not in ("queued", "paused"):
-                continue
+            # Put Boss-preempted study IDs at the very front
+            prio_map = {sid: idx for idx, sid in enumerate(self._priority_study_ids)}
+            items.sort(key=lambda it: (0, prio_map[it["id"]]) if it["id"] in prio_map else (1, int(it["id"])))
+            item = items[0]
+            if item["id"] in self._priority_study_ids:
+                self._priority_study_ids.remove(item["id"])
 
             for attempt in range(3):
                 if self._paused:
@@ -892,11 +905,15 @@ class DebateEngine:
                     await self.messenger.send_message(
                         "supervisor",
                         f"⚠️ Bài #{item['id']} ({item['topic'][:60]}) tạm dừng lưu checkpoint do lỗi: {err_s[:220]}.\n"
-                        "Anh có thể bấm `/study_start` để chạy tiếp sau ít phút ạ.",
+                        "Em Lan sẽ tự kiểm tra và chạy tiếp khi API ổn định, hoặc anh bấm `/study_start` ạ.",
                         chat_id,
                     )
                     results.append({"ok": False, "study_id": item["id"], "error": err_s[:220]})
                     break
+            else:
+                break
+            if results and results[-1].get("status") == "paused":
+                break
         return results
 
     def apply_boss_decisions(self, text: str) -> dict[str, Any]:

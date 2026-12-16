@@ -191,11 +191,21 @@ _TIER1_RULES: tuple[tuple[str, tuple[str, ...], str, bool], ...] = (
     (
         "stop_task",
         (
-            "dung lai", "dung hoc", "ngung hoc", "ngung lai", "tam dung", "huy phien",
-            "huy di", "thoi khong lam nua", "thoi khong hoc", "stop task", "dung viec",
+            "dung lai", "dung hoc", "ngung hoc", "ngung lai", "tam dung", "tam dung tat ca",
+            "dung tat ca", "dung het", "huy phien", "huy di", "thoi khong lam nua",
+            "thoi khong hoc", "stop task", "dung viec",
         ),
-        "Dừng ngay tác vụ đang chạy và lưu checkpoint",
-        True,
+        "Tạm dừng tất cả việc đang chạy & tạm tắt chế độ tự điều phối của Lan (lưu checkpoint)",
+        False,
+    ),
+    (
+        "resume_all",
+        (
+            "bat dau lai", "chay tiep", "tiep tuc lam viec", "tiep tuc tat ca",
+            "lam tiep di", "chay lai tat ca", "khoi dong lai cong viec", "bat lai tu dong",
+        ),
+        "Bật lại chế độ tự điều phối của Lan và chạy tiếp tất cả đầu việc còn lại",
+        False,
     ),
     (
         "view_reports",

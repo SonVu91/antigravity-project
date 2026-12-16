@@ -52,7 +52,10 @@ def test_tier1_accent_free_and_slang_routing() -> None:
     assert d_prog is not None and d_prog.intent == "progress_report" and d_prog.needs_confirm is False
 
     d_stop = classify_tier1_instant("dung lai di em")
-    assert d_stop is not None and d_stop.intent == "stop_task" and d_stop.needs_confirm is True
+    assert d_stop is not None and d_stop.intent == "stop_task" and d_stop.needs_confirm is False
+
+    d_resume = classify_tier1_instant("bat dau lai tat ca di em")
+    assert d_resume is not None and d_resume.intent == "resume_all" and d_resume.needs_confirm is False
 
     d_cad = classify_tier1_instant("hoc sau cad va 3ds max")
     assert d_cad is not None and d_cad.intent == "learn_cad_max" and d_cad.needs_confirm is True

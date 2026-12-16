@@ -65,6 +65,7 @@ class InteriorTelegramBot:
         self.supervisor_app: Optional[Application] = None
         self._reminder_task: Optional[asyncio.Task] = None
         self._zalo_watcher_task: Optional[asyncio.Task] = None
+        self._autopilot_task: Optional[asyncio.Task] = None
         self._pending_vi_intents: dict[str, dict[str, Any]] = {}
         self.zalo_folder_watcher = ZaloFolderWatcher(
             bridges=self.orchestrator.bridges,
@@ -346,41 +347,43 @@ class InteriorTelegramBot:
         if not self._is_authorized(update):
             return
         chat_id = str(update.effective_chat.id) if update.effective_chat else None
-        started = self.orchestrator.debate.start_queue_background(chat_id=chat_id)
-        if started:
+        group_chat = self.orchestrator.debate.messenger.group_chat_id or chat_id
+        res = await self.orchestrator.resume_all_work(chat_id=group_chat)
+        act = res.get("action")
+        if act in ("started_study_queue", "seeded_core_cnc", "started_cad_max_deep"):
             await update.message.reply_text(
-                "🚀 Bắt đầu chạy nền Hàng đợi Tự học 2 Bot Maker–Critic (0đ, chấm đến 100/100).\n"
-                "💡 Anh có thể nhắn `/steer <chỉ đạo>` để lái hướng hoặc `/stop_task` để dừng ngay bất cứ lúc nào."
+                "🚀 Em Lan đã **BẬT LẠI CHẾ ĐỘ TỰ ĐIỀU PHỐI** và cho MỘC–MAI chạy tiếp các đầu việc còn lại!\n"
+                "💡 Anh chỉ cần nhắn khi muốn thay đổi/giao việc mới (em sẽ ưu tiên việc anh trước rồi tự quay lại làm tiếp), hoặc nhắn `tạm dừng` / `/stop_task` bất cứ lúc nào ạ."
             )
-        else:
+        elif act == "busy":
             st = self.orchestrator.debate.get_active_status()
             await update.message.reply_text(
-                f"⏳ 2 Bot đang chạy chủ đề #{st['study_id']} (Vòng {st['round']}): {st['topic']}. "
-                "Dùng `/steer` để bổ sung hoặc `/stop_task` để dừng."
+                f"⏳ Chế độ tự điều phối đang bật — đội đang chạy ({st.get('topic') or 'Học sâu CAD/Max'}). "
+                "Dùng `/steer` để bổ sung hoặc `/stop_task` để tạm dừng."
             )
+        else:
+            await update.message.reply_text("✅ Đã bật lại chế độ tự điều phối! Hiện toàn bộ đầu việc trong hàng đợi đều đã hoàn thành.")
 
     async def cmd_study_pause(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
-        self.orchestrator.debate.pause()
-        await update.message.reply_text("⏸ Đã tạm dừng Hàng đợi Tự học 2 Bot.")
+        self.orchestrator.pause_all_work(reason="Lệnh /study_pause từ Telegram")
+        await update.message.reply_text("⏸ Em Lan đã tạm dừng tất cả việc đang chạy & tạm tắt chế độ tự điều phối (giữ nguyên checkpoint). Nhắn `bắt đầu lại` hoặc `/study_start` để chạy tiếp ạ.")
 
     async def cmd_stop_task(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message:
             return
-        res = self.orchestrator.debate.interrupt_now(reason="Lệnh /stop_task từ Telegram")
-        cad_stopped = self.orchestrator.stop_cad_max_learning()
+        res = self.orchestrator.pause_all_work(reason="Lệnh /stop_task từ Telegram")
+        d_info = res["debate_info"]
         parts = []
-        if res["was_running"]:
+        if res["debate_was_running"]:
             parts.append(
-                f"🛑 Đã ngắt ngay phiên Maker–Critic #{res['study_id']} ({res['topic']}) tại vòng {res['round']} và lưu checkpoint `paused`."
+                f"🛑 Đã ngắt ngay phiên Maker–Critic #{d_info['study_id']} ({d_info['topic']}) tại vòng {d_info['round']} và lưu checkpoint."
             )
-        if cad_stopped:
-            parts.append("🛑 Đã gửi lệnh dừng gọn luồng Học sâu CAD & 3ds Max (lưu nguyên checkpoint sau file đang chạy).")
-        if parts:
-            await update.message.reply_text("\n".join(parts))
-        else:
-            await update.message.reply_text("ℹ️ Hiện không có phiên Maker–Critic hay Học sâu CAD/Max nào đang chạy.")
+        if res["cad_max_stopped"]:
+            parts.append("🛑 Đã dừng gọn luồng Học sâu CAD & 3ds Max (lưu nguyên checkpoint).")
+        parts.append("⏸ Đã tạm tắt chế độ tự điều phối của Lan — nhắn `bắt đầu lại` hoặc `/study_start` khi anh muốn cho 2 em chạy tiếp ạ.")
+        await update.message.reply_text("\n".join(parts))
 
     async def cmd_learn_cad_max(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update) or not update.message:
@@ -704,6 +707,8 @@ class InteriorTelegramBot:
             "study_queue": self.cmd_study_queue,
             "zalo_files": self.cmd_zalo_files,
             "view_reports": self.cmd_reports,
+            "stop_task": self.cmd_stop_task,
+            "resume_all": self.cmd_study_start,
         }
         handler = handlers.get(decision.intent)
         if handler is not None:
@@ -1029,12 +1034,13 @@ class InteriorTelegramBot:
                 res = await self.orchestrator.handle_supervisor_dispatch_study(txt, chat_id=chat_id)
                 await self._deliver_supervisor_response(update, res, chat_id)
                 return
-            sid = self.orchestrator.memory.enqueue_study_topic(topic, urls)
+            pre = self.orchestrator.preempt_with_boss_study(topic, urls, chat_id=chat_id)
+            sid = pre["study_id"]
+            pre_note = " (đã tạm gác việc nền cũ lưu checkpoint để làm việc anh trước, xong sẽ tự quay lại tiếp tục)" if pre["preempted_background"] else ""
             await update.message.reply_text(
-                f"🚀 Nhận lệnh tự học #{sid}: \"{topic}\". Em MỘC và MAI bắt đầu tự tìm nguồn & chấm chéo đến 100/100 ngay! "
-                "(Nhắn `dừng lại` hoặc `đổi sang: ...` bất cứ lúc nào để ngắt/lái hướng)"
+                f"🚀 Nhận lệnh ưu tiên #{sid}: \"{topic}\"{pre_note}.\n"
+                "Em MỘC và MAI bắt đầu thực hiện & chấm chéo đến 100/100 ngay! (Nhắn `tạm dừng` hoặc `đổi sang: ...` bất cứ lúc nào)"
             )
-            self.orchestrator.debate.start_queue_background(chat_id=chat_id)
             return
 
         if intent == "create_skill":
@@ -1510,6 +1516,21 @@ class InteriorTelegramBot:
             msg = f"🧐 Em MAI đã kiểm định khâu [{stage_name}]: Đạt công thái học & cộng dồn CNC <= 1.0mm. Anh có thể bấm nút dựng vào SketchUp ạ!"
         await self.orchestrator.debate.messenger.send_message("critic", msg, chat_id)
 
+    async def _lan_autonomous_watchdog_loop(self) -> None:
+        """LAN Autonomous Supervisor loop: checks every 60s, recovers stuck jobs, and dispatches remaining work."""
+        await asyncio.sleep(10)
+        while True:
+            try:
+                res = await self.orchestrator.run_lan_autopilot_tick()
+                act = res.get("action")
+                if act in ("started_study_queue", "seeded_core_cnc", "started_cad_max_deep"):
+                    logger.info("LAN Autopilot dispatched next work: %s", res)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("LAN Autopilot tick error: %s", exc)
+            await asyncio.sleep(60)
+
     async def _task_reminder_loop(self) -> None:
         """Periodically remind about open tasks in the group every 4 hours."""
         while True:
@@ -1720,9 +1741,13 @@ class InteriorTelegramBot:
 
         self._reminder_task = asyncio.create_task(self._task_reminder_loop())
         self._zalo_watcher_task = asyncio.create_task(self.zalo_folder_watcher.run_forever())
-        logger.info("Telegram Bot started polling + Zalo Received Files watcher.")
+        self._autopilot_task = asyncio.create_task(self._lan_autonomous_watchdog_loop())
+        logger.info("Telegram Bot started polling + LAN Autonomous Watchdog (60s) + Zalo watcher.")
 
     async def stop_polling(self) -> None:
+        if self._autopilot_task:
+            self._autopilot_task.cancel()
+            self._autopilot_task = None
         if self._reminder_task:
             self._reminder_task.cancel()
             self._reminder_task = None

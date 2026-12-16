@@ -171,8 +171,109 @@ class Orchestrator:
         self.skill_builder = SkillBuilder(self.registry, self.memory)
         self.debate = DebateEngine(self.memory, self.router, self.critic, bridges=self.bridges)
         self.execution_mode: str = "auto"
+        self.auto_pilot_enabled: bool = True
         self._cad_max_task: Optional[asyncio.Task[Any]] = None
         self._cad_max_stop_event: asyncio.Event = asyncio.Event()
+
+    def recover_stale_running_study_items(self) -> int:
+        """Reset study_queue rows stuck in 'running' (e.g. after a restart/crash) back to 'queued'."""
+        if self.debate.is_running():
+            return 0
+        recovered = 0
+        for item in self.memory.list_study_queue():
+            if item.get("status") == "running":
+                self.memory.update_study_item(item["id"], status="queued")
+                recovered += 1
+        return recovered
+
+    def pause_all_work(self, reason: str = "Sếp yêu cầu tạm dừng") -> dict[str, Any]:
+        """Pause active MỘC-MAI debate, CAD/Max learning, and LAN's autonomous watchdog (checkpoints preserved)."""
+        self.auto_pilot_enabled = False
+        debate_res = self.debate.interrupt_now(reason=reason[:120])
+        cad_stopped = self.stop_cad_max_learning()
+        return {
+            "ok": True,
+            "auto_pilot_enabled": False,
+            "debate_was_running": bool(debate_res.get("was_running")),
+            "debate_info": debate_res,
+            "cad_max_stopped": cad_stopped,
+        }
+
+    async def resume_all_work(self, chat_id: Optional[str] = None) -> dict[str, Any]:
+        """Re-enable LAN's autonomous watchdog, recover stale items, and immediately kick off the next job."""
+        self.auto_pilot_enabled = True
+        tick = await self.run_lan_autopilot_tick(chat_id=chat_id)
+        return {"ok": True, "auto_pilot_enabled": True, **tick}
+
+    def preempt_with_boss_study(
+        self,
+        topic: str,
+        source_urls: Optional[list[str]] = None,
+        chat_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Preempt current background work (saving checkpoint), prioritize Boss's task #1, and run immediately."""
+        preempted_debate = self.debate.interrupt_now(reason=f"Ưu tiên lệnh Sếp: {topic[:80]}")
+        preempted_cad = self.stop_cad_max_learning()
+        self.auto_pilot_enabled = True
+        sid = self.memory.enqueue_study_topic(topic, source_urls or [])
+        self.debate.prioritize_study(sid)
+        target_chat = chat_id or self.debate.messenger.group_chat_id or None
+        self.debate.start_queue_background(chat_id=target_chat)
+        return {
+            "ok": True,
+            "study_id": sid,
+            "preempted_background": bool(preempted_debate.get("was_running") or preempted_cad),
+        }
+
+    async def run_lan_autopilot_tick(self, chat_id: Optional[str] = None) -> dict[str, Any]:
+        """Autonomous LAN Supervisor heartbeat:
+        Priority 1: study_queue CNC standards (recovering any stale 'running' items).
+        Priority 2: auto-seed missing core CNC curriculum topics.
+        Priority 3: remaining pending D:\\2026 CAD (.dwg) & 3ds Max (.max) projects (headless, 3 per batch).
+        """
+        if not self.auto_pilot_enabled:
+            return {"action": "paused_by_boss"}
+        if self.debate.is_running() or self.is_cad_max_running():
+            return {"action": "busy"}
+
+        target_chat = chat_id or self.debate.messenger.group_chat_id or None
+        recovered = self.recover_stale_running_study_items()
+
+        # Priority 1: Pending study_queue items
+        pending_study = [i for i in self.memory.list_study_queue() if i["status"] in ("queued", "paused")]
+        if pending_study:
+            started = self.debate.start_queue_background(chat_id=target_chat)
+            return {
+                "action": "started_study_queue" if started else "busy",
+                "recovered": recovered,
+                "pending_study": len(pending_study),
+            }
+
+        # Priority 2: Missing core CNC curriculum topics
+        existing_topics = [i["topic"].lower() for i in self.memory.list_study_queue()]
+        for _cat, core_topic in _CORE_CNC_CURRICULUM:
+            key = core_topic.split("(")[0].strip().lower()
+            if not any(key in t for t in existing_topics):
+                sid = self.memory.enqueue_study_topic(core_topic, [])
+                self.debate.start_queue_background(chat_id=target_chat)
+                return {"action": "seeded_core_cnc", "study_id": sid, "topic": core_topic}
+
+        # Priority 3: Remaining pending CAD (.dwg/.dxf) & 3ds Max (.max) portfolio cases
+        cases = self.memory.list_portfolio_cases()
+        pending_cad_max = [
+            c
+            for c in cases
+            if (c.get("max_files") and c.get("tier2_max_status") != "done")
+            or (c.get("cad_files") and not c.get("extracted_summary", {}).get("cad_deep"))
+        ]
+        if pending_cad_max:
+            started = self.start_deep_cad_max_background(chat_id=target_chat, batch_report_size=3)
+            return {
+                "action": "started_cad_max_deep" if started else "busy",
+                "remaining_projects": len(pending_cad_max),
+            }
+
+        return {"action": "all_done", "recovered": recovered}
 
     def is_cad_max_running(self) -> bool:
         return self._cad_max_task is not None and not self._cad_max_task.done()

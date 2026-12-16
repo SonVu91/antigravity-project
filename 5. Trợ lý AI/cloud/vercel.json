@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "reminders-sweep": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "path": "/api/schedules/reminders",
+      "requestMethod": "POST"
+    },
+    "daily-morning-brief": {
+      "schedule": "0 8 * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "path": "/api/schedules/daily-brief",
+      "requestMethod": "POST"
+    }
+  }
+}

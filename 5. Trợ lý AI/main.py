@@ -17,21 +17,43 @@ from agents.orchestrator import Orchestrator
 from agents.telegram_bot import InteriorTelegramBot, get_machine_name
 from config.schemas.models import ProjectBrief
 from memory.db import get_memory_root
+from worker.cloud_worker import CloudWorkerAgent
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
 orchestrator = Orchestrator()
 telegram_bot = InteriorTelegramBot(orchestrator)
+cloud_worker = CloudWorkerAgent(orchestrator)
+
+
+def get_run_mode() -> str:
+    """Return 'worker' (Cloud LAN 24/24 mode, no Telegram polling) or 'local' (legacy polling)."""
+    raw = os.getenv("RUN_MODE", "").strip().lower()
+    if raw in ("worker", "local"):
+        return raw
+    if cloud_worker.is_configured():
+        return "worker"
+    return "local"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await telegram_bot.start_polling()
+    mode = get_run_mode()
+    if mode == "worker":
+        logging.getLogger(__name__).info(
+            "Starting in RUN_MODE=worker (Telegram polling disabled -> 0%% 409 Conflict)."
+        )
+        await cloud_worker.start()
+    else:
+        await telegram_bot.start_polling()
     try:
         yield
     finally:
-        await telegram_bot.stop_polling()
+        if mode == "worker":
+            await cloud_worker.stop()
+        else:
+            await telegram_bot.stop_polling()
 
 
 app = FastAPI(
@@ -121,6 +143,8 @@ async def health() -> dict[str, Any]:
 async def system_status() -> dict[str, Any]:
     return {
         "machine_name": get_machine_name(),
+        "run_mode": get_run_mode(),
+        "cloud_worker_configured": cloud_worker.is_configured(),
         "memory_dir": str(get_memory_root()),
         "llm": await orchestrator.router.get_runtime_status(),
         "bridges": await orchestrator.bridges.status_all(),

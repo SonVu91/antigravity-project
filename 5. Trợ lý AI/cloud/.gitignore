@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.vercel/
+.env
+.env.local
+.env.*.local
+drizzle/meta/
+coverage/
+*.tsbuildinfo
+next-env.d.ts

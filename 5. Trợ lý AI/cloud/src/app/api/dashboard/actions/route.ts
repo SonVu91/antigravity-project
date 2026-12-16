@@ -4,13 +4,16 @@ import { scheduleExactReminderWithQStash } from "@/lib/agent/qstash";
 import { isAuthenticatedRequest } from "@/lib/auth/session";
 import {
   addMemoryRule,
+  addZaloBlacklist,
   approveJob,
   cancelJob,
   completeTask,
   createTask,
   deleteMemoryRule,
   deleteTask,
+  dismissTask,
   logAudit,
+  removeZaloBlacklist,
   retryJob,
   toggleMemoryRule,
 } from "@/lib/db/repository";
@@ -27,7 +30,14 @@ const ActionSchema = z.discriminatedUnion("action", [
     remindAtIso: z.string().nullable().optional(),
   }),
   z.object({ action: z.literal("complete_task"), taskId: z.number().int().positive() }),
+  z.object({ action: z.literal("dismiss_task"), taskId: z.number().int().positive() }),
   z.object({ action: z.literal("delete_task"), taskId: z.number().int().positive() }),
+  z.object({
+    action: z.literal("add_zalo_blacklist"),
+    pattern: z.string().min(1).max(120),
+    reason: z.string().max(120).optional(),
+  }),
+  z.object({ action: z.literal("remove_zalo_blacklist"), id: z.number().int().positive() }),
   z.object({
     action: z.literal("add_rule"),
     content: z.string().min(1).max(1000),
@@ -96,9 +106,21 @@ export async function POST(request: Request) {
       const task = await completeTask(data.taskId);
       return NextResponse.json({ ok: Boolean(task), task });
     }
+    case "dismiss_task": {
+      const task = await dismissTask(data.taskId);
+      return NextResponse.json({ ok: Boolean(task), task });
+    }
     case "delete_task": {
       const task = await deleteTask(data.taskId);
       return NextResponse.json({ ok: Boolean(task), task });
+    }
+    case "add_zalo_blacklist": {
+      const item = await addZaloBlacklist(data.pattern, data.reason);
+      return NextResponse.json({ ok: Boolean(item), item });
+    }
+    case "remove_zalo_blacklist": {
+      const item = await removeZaloBlacklist(data.id);
+      return NextResponse.json({ ok: Boolean(item), item });
     }
     case "add_rule": {
       const rule = await addMemoryRule({

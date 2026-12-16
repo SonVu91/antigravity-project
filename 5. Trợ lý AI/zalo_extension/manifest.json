@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "LAN Cloud 24/24 — Zalo Read-Only Sync",
+  "version": "1.0.0",
+  "description": "100% Read-Only observer for Zalo Web. Safely forwards work messages to your private LAN Cloud 24/24.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://chat.zalo.me/*",
+    "https://lan-cloud-orchestrator.vercel.app/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LAN Zalo Read-Only Sync"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://chat.zalo.me/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -155,3 +155,38 @@ export const auditLogs = pgTable(
   },
   (table) => [index("audit_logs_created_idx").on(table.createdAt)],
 );
+
+export const zaloMessages = pgTable(
+  "zalo_messages",
+  {
+    id: serial("id").primaryKey(),
+    dedupHash: text("dedup_hash").notNull(),
+    source: text("source").notNull().default("android"), // android | chrome_ext | manual
+    chatTitle: text("chat_title").notNull(), // group or contact name
+    senderName: text("sender_name").notNull().default(""),
+    content: text("content").notNull(),
+    category: text("category").notNull().default("NOTE"), // URGENT | TASK | DESIGN_BRIEF | NOTE
+    priority: text("priority").notNull().default("normal"), // high | normal
+    summary: text("summary").notNull().default(""),
+    linkedTaskId: integer("linked_task_id"),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    digestedAt: timestamp("digested_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("zalo_messages_dedup_idx").on(table.dedupHash),
+    index("zalo_messages_created_idx").on(table.createdAt),
+    index("zalo_messages_digested_idx").on(table.digestedAt),
+  ],
+);
+
+export const zaloBlacklist = pgTable(
+  "zalo_blacklist",
+  {
+    id: serial("id").primaryKey(),
+    pattern: text("pattern").notNull(), // chat title or sender keyword (case-insensitive match)
+    reason: text("reason").notNull().default("Riêng tư"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("zalo_blacklist_pattern_idx").on(table.pattern)],
+);

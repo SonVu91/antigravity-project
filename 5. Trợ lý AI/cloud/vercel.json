@@ -12,6 +12,18 @@
       "timezone": "Asia/Ho_Chi_Minh",
       "path": "/api/schedules/daily-brief",
       "requestMethod": "POST"
+    },
+    "zalo-digest-07h": {
+      "schedule": "0 7 * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "path": "/api/schedules/zalo-digest",
+      "requestMethod": "POST"
+    },
+    "zalo-digest-13h": {
+      "schedule": "0 13 * * *",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "path": "/api/schedules/zalo-digest",
+      "requestMethod": "POST"
     }
   }
 }

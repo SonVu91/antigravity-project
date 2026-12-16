@@ -300,6 +300,16 @@ export async function completeTask(taskId: number) {
   return row ?? null;
 }
 
+export async function dismissTask(taskId: number) {
+  const db = getDb();
+  const [row] = await db
+    .update(schema.tasks)
+    .set({ status: "dismissed", updatedAt: new Date() })
+    .where(eq(schema.tasks.id, taskId))
+    .returning();
+  return row ?? null;
+}
+
 export async function deleteTask(taskId: number) {
   const db = getDb();
   const [row] = await db
@@ -560,4 +570,109 @@ export async function logAudit(params: {
 export async function listAuditLogs(limit = 30) {
   const db = getDb();
   return db.select().from(schema.auditLogs).orderBy(desc(schema.auditLogs.createdAt)).limit(limit);
+}
+
+export async function insertZaloMessage(params: {
+  dedupHash: string;
+  source: string;
+  chatTitle: string;
+  senderName: string;
+  content: string;
+  category: string;
+  priority: string;
+  summary: string;
+  linkedTaskId?: number | null;
+  notifiedAt?: Date | null;
+}) {
+  const db = getDb();
+  const inserted = await db
+    .insert(schema.zaloMessages)
+    .values({
+      dedupHash: params.dedupHash,
+      source: params.source,
+      chatTitle: params.chatTitle.slice(0, 200),
+      senderName: params.senderName.slice(0, 120),
+      content: params.content.slice(0, 3000),
+      category: params.category,
+      priority: params.priority,
+      summary: params.summary.slice(0, 500),
+      linkedTaskId: params.linkedTaskId ?? null,
+      notifiedAt: params.notifiedAt ?? null,
+    })
+    .onConflictDoNothing({ target: schema.zaloMessages.dedupHash })
+    .returning();
+  return inserted[0] ?? null;
+}
+
+export async function listZaloMessages(keyword?: string, limit = 25) {
+  const db = getDb();
+  if (keyword?.trim()) {
+    const q = `%${keyword.trim()}%`;
+    return db
+      .select()
+      .from(schema.zaloMessages)
+      .where(
+        or(
+          ilike(schema.zaloMessages.chatTitle, q),
+          ilike(schema.zaloMessages.senderName, q),
+          ilike(schema.zaloMessages.content, q),
+          ilike(schema.zaloMessages.summary, q),
+        ),
+      )
+      .orderBy(desc(schema.zaloMessages.createdAt))
+      .limit(limit);
+  }
+  return db
+    .select()
+    .from(schema.zaloMessages)
+    .orderBy(desc(schema.zaloMessages.createdAt))
+    .limit(limit);
+}
+
+export async function listUndigestedZaloMessages(limit = 40) {
+  const db = getDb();
+  return db
+    .select()
+    .from(schema.zaloMessages)
+    .where(isNull(schema.zaloMessages.digestedAt))
+    .orderBy(desc(schema.zaloMessages.createdAt))
+    .limit(limit);
+}
+
+export async function markZaloMessagesDigested(ids: number[]) {
+  if (ids.length === 0) return;
+  const db = getDb();
+  const now = new Date();
+  for (const id of ids) {
+    await db
+      .update(schema.zaloMessages)
+      .set({ digestedAt: now })
+      .where(eq(schema.zaloMessages.id, id));
+  }
+}
+
+export async function listZaloBlacklist() {
+  const db = getDb();
+  return db.select().from(schema.zaloBlacklist).orderBy(desc(schema.zaloBlacklist.createdAt));
+}
+
+export async function addZaloBlacklist(pattern: string, reason = "Riêng tư") {
+  const db = getDb();
+  const normalized = pattern.trim().toLowerCase();
+  if (!normalized) return null;
+  const [row] = await db
+    .insert(schema.zaloBlacklist)
+    .values({ pattern: normalized, reason: reason.trim() || "Riêng tư" })
+    .onConflictDoNothing({ target: schema.zaloBlacklist.pattern })
+    .returning();
+  return row ?? null;
+}
+
+export async function removeZaloBlacklist(id: number) {
+  const db = getDb();
+  const [row] = await db
+    .delete(schema.zaloBlacklist)
+    .where(eq(schema.zaloBlacklist.id, id))
+    .returning();
+  return row ?? null;
 }

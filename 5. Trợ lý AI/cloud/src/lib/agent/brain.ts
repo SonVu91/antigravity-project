@@ -1,18 +1,21 @@
 import { z } from "zod";
 import {
   addMemoryRule,
+  addZaloBlacklist,
   appendTurn,
   approveJob,
   cancelJob,
   completeTask,
   createJob,
   createTask,
+  dismissTask,
   getJobById,
   getRecentTurns,
   listJobs,
   listMemoryRules,
   listTasks,
   listWorkers,
+  listZaloMessages,
   logAudit,
   retryJob,
   searchProjectFiles,
@@ -108,6 +111,12 @@ export function shouldIncludeFileIndex(text: string): boolean {
   return FILE_INDEX_KEYWORDS.test(text);
 }
 
+const ZALO_QUERY_KEYWORDS = /\b(zalo|khách nhắn|khach nhan|nhóm|nhom|thợ nhắn|tho nhan|tin nhắn|tin nhan)\b/i;
+
+export function shouldIncludeZaloContext(text: string): boolean {
+  return ZALO_QUERY_KEYWORDS.test(text);
+}
+
 export function formatVnTime(date: Date | string | null | undefined): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
@@ -132,7 +141,9 @@ async function handleZeroTokenCommand(chatId: string, text: string): Promise<str
       "• `/tasks` — Xem danh sách nhắc việc đang mở\n" +
       "• `/memory` — Xem các quy tắc & trí nhớ LAN đã lưu\n" +
       "• `/jobs` — Xem các lệnh gần đây gửi xuống PC\n" +
-      "• `/files [từ khóa]` — Tra cứu nhanh danh mục file đã đồng bộ từ PC\n\n" +
+      "• `/files [từ khóa]` — Tra cứu nhanh danh mục file đã đồng bộ từ PC\n" +
+      "• `/zalo [từ khóa]` — Xem nhanh tin Zalo công việc đã lọc\n" +
+      "• `/zalo_mute <tên>` — Chặn nhóm/người riêng tư trên Zalo\n\n" +
       "💬 Hoặc anh cứ nhắn tự nhiên / gửi **voice note** / gửi **ảnh & file** — em trực 24/24 kể cả khi tắt máy tính!"
     );
   }
@@ -209,6 +220,29 @@ async function handleZeroTokenCommand(chatId: string, text: string): Promise<str
     return `📂 **CHỈ MỤC FILE TỪ PC (${files.length}):**\n${lines.join("\n")}`;
   }
 
+  if (cmd === "/zalo") {
+    const kw = text.trim().slice(cmd.length).trim();
+    const msgs = await listZaloMessages(kw || undefined, 12);
+    if (msgs.length === 0) {
+      return kw
+        ? `💬 Không tìm thấy tin Zalo nào khớp với "${kw}".`
+        : "💬 Chưa có tin Zalo nào được ghi nhận gần đây.";
+    }
+    const lines = msgs.map(
+      (m) => `• [${m.category}] ${m.summary} _(${formatVnTime(m.createdAt)})_`,
+    );
+    return `💬 **TIN ZALO CÔNG VIỆC GẦN ĐÂY (${msgs.length}):**\n${lines.join("\n")}`;
+  }
+
+  if (cmd === "/zalo_mute") {
+    const target = text.trim().slice(cmd.length).trim();
+    if (!target) {
+      return "🔇 Cú pháp: `/zalo_mute <tên nhóm hoặc tên người>` để em bỏ qua hoàn toàn cuộc trò chuyện riêng tư đó trên Zalo.";
+    }
+    await addZaloBlacklist(target, "Anh chặn qua Telegram");
+    return `🔇 Đã thêm **${target}** vào danh sách loại trừ Zalo (Blacklist). Từ giờ em sẽ bỏ qua 100% tin nhắn từ nguồn này.`;
+  }
+
   return null;
 }
 
@@ -266,7 +300,16 @@ export async function handleCallbackQuery(update: TelegramUpdate): Promise<void>
     const task = await completeTask(Number(rawId));
     await answerTelegramCallback(cb.id, task ? "Đã đánh dấu hoàn thành!" : "Không tìm thấy task.");
     if (task && chatId) {
-      await sendTelegramMessage({ chatId, text: `✅ Đã hoàn thành nhắc việc **#${task.id}**: ${task.title}` });
+      await sendTelegramMessage({ chatId, text: `✅ Đã hoàn thành đầu mục **#${task.id}**: ${task.title}` });
+    }
+    return;
+  }
+
+  if (action === "dismiss_task" && rawId && /^\d+$/.test(rawId)) {
+    const task = await dismissTask(Number(rawId));
+    await answerTelegramCallback(cb.id, task ? "Đã bỏ qua đầu mục này." : "Không tìm thấy đầu mục.");
+    if (task && chatId) {
+      await sendTelegramMessage({ chatId, text: `🗑️ Đã bỏ qua đầu mục **#${task.id}** (em sẽ không nhắc lại mục này nữa).` });
     }
     return;
   }
@@ -355,14 +398,16 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
 
   await appendTurn({ chatId, role: "user", senderName: msg.from?.first_name || "Anh", content: userText });
 
-  // Smart Context Pruning: only fetch PC file index when user asks about files/projects/3D (saves ~55-65% tokens)
+  // Smart Context Pruning: only fetch PC file index / Zalo log when relevant (saves ~55-65% tokens)
   const needsFiles = shouldIncludeFileIndex(userText);
-  const [workers, openTasks, rules, recentTurns, indexedFiles] = await Promise.all([
+  const needsZalo = shouldIncludeZaloContext(userText);
+  const [workers, openTasks, rules, recentTurns, indexedFiles, recentZalo] = await Promise.all([
     listWorkers(),
     listTasks("open", 12),
     listMemoryRules(true),
     getRecentTurns(chatId, 6),
     needsFiles ? searchProjectFiles(undefined, 12) : Promise.resolve([]),
+    needsZalo ? listZaloMessages(undefined, 12) : Promise.resolve([]),
   ]);
 
   const nowIso = new Date().toISOString();
@@ -372,6 +417,13 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
         indexedFiles.length
           ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n")
           : "- Chưa đồng bộ file nào."
+      }`
+    : "";
+  const zaloSection = needsZalo
+    ? `\n5. Tin nhắn Zalo công việc gần đây (${recentZalo.length}):\n${
+        recentZalo.length
+          ? recentZalo.map((m) => `- [${m.category}] ${m.summary} (${formatVnTime(m.createdAt)})`).join("\n")
+          : "- Chưa có tin Zalo nào."
       }`
     : "";
 
@@ -387,7 +439,7 @@ ${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnlin
 ${openTasks.length ? openTasks.map((t) => `- #${t.id} [${t.projectTag}] ${t.title} (nhắc lúc: ${t.remindAt?.toISOString() ?? "không đặt giờ"})`).join("\n") : "- Không có."}
 
 3. Trí nhớ & Quy tắc của anh (${rules.length}):
-${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}
+${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}${zaloSection}
 
 ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (TRẢ VỀ ĐÚNG 1 JSON OBJECT, KHÔNG KÈM TEXT NGOÀI JSON):
 {

@@ -81,6 +81,22 @@ const PlannedActionSchema = z.object({
 
 export type PlannedAction = z.infer<typeof PlannedActionSchema>;
 
+export function extractTruncatedReplyField(raw: string): string | null {
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").trim();
+  const match = cleaned.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/s);
+  if (!match || !match[1]) return null;
+  try {
+    return JSON.parse(`"${match[1]}"`).trim() || null;
+  } catch {
+    return match[1]
+      .replace(/\\n/g, "\n")
+      .replace(/\\t/g, "\t")
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, "\\")
+      .trim() || null;
+  }
+}
+
 export function parsePlannedAction(rawText: string): PlannedAction {
   const parsedJson = extractJsonObject(rawText);
   if (parsedJson) {
@@ -92,6 +108,10 @@ export function parsePlannedAction(rawText: string): PlannedAction {
     if (typeof parsedJson.reply === "string" && parsedJson.reply.trim().length > 0) {
       return { reply: parsedJson.reply.trim(), action: "reply_only" };
     }
+  }
+  const truncatedReply = extractTruncatedReplyField(rawText);
+  if (truncatedReply) {
+    return { reply: truncatedReply, action: "reply_only" };
   }
   return { reply: rawText.trim(), action: "reply_only" };
 }
@@ -124,9 +144,9 @@ export function shouldIncludeZaloContext(text: string): boolean {
 export function isBotStatusQuery(text: string): boolean {
   const low = text.trim().toLowerCase();
   return (
-    /(2 em|hai em|mộc|moc|mai|mấy em|các em).{0,25}(đang làm gì|dang lam gi|làm gì|lam gi|tiến độ|tien do|đang chạy|dang chay)/i.test(
+    /(2 em|hai em|mộc|moc|mai|mấy em|các em).{0,30}(đang làm gì|dang lam gi|làm gì|lam gi|tiến độ|tien do|đang chạy|dang chay|tình hình|tinh hinh|sao rồi|sao roi|thế nào|the nao|ổn không|on khong|on ko)/i.test(
       low,
-    ) || /^(đang làm gì|dang lam gi|check tiến độ|check td|kiểm tra tiến độ)\b/i.test(low)
+    ) || /^(đang làm gì|dang lam gi|check tiến độ|check td|kiểm tra tiến độ|tình hình 2 em|tinh hinh 2 em)\b/i.test(low)
   );
 }
 
@@ -700,7 +720,7 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
     preferPro: !preferFast,
     preferFast,
     temperature: 0.25,
-    maxTokens: 1000,
+    maxTokens: 1800,
   });
 
   if (llmRes.ok && llmRes.fallbackUsed) {

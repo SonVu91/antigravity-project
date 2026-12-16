@@ -330,4 +330,14 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
     expect(verifyTelegramWebhookSecret("prod-secret-123456")).toBe(true);
     expect(verifyTelegramWebhookSecret("wrong")).toBe(false);
   });
+
+  it("never leaks raw JSON when LLM output is truncated mid-response and catches bot status queries", () => {
+    const truncated = '{\n  "reply": "Dạ anh, em Lan xin báo cáo:\\n- **Tiến độ:** 0/64 mẫu.\\n\\nAnh có muốn';
+    const parsed = parsePlannedAction(truncated);
+    expect(parsed.action).toBe("reply_only");
+    expect(parsed.reply).not.toContain('"reply"');
+    expect(parsed.reply).toContain("Dạ anh, em Lan xin báo cáo:");
+
+    expect(isBotStatusQuery("tình hình hiện tại của 2 em Mộc và Mai sao rồi")).toBe(true);
+  });
 });

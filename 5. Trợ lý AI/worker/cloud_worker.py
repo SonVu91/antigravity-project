@@ -407,20 +407,35 @@ class CloudWorkerAgent:
         self._active_job_id = str(job["id"])
         try:
             outcome = await self.execute_job_with_self_healing(job)
-            complete_body = {
+            complete_body: dict[str, Any] = {
                 "workerId": self.worker_id,
                 "jobId": job["id"],
                 "ok": bool(outcome.get("ok")),
-                "summary": outcome.get("summary"),
-                "result": outcome.get("result"),
-                "errorText": outcome.get("errorText"),
-                "senderRole": outcome.get("senderRole", "maker"),
+                "senderRole": outcome.get("senderRole") or "maker",
             }
+            if outcome.get("summary") is not None:
+                complete_body["summary"] = str(outcome["summary"])[:3000]
+            if outcome.get("result") is not None:
+                complete_body["result"] = outcome["result"]
+            if outcome.get("errorText") is not None:
+                complete_body["errorText"] = str(outcome["errorText"])[:2000]
+
             if client is not None:
-                await client.post(f"{self.cloud_url}/api/worker/complete", json=complete_body, headers=self._headers())
+                comp_res = await client.post(
+                    f"{self.cloud_url}/api/worker/complete", json=complete_body, headers=self._headers()
+                )
             else:
                 async with httpx.AsyncClient(timeout=20.0) as tmp:
-                    await tmp.post(f"{self.cloud_url}/api/worker/complete", json=complete_body, headers=self._headers())
+                    comp_res = await tmp.post(
+                        f"{self.cloud_url}/api/worker/complete", json=complete_body, headers=self._headers()
+                    )
+            if comp_res.status_code != 200:
+                logger.warning(
+                    "CloudWorker complete returned HTTP %s for job %s: %s",
+                    comp_res.status_code,
+                    job["id"],
+                    comp_res.text[:300],
+                )
             return outcome
         finally:
             self._active_job_id = None

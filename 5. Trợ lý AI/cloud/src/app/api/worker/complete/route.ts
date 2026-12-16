@@ -8,10 +8,10 @@ const CompleteSchema = z.object({
   workerId: z.string().min(1).max(64),
   jobId: z.string().min(1),
   ok: z.boolean(),
-  summary: z.string().max(3000).optional(),
-  result: z.record(z.unknown()).optional(),
-  errorText: z.string().max(2000).optional(),
-  senderRole: z.enum(["supervisor", "maker", "critic"]).optional(),
+  summary: z.string().max(3000).nullish(),
+  result: z.record(z.unknown()).nullish(),
+  errorText: z.string().max(2000).nullish(),
+  senderRole: z.enum(["supervisor", "maker", "critic"]).nullish(),
 });
 
 export async function POST(request: Request) {
@@ -35,8 +35,8 @@ export async function POST(request: Request) {
     jobId: parsed.data.jobId,
     workerId: parsed.data.workerId,
     ok: parsed.data.ok,
-    result: parsed.data.result,
-    errorText: parsed.data.errorText,
+    result: parsed.data.result ?? undefined,
+    errorText: parsed.data.errorText ?? undefined,
   });
 
   await upsertWorkerHeartbeat({

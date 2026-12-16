@@ -583,6 +583,7 @@ export async function insertZaloMessage(params: {
   summary: string;
   linkedTaskId?: number | null;
   notifiedAt?: Date | null;
+  digestedAt?: Date | null;
 }) {
   const db = getDb();
   const inserted = await db
@@ -598,6 +599,7 @@ export async function insertZaloMessage(params: {
       summary: params.summary.slice(0, 500),
       linkedTaskId: params.linkedTaskId ?? null,
       notifiedAt: params.notifiedAt ?? null,
+      digestedAt: params.digestedAt ?? null,
     })
     .onConflictDoNothing({ target: schema.zaloMessages.dedupHash })
     .returning();

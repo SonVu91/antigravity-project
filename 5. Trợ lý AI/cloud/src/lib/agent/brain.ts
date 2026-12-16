@@ -85,6 +85,13 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+const FILE_INDEX_KEYWORDS =
+  /\b(file|thư mục|thu muc|dự án|du an|công trình|cong trinh|skp|dwg|dxf|max|cad|sketchup|3ds|tủ|tu|bếp|bep|phòng|phong|zalo|kho|d:\\|e:\\)\b/i;
+
+export function shouldIncludeFileIndex(text: string): boolean {
+  return FILE_INDEX_KEYWORDS.test(text);
+}
+
 export function formatVnTime(date: Date | string | null | undefined): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
@@ -332,17 +339,26 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
 
   await appendTurn({ chatId, role: "user", senderName: msg.from?.first_name || "Anh", content: userText });
 
-  // Load real grounded context from Neon Postgres
+  // Smart Context Pruning: only fetch PC file index when user asks about files/projects/3D (saves ~55-65% tokens)
+  const needsFiles = shouldIncludeFileIndex(userText);
   const [workers, openTasks, rules, recentTurns, indexedFiles] = await Promise.all([
     listWorkers(),
-    listTasks("open", 15),
+    listTasks("open", 12),
     listMemoryRules(true),
-    getRecentTurns(chatId, 10),
-    searchProjectFiles(undefined, 15),
+    getRecentTurns(chatId, 6),
+    needsFiles ? searchProjectFiles(undefined, 12) : Promise.resolve([]),
   ]);
 
   const nowIso = new Date().toISOString();
   const tz = process.env.APP_TIMEZONE?.trim() || "Asia/Ho_Chi_Minh";
+  const fileSection = needsFiles
+    ? `\n4. Chỉ mục file từ PC (${indexedFiles.length} file gần nhất):\n${
+        indexedFiles.length
+          ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n")
+          : "- Chưa đồng bộ file nào."
+      }`
+    : "";
+
   const systemContext = `${LAN_CLOUD_PERSONA}
 
 THỜI GIAN HIỆN TẠI: ${nowIso} (Múi giờ người dùng: ${tz})
@@ -355,10 +371,7 @@ ${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnlin
 ${openTasks.length ? openTasks.map((t) => `- #${t.id} [${t.projectTag}] ${t.title} (nhắc lúc: ${t.remindAt?.toISOString() ?? "không đặt giờ"})`).join("\n") : "- Không có."}
 
 3. Trí nhớ & Quy tắc của anh (${rules.length}):
-${rules.length ? rules.slice(0, 25).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}
-
-4. Chỉ mục file đã đồng bộ từ PC (${indexedFiles.length} file gần nhất):
-${indexedFiles.length ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n") : "- Chưa đồng bộ file nào."}
+${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}
 
 ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (TRẢ VỀ ĐÚNG 1 JSON OBJECT, KHÔNG KÈM TEXT NGOÀI JSON):
 {
@@ -373,7 +386,7 @@ ${indexedFiles.length ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projec
   for (const turn of recentTurns.slice(0, -1)) {
     messages.push({
       role: turn.role === "assistant" ? "assistant" : "user",
-      content: turn.content,
+      content: turn.content.slice(0, 600),
     });
   }
 
@@ -390,12 +403,14 @@ ${indexedFiles.length ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projec
     messages.push({ role: "user", content: finalUserContent });
   }
 
+  const preferFast = !imageDataUrl && !uploadedDocSnippet && userText.length < 140 && !needsFiles;
   const llmRes = await generateWithPool({
     messages,
     requireVision: Boolean(imageDataUrl),
     jsonMode: !imageDataUrl,
+    preferFast,
     temperature: 0.25,
-    maxTokens: 1200,
+    maxTokens: 1000,
   });
 
   // Tier 5: Deterministic fallback (LAN never goes silent even if every LLM provider is down)

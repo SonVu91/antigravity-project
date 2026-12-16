@@ -33,18 +33,21 @@ describe("5-Tier LLM Router & Circuit Breaker", () => {
     process.env.OPENROUTER_API_KEY = "orkey";
     process.env.PAID_FALLBACK_API_KEY = "paidkey";
 
-    const chain = buildProviderChain(false);
+    const chain = buildProviderChain(false, false);
     expect(chain.map((p) => p.id)).toEqual([
-      "gemini-flash-1",
-      "gemini-flash-2",
-      "groq-free",
+      "gemini-lite-1",
+      "gemini-smart-1",
+      "gemini-lite-2",
+      "gemini-smart-2",
+      "groq-smart",
+      "groq-fast",
       "openrouter-free",
       "paid-fallback",
     ]);
     expect(chain[0].tier).toBe(1);
-    expect(chain[2].tier).toBe(2);
-    expect(chain[3].tier).toBe(3);
-    expect(chain[4].tier).toBe(4);
+    expect(chain[4].tier).toBe(2);
+    expect(chain[6].tier).toBe(3);
+    expect(chain[7].tier).toBe(4);
   });
 
   it("fails over immediately on 429 and skips cooling provider on next call", async () => {

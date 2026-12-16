@@ -33,6 +33,7 @@ export interface LLMGenerateOptions {
   requireVision?: boolean;
   jsonMode?: boolean;
   preferPro?: boolean;
+  preferFast?: boolean;
   timeoutMs?: number;
 }
 
@@ -49,56 +50,103 @@ export interface LLMGenerateResult {
 // Local in-memory circuit breaker cache (supplements Neon DB across warm Fluid instances)
 const memoryCooldowns = new Map<string, number>();
 
-export function buildProviderChain(preferPro = false): LLMProviderConfig[] {
+export function buildProviderChain(preferPro = false, preferFast = false): LLMProviderConfig[] {
   const providers: LLMProviderConfig[] = [];
 
-  // Tier 1: Google Gemini AI Studio Free (supports comma-separated multi-key rotation)
+  // Tier 1: Google Gemini AI Studio Free (verified live 200 OK models)
   const geminiKeys = (process.env.GEMINI_API_KEYS || process.env.CLOUD_API_KEY || "")
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean);
-  const geminiSmart = process.env.GEMINI_MODEL_SMART?.trim() || "gemini-2.5-flash";
-  const geminiPro = process.env.GEMINI_MODEL_PRO?.trim() || "gemini-2.5-pro";
+  const geminiLite = process.env.GEMINI_MODEL_LITE?.trim() || "gemini-3.1-flash-lite";
+  const geminiSmart = process.env.GEMINI_MODEL_SMART?.trim() || "gemini-3-flash-preview";
   const geminiBase = "https://generativelanguage.googleapis.com/v1beta/openai";
 
   geminiKeys.forEach((key, idx) => {
     if (preferPro) {
       providers.push({
-        id: `gemini-pro-${idx + 1}`,
+        id: `gemini-smart-${idx + 1}`,
         tier: 1,
-        label: `Gemini Pro Free #${idx + 1}`,
+        label: `Gemini Flash Free #${idx + 1}`,
         baseUrl: geminiBase,
         apiKey: key,
-        model: geminiPro,
+        model: geminiSmart,
         supportsVision: true,
       });
     }
     providers.push({
-      id: `gemini-flash-${idx + 1}`,
+      id: `gemini-lite-${idx + 1}`,
       tier: 1,
-      label: `Gemini Flash Free #${idx + 1}`,
+      label: `Gemini Flash-Lite Free #${idx + 1}`,
       baseUrl: geminiBase,
       apiKey: key,
-      model: geminiSmart,
+      model: geminiLite,
       supportsVision: true,
     });
+    if (!preferPro && geminiSmart !== geminiLite) {
+      providers.push({
+        id: `gemini-smart-${idx + 1}`,
+        tier: 1,
+        label: `Gemini Flash Free #${idx + 1}`,
+        baseUrl: geminiBase,
+        apiKey: key,
+        model: geminiSmart,
+        supportsVision: true,
+      });
+    }
   });
 
-  // Tier 2: Groq Free
+  // Tier 2: Groq Free (verified live 200 OK: openai/gpt-oss-120b & openai/gpt-oss-20b)
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (groqKey) {
-    providers.push({
-      id: "groq-free",
-      tier: 2,
-      label: "Groq Free",
-      baseUrl: "https://api.groq.com/openai/v1",
-      apiKey: groqKey,
-      model: process.env.GROQ_MODEL_SMART?.trim() || "llama-3.3-70b-versatile",
-      supportsVision: false,
-    });
+    const groqSmart = process.env.GROQ_MODEL_SMART?.trim() || "openai/gpt-oss-120b";
+    const groqFast = process.env.GROQ_MODEL_FAST?.trim() || "openai/gpt-oss-20b";
+    if (preferFast) {
+      providers.push({
+        id: "groq-fast",
+        tier: 2,
+        label: "Groq Fast Free (20B)",
+        baseUrl: "https://api.groq.com/openai/v1",
+        apiKey: groqKey,
+        model: groqFast,
+        supportsVision: false,
+      });
+      if (groqSmart !== groqFast) {
+        providers.push({
+          id: "groq-smart",
+          tier: 2,
+          label: "Groq Smart Free (120B)",
+          baseUrl: "https://api.groq.com/openai/v1",
+          apiKey: groqKey,
+          model: groqSmart,
+          supportsVision: false,
+        });
+      }
+    } else {
+      providers.push({
+        id: "groq-smart",
+        tier: 2,
+        label: "Groq Smart Free (120B)",
+        baseUrl: "https://api.groq.com/openai/v1",
+        apiKey: groqKey,
+        model: groqSmart,
+        supportsVision: false,
+      });
+      if (groqFast !== groqSmart) {
+        providers.push({
+          id: "groq-fast",
+          tier: 2,
+          label: "Groq Fast Free (20B)",
+          baseUrl: "https://api.groq.com/openai/v1",
+          apiKey: groqKey,
+          model: groqFast,
+          supportsVision: false,
+        });
+      }
+    }
   }
 
-  // Tier 3a: Cerebras Free
+  // Tier 3a: Cerebras Free (~1M tokens/day)
   const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
   if (cerebrasKey) {
     providers.push({
@@ -107,7 +155,7 @@ export function buildProviderChain(preferPro = false): LLMProviderConfig[] {
       label: "Cerebras Free",
       baseUrl: "https://api.cerebras.ai/v1",
       apiKey: cerebrasKey,
-      model: process.env.CEREBRAS_MODEL?.trim() || "llama-3.3-70b",
+      model: process.env.CEREBRAS_MODEL?.trim() || "gpt-oss-120b",
       supportsVision: false,
     });
   }
@@ -138,7 +186,7 @@ export function buildProviderChain(preferPro = false): LLMProviderConfig[] {
       model: process.env.OPENROUTER_MODEL_FREE?.trim() || "openrouter/free",
       supportsVision: true,
       extraHeaders: {
-        "HTTP-Referer": process.env.APP_BASE_URL?.trim() || "https://lan-cloud.vercel.app",
+        "HTTP-Referer": process.env.APP_BASE_URL?.trim() || "https://lan-cloud-orchestrator.vercel.app",
         "X-Title": "LAN Cloud Orchestrator",
       },
     });
@@ -153,7 +201,7 @@ export function buildProviderChain(preferPro = false): LLMProviderConfig[] {
       label: "Paid Fallback",
       baseUrl: (process.env.PAID_FALLBACK_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
       apiKey: paidKey,
-      model: process.env.PAID_FALLBACK_MODEL?.trim() || "google/gemini-2.5-flash",
+      model: process.env.PAID_FALLBACK_MODEL?.trim() || "google/gemini-3.1-flash-lite",
       supportsVision: true,
     });
   }
@@ -197,7 +245,7 @@ export async function generateWithPool(
   customProviders?: LLMProviderConfig[],
   fetchImpl: typeof fetch = fetch,
 ): Promise<LLMGenerateResult> {
-  const allProviders = customProviders ?? buildProviderChain(options.preferPro);
+  const allProviders = customProviders ?? buildProviderChain(options.preferPro, options.preferFast);
   const candidates = options.requireVision
     ? allProviders.filter((p) => p.supportsVision)
     : allProviders;

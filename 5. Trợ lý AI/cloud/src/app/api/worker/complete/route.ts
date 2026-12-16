@@ -60,15 +60,35 @@ export async function POST(request: Request) {
     const text = parsed.data.ok
       ? `✅ **HOÀN TẤT LỆNH PC** (\`${job.id}\` — máy **${parsed.data.workerId}**)\n• Tác vụ: **${job.title}**\n${parsed.data.summary ? `• Kết quả:\n${parsed.data.summary}` : "• Đã hoàn thành thành công."}`
       : `❌ **LỖI THỰC THI TRÊN PC** (\`${job.id}\` — máy **${parsed.data.workerId}**)\n• Tác vụ: **${job.title}**\n• Nguyên nhân: ${parsed.data.errorText || "Lỗi không xác định"}`;
+    const buttons = parsed.data.ok
+      ? undefined
+      : [[{ text: "🔄 Thử chạy lại lệnh này", callback_data: `retry_job:${job.id}` }]];
 
-    await sendTelegramMessage({
+    const primaryRole = parsed.data.senderRole ?? "maker";
+    let sendRes = await sendTelegramMessage({
       chatId: job.requestedByChatId,
-      role: parsed.data.senderRole ?? "maker",
+      role: primaryRole,
       text,
-      buttons: parsed.data.ok
-        ? undefined
-        : [[{ text: "🔄 Thử chạy lại lệnh này", callback_data: `retry_job:${job.id}` }]],
+      buttons,
     });
+    if (!sendRes.ok && primaryRole !== "supervisor") {
+      // Fallback to LAN (supervisor) when Maker/Critic bot cannot DM a private chat (e.g. 403 Forbidden)
+      sendRes = await sendTelegramMessage({
+        chatId: job.requestedByChatId,
+        role: "supervisor",
+        text,
+        buttons,
+      });
+    }
+    if (!sendRes.ok) {
+      await logAudit({
+        actor: "cloud",
+        action: "telegram_notify_failed",
+        targetType: "job",
+        targetId: job.id,
+        detail: { chatId: job.requestedByChatId, role: primaryRole, error: sendRes.error },
+      });
+    }
   }
 
   return NextResponse.json({ ok: true, jobId: job.id, status: job.status });

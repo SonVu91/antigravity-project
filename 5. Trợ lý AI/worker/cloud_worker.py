@@ -205,13 +205,15 @@ class CloudWorkerAgent:
         caption: str = "",
         client: Optional[httpx.AsyncClient] = None,
     ) -> list[str]:
-        """Send generated PNG/PDF/CSV files directly to Telegram via Maker Bot outbound HTTPS (0% 409 Conflict)."""
-        bot_token = (
+        """Send generated PNG/PDF/CSV files directly to Telegram via Maker Bot (with LAN supervisor fallback)."""
+        maker_token = (
             os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
             or os.getenv("TELEGRAM_MAKER_BOT_TOKEN", "").strip()
         )
+        sup_token = os.getenv("TELEGRAM_SUPERVISOR_BOT_TOKEN", "").strip()
+        tokens = [t for t in (maker_token, sup_token) if t]
         target_chat = (chat_id or os.getenv("TELEGRAM_GROUP_CHAT_ID", "")).strip()
-        if not bot_token or not target_chat or not artifact_paths:
+        if not tokens or not target_chat or not artifact_paths:
             return []
 
         sent_names: list[str] = []
@@ -221,18 +223,25 @@ class CloudWorkerAgent:
             is_photo = path.suffix.lower() in image_exts
             method = "sendPhoto" if is_photo else "sendDocument"
             field_name = "photo" if is_photo else "document"
-            url = f"https://api.telegram.org/bot{bot_token}/{method}"
             data = {"chat_id": target_chat}
             if caption:
                 data["caption"] = f"{caption[:900]}\n📎 {path.name}"[:1020]
             try:
-                with path.open("rb") as fh:
-                    files = {field_name: (path.name, fh.read())}
-                resp = await http_client.post(url, data=data, files=files)
-                return resp.status_code == 200
+                raw_bytes = path.read_bytes()
             except Exception as exc:
-                logger.warning("Failed to upload artifact %s to Telegram: %s", path.name, exc)
+                logger.warning("Failed to read artifact %s: %s", path.name, exc)
                 return False
+
+            for token in tokens:
+                url = f"https://api.telegram.org/bot{token}/{method}"
+                try:
+                    files = {field_name: (path.name, raw_bytes)}
+                    resp = await http_client.post(url, data=data, files=files)
+                    if resp.status_code == 200:
+                        return True
+                except Exception as exc:
+                    logger.warning("Failed to upload artifact %s to Telegram: %s", path.name, exc)
+            return False
 
         if client is not None:
             for p in artifact_paths:

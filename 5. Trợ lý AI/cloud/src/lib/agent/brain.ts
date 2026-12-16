@@ -633,6 +633,9 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
   const activeJobsList = recentJobs.filter(
     (j) => j.status === "RUNNING" || j.status === "QUEUED" || j.status === "WAITING_APPROVAL",
   );
+  const finishedJobsList = recentJobs
+    .filter((j) => j.status === "DONE" || j.status === "FAILED")
+    .slice(0, 5);
 
   // Rolling conversation summary for turns older than the 12-turn active window
   const priorTurns = recentTurns.slice(0, -1);
@@ -674,6 +677,9 @@ ${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnlin
 
 2. Lệnh PC đang chạy / chờ duyệt THẬT (${activeJobsList.length} lệnh — CHỈ những lệnh ở đây mới là việc giao cho MỘC/MAI):
 ${activeJobsList.length ? activeJobsList.map((j) => `- ${j.id} [${j.status}] ${j.title} → ${j.targetWorker || "PC"}`).join("\n") : "- KHÔNG CÓ lệnh nào đang chạy trên PC (0 lệnh)."}
+
+2b. Lệnh PC vừa hoàn tất / lỗi gần đây (${finishedJobsList.length} lệnh):
+${finishedJobsList.length ? finishedJobsList.map((j) => `- ${j.id} [${j.status}] ${j.title} → ${j.targetWorker || "PC"} (${formatVnTime(j.updatedAt)})`).join("\n") : "- Chưa có."}
 
 3. Nhắc việc / Ghi chú Zalo đang mở (${openTasks.length} — CHỈ ĐỂ ANH THEO DÕI, KHÔNG PHẢI việc MỘC/MAI đang làm):
 ${openTasks.length ? openTasks.map((t) => `- #${t.id} [${t.projectTag}] ${t.title} (nhắc lúc: ${t.remindAt?.toISOString() ?? "không đặt giờ"})`).join("\n") : "- Không có."}

@@ -8,6 +8,7 @@ param(
   [string]$MachineName = "PC-O-NHA",
   [string]$CloudUrl = "https://lan-cloud-orchestrator.vercel.app",
   [string]$WorkerToken = "",
+  [string]$Passphrase = "",
   [switch]$SkipGitPull,
   [switch]$SkipSetupMachine
 )
@@ -68,12 +69,14 @@ if (-not $SkipSetupMachine -and (Test-Path $setupScript)) {
 Write-Host "=== [4/5] Merging .env securely for $MachineName (RUN_MODE=worker) ===" -ForegroundColor Cyan
 $envPath = Join-Path $ProjectDir ".env"
 $envExamplePath = Join-Path $ProjectDir ".env.example"
-$handoffPath = if ($foundMemoryDir) { Join-Path $foundMemoryDir ".private_worker_handoff.env" } else { "" }
+$encHandoffPath = if ($foundMemoryDir) { Join-Path $foundMemoryDir ".private_worker_handoff.enc" } else { "" }
+$pyExe = Join-Path $ProjectDir ".venv\Scripts\python.exe"
+$cryptoScript = Join-Path $PSScriptRoot "handoff_crypto.py"
 
-function Parse-DotEnvFile($path) {
+function Parse-DotEnvText([string]$rawText) {
   $map = [ordered]@{}
-  if (-not $path -or -not (Test-Path $path)) { return $map }
-  foreach ($line in Get-Content $path -Encoding UTF8) {
+  if ([string]::IsNullOrWhiteSpace($rawText)) { return $map }
+  foreach ($line in ($rawText -split "`r?`n")) {
     $t = $line.Trim()
     if (-not $t -or $t.StartsWith("#")) { continue }
     $idx = $t.IndexOf("=")
@@ -85,19 +88,49 @@ function Parse-DotEnvFile($path) {
   return $map
 }
 
+function Parse-DotEnvFile($path) {
+  if (-not $path -or -not (Test-Path $path)) { return [ordered]@{} }
+  return Parse-DotEnvText (Get-Content $path -Raw -Encoding UTF8)
+}
+
+$handoffMap = [ordered]@{}
+if ($encHandoffPath -and (Test-Path $encHandoffPath) -and (Test-Path $pyExe) -and (Test-Path $cryptoScript)) {
+  $pw = $Passphrase
+  if ([string]::IsNullOrWhiteSpace($pw)) { $pw = $env:HANDOFF_PASSPHRASE }
+  if ([string]::IsNullOrWhiteSpace($pw)) {
+    $sec = Read-Host "Nhap mat khau giai ma Google Drive handoff (mat khau Dashboard)" -AsSecureString
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { $pw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) } finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+  }
+  $env:HANDOFF_PASSPHRASE = $pw
+  $decryptedText = (& $pyExe $cryptoScript decrypt --in $encHandoffPath) -join "`n"
+  Remove-Item Env:\HANDOFF_PASSPHRASE -ErrorAction SilentlyContinue
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed to decrypt $encHandoffPath. Please check your passphrase."
+  }
+  $handoffMap = Parse-DotEnvText $decryptedText
+  Write-Host "Decrypted AES-256-GCM handoff in memory successfully (zero plaintext on Drive)." -ForegroundColor Green
+}
+
 $merged = [ordered]@{}
 foreach ($kv in (Parse-DotEnvFile $envExamplePath).GetEnumerator()) { $merged[$kv.Key] = $kv.Value }
-foreach ($kv in (Parse-DotEnvFile $handoffPath).GetEnumerator()) {
+foreach ($kv in $handoffMap.GetEnumerator()) {
   if (-not [string]::IsNullOrWhiteSpace($kv.Value)) { $merged[$kv.Key] = $kv.Value }
 }
 foreach ($kv in (Parse-DotEnvFile $envPath).GetEnumerator()) {
   if (-not [string]::IsNullOrWhiteSpace($kv.Value)) { $merged[$kv.Key] = $kv.Value }
 }
 
-# Always enforce target machine settings & Cloud Worker mode
+# Always enforce target machine settings, Cloud Worker mode & Hardened Zalo.exe Whitelist
 $merged["MACHINE_NAME"] = $MachineName
 $merged["RUN_MODE"] = "worker"
 $merged["CLOUD_CONTROL_PLANE_URL"] = $CloudUrl
+if (-not $merged.Contains("ZALO_PC_LISTENER_ENABLED") -or [string]::IsNullOrWhiteSpace($merged["ZALO_PC_LISTENER_ENABLED"])) {
+  $merged["ZALO_PC_LISTENER_ENABLED"] = "true"
+}
+if (-not $merged.Contains("ZALO_PC_WHITELIST") -or [string]::IsNullOrWhiteSpace($merged["ZALO_PC_WHITELIST"])) {
+  $merged["ZALO_PC_WHITELIST"] = "3s,3s decor"
+}
 if ($foundMemoryDir) {
   $merged["MEMORY_DIR"] = $foundMemoryDir
 }
@@ -113,10 +146,9 @@ foreach ($kv in $merged.GetEnumerator()) {
   $outLines += "$($kv.Key)=$($kv.Value)"
 }
 $outLines | Set-Content $envPath -Encoding UTF8
-Write-Host "Updated $envPath (MACHINE_NAME=$MachineName, RUN_MODE=worker)" -ForegroundColor Green
+Write-Host "Updated $envPath (MACHINE_NAME=$MachineName, RUN_MODE=worker, ZALO_PC_WHITELIST=$($merged['ZALO_PC_WHITELIST']))" -ForegroundColor Green
 
 Write-Host "=== [5/5] Testing live PC Worker <-> LAN Cloud 24/24 handshake ===" -ForegroundColor Cyan
-$pyExe = Join-Path $ProjectDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $pyExe)) {
   throw "Python virtualenv not found at $pyExe. Please ensure Python 3.11 is installed and re-run setup_machine.ps1."
 }

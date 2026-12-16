@@ -10,6 +10,8 @@ from typing import Any, Optional
 
 import httpx
 
+from worker.zalo_pc_listener import ZaloPcListener
+
 logger = logging.getLogger(__name__)
 
 
@@ -43,6 +45,7 @@ class CloudWorkerAgent:
         self._stop_event = asyncio.Event()
         self._tasks: list[asyncio.Task] = []
         self._active_job_id: Optional[str] = None
+        self.zalo_pc_listener = ZaloPcListener(cloud_url=self.cloud_url)
 
     def is_configured(self) -> bool:
         return bool(self.cloud_url and self.auth_token)
@@ -271,6 +274,28 @@ class CloudWorkerAgent:
                 except asyncio.TimeoutError:
                     await self.send_heartbeat(client)
 
+    async def _zalo_pc_loop(self) -> None:
+        if not self.zalo_pc_listener.is_ready():
+            logger.info("ZaloPcListener skipped (ZALO_INGEST_TOKEN unset or disabled).")
+            return
+        logger.info(
+            "Starting ZaloPcListener (STRICT Zalo.exe ONLY | Whitelist=%s)",
+            self.zalo_pc_listener.whitelist,
+        )
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            while not self._stop_event.is_set():
+                try:
+                    await self.zalo_pc_listener.scan_and_forward_once(client)
+                except Exception as exc:
+                    logger.warning("ZaloPcListener loop error: %s", exc)
+                try:
+                    await asyncio.wait_for(
+                        self._stop_event.wait(),
+                        timeout=self.zalo_pc_listener.poll_interval_sec,
+                    )
+                except asyncio.TimeoutError:
+                    pass
+
     async def start(self) -> None:
         if not self.is_configured():
             logger.info("CloudWorkerAgent skipped (CLOUD_CONTROL_PLANE_URL / WORKER_AUTH_TOKEN not set).")
@@ -280,6 +305,7 @@ class CloudWorkerAgent:
         self._tasks = [
             asyncio.create_task(self._poll_loop(), name="cloud_worker_poll"),
             asyncio.create_task(self._heartbeat_loop(), name="cloud_worker_heartbeat"),
+            asyncio.create_task(self._zalo_pc_loop(), name="cloud_worker_zalo_pc"),
         ]
 
     async def stop(self) -> None:

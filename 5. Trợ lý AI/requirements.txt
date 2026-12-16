@@ -14,5 +14,7 @@ youtube-transcript-api>=0.6.2
 fpdf2>=2.8.0
 olefile>=0.47
 pywin32>=306; sys_platform == "win32"
+uiautomation>=2.0.20; sys_platform == "win32"
+cryptography>=43.0.0
 pytest>=8.3.0
 pytest-asyncio>=0.24.0

@@ -16,7 +16,7 @@ import {
 } from "@/lib/zalo/filter";
 
 const IngestSchema = z.object({
-  source: z.enum(["android", "chrome_ext", "manual"]).default("android"),
+  source: z.enum(["android", "chrome_ext", "zalo_pc", "manual"]).default("android"),
   chatTitle: z.string().min(1).max(200),
   senderName: z.string().max(120).optional().default(""),
   content: z.string().min(1).max(3000),

@@ -44,34 +44,50 @@ const PlannedActionSchema = z.object({
   reply: z.string().min(1),
   action: z
     .enum(["reply_only", "create_task", "complete_task", "save_rule", "queue_pc_job"])
-    .default("reply_only"),
+    .nullish()
+    .transform((v) => v ?? "reply_only"),
   task: z
     .object({
       title: z.string().min(1),
-      notes: z.string().optional(),
-      project_tag: z.string().optional(),
-      remind_at_iso: z.string().nullable().optional(),
-      task_id: z.number().int().positive().optional(),
+      notes: z.string().nullish(),
+      project_tag: z.string().nullish(),
+      remind_at_iso: z.string().nullish(),
+      task_id: z.number().int().positive().nullish(),
     })
-    .optional(),
+    .nullish(),
   rule: z
     .object({
       content: z.string().min(1),
-      category: z.string().optional(),
-      project_tag: z.string().optional(),
+      category: z.string().nullish(),
+      project_tag: z.string().nullish(),
     })
-    .optional(),
+    .nullish(),
   pc_job: z
     .object({
-      target_worker: z.string().nullable().optional(),
+      target_worker: z.string().nullish(),
       job_type: z.string().min(1),
       title: z.string().min(1),
       instruction: z.string().min(1),
     })
-    .optional(),
+    .nullish(),
 });
 
 export type PlannedAction = z.infer<typeof PlannedActionSchema>;
+
+export function parsePlannedAction(rawText: string): PlannedAction {
+  const parsedJson = extractJsonObject(rawText);
+  if (parsedJson) {
+    const validated = PlannedActionSchema.safeParse(parsedJson);
+    if (validated.success) {
+      return validated.data;
+    }
+    // Second-layer safety: never leak raw JSON to Telegram if a valid `reply` string exists
+    if (typeof parsedJson.reply === "string" && parsedJson.reply.trim().length > 0) {
+      return { reply: parsedJson.reply.trim(), action: "reply_only" };
+    }
+  }
+  return { reply: rawText.trim(), action: "reply_only" };
+}
 
 export function extractJsonObject(raw: string): Record<string, unknown> | null {
   const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
@@ -429,11 +445,7 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     return;
   }
 
-  const parsedJson = extractJsonObject(llmRes.text);
-  const validated = parsedJson ? PlannedActionSchema.safeParse(parsedJson) : null;
-  const plan: PlannedAction = validated?.success
-    ? validated.data
-    : { reply: llmRes.text, action: "reply_only" };
+  const plan: PlannedAction = parsePlannedAction(llmRes.text);
 
   let replyText = plan.reply;
   let buttons: Array<Array<{ text: string; callback_data: string }>> | undefined;
@@ -443,7 +455,7 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     const validRemind = remindDate && !Number.isNaN(remindDate.getTime()) ? remindDate : null;
     const created = await createTask({
       title: plan.task.title,
-      notes: plan.task.notes,
+      notes: plan.task.notes ?? undefined,
       projectTag: plan.task.project_tag || "general",
       dueAt: validRemind,
       remindAt: validRemind,

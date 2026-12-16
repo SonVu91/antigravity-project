@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { extractJsonObject } from "@/lib/agent/brain";
+import { extractJsonObject, parsePlannedAction } from "@/lib/agent/brain";
 import { evaluateJobPolicy } from "@/lib/agent/policy";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import {
@@ -187,5 +187,19 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
 
     const extracted = extractJsonObject('```json\n{"reply":"OK","action":"reply_only"}\n```');
     expect(extracted).toEqual({ reply: "OK", action: "reply_only" });
+
+    // Regression test: Gemini returns null for unused optional fields (task/rule/pc_job)
+    const parsedNulls = parsePlannedAction(
+      '{"reply":"Em đã sẵn sàng phục vụ anh!","action":"reply_only","task":null,"rule":null,"pc_job":null}',
+    );
+    expect(parsedNulls.action).toBe("reply_only");
+    expect(parsedNulls.reply).toBe("Em đã sẵn sàng phục vụ anh!");
+
+    // Second-layer safety: malformed sub-field still extracts reply instead of leaking raw JSON
+    const parsedMalformedSub = parsePlannedAction(
+      '{"reply":"Đã ghi nhận anh nhé!","action":"create_task","task":{"bad":123}}',
+    );
+    expect(parsedMalformedSub.reply).toBe("Đã ghi nhận anh nhé!");
+    expect(parsedMalformedSub.action).toBe("reply_only");
   });
 });

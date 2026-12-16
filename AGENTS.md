@@ -89,3 +89,7 @@ Monorepo này được thiết kế vận hành theo mô hình **Hybrid** trên 
 3. **Áp dụng tự động cho mọi dự án mới (`5.`, `6.`, ...):**
    * Vì Project Tổng trỏ trực tiếp vào gốc monorepo `E:\Antigravity` (Local) và repo `SonVu91/antigravity-project` (Cloud), mọi dự án mới tạo trong `E:\Antigravity` sau khi `sync_push.bat` đều tự động xuất hiện và quản lý được ngay từ điện thoại mà không cần cấu hình lại.
    * Nếu dự án mới cần công cụ cài đặt riêng trên Cloud (Node/Python/v.v.), bổ sung bước cài nhẹ, idempotent vào `.agents/environment.json`.
+4. **Tự động đồng bộ Máy Ở Nhà (`PC-O-NHA`) với LAN Cloud 24/24 (Dự án 5):**
+   * Khi người dùng mở Antigravity trên máy tính ở nhà và yêu cầu *"đồng bộ máy ở nhà"* / *"cài đặt LAN Cloud cho máy ở nhà"*, Trợ lý AI tự động thực hiện quy trình tại `5. Trợ lý AI/docs/HOME_PC_AUTO_SYNC.md` bằng lệnh:
+     `powershell -ExecutionPolicy Bypass -File "E:\Antigravity\5. Trợ lý AI\scripts\sync_home_worker.ps1" -MachineName "PC-O-NHA"`
+   * Script sẽ tự kéo Git, đọc file bàn giao bí mật từ Google Drive cá nhân (`Antigravity_AI_Memory\.private_worker_handoff.env` — không lưu trên Git), cài `.venv` + 3D Bridges, cấu hình `RUN_MODE=worker` và kiểm thử bắt tay sống (`LIVE_HEARTBEAT=True`) với `https://lan-cloud-orchestrator.vercel.app`.

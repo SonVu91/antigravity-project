@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  extractContextKeywords,
   extractJsonObject,
+  formatWorkerLearningSnippet,
   isBotStatusQuery,
   isEmergencyStopCommand,
+  isPureDiscussionQuery,
   parsePlannedAction,
+  shouldPreferFastModel,
   userExplicitlyNamedTaskId,
 } from "@/lib/agent/brain";
 import { evaluateJobPolicy } from "@/lib/agent/policy";
@@ -114,16 +118,25 @@ describe("5-Tier LLM Router & Circuit Breaker", () => {
 });
 
 describe("Policy Guardrails", () => {
-  it("blocks forbidden security paths and wallet secrets", () => {
-    expect(
-      evaluateJobPolicy({ jobType: "scan_projects", payload: { path: "C:\\Windows\\System32" } }).riskLevel,
-    ).toBe("FORBIDDEN");
-    expect(
-      evaluateJobPolicy({ jobType: "read_summary", payload: { file: "wallets/root.xprv" } }).riskLevel,
-    ).toBe("FORBIDDEN");
-    expect(
-      evaluateJobPolicy({ jobType: "read_summary", payload: { file: ".env.local" } }).riskLevel,
-    ).toBe("FORBIDDEN");
+  it("blocks forbidden security paths and wallet secrets with specific matchedRule", () => {
+    const winRes = evaluateJobPolicy({ jobType: "scan_projects", payload: { path: "C:\\Windows\\System32" } });
+    expect(winRes.riskLevel).toBe("FORBIDDEN");
+    expect(winRes.matchedRule).toContain("C:/Windows");
+
+    const appDataRes = evaluateJobPolicy({
+      jobType: "orchestrator_readonly",
+      payload: { instruction: "Liệt kê C:\\Users\\Admin\\AppData\\Local\\Temp" },
+    });
+    expect(appDataRes.riskLevel).toBe("FORBIDDEN");
+    expect(appDataRes.matchedRule).toContain("/AppData/");
+
+    const walletRes = evaluateJobPolicy({ jobType: "read_summary", payload: { file: "wallets/root.xprv" } });
+    expect(walletRes.riskLevel).toBe("FORBIDDEN");
+    expect(walletRes.matchedRule).toBeTruthy();
+
+    const envRes = evaluateJobPolicy({ jobType: "read_summary", payload: { file: ".env.local" } });
+    expect(envRes.riskLevel).toBe("FORBIDDEN");
+    expect(envRes.matchedRule).toContain(".env");
   });
 
   it("requires confirmation for 3D mutations and trade actions", () => {
@@ -224,5 +237,56 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
     expect(userExplicitlyNamedTaskId("chốt xong #10 giúp anh", 10)).toBe(true);
     expect(userExplicitlyNamedTaskId("đánh dấu xong mục 10", 10)).toBe(true);
     expect(userExplicitlyNamedTaskId("chốt xong #100", 10)).toBe(false);
+  });
+
+  it("suppresses accidental PC jobs for pure discussion queries while allowing explicit PC requests", () => {
+    // Exact regression case from user screenshot
+    expect(isPureDiscussionQuery("triển khai có ảnh hưởng đến việc học của 2 em ko lan")).toBe(true);
+    expect(isPureDiscussionQuery("cái này có nên làm bây giờ không em?")).toBe(true);
+    expect(isPureDiscussionQuery("tại sao hôm nay bot chậm thế")).toBe(true);
+
+    // Explicit PC action requests phrased politely as questions MUST still be allowed
+    expect(isPureDiscussionQuery("em kiểm tra giúp anh thư mục D:\\DuAn được không?")).toBe(false);
+    expect(isPureDiscussionQuery("dọn file tạm trên PC-CONG-TY giúp anh")).toBe(false);
+    expect(isPureDiscussionQuery("bảo Mộc quét lại dự án nhà anh Hùng")).toBe(false);
+  });
+
+  it("routes complex/work queries to Smart models and extracts entity keywords & worker learning summary", () => {
+    expect(shouldPreferFastModel("ok em", false)).toBe(true);
+    expect(shouldPreferFastModel("Chào Lan", false)).toBe(true);
+    expect(shouldPreferFastModel("triển khai có ảnh hưởng đến việc học của 2 em ko lan", false)).toBe(false);
+    expect(shouldPreferFastModel("bên nhà anh Hùng sao rồi?", false)).toBe(false);
+
+    const kws = extractContextKeywords("bên nhà anh Hùng chốt tủ bếp hôm qua sao rồi em?");
+    expect(kws).toContain("hùng");
+    expect(kws).toContain("bếp");
+
+    const learningText = formatWorkerLearningSnippet({
+      learning_summary: {
+        total_cataloged: 42,
+        deep_learned_count: 15,
+        recent_projects: ["Villa Ecopark", "Tủ bếp Anh Hùng"],
+      },
+    });
+    expect(learningText).toContain("15/42");
+    expect(learningText).toContain("Villa Ecopark");
+
+    const multi = parsePlannedAction(
+      JSON.stringify({
+        reply: "Dạ em đã nhớ quy tắc và đặt lịch nhắc cho anh rồi ạ.",
+        action: "create_task",
+        task: { title: "Gọi anh Hùng chốt bản vẽ", project_tag: "interior" },
+        rule: { content: "Luôn gửi bản 2D trước khi dựng 3D cho khách mới", category: "interior" },
+        clarify_pc_job: {
+          target_worker: "PC-CONG-TY",
+          job_type: "scan_projects",
+          title: "Quét thư mục nhà anh Hùng",
+          instruction: "Tìm các file SKP liên quan nhà anh Hùng",
+        },
+      }),
+    );
+    expect(multi.task?.title).toBe("Gọi anh Hùng chốt bản vẽ");
+    expect(multi.rule?.content).toContain("2D");
+    expect(multi.clarify_pc_job?.job_type).toBe("scan_projects");
   });
 });

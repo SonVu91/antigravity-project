@@ -3,18 +3,19 @@ export type RiskLevel = "SAFE_AUTO" | "CONFIRM_REQUIRED" | "FORBIDDEN";
 export interface PolicyDecision {
   riskLevel: RiskLevel;
   reason: string;
+  matchedRule?: string;
 }
 
-const FORBIDDEN_PATTERNS = [
-  /c:\/windows/i,
-  /c:\/program files/i,
-  /c:\/programdata/i,
-  /\/appdata\//i,
-  /\.skey\b/i,
-  /root\.xprv/i,
-  /\bwallets\//i,
-  /(^|[\s"'/])\.env(\.local)?\b/i,
-  /seed\s*phrase|mnemonic|private\s*key/i,
+const FORBIDDEN_RULES: Array<{ pattern: RegExp; ruleLabel: string }> = [
+  { pattern: /c:\/windows/i, ruleLabel: "Thư mục hệ thống Windows (C:/Windows)" },
+  { pattern: /c:\/program files/i, ruleLabel: "Thư mục cài đặt (C:/Program Files)" },
+  { pattern: /c:\/programdata/i, ruleLabel: "Thư mục hệ thống (C:/ProgramData)" },
+  { pattern: /\/appdata\//i, ruleLabel: "Thư mục dữ liệu ứng dụng (/AppData/)" },
+  { pattern: /\.skey\b/i, ruleLabel: "Khóa ký ví (.skey)" },
+  { pattern: /root\.xprv/i, ruleLabel: "Khóa gốc ví (root.xprv)" },
+  { pattern: /\bwallets\//i, ruleLabel: "Thư mục ví (wallets/)" },
+  { pattern: /(^|[\s"'/])\.env(\.local)?\b/i, ruleLabel: "Tệp biến môi trường (.env)" },
+  { pattern: /seed\s*phrase|mnemonic|private\s*key/i, ruleLabel: "Cụm từ khôi phục / Khóa bí mật" },
 ];
 
 const CONFIRM_REQUIRED_JOB_TYPES = new Set([
@@ -45,11 +46,12 @@ export function evaluateJobPolicy(params: {
   // Normalize JSON-escaped backslashes (\\) and single backslashes (\) into forward slashes (/)
   const serialized = raw.replace(/\\+/g, "/");
 
-  for (const pattern of FORBIDDEN_PATTERNS) {
-    if (pattern.test(serialized)) {
+  for (const rule of FORBIDDEN_RULES) {
+    if (rule.pattern.test(serialized)) {
       return {
         riskLevel: "FORBIDDEN",
-        reason: "Bị chặn bởi quy chuẩn bảo mật bất biến (liên quan thư mục hệ thống, .env hoặc khóa ví).",
+        reason: `Bị chặn bởi quy chuẩn bảo mật bất biến (${rule.ruleLabel}).`,
+        matchedRule: rule.ruleLabel,
       };
     }
   }

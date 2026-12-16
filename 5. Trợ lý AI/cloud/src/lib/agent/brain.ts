@@ -41,8 +41,17 @@ export const LAN_CLOUD_PERSONA = `VAI TRÒ & XƯNG HÔ BẮT BUỘC:
   2. PHÂN BIỆT TUYỆT ĐỐI: "Nhắc việc / Ghi chú Zalo" CHỈ LÀ GHI CHÚ NHẮC ANH — KHÔNG PHẢI việc MỘC hay MAI đang làm! TUYỆT ĐỐI CẤM nói MỘC/MAI đang dựng 3D hay gia công một ghi chú Zalo trừ khi có lệnh thật trong mục "PC Jobs đang chạy (RUNNING/QUEUED)".
   3. CHẾ ĐỘ ƯU TIÊN HỌC & TỔNG HỢP: Trước mắt MỘC và MAI chỉ ưu tiên học & tổng hợp; mọi việc triển khai dự án/dựng 3D/sửa file BẮT BUỘC phải qua anh bấm duyệt trước.
   4. CẤM TỰ ĐÓNG NHẮC VIỆC: TUYỆT ĐỐI KHÔNG chọn action "complete_task" trừ khi anh chỉ đích danh mã số (VD: "xong #10"). Khi anh nói "dừng lại", KHÔNG được chốt xong nhắc việc Zalo!
+  5. PHÂN BIỆT CÂU HỎI TRAO ĐỔI VS RA LỆNH PC: Mọi câu hỏi tư vấn, hỏi tác động, hỏi ý kiến, hỏi thông tin (VD: "có ảnh hưởng không", "có nên không", "là gì", "tại sao") BẮT BUỘC dùng "action": "reply_only", TUYỆT ĐỐI KHÔNG sinh "pc_job". Nếu anh nói lửng chưa rõ muốn hỏi trên Cloud hay đẩy lệnh xuống PC, dùng "action": "reply_only" và điền "clarify_pc_job" để em gắn nút bấm hỏi anh xác nhận.
+  6. HỖ TRỢ ĐA HÀNH ĐỘNG: Nếu 1 tin nhắn anh vừa dặn nhớ quy tắc vừa tạo nhắc việc, hãy điền đồng thời cả "task" và "rule" trong JSON.
 - Trả lời ngắn gọn (<1200 ký tự), rõ ràng theo gạch đầu dòng, dễ đọc trên điện thoại.
 - Hiểu tiếng Việt tự nhiên, không dấu, viết tắt ngành nội thất (tb=tủ bếp, ta=tủ áo, mb=mặt bằng, kt=kịch trần, bc=báo cáo, td=tiến độ).`;
+
+const PcJobSchema = z.object({
+  target_worker: z.string().nullish(),
+  job_type: z.string().min(1),
+  title: z.string().min(1),
+  instruction: z.string().min(1),
+});
 
 const PlannedActionSchema = z.object({
   reply: z.string().min(1),
@@ -66,14 +75,8 @@ const PlannedActionSchema = z.object({
       project_tag: z.string().nullish(),
     })
     .nullish(),
-  pc_job: z
-    .object({
-      target_worker: z.string().nullish(),
-      job_type: z.string().min(1),
-      title: z.string().min(1),
-      instruction: z.string().min(1),
-    })
-    .nullish(),
+  pc_job: PcJobSchema.nullish(),
+  clarify_pc_job: PcJobSchema.nullish(),
 });
 
 export type PlannedAction = z.infer<typeof PlannedActionSchema>;
@@ -139,6 +142,88 @@ export function userExplicitlyNamedTaskId(text: string, taskId: number): boolean
   return re.test(text);
 }
 
+const EXPLICIT_PC_ACTION_PATTERN =
+  /(kiểm tra giúp|kiem tra giup|check giúp|check giup|quét|quet|scan|dọn|don\s+rác|don\s+file|xóa\s+file|xoa\s+file|dựng\s+3d|dung\s+3d|vẽ\s+3d|ve\s+3d|mở\s+file|mo\s+file|chạy\s+lệnh|chay\s+lenh|chạy\s+script|đồng\s+bộ|dong\s+bo|sync|liệt\s+kê|liet\s+ke|xem\s+thư\s+mục|xem\s+thu\s+muc|tìm\s+file|tim\s+file|gửi\s+lệnh|gui\s+lenh|giao\s+(?:cho\s+)?(?:mộc|moc|mai)|bảo\s+(?:mộc|moc|mai)|cho\s+(?:mộc|moc|mai)\s+(?:chạy|làm|quét|dọn|dựng)|xuất\s+file|render|cập\s+nhật\s+chỉ\s+mục)/i;
+
+const DISCUSSION_QUERY_PATTERN =
+  /(\?|có ảnh hưởng|co anh huong|ảnh hưởng đến|anh huong den|có sao không|co sao khong|có sao ko|có nên|co nen|là gì|la gi|tại sao|tai sao|vì sao|vi sao|như thế nào|nhu the nao|ra sao|thế nào|the nao|được không|duoc khong|được ko|duoc ko|có cần|co can|có phải|co phai|ko\s+lan\b|không\s+lan\b|khong\s+lan\b|nghĩa là gì|giải thích|giai thich|tư vấn|tu van|ý kiến|theo em)/i;
+
+/**
+ * Guard E: Prevents LLM (especially weaker fallback models) from spawning a PC job
+ * when the user is purely asking a consultation/discussion question.
+ */
+export function isPureDiscussionQuery(text: string): boolean {
+  const low = text.trim().toLowerCase();
+  if (!low) return false;
+  if (EXPLICIT_PC_ACTION_PATTERN.test(low)) return false;
+  return DISCUSSION_QUERY_PATTERN.test(low);
+}
+
+const SIMPLE_GREETING_PATTERN =
+  /^(chào|chao|hi|hello|alo|ok|oke|okay|uk|ừ|uh|cảm ơn|cam on|thanks|tks|tốt|tot|được rồi|duoc roi|rõ|ro|xong)\b/i;
+
+export function shouldPreferFastModel(text: string, hasAttachments: boolean): boolean {
+  if (hasAttachments) return false;
+  const trimmed = text.trim();
+  if (trimmed.length > 40) return false;
+  if (trimmed.includes("?") || /\b(ko|không|khong|sao|gì|gi|nào|nao)\b/i.test(trimmed)) return false;
+  return SIMPLE_GREETING_PATTERN.test(trimmed);
+}
+
+const CONTEXT_STOPWORDS = new Set([
+  "anh", "em", "lan", "ơi", "oi", "nhé", "nhe", "nha", "ạ", "a", "có", "co", "không", "khong", "ko",
+  "được", "duoc", "cho", "của", "cua", "về", "ve", "này", "nay", "kia", "thì", "thi", "là", "la",
+  "mà", "ma", "với", "voi", "đang", "dang", "đã", "da", "sẽ", "se", "hôm", "hom", "qua", "ngày",
+  "ngay", "rồi", "roi", "chưa", "chua", "gì", "gi", "sao", "nào", "nao", "khi", "đến", "den",
+  "việc", "viec", "làm", "lam", "cái", "cai", "những", "nhung", "các", "cac", "một", "mot", "hai",
+  "vẫn", "van", "lại", "lai", "như", "nhu", "thế", "the", "từ", "tu", "trong", "trên", "tren",
+  "dưới", "duoi", "ra", "vào", "vao", "đi", "di", "để", "de", "hộ", "ho", "giúp", "giup", "xem",
+  "hỏi", "hoi", "nói", "noi", "bảo", "bao", "nhắn", "nhan", "biết", "biet", "hết", "het", "tất",
+  "cả", "ảnh", "hưởng", "huong", "triển", "trien", "khai", "học", "hoc", "mộc", "moc", "mai",
+  "bên", "ben", "nhà", "chốt", "chot", "xong", "mới", "moi", "vừa", "vua", "lúc", "luc",
+  "sáng", "sang", "chiều", "chieu", "tối", "toi", "trưa", "trua",
+]);
+
+/**
+ * Extracts meaningful entity/topic keywords from natural Vietnamese messages so Cloud
+ * can automatically retrieve relevant PC files & Zalo messages without rigid regex triggers.
+ */
+export function extractContextKeywords(text: string): string[] {
+  const cleaned = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]+/gu, " ")
+    .trim();
+  if (!cleaned) return [];
+  const words = cleaned.split(/\s+/).filter((w) => w.length >= 3 && !CONTEXT_STOPWORDS.has(w));
+  const unique: string[] = [];
+  for (const w of words) {
+    if (!unique.includes(w)) unique.push(w);
+    if (unique.length >= 6) break;
+  }
+  return unique;
+}
+
+export function formatWorkerLearningSnippet(capabilities: unknown): string {
+  if (!capabilities || typeof capabilities !== "object") return "";
+  const caps = capabilities as Record<string, unknown>;
+  const ls = caps.learning_summary;
+  if (!ls || typeof ls !== "object") return "";
+  const info = ls as Record<string, unknown>;
+  const learned = typeof info.deep_learned_count === "number" ? info.deep_learned_count : null;
+  const total = typeof info.total_cataloged === "number" ? info.total_cataloged : null;
+  const projects = Array.isArray(info.recent_projects)
+    ? info.recent_projects.filter((x): x is string => typeof x === "string").slice(0, 3)
+    : [];
+  const parts: string[] = [];
+  if (learned !== null && total !== null) {
+    parts.push(`đã học sâu ${learned}/${total} mẫu`);
+  }
+  if (projects.length > 0) {
+    parts.push(`gần nhất: ${projects.join(", ")}`);
+  }
+  return parts.length > 0 ? ` | Học tập MỘC/MAI: ${parts.join("; ")}` : "";
+}
+
 export function formatVnTime(date: Date | string | null | undefined): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
@@ -184,7 +269,8 @@ async function handleZeroTokenCommand(chatId: string, text: string): Promise<str
               const icon = w.isOnline ? "🟢 Online" : "🔴 Offline";
               const caps = w.capabilities as Record<string, unknown>;
               const gpu = typeof caps?.gpu === "string" ? ` | GPU: ${caps.gpu}` : "";
-              return `• **${w.displayName}** (${w.id}): ${icon}${gpu} (cập nhật ${formatVnTime(w.lastSeenAt)})`;
+              const learning = formatWorkerLearningSnippet(w.capabilities);
+              return `• **${w.displayName}** (${w.id}): ${icon}${gpu}${learning} (cập nhật ${formatVnTime(w.lastSeenAt)})`;
             })
             .join("\n");
     const pendingJobs = recentJobs.filter((j) => j.status === "QUEUED" || j.status === "WAITING_APPROVAL").length;
@@ -432,7 +518,7 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
     const workerText =
       workers.length > 0
         ? workers
-            .map((w) => `• **${w.displayName}** (${w.id}): ${w.isOnline ? "🟢 Online" : "🔴 Offline"}`)
+            .map((w) => `• **${w.displayName}** (${w.id}): ${w.isOnline ? "🟢 Online" : "🔴 Offline"}${formatWorkerLearningSnippet(w.capabilities)}`)
             .join("\n")
         : "• Chưa có PC nào kết nối Cloud.";
     const activeText =
@@ -481,39 +567,82 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
     return;
   }
 
-  // Smart Context Pruning: always include real PC Jobs so LAN never confuses Zalo tasks with running PC jobs
+  // Smart Context Retrieval: always include real PC Jobs + entity-aware File/Zalo/Rule lookup
   const needsFiles = shouldIncludeFileIndex(userText);
   const needsZalo = shouldIncludeZaloContext(userText);
-  const [workers, recentJobs, openTasks, rules, recentTurns, indexedFiles, recentZalo] = await Promise.all([
-    listWorkers(),
-    listJobs(10),
-    listTasks("open", 12),
-    listMemoryRules(true),
-    getRecentTurns(chatId, 6),
-    needsFiles ? searchProjectFiles(undefined, 12) : Promise.resolve([]),
-    needsZalo ? listZaloMessages(undefined, 12) : Promise.resolve([]),
-  ]);
+  const contextKeywords = extractContextKeywords(userText);
+  const searchKws = contextKeywords.slice(0, 3);
+
+  const [workers, recentJobs, openTasks, rules, recentTurns, directFiles, directZalo, kwFileLists, kwZaloLists] =
+    await Promise.all([
+      listWorkers(),
+      listJobs(10),
+      listTasks("open", 15),
+      listMemoryRules(true),
+      getRecentTurns(chatId, 16),
+      needsFiles ? searchProjectFiles(undefined, 12) : Promise.resolve([]),
+      needsZalo ? listZaloMessages(undefined, 12) : Promise.resolve([]),
+      !needsFiles && searchKws.length > 0
+        ? Promise.all(searchKws.map((kw) => searchProjectFiles(kw, 6)))
+        : Promise.resolve([]),
+      !needsZalo && searchKws.length > 0
+        ? Promise.all(searchKws.map((kw) => listZaloMessages(kw, 6)))
+        : Promise.resolve([]),
+    ]);
+
+  const indexedFiles = needsFiles
+    ? directFiles
+    : Array.from(new Map(kwFileLists.flat().map((f) => [f.id, f])).values()).slice(0, 10);
+  const recentZalo = needsZalo
+    ? directZalo
+    : Array.from(new Map(kwZaloLists.flat().map((m) => [m.id, m])).values()).slice(0, 10);
+
+  // Tiered memory_rules: always include general core rules + keyword-matched project rules
+  const coreRules = rules.filter((r) => r.category === "general" || r.projectTag === "general").slice(0, 15);
+  const coreIds = new Set(coreRules.map((r) => r.id));
+  const matchedProjectRules = rules
+    .filter((r) => {
+      if (coreIds.has(r.id)) return false;
+      if (contextKeywords.length === 0) return true;
+      const hay = `${r.category} ${r.projectTag} ${r.content}`.toLowerCase();
+      return contextKeywords.some((kw) => hay.includes(kw));
+    })
+    .slice(0, 10);
+  const selectedRules = [...coreRules, ...matchedProjectRules];
 
   const activeJobsList = recentJobs.filter(
     (j) => j.status === "RUNNING" || j.status === "QUEUED" || j.status === "WAITING_APPROVAL",
   );
 
+  // Rolling conversation summary for turns older than the 12-turn active window
+  const priorTurns = recentTurns.slice(0, -1);
+  const olderTurns = priorTurns.length > 12 ? priorTurns.slice(0, priorTurns.length - 12) : [];
+  const activeHistoryTurns = priorTurns.slice(-12);
+  const rollingSummarySection =
+    olderTurns.length > 0
+      ? `\n7. Tóm tắt mạch trao đổi trước đó trong phiên:\n${olderTurns
+          .map((t) => `- ${t.role === "assistant" ? "LAN" : "Anh"}: ${t.content.replace(/\s+/g, " ").slice(0, 160)}`)
+          .join("\n")}`
+      : "";
+
   const nowIso = new Date().toISOString();
   const tz = process.env.APP_TIMEZONE?.trim() || "Asia/Ho_Chi_Minh";
-  const fileSection = needsFiles
-    ? `\n5. Chỉ mục file từ PC (${indexedFiles.length} file gần nhất):\n${
-        indexedFiles.length
-          ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n")
-          : "- Chưa đồng bộ file nào."
-      }`
-    : "";
-  const zaloSection = needsZalo
-    ? `\n6. Tin nhắn Zalo công việc gần đây (${recentZalo.length}):\n${
-        recentZalo.length
-          ? recentZalo.map((m) => `- [${m.category}] ${m.summary} (${formatVnTime(m.createdAt)})`).join("\n")
-          : "- Chưa có tin Zalo nào."
-      }`
-    : "";
+  const fileSection =
+    needsFiles || indexedFiles.length > 0
+      ? `\n5. Chỉ mục file từ PC (${indexedFiles.length} file liên quan):\n${
+          indexedFiles.length
+            ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n")
+            : "- Chưa đồng bộ file nào."
+        }`
+      : "";
+  const zaloSection =
+    needsZalo || recentZalo.length > 0
+      ? `\n6. Tin nhắn Zalo công việc liên quan (${recentZalo.length}):\n${
+          recentZalo.length
+            ? recentZalo.map((m) => `- [${m.category}] ${m.summary} (${formatVnTime(m.createdAt)})`).join("\n")
+            : "- Chưa có tin Zalo nào."
+        }`
+      : "";
 
   const systemContext = `${LAN_CLOUD_PERSONA}
 
@@ -521,7 +650,7 @@ THỜI GIAN HIỆN TẠI: ${nowIso} (Múi giờ người dùng: ${tz})
 
 DỮ LIỆU HỆ THỐNG THẬT (CHỈ ĐƯỢC TRÍCH DẪN TỪ ĐÂY):
 1. PC Workers:
-${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnline ? "ONLINE" : "OFFLINE"}, lastSeen=${w.lastSeenAt.toISOString()}`).join("\n") : "- Chưa có PC nào đăng ký."}
+${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnline ? "ONLINE" : "OFFLINE"}${formatWorkerLearningSnippet(w.capabilities)}, lastSeen=${w.lastSeenAt.toISOString()}`).join("\n") : "- Chưa có PC nào đăng ký."}
 
 2. Lệnh PC đang chạy / chờ duyệt THẬT (${activeJobsList.length} lệnh — CHỈ những lệnh ở đây mới là việc giao cho MỘC/MAI):
 ${activeJobsList.length ? activeJobsList.map((j) => `- ${j.id} [${j.status}] ${j.title} → ${j.targetWorker || "PC"}`).join("\n") : "- KHÔNG CÓ lệnh nào đang chạy trên PC (0 lệnh)."}
@@ -529,8 +658,8 @@ ${activeJobsList.length ? activeJobsList.map((j) => `- ${j.id} [${j.status}] ${j
 3. Nhắc việc / Ghi chú Zalo đang mở (${openTasks.length} — CHỈ ĐỂ ANH THEO DÕI, KHÔNG PHẢI việc MỘC/MAI đang làm):
 ${openTasks.length ? openTasks.map((t) => `- #${t.id} [${t.projectTag}] ${t.title} (nhắc lúc: ${t.remindAt?.toISOString() ?? "không đặt giờ"})`).join("\n") : "- Không có."}
 
-4. Trí nhớ & Quy tắc của anh (${rules.length}):
-${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}${zaloSection}
+4. Trí nhớ & Quy tắc của anh (${selectedRules.length}/${rules.length}):
+${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}${zaloSection}${rollingSummarySection}
 
 ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (TRẢ VỀ ĐÚNG 1 JSON OBJECT, KHÔNG KÈM TEXT NGOÀI JSON):
 {
@@ -538,14 +667,15 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
   "action": "reply_only" | "create_task" | "complete_task" | "save_rule" | "queue_pc_job",
   "task": { "title": "...", "notes": "...", "project_tag": "interior|personal|trade_coin|english|general", "remind_at_iso": "ISO-8601 có múi giờ +07:00 hoặc null", "task_id": 1 },
   "rule": { "content": "...", "category": "interior|personal|general", "project_tag": "general" },
-  "pc_job": { "target_worker": "PC-CONG-TY hoặc PC-O-NHA hoặc null", "job_type": "build_3d|scan_projects|orchestrator_mutation|orchestrator_readonly|sync_index", "title": "Tên ngắn gọn của lệnh", "instruction": "Chỉ dẫn chi tiết cho MỘC/MAI trên PC" }
+  "pc_job": { "target_worker": "PC-CONG-TY hoặc PC-O-NHA hoặc null", "job_type": "build_3d|scan_projects|orchestrator_mutation|orchestrator_readonly|sync_index", "title": "Tên ngắn gọn của lệnh", "instruction": "Chỉ dẫn chi tiết cho MỘC/MAI trên PC" },
+  "clarify_pc_job": "Tùy chọn: cùng cấu trúc pc_job, CHỈ điền khi anh nói lửng chưa rõ muốn hỏi Cloud hay đẩy lệnh xuống PC (khi đó action vẫn là reply_only)"
 }`;
 
   const messages: LLMMessage[] = [{ role: "system", content: systemContext }];
-  for (const turn of recentTurns.slice(0, -1)) {
+  for (const turn of activeHistoryTurns) {
     messages.push({
       role: turn.role === "assistant" ? "assistant" : "user",
-      content: turn.content.slice(0, 600),
+      content: turn.content.slice(0, 1000),
     });
   }
 
@@ -562,15 +692,24 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     messages.push({ role: "user", content: finalUserContent });
   }
 
-  const preferFast = !imageDataUrl && !uploadedDocSnippet && userText.length < 140 && !needsFiles;
+  const preferFast = shouldPreferFastModel(userText, Boolean(imageDataUrl || uploadedDocSnippet));
   const llmRes = await generateWithPool({
     messages,
     requireVision: Boolean(imageDataUrl),
     jsonMode: !imageDataUrl,
+    preferPro: !preferFast,
     preferFast,
     temperature: 0.25,
     maxTokens: 1000,
   });
+
+  if (llmRes.ok && llmRes.fallbackUsed) {
+    await logAudit({
+      actor: "lan",
+      action: "llm_fallback_used",
+      detail: { providerId: llmRes.providerId, model: llmRes.model, tier: llmRes.tier },
+    });
+  }
 
   // Tier 5: Deterministic fallback (LAN never goes silent even if every LLM provider is down)
   if (!llmRes.ok) {
@@ -591,9 +730,13 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
   const plan: PlannedAction = parsePlannedAction(llmRes.text);
 
   let replyText = plan.reply;
-  let buttons: Array<Array<{ text: string; callback_data: string }>> | undefined;
+  const buttonRows: Array<Array<{ text: string; callback_data: string }>> = [];
 
-  if (plan.action === "create_task" && plan.task?.title) {
+  // Multi-action support: allow creating task AND saving rule in the same turn
+  const shouldCreateTask =
+    (plan.action === "create_task" || (plan.action === "save_rule" && Boolean(plan.task?.title))) &&
+    Boolean(plan.task?.title);
+  if (shouldCreateTask && plan.task?.title) {
     const remindDate = plan.task.remind_at_iso ? new Date(plan.task.remind_at_iso) : null;
     const validRemind = remindDate && !Number.isNaN(remindDate.getTime()) ? remindDate : null;
     const created = await createTask({
@@ -609,16 +752,23 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     }
     await logAudit({ actor: "lan", action: "create_task", targetType: "task", targetId: String(created.id) });
     replyText += `\n\n📌 Đã lưu nhắc việc **#${created.id}** (${formatVnTime(validRemind)}).`;
-    buttons = [[{ text: `✅ Đánh dấu xong #${created.id}`, callback_data: `done_task:${created.id}` }]];
-  } else if (plan.action === "complete_task" && plan.task?.task_id) {
-    // Guard D: NEVER allow LLM to silently complete a task unless Boss explicitly referenced its #ID
+    buttonRows.push([{ text: `✅ Đánh dấu xong #${created.id}`, callback_data: `done_task:${created.id}` }]);
+  }
+
+  // Guard D: NEVER allow LLM to silently complete a task unless Boss explicitly referenced its #ID
+  if (plan.action === "complete_task" && plan.task?.task_id) {
     if (userExplicitlyNamedTaskId(userText, plan.task.task_id)) {
       const done = await completeTask(plan.task.task_id);
       if (done) {
         replyText += `\n\n✅ Đã chốt hoàn thành nhắc việc **#${done.id}**: ${done.title}.`;
       }
     }
-  } else if (plan.action === "save_rule" && plan.rule?.content) {
+  }
+
+  const shouldSaveRule =
+    (plan.action === "save_rule" || (plan.action === "create_task" && Boolean(plan.rule?.content))) &&
+    Boolean(plan.rule?.content);
+  if (shouldSaveRule && plan.rule?.content) {
     const saved = await addMemoryRule({
       content: plan.rule.content,
       category: plan.rule.category || "general",
@@ -627,46 +777,110 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     });
     await logAudit({ actor: "lan", action: "save_rule", targetType: "rule", targetId: String(saved.id) });
     replyText += `\n\n🧠 Đã lưu vĩnh viễn vào Trí nhớ **#${saved.id}**.`;
-  } else if (plan.action === "queue_pc_job" && plan.pc_job) {
-    const policy = evaluateJobPolicy({
-      jobType: plan.pc_job.job_type,
-      title: plan.pc_job.title,
-      payload: { instruction: plan.pc_job.instruction },
-    });
+  }
 
-    if (policy.riskLevel === "FORBIDDEN") {
-      replyText = `🛑 Em đã chặn yêu cầu này vì vi phạm quy chuẩn bảo mật: ${policy.reason}`;
-      await logAudit({ actor: "lan", action: "job_blocked_policy", detail: { job: plan.pc_job, reason: policy.reason } });
+  let handledPcJob = false;
+  if (plan.action === "queue_pc_job" && plan.pc_job) {
+    // Guard E: Suppress accidental PC job creation when user is purely asking a discussion question
+    if (isPureDiscussionQuery(userText)) {
+      await logAudit({
+        actor: "lan",
+        action: "job_suppressed_discussion_query",
+        detail: { userText: userText.slice(0, 160), suppressedJob: plan.pc_job },
+      });
     } else {
-      const job = await createJob({
-        targetWorker: plan.pc_job.target_worker || null,
+      handledPcJob = true;
+      const policy = evaluateJobPolicy({
         jobType: plan.pc_job.job_type,
         title: plan.pc_job.title,
         payload: { instruction: plan.pc_job.instruction },
-        riskLevel: policy.riskLevel,
-        requestedByChatId: chatId,
       });
-      await logAudit({ actor: "lan", action: "create_job", targetType: "job", targetId: job.id, detail: { risk: policy.riskLevel } });
 
-      if (policy.riskLevel === "CONFIRM_REQUIRED") {
+      if (policy.riskLevel === "FORBIDDEN") {
+        // Keep Lan's explanation intact; append explicit security block notice without queuing the job
         replyText +=
-          `\n\n🛡️ **CHỜ ANH DUYỆT LỆNH PC** (\`${job.id}\`)\n` +
-          `• Tác vụ: **${job.title}**\n` +
-          `• Máy đích: **${job.targetWorker || "Bất kỳ PC nào online"}**\n` +
-          `• Lý do cần duyệt: ${policy.reason}`;
-        buttons = [
-          [
+          `\n\n🛑 **ĐÃ CHẶN LỆNH PC VÌ QUY CHUẨN BẢO MẬT**\n` +
+          `• Lệnh bị chặn: **${plan.pc_job.title}**\n` +
+          `• Quy chuẩn vi phạm: **${policy.matchedRule || policy.reason}**\n` +
+          `• Em không đẩy lệnh này xuống PC ạ.`;
+        await logAudit({
+          actor: "lan",
+          action: "job_blocked_policy",
+          detail: { job: plan.pc_job, reason: policy.reason, matchedRule: policy.matchedRule },
+        });
+      } else {
+        const job = await createJob({
+          targetWorker: plan.pc_job.target_worker || null,
+          jobType: plan.pc_job.job_type,
+          title: plan.pc_job.title,
+          payload: { instruction: plan.pc_job.instruction },
+          riskLevel: policy.riskLevel,
+          requestedByChatId: chatId,
+        });
+        await logAudit({ actor: "lan", action: "create_job", targetType: "job", targetId: job.id, detail: { risk: policy.riskLevel } });
+
+        if (policy.riskLevel === "CONFIRM_REQUIRED") {
+          replyText +=
+            `\n\n🛡️ **CHỜ ANH DUYỆT LỆNH PC** (\`${job.id}\`)\n` +
+            `• Tác vụ: **${job.title}**\n` +
+            `• Máy đích: **${job.targetWorker || "Bất kỳ PC nào online"}**\n` +
+            `• Lý do cần duyệt: ${policy.reason}`;
+          buttonRows.push([
             { text: "✅ Duyệt đẩy xuống PC", callback_data: `approve_job:${job.id}` },
             { text: "❌ Hủy", callback_data: `cancel_job:${job.id}` },
-          ],
-        ];
-      } else {
-        replyText += `\n\n📤 Đã tự động xếp lệnh an toàn (\`${job.id}\`) vào hàng đợi PC.`;
-      }
+          ]);
+        } else {
+          replyText += `\n\n📤 Đã tự động xếp lệnh an toàn (\`${job.id}\`) vào hàng đợi PC.`;
+        }
 
-      const sent = await sendTelegramMessage({ chatId, text: replyText, buttons });
+        const sent = await sendTelegramMessage({
+          chatId,
+          text: replyText,
+          buttons: buttonRows.length > 0 ? buttonRows : undefined,
+        });
+        if (sent.messageId) {
+          await setJobApprovalMessageId(job.id, sent.messageId);
+        }
+        await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: replyText });
+        return;
+      }
+    }
+  }
+
+  // Optional intent clarification buttons when user's request is ambiguous between Cloud chat vs PC job
+  if (!handledPcJob && plan.clarify_pc_job && !isPureDiscussionQuery(userText)) {
+    const clarifyPolicy = evaluateJobPolicy({
+      jobType: plan.clarify_pc_job.job_type,
+      title: plan.clarify_pc_job.title,
+      payload: { instruction: plan.clarify_pc_job.instruction },
+    });
+    if (clarifyPolicy.riskLevel !== "FORBIDDEN") {
+      const pendingJob = await createJob({
+        targetWorker: plan.clarify_pc_job.target_worker || null,
+        jobType: plan.clarify_pc_job.job_type,
+        title: plan.clarify_pc_job.title,
+        payload: { instruction: plan.clarify_pc_job.instruction },
+        riskLevel: "CONFIRM_REQUIRED",
+        requestedByChatId: chatId,
+      });
+      await logAudit({
+        actor: "lan",
+        action: "clarify_pc_intent",
+        targetType: "job",
+        targetId: pendingJob.id,
+      });
+      replyText += `\n\n💡 _Nếu anh muốn em đẩy lệnh **${pendingJob.title}** xuống PC kiểm tra sâu hơn, anh bấm nút bên dưới nhé:_`;
+      buttonRows.push([
+        { text: "📤 Đẩy lệnh xuống PC", callback_data: `approve_job:${pendingJob.id}` },
+        { text: "💬 Chỉ trao đổi trên Cloud", callback_data: `cancel_job:${pendingJob.id}` },
+      ]);
+      const sent = await sendTelegramMessage({
+        chatId,
+        text: replyText,
+        buttons: buttonRows,
+      });
       if (sent.messageId) {
-        await setJobApprovalMessageId(job.id, sent.messageId);
+        await setJobApprovalMessageId(pendingJob.id, sent.messageId);
       }
       await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: replyText });
       return;
@@ -676,6 +890,7 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
   // Verify job existence if needed (no-op reference to keep getJobById imported cleanly)
   void getJobById;
 
+  const buttons = buttonRows.length > 0 ? buttonRows : undefined;
   await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: replyText });
   await sendTelegramMessage({ chatId, text: replyText, buttons });
 }

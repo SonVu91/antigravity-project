@@ -74,6 +74,31 @@ class CloudWorkerAgent:
             caps["max_online"] = bool(bridges.get("3dsmax", {}).get("ok"))
         except Exception as exc:
             caps["bridges_error"] = str(exc)[:120]
+
+        try:
+            if hasattr(self.orchestrator, "memory") and hasattr(self.orchestrator.memory, "list_skp_catalog"):
+                items = self.orchestrator.memory.list_skp_catalog(limit=200) or []
+                learned_count = sum(
+                    1
+                    for it in items
+                    if isinstance(it, dict) and (it.get("deep_learned") or it.get("status") == "learned")
+                )
+                recent_projects: list[str] = []
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    pname = str(it.get("project_name") or "").strip()
+                    if pname and pname not in recent_projects:
+                        recent_projects.append(pname)
+                    if len(recent_projects) >= 3:
+                        break
+                caps["learning_summary"] = {
+                    "total_cataloged": len(items),
+                    "deep_learned_count": learned_count,
+                    "recent_projects": recent_projects,
+                }
+        except Exception as exc:
+            caps["learning_summary_error"] = str(exc)[:120]
         return caps
 
     async def send_heartbeat(self, client: Optional[httpx.AsyncClient] = None) -> bool:

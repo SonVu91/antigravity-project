@@ -195,7 +195,7 @@ class ZaloPcListener:
         self.cloud_url = (cloud_url or os.getenv("CLOUD_CONTROL_PLANE_URL", "")).strip().rstrip("/")
         self.ingest_token = (ingest_token or os.getenv("ZALO_INGEST_TOKEN", "")).strip()
         self.whitelist = whitelist if whitelist is not None else parse_zalo_pc_whitelist()
-        self.poll_interval_sec = max(5.0, float(os.getenv("ZALO_PC_POLL_INTERVAL_SEC", poll_interval_sec)))
+        self.poll_interval_sec = max(1.0, float(os.getenv("ZALO_PC_POLL_INTERVAL_SEC", poll_interval_sec)))
         if enabled is None:
             env_flag = os.getenv("ZALO_PC_LISTENER_ENABLED", "true").strip().lower()
             self.enabled = env_flag in ("1", "true", "yes", "on")

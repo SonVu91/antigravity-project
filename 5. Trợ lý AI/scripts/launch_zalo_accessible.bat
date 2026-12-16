@@ -1,17 +1,2 @@
 @echo off
-echo Dang khoi dong Zalo PC voi co chuan --force-renderer-accessibility (Read-Only)...
-set "ZALO_EXE=%LOCALAPPDATA%\Programs\Zalo\Zalo.exe"
-if exist "%ZALO_EXE%" (
-  start "" "%ZALO_EXE%" --force-renderer-accessibility
-  echo Da mo %ZALO_EXE% --force-renderer-accessibility
-  exit /b 0
-)
-for /d %%D in ("%LOCALAPPDATA%\Programs\Zalo\*") do (
-  if exist "%%D\Zalo.exe" (
-    start "" "%%D\Zalo.exe" --force-renderer-accessibility
-    echo Da mo %%D\Zalo.exe --force-renderer-accessibility
-    exit /b 0
-  )
-)
-echo Khong tim thay Zalo.exe trong %LOCALAPPDATA%\Programs\Zalo.
-pause
+powershell -NoProfile -Command "$base = Join-Path $env:LOCALAPPDATA 'Programs\Zalo'; $latest = Get-ChildItem -Path $base -Directory -Filter 'Zalo-*' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; $exe = if ($latest -and (Test-Path (Join-Path $latest.FullName 'Zalo.exe'))) { Join-Path $latest.FullName 'Zalo.exe' } else { Join-Path $base 'Zalo.exe' }; if (Test-Path $exe) { Start-Process -FilePath $exe -ArgumentList '--force-renderer-accessibility'; Write-Output ('LAUNCHED=' + $exe) } else { Write-Error 'Zalo.exe not found' }"

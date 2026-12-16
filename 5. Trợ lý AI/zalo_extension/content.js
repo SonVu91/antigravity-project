@@ -191,5 +191,21 @@
     return true; // keep async message channel open
   });
 
-  setInterval(scanVisibleConversations, 15000);
+  // Real-time capture on DOM changes and fast scrolling (600ms debounce) so quick glances are never missed!
+  let scanTimer = null;
+  function scheduleFastScan() {
+    if (!config.enabled || !config.token) return;
+    if (scanTimer) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      scanTimer = null;
+      scanVisibleConversations();
+    }, 600);
+  }
+
+  const observer = new MutationObserver(() => scheduleFastScan());
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  window.addEventListener("scroll", scheduleFastScan, true);
+  setInterval(scanVisibleConversations, 5000);
 })();

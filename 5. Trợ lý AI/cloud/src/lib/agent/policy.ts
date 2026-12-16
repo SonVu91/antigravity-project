@@ -21,6 +21,7 @@ const FORBIDDEN_RULES: Array<{ pattern: RegExp; ruleLabel: string }> = [
 const CONFIRM_REQUIRED_JOB_TYPES = new Set([
   "build_3d",
   "edit_3d",
+  "clean_temp",
   "run_ruby",
   "run_maxscript",
   "modify_files",
@@ -44,7 +45,13 @@ export function evaluateJobPolicy(params: {
 }): PolicyDecision {
   const raw = `${params.jobType} ${params.title ?? ""} ${JSON.stringify(params.payload ?? {})}`;
   // Normalize JSON-escaped backslashes (\\) and single backslashes (\) into forward slashes (/)
-  const serialized = raw.replace(/\\+/g, "/");
+  let serialized = raw.replace(/\\+/g, "/");
+  if (params.jobType === "clean_temp") {
+    // Allow only exact safe temp folder references for clean_temp (other C:/Windows or /AppData/ paths remain FORBIDDEN)
+    serialized = serialized
+      .replace(/c:\/windows\/temp\b/gi, "SAFE_WIN_TEMP")
+      .replace(/\/appdata\/local\/temp\b/gi, "/SAFE_LOCAL_TEMP");
+  }
 
   for (const rule of FORBIDDEN_RULES) {
     if (rule.pattern.test(serialized)) {

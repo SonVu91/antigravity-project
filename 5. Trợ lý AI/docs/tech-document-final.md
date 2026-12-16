@@ -331,7 +331,8 @@ E:\Antigravity\5. Trợ lý AI\
 │       ├── worker/auth.ts       # Xác thực Bearer token PC Worker
 │       └── auth/session.ts      # Phiên đăng nhập HMAC-SHA256
 ├── worker/                      # === OUTBOUND PC WORKER ===
-│   ├── cloud_worker.py          # Vòng lặp heartbeat/poll/complete/index-sync + Self-Healing 3 vòng
+│   ├── cloud_worker.py          # Vòng lặp heartbeat/poll/complete/index-sync + Self-Healing 3 vòng + Job Dispatcher
+│   ├── temp_cleaner.py          # Dọn rác ổ C theo Whitelist cứng (%LOCALAPPDATA%\Temp, C:\Windows\Temp, cache SU/Max > 24h; khóa cứng D:\2026 & autoback)
 │   └── zalo_pc_listener.py      # [LEGACY] UIAutomation zalo.exe (bị khóa trên Zalo PC 26.12.10)
 ├── agents/                      # === LÕI ĐA TÁC NHÂN & ĐỒ HỌA CNC (PYTHON) ===
 │   ├── orchestrator.py          # Điều phối trung tâm, unified/fast context, autonomous intents

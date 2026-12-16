@@ -340,4 +340,27 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
 
     expect(isBotStatusQuery("tình hình hiện tại của 2 em Mộc và Mai sao rồi")).toBe(true);
   });
+
+  it("allows clean_temp as CONFIRM_REQUIRED while still blocking non-temp C:/Windows or AppData paths", () => {
+    const okClean = evaluateJobPolicy({
+      jobType: "clean_temp",
+      title: "Dọn dẹp file rác ổ C",
+      payload: { instruction: "Dọn C:\\Windows\\Temp và AppData\\Local\\Temp" },
+    });
+    expect(okClean.riskLevel).toBe("CONFIRM_REQUIRED");
+
+    const badSystem = evaluateJobPolicy({
+      jobType: "clean_temp",
+      title: "Xóa System32",
+      payload: { instruction: "Xóa C:\\Windows\\System32" },
+    });
+    expect(badSystem.riskLevel).toBe("FORBIDDEN");
+
+    const badRoaming = evaluateJobPolicy({
+      jobType: "clean_temp",
+      title: "Xóa AppData Roaming",
+      payload: { instruction: "Xóa C:\\Users\\Admin\\AppData\\Roaming\\Secret" },
+    });
+    expect(badRoaming.riskLevel).toBe("FORBIDDEN");
+  });
 });

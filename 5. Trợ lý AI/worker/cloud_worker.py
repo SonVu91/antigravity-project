@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 
+from worker.temp_cleaner import clean_whitelisted_temp_dirs
 from worker.zalo_pc_listener import ZaloPcListener
 
 logger = logging.getLogger(__name__)
@@ -254,6 +255,25 @@ class CloudWorkerAgent:
                         sent_names.append(p.name)
         return sent_names
 
+    @staticmethod
+    def _is_temp_cleanup_request(job_type: str, prompt: str, title: str) -> bool:
+        if job_type == "clean_temp":
+            return True
+        blob = f"{title} {prompt}".lower()
+        return any(
+            kw in blob
+            for kw in (
+                "dọn dẹp file rác",
+                "dọn file rác",
+                "don dep file rac",
+                "don file rac",
+                "dọn rác ổ c",
+                "don rac o c",
+                "xóa file tạm",
+                "xoa file tam",
+            )
+        )
+
     async def _dispatch_job_once(
         self,
         job_type: str,
@@ -263,6 +283,12 @@ class CloudWorkerAgent:
         """Route a Cloud job_type to the matching local Orchestrator capability."""
         payload = job.get("payload") or {}
         source = f"cloud_job:{job.get('id')}"
+        title = str(job.get("title") or "")
+
+        if self._is_temp_cleanup_request(job_type, prompt, title):
+            # Strict hardcoded whitelist: never pass arbitrary LLM paths to cleaner
+            res = await asyncio.to_thread(clean_whitelisted_temp_dirs)
+            return res, "maker"
 
         if job_type == "scan_projects" and hasattr(self.orchestrator, "portfolio"):
             target_dir = str(payload.get("directory") or "").strip()

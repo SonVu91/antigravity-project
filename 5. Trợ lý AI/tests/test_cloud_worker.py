@@ -120,3 +120,54 @@ def test_get_run_mode_honors_env(monkeypatch):
     monkeypatch.setenv("RUN_MODE", "local")
     assert get_run_mode() == "local"
     assert os.getenv("RUN_MODE") == "local"
+
+
+@pytest.mark.asyncio
+async def test_cloud_worker_dispatches_shop_drawing_and_uploads_artifacts(tmp_path, monkeypatch):
+    sample_png = tmp_path / "mau1_test.png"
+    sample_pdf = tmp_path / "mau1_test.pdf"
+    sample_png.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    sample_pdf.write_bytes(b"%PDF-1.4 fake")
+
+    orch = _DummyOrchestrator()
+    orch.prepare_shop_drawing = AsyncMock(
+        return_value={
+            "ok": True,
+            "summary": "Đã xuất Mẫu 1 tủ bếp 4000mm",
+            "png_path": str(sample_png),
+            "pdf_path": str(sample_pdf),
+        }
+    )
+
+    worker = CloudWorkerAgent(
+        orchestrator=orch,
+        cloud_url="https://lan-cloud.vercel.app",
+        worker_id="PC-CONG-TY",
+        auth_token="secret-token",
+    )
+
+    uploaded: list[str] = []
+
+    async def _fake_send(chat_id: str, artifact_paths, caption: str = "", client=None):
+        assert chat_id == "859011803"
+        names = [p.name for p in artifact_paths]
+        uploaded.extend(names)
+        return names
+
+    monkeypatch.setattr(worker, "send_telegram_artifacts", _fake_send)
+
+    outcome = await worker.execute_job_with_self_healing(
+        {
+            "id": "job_shop_1",
+            "jobType": "shop_drawing",
+            "title": "Vẽ tủ bếp 4000mm",
+            "requestedByChatId": "859011803",
+            "payload": {"instruction": "Vẽ tủ bếp chữ I 4000mm"},
+        }
+    )
+
+    assert outcome["ok"] is True
+    assert orch.prepare_shop_drawing.await_count == 1
+    assert uploaded == ["mau1_test.png", "mau1_test.pdf"]
+    assert outcome["result"]["sent_artifacts"] == ["mau1_test.png", "mau1_test.pdf"]
+    assert "mau1_test.png" in outcome["summary"]

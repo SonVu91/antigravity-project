@@ -127,9 +127,9 @@ class UnifiedLLMRouter:
         )
         self.cloud_api_key: str = os.getenv("CLOUD_API_KEY", "").strip()
         self.cloud_models: dict[str, str] = {
-            "smart": os.getenv("CLOUD_MODEL_SMART", "gemini-2.5-flash"),
-            "fast": os.getenv("CLOUD_MODEL_FAST", "gemini-2.5-flash"),
-            "vision": os.getenv("CLOUD_MODEL_VISION", "gemini-2.5-flash"),
+            "smart": os.getenv("CLOUD_MODEL_SMART", "gemini-3-flash-preview"),
+            "fast": os.getenv("CLOUD_MODEL_FAST", "gemini-3.1-flash-lite"),
+            "vision": os.getenv("CLOUD_MODEL_VISION", "gemini-3-flash-preview"),
         }
         self.groq_api_key: str = os.getenv("GROQ_API_KEY", "").strip()
         self.groq_base_url: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
@@ -243,7 +243,7 @@ class UnifiedLLMRouter:
                     base_url=self.groq_base_url,
                     api_key=self.groq_api_key,
                     model_smart=os.getenv("GROQ_MODEL_SMART", "openai/gpt-oss-120b"),
-                    model_fast=os.getenv("GROQ_MODEL_FAST", "qwen/qwen3.8-27b"),
+                    model_fast=os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b"),
                     model_vision=os.getenv("GROQ_MODEL_SMART", "openai/gpt-oss-120b"),
                     supports_vision=False,
                 )

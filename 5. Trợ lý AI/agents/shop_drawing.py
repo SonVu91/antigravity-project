@@ -149,8 +149,10 @@ class ShopDrawingSpec(BaseModel):
     upper_height_mm: float = 940.0
     loft_height_mm: float = 400.0
     hood_bottom_mm: float = 1510.0
-    board_thickness_mm: float = 18.0
-    door_gap_mm: float = 2.5
+    board_thickness_mm: float = 17.0
+    door_thickness_mm: float = 17.0
+    door_surface: Literal["melamine", "acrylic", "laminate"] = "melamine"
+    door_gap_mm: float = 2.0
     prep_zone_mm: Optional[float] = None
     modules: list[ShopModule] = Field(default_factory=list)
     section_aa_title: str = "2 · MẶT CẮT A-A QUA CHẬU"

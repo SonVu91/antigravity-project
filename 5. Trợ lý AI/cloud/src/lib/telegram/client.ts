@@ -75,7 +75,10 @@ export function getPrimaryBossChatId(): string | null {
 
 export function verifyTelegramWebhookSecret(headerValue: string | null): boolean {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
-  if (!expected) return true; // Optional in local dev; recommended in production
+  if (!expected) {
+    // Fail-closed on production; allow unset only in local dev / unit tests
+    return process.env.NODE_ENV !== "production";
+  }
   if (!headerValue) return false;
   const a = Buffer.from(headerValue);
   const b = Buffer.from(expected);

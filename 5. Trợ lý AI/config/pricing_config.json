@@ -4,8 +4,10 @@
   "waste_factor": 1.12,
   "sheet_area_m2": 2.9768,
   "materials": {
-    "carcass_mdf_18_per_m2": 320000,
-    "door_melamine_18_per_m2": 380000,
+    "carcass_mdf_17_per_m2": 320000,
+    "door_melamine_17_per_m2": 380000,
+    "door_acrylic_18_per_m2": 620000,
+    "door_laminate_18_per_m2": 520000,
     "back_mdf_9_per_m2": 180000,
     "edge_banding_per_m": 12000,
     "countertop_stone_per_m": 1650000,

@@ -164,6 +164,134 @@ class CloudWorkerAgent:
             logger.warning("CloudWorker index-sync error: %s", exc)
         return 0
 
+    @staticmethod
+    def _extract_artifact_paths(res: Any) -> list[Path]:
+        """Collect existing local media/document file paths from an orchestrator result dict."""
+        if not isinstance(res, dict):
+            return []
+        keys = (
+            "png_path",
+            "pdf_path",
+            "csv_path",
+            "blueprint_image",
+            "concept_png_path",
+            "shop_png_path",
+            "shop_pdf_path",
+            "bom_csv_path",
+        )
+        found: list[Path] = []
+        seen: set[str] = set()
+        for k in keys:
+            val = res.get(k)
+            if isinstance(val, (str, Path)) and str(val).strip():
+                p = Path(str(val).strip())
+                if p.is_file() and str(p) not in seen:
+                    seen.add(str(p))
+                    found.append(p)
+        extra = res.get("artifacts")
+        if isinstance(extra, list):
+            for item in extra:
+                if isinstance(item, (str, Path)) and str(item).strip():
+                    p = Path(str(item).strip())
+                    if p.is_file() and str(p) not in seen:
+                        seen.add(str(p))
+                        found.append(p)
+        return found
+
+    async def send_telegram_artifacts(
+        self,
+        chat_id: str,
+        artifact_paths: list[Path],
+        caption: str = "",
+        client: Optional[httpx.AsyncClient] = None,
+    ) -> list[str]:
+        """Send generated PNG/PDF/CSV files directly to Telegram via Maker Bot outbound HTTPS (0% 409 Conflict)."""
+        bot_token = (
+            os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+            or os.getenv("TELEGRAM_MAKER_BOT_TOKEN", "").strip()
+        )
+        target_chat = (chat_id or os.getenv("TELEGRAM_GROUP_CHAT_ID", "")).strip()
+        if not bot_token or not target_chat or not artifact_paths:
+            return []
+
+        sent_names: list[str] = []
+        image_exts = {".png", ".jpg", ".jpeg", ".webp"}
+
+        async def _upload_one(http_client: httpx.AsyncClient, path: Path) -> bool:
+            is_photo = path.suffix.lower() in image_exts
+            method = "sendPhoto" if is_photo else "sendDocument"
+            field_name = "photo" if is_photo else "document"
+            url = f"https://api.telegram.org/bot{bot_token}/{method}"
+            data = {"chat_id": target_chat}
+            if caption:
+                data["caption"] = f"{caption[:900]}\n📎 {path.name}"[:1020]
+            try:
+                with path.open("rb") as fh:
+                    files = {field_name: (path.name, fh.read())}
+                resp = await http_client.post(url, data=data, files=files)
+                return resp.status_code == 200
+            except Exception as exc:
+                logger.warning("Failed to upload artifact %s to Telegram: %s", path.name, exc)
+                return False
+
+        if client is not None:
+            for p in artifact_paths:
+                if await _upload_one(client, p):
+                    sent_names.append(p.name)
+        else:
+            async with httpx.AsyncClient(timeout=45.0) as tmp:
+                for p in artifact_paths:
+                    if await _upload_one(tmp, p):
+                        sent_names.append(p.name)
+        return sent_names
+
+    async def _dispatch_job_once(
+        self,
+        job_type: str,
+        prompt: str,
+        job: dict[str, Any],
+    ) -> tuple[Any, str]:
+        """Route a Cloud job_type to the matching local Orchestrator capability."""
+        payload = job.get("payload") or {}
+        source = f"cloud_job:{job.get('id')}"
+
+        if job_type == "scan_projects" and hasattr(self.orchestrator, "portfolio"):
+            target_dir = str(payload.get("directory") or "").strip()
+            if not target_dir and hasattr(self.orchestrator, "extract_windows_path"):
+                target_dir = self.orchestrator.extract_windows_path(prompt) or ""
+            scan_fn = getattr(self.orchestrator.portfolio, "scan_portfolio_directory", None)
+            if callable(scan_fn):
+                scan_res = scan_fn(target_dir or None)
+                synced = await self.sync_project_index()
+                if isinstance(scan_res, dict):
+                    scan_res = {**scan_res, "synced_index_count": synced}
+                    if not scan_res.get("reply") and not scan_res.get("summary"):
+                        scan_res["summary"] = (
+                            f"Đã quét thư mục dự án trên máy {self.worker_id} và đồng bộ {synced} chỉ mục lên Cloud."
+                        )
+                return scan_res, "supervisor"
+
+        if job_type == "shop_drawing" and hasattr(self.orchestrator, "prepare_shop_drawing"):
+            res = await self.orchestrator.prepare_shop_drawing(prompt)
+            return res, "maker"
+
+        if job_type == "build_3d" and hasattr(self.orchestrator, "prepare_nl_3d_blueprint"):
+            res = await self.orchestrator.prepare_nl_3d_blueprint(prompt)
+            return res, "maker"
+
+        if job_type in ("orchestrator_readonly", "read_summary") and hasattr(
+            self.orchestrator, "handle_supervisor_query"
+        ):
+            res = await self.orchestrator.handle_supervisor_query(prompt)
+            return res, "supervisor"
+
+        # Default mutation / general orchestrator execution (skip duplicate local SQLite triage when supported)
+        try:
+            res = await self.orchestrator.handle_message(prompt, source=source, skip_triage=True)
+        except TypeError:
+            res = await self.orchestrator.handle_message(prompt, source=source)
+        return res, "maker"
+
     async def execute_job_with_self_healing(
         self,
         job: dict[str, Any],
@@ -208,7 +336,7 @@ class CloudWorkerAgent:
                     f"Hãy điều chỉnh tham số/cách làm an toàn và thử lại (không xóa/ghi đè file gốc)."
                 )
             try:
-                res = await self.orchestrator.handle_message(prompt, source=f"cloud_job:{job.get('id')}")
+                res, sender_role = await self._dispatch_job_once(job_type, prompt, job)
                 reply = ""
                 if isinstance(res, dict):
                     reply = str(res.get("reply") or res.get("summary") or res.get("message") or res)
@@ -219,11 +347,28 @@ class CloudWorkerAgent:
                 else:
                     reply = str(res)
 
+                artifacts = self._extract_artifact_paths(res)
+                sent_artifacts: list[str] = []
+                if artifacts:
+                    chat_id = str(job.get("requestedByChatId") or "")
+                    sent_artifacts = await self.send_telegram_artifacts(
+                        chat_id=chat_id,
+                        artifact_paths=artifacts,
+                        caption=f"📐 {job.get('title') or job_type} ({self.worker_id})",
+                    )
+                    if sent_artifacts:
+                        reply = f"{reply}\n\n📎 Đã gửi trực tiếp lên Telegram: {', '.join(sent_artifacts)}"
+
                 return {
                     "ok": True,
                     "summary": reply[:2800],
-                    "result": {"attempts": attempt, "raw": res if isinstance(res, dict) else {"text": reply}},
-                    "senderRole": "maker",
+                    "result": {
+                        "attempts": attempt,
+                        "jobType": job_type,
+                        "sent_artifacts": sent_artifacts,
+                        "raw": res if isinstance(res, dict) else {"text": reply},
+                    },
+                    "senderRole": sender_role,
                 }
             except Exception as exc:
                 last_error = str(exc)

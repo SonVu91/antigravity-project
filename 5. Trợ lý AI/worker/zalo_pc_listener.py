@@ -197,7 +197,7 @@ class ZaloPcListener:
         self.whitelist = whitelist if whitelist is not None else parse_zalo_pc_whitelist()
         self.poll_interval_sec = max(1.0, float(os.getenv("ZALO_PC_POLL_INTERVAL_SEC", poll_interval_sec)))
         if enabled is None:
-            env_flag = os.getenv("ZALO_PC_LISTENER_ENABLED", "true").strip().lower()
+            env_flag = os.getenv("ZALO_PC_LISTENER_ENABLED", "false").strip().lower()
             self.enabled = env_flag in ("1", "true", "yes", "on")
         else:
             self.enabled = enabled

@@ -17,12 +17,12 @@ class CabinetStackupInput:
     overall_depth_mm: float
     overall_height_mm: float
     board_thickness_mm: float = 17.0
-    door_thickness_mm: float = 18.0
+    door_thickness_mm: float = 17.0
     back_thickness_mm: float = 9.0
     back_recess_mm: float = 10.0
     door_count: int = 2
     door_width_mm: float | None = None
-    door_gap_mm: float = 3.0
+    door_gap_mm: float = 2.0
     edge_band_mm: float = 1.0
     category: str = "kitchen_cabinet"
 

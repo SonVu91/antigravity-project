@@ -23,6 +23,7 @@ import {
   splitTelegramText,
   verifyTelegramWebhookSecret,
 } from "@/lib/telegram/client";
+import { buildWorkerHeartbeatUpdateSet } from "@/lib/db/repository";
 import { verifyWorkerAuth } from "@/lib/worker/auth";
 
 const ORIGINAL_ENV = { ...process.env };
@@ -288,5 +289,45 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
     expect(multi.task?.title).toBe("Gọi anh Hùng chốt bản vẽ");
     expect(multi.rule?.content).toContain("2D");
     expect(multi.clarify_pc_job?.job_type).toBe("scan_projects");
+  });
+
+  it("preserves worker capabilities when poll/complete omits capabilities", () => {
+    const pollSet = buildWorkerHeartbeatUpdateSet({
+      workerId: "PC-CONG-TY",
+      displayName: "PC-CONG-TY",
+      activeJobId: null,
+    });
+    expect("capabilities" in pollSet).toBe(false);
+
+    const hbSet = buildWorkerHeartbeatUpdateSet({
+      workerId: "PC-CONG-TY",
+      capabilities: { gpu: "GTX 1060", learning_summary: { total_cataloged: 64 } },
+    });
+    expect(hbSet.capabilities).toEqual({
+      gpu: "GTX 1060",
+      learning_summary: { total_cataloged: 64 },
+    });
+  });
+
+  it("excludes deprecated Cerebras/Mistral from Cloud LLM chain and enforces fail-closed webhook secret in production", () => {
+    process.env.GEMINI_API_KEYS = "gkey";
+    process.env.GROQ_API_KEY = "groqkey";
+    process.env.CEREBRAS_API_KEY = "legacy_cerebras";
+    process.env.MISTRAL_API_KEY = "legacy_mistral";
+    process.env.OPENROUTER_API_KEY = "orkey";
+
+    const ids = buildProviderChain(false, false).map((p) => p.id);
+    expect(ids).not.toContain("cerebras-free");
+    expect(ids).not.toContain("mistral-free");
+    expect(ids).toContain("openrouter-free");
+
+    delete process.env.TELEGRAM_WEBHOOK_SECRET;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    expect(verifyTelegramWebhookSecret(null)).toBe(false);
+    expect(verifyTelegramWebhookSecret("anything")).toBe(false);
+
+    process.env.TELEGRAM_WEBHOOK_SECRET = "prod-secret-123456";
+    expect(verifyTelegramWebhookSecret("prod-secret-123456")).toBe(true);
+    expect(verifyTelegramWebhookSecret("wrong")).toBe(false);
   });
 });

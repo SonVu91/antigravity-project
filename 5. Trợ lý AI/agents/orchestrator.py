@@ -489,47 +489,6 @@ class Orchestrator:
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
 
-    # --------------------------------- 3-Bot Golden Template & Design Sessions
-    async def train_golden_template(
-        self,
-        category: str = "kitchen_cabinet",
-        reference_image_path: Optional[str] = None,
-        user_brief: str = "",
-        max_rounds: int = 4,
-        min_rounds: int = 2,
-        on_progress: Any = None,
-    ) -> dict[str, Any]:
-        """Run the 3-bot MỘC → MAI → LAN collaborative template training & distillation loop."""
-        return await self.template_trainer.train_golden_template(
-            category=category,
-            reference_image_path=reference_image_path,
-            user_brief=user_brief,
-            max_rounds=max_rounds,
-            min_rounds=min_rounds,
-            on_progress=on_progress,
-        )
-
-    def lock_golden_template(self, template_id: str, boss_note: str = "") -> dict[str, Any]:
-        """Lock a LAN-approved Golden Template and sync its lessons into Playbooks & Rules."""
-        return self.template_trainer.lock_template_and_sync_playbook(template_id, boss_note=boss_note)
-
-    async def start_design_session(
-        self,
-        text: str,
-        chat_id: str = "default",
-        image_paths: Optional[list[str]] = None,
-    ) -> dict[str, Any]:
-        """Start a stateful Mẫu 2 design discussion session using the locked Golden Template."""
-        return await self.design_sessions.start_session(text, chat_id=chat_id, image_paths=image_paths)
-
-    async def revise_design_session(self, session_id: str, instruction: str) -> dict[str, Any]:
-        """Revise an active design session (v1 → v2 → v3) and re-render Mẫu 2."""
-        return await self.design_sessions.revise_session(session_id, instruction)
-
-    def approve_design_session(self, session_id: str) -> dict[str, Any]:
-        """Approve & finalize an active design session → auto-render full Mẫu 1 (PNG + Vector PDF) + stage 3D build."""
-        return self.design_sessions.approve_and_finalize_session(session_id)
-
     def build_fast_context(self, query: str, chat_id: str = "default") -> str:
         """Compact context for FAST_OPS lane (<900 chars) to preserve Free-Tier token quota."""
         parts: list[str] = []
@@ -928,7 +887,13 @@ class Orchestrator:
         self.memory.add_chat_message(chat_id, "critic_mai", reply)
         return reply
 
-    async def handle_message(self, text: str, source: str = "telegram", chat_id: str = "default") -> dict[str, Any]:
+    async def handle_message(
+        self,
+        text: str,
+        source: str = "telegram",
+        chat_id: str = "default",
+        skip_triage: bool = False,
+    ) -> dict[str, Any]:
         """Main conversational entrypoint with Execution Lane routing (Fast Ops vs Heavy CNC)."""
         rule_proposal = self.detect_user_rule_proposal(text)
         md_capture = self.core_md.extract_from_chat_turn(text, memory_store=self.memory)
@@ -940,7 +905,12 @@ class Orchestrator:
                 "title": md_capture["entry"][:60],
                 "content": md_capture["entry"],
             }
-        triage = await self.zalo.triage_and_store(text, source=source)
+        if skip_triage:
+            from config.schemas.models import TriageResult
+
+            triage = TriageResult(category="CHAT", summary=text.strip()[:200], confidence=1.0)
+        else:
+            triage = await self.zalo.triage_and_store(text, source=source)
         relevant_rules = self.memory.retrieve_relevant_rules(text, limit=5)
 
         intent = self.detect_autonomous_intent(text)

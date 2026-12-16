@@ -27,8 +27,10 @@ def load_pricing_config(pricing_path: Optional[Path | str] = None) -> dict[str, 
         "waste_factor": 1.12,
         "sheet_area_m2": 2.9768,
         "materials": {
-            "carcass_mdf_18_per_m2": 320000,
-            "door_melamine_18_per_m2": 380000,
+            "carcass_mdf_17_per_m2": 320000,
+            "door_melamine_17_per_m2": 380000,
+            "door_acrylic_18_per_m2": 620000,
+            "door_laminate_18_per_m2": 520000,
             "back_mdf_9_per_m2": 180000,
             "edge_banding_per_m": 12000,
             "countertop_stone_per_m": 1650000,
@@ -86,8 +88,18 @@ def generate_bom_and_cutlist(
     waste = float(cfg.get("waste_factor", 1.12))
     sheet_area = float(cfg.get("sheet_area_m2", 2.9768))
 
-    t = float(spec.board_thickness_mm or 18.0)
-    gap = float(spec.door_gap_mm or 2.5)
+    t = float(spec.board_thickness_mm or 17.0)
+    door_surface = str(getattr(spec, "door_surface", "melamine") or "melamine").strip().lower()
+    raw_door_t = getattr(spec, "door_thickness_mm", None)
+    if door_surface in ("acrylic", "laminate") and (raw_door_t is None or float(raw_door_t) <= 17.0):
+        door_t = 18.0
+    else:
+        door_t = float(raw_door_t or t)
+    carcass_mm = int(round(t))
+    door_mm = int(round(door_t))
+    carcass_mat = f"MDF_{carcass_mm}_THUNG"
+    door_mat = f"MDF_{door_mm}_CANH_{door_surface.upper()}"
+    gap = float(spec.door_gap_mm or 2.0)
     panels: list[dict[str, Any]] = []
     hardware_items: list[dict[str, Any]] = []
 
@@ -103,62 +115,62 @@ def generate_bom_and_cutlist(
 
         if m.zone == "full_height":
             h_full = float(spec.overall_height_mm - spec.plinth_height_mm)
-            _add_panel(panels, ref, "Hồi đứng (trái/phải)", "MDF_18_THUNG", h_full, d_low, 2, edge_sides=1)
-            _add_panel(panels, ref, "Đáy + Nóc + Đợt ngang", "MDF_18_THUNG", inner_w, d_low, 3, edge_sides=1)
+            _add_panel(panels, ref, "Hồi đứng (trái/phải)", carcass_mat, h_full, d_low, 2, edge_sides=1)
+            _add_panel(panels, ref, "Đáy + Nóc + Đợt ngang", carcass_mat, inner_w, d_low, 3, edge_sides=1)
             _add_panel(panels, ref, "Hậu lồng rãnh 9mm", "MDF_9_HAU", h_full - 16.0, inner_w + 14.0, 1, edge_sides=0)
             if m.module_type != "fridge":
                 n_doors = 2 if mw >= 650 else 1
                 door_w = (mw - gap * (n_doors + 1)) / n_doors
-                _add_panel(panels, ref, "Cánh tủ chính", "MDF_18_CANH", h_full - spec.loft_height_mm - gap, door_w, n_doors, edge_sides=4)
+                _add_panel(panels, ref, "Cánh tủ chính", door_mat, h_full - spec.loft_height_mm - gap, door_w, n_doors, edge_sides=4)
                 hinge_total += n_doors * 4
                 if spec.loft_height_mm > 0:
-                    _add_panel(panels, ref, "Cánh tủ kho trên", "MDF_18_CANH", spec.loft_height_mm - gap, door_w, n_doors, edge_sides=4)
+                    _add_panel(panels, ref, "Cánh tủ kho trên", door_mat, spec.loft_height_mm - gap, door_w, n_doors, edge_sides=4)
                     hinge_total += n_doors * 2
             if m.lower_drawers > 0:
-                _add_panel(panels, ref, "Mặt + thành ngăn kéo", "MDF_18_THUNG", inner_w - 26.0, 160.0, m.lower_drawers * 2, edge_sides=2)
+                _add_panel(panels, ref, "Mặt + thành ngăn kéo", carcass_mat, inner_w - 26.0, 160.0, m.lower_drawers * 2, edge_sides=2)
                 slide_total += m.lower_drawers
         else:
             # Base cabinet panels (skip carcass for open kneehole / standalone dishwasher)
             if m.module_type not in ("desk_kneehole", "dishwasher"):
                 h_low = float(spec.lower_body_height_mm)
-                _add_panel(panels, ref, "Hồi dưới (trái/phải)", "MDF_18_THUNG", h_low, d_low, 2, edge_sides=1)
-                _add_panel(panels, ref, "Đáy + Thanh giằng trên", "MDF_18_THUNG", inner_w, d_low, 2, edge_sides=1)
+                _add_panel(panels, ref, "Hồi dưới (trái/phải)", carcass_mat, h_low, d_low, 2, edge_sides=1)
+                _add_panel(panels, ref, "Đáy + Thanh giằng trên", carcass_mat, inner_w, d_low, 2, edge_sides=1)
                 _add_panel(panels, ref, "Hậu dưới 9mm", "MDF_9_HAU", h_low - 16.0, inner_w + 14.0, 1, edge_sides=0)
                 if spec.plinth_height_mm > 0:
-                    _add_panel(panels, ref, "Chân đế mặt trước", "MDF_18_THUNG", mw, spec.plinth_height_mm, 1, edge_sides=1)
+                    _add_panel(panels, ref, "Chân đế mặt trước", carcass_mat, mw, spec.plinth_height_mm, 1, edge_sides=1)
                 if m.lower_drawers > 0:
                     dh = (h_low - gap * (m.lower_drawers + 1)) / m.lower_drawers
-                    _add_panel(panels, ref, "Mặt ngăn kéo dưới", "MDF_18_CANH", mw - gap, dh, m.lower_drawers, edge_sides=4)
+                    _add_panel(panels, ref, "Mặt ngăn kéo dưới", door_mat, mw - gap, dh, m.lower_drawers, edge_sides=4)
                     slide_total += m.lower_drawers
                 else:
                     n_doors = 2 if mw >= 650 else 1
                     dw = (mw - gap * (n_doors + 1)) / n_doors
-                    _add_panel(panels, ref, "Cánh tủ dưới", "MDF_18_CANH", h_low - gap, dw, n_doors, edge_sides=4)
+                    _add_panel(panels, ref, "Cánh tủ dưới", door_mat, h_low - gap, dw, n_doors, edge_sides=4)
                     hinge_total += n_doors * 2
             elif m.module_type == "desk_kneehole":
-                _add_panel(panels, ref, "Mặt bàn ván dày", "MDF_18_CANH", mw, spec.lower_depth_mm, 1, edge_sides=4)
+                _add_panel(panels, ref, "Mặt bàn ván dày", door_mat, mw, spec.lower_depth_mm, 1, edge_sides=4)
 
             # Upper & Loft panels
             if m.zone == "base_and_upper" and spec.upper_height_mm > 0 and d_up >= 150:
                 h_up = float(spec.upper_height_mm)
-                _add_panel(panels, ref, "Hồi trên (trái/phải)", "MDF_18_THUNG", h_up, d_up, 2, edge_sides=1)
-                _add_panel(panels, ref, "Đáy + Nóc + Đợt trên", "MDF_18_THUNG", inner_w, d_up, 3, edge_sides=1)
+                _add_panel(panels, ref, "Hồi trên (trái/phải)", carcass_mat, h_up, d_up, 2, edge_sides=1)
+                _add_panel(panels, ref, "Đáy + Nóc + Đợt trên", carcass_mat, inner_w, d_up, 3, edge_sides=1)
                 _add_panel(panels, ref, "Hậu trên 9mm", "MDF_9_HAU", h_up - 16.0, inner_w + 14.0, 1, edge_sides=0)
                 if not m.has_hood:
                     n_ud = 2 if (mw >= 650 and not m.upper_flip_up) else (2 if m.upper_flip_up else 1)
                     if m.upper_flip_up:
-                        _add_panel(panels, ref, "Cánh lật giá bát", "MDF_18_CANH", mw - gap, (h_up - gap * 2) / 2.0, 2, edge_sides=4)
+                        _add_panel(panels, ref, "Cánh lật giá bát", door_mat, mw - gap, (h_up - gap * 2) / 2.0, 2, edge_sides=4)
                         hinge_total += 4
                     else:
                         udw = (mw - gap * (n_ud + 1)) / n_ud
-                        _add_panel(panels, ref, "Cánh tủ trên", "MDF_18_CANH", h_up - gap, udw, n_ud, edge_sides=4)
+                        _add_panel(panels, ref, "Cánh tủ trên", door_mat, h_up - gap, udw, n_ud, edge_sides=4)
                         hinge_total += n_ud * 2
 
                 if spec.loft_height_mm > 0:
                     h_lf = float(spec.loft_height_mm)
-                    _add_panel(panels, ref, "Hồi tủ kho", "MDF_18_THUNG", h_lf, d_up, 2, edge_sides=1)
-                    _add_panel(panels, ref, "Đáy + Nóc kho", "MDF_18_THUNG", inner_w, d_up, 2, edge_sides=1)
-                    _add_panel(panels, ref, "Cánh tủ kho", "MDF_18_CANH", mw - gap, h_lf - gap, 1, edge_sides=4)
+                    _add_panel(panels, ref, "Hồi tủ kho", carcass_mat, h_lf, d_up, 2, edge_sides=1)
+                    _add_panel(panels, ref, "Đáy + Nóc kho", carcass_mat, inner_w, d_up, 2, edge_sides=1)
+                    _add_panel(panels, ref, "Cánh tủ kho", door_mat, mw - gap, h_lf - gap, 1, edge_sides=4)
                     hinge_total += 2
 
         # Hardware item for this module
@@ -207,11 +219,11 @@ def generate_bom_and_cutlist(
         )
 
     # Material area totals
-    carcass_m2 = round(sum(p["area_m2"] for p in panels if p["material"] == "MDF_18_THUNG"), 2)
-    door_m2 = round(sum(p["area_m2"] for p in panels if p["material"] == "MDF_18_CANH"), 2)
+    carcass_m2 = round(sum(p["area_m2"] for p in panels if p["material"] == carcass_mat), 2)
+    door_m2 = round(sum(p["area_m2"] for p in panels if p["material"] == door_mat), 2)
     back_m2 = round(sum(p["area_m2"] for p in panels if p["material"] == "MDF_9_HAU"), 2)
     edge_m = round(sum(p["edge_m"] for p in panels), 1)
-    total_18_sheets = int(math.ceil(((carcass_m2 + door_m2) * waste) / sheet_area))
+    total_main_sheets = int(math.ceil(((carcass_m2 + door_m2) * waste) / sheet_area))
     total_9_sheets = int(math.ceil((back_m2 * waste) / sheet_area)) if back_m2 > 0 else 0
 
     # Stone & glass linear meters (kitchen only, excluding full_height fridge/oven towers)
@@ -222,11 +234,19 @@ def generate_bom_and_cutlist(
         stone_m = round(base_len_mm / 1000.0, 2)
         glass_m = round(sum(m.width_mm for m in spec.modules if m.zone == "base_and_upper") / 1000.0, 2)
 
-    # Cost estimate
+    # Cost estimate (supports 17mm carcass + 17mm Melamine / 18mm Acrylic-Laminate doors, with legacy key fallback)
+    carcass_rate = mat_rates.get("carcass_mdf_17_per_m2", mat_rates.get("carcass_mdf_18_per_m2", 320000))
+    if door_surface == "acrylic":
+        door_rate = mat_rates.get("door_acrylic_18_per_m2", mat_rates.get("door_melamine_18_per_m2", 620000))
+    elif door_surface == "laminate":
+        door_rate = mat_rates.get("door_laminate_18_per_m2", mat_rates.get("door_melamine_18_per_m2", 520000))
+    else:
+        door_rate = mat_rates.get("door_melamine_17_per_m2", mat_rates.get("door_melamine_18_per_m2", 380000))
+
     materials_vnd = int(
         round(
-            carcass_m2 * waste * mat_rates.get("carcass_mdf_18_per_m2", 320000)
-            + door_m2 * waste * mat_rates.get("door_melamine_18_per_m2", 380000)
+            carcass_m2 * waste * carcass_rate
+            + door_m2 * waste * door_rate
             + back_m2 * waste * mat_rates.get("back_mdf_9_per_m2", 180000)
             + edge_m * mat_rates.get("edge_banding_per_m", 12000)
         )
@@ -245,6 +265,12 @@ def generate_bom_and_cutlist(
         "title": spec.title,
         "category": spec.category,
         "layout_shape": spec.layout_shape,
+        "board_spec": {
+            "carcass_mm": carcass_mm,
+            "door_mm": door_mm,
+            "door_surface": door_surface,
+            "door_gap_mm": gap,
+        },
         "panel_count": sum(p["qty"] for p in panels),
         "panels": panels,
         "hardware": hardware_items,
@@ -253,7 +279,8 @@ def generate_bom_and_cutlist(
             "door_m2": door_m2,
             "back_m2": back_m2,
             "edge_banding_m": edge_m,
-            "sheets_18mm": total_18_sheets,
+            "sheets_main": total_main_sheets,
+            "sheets_18mm": total_main_sheets,
             "sheets_9mm": total_9_sheets,
             "stone_linear_m": stone_m,
             "glass_linear_m": glass_m,
@@ -292,10 +319,14 @@ def export_bom_csv(bom: dict[str, Any], csv_path: str | Path) -> str:
 
         t = bom["totals"]
         e = bom["estimate_vnd"]
+        bs = bom.get("board_spec", {"carcass_mm": 17, "door_mm": 17, "door_surface": "melamine"})
+        c_mm = bs.get("carcass_mm", 17)
+        d_mm = bs.get("door_mm", 17)
+        d_surf = str(bs.get("door_surface", "melamine")).capitalize()
         w.writerow([])
         w.writerow(["3. TỔNG HỢP VẬT TƯ & DỰ TOÁN SƠ BỘ"])
-        w.writerow(["Ván thùng 18mm (m2)", t["carcass_m2"], "Số tấm ván 18mm (1220×2440, hao hụt 12%)", t["sheets_18mm"]])
-        w.writerow(["Ván cánh 18mm (m2)", t["door_m2"], "Số tấm hậu 9mm (1220×2440)", t["sheets_9mm"]])
+        w.writerow([f"Ván thùng {c_mm}mm (m2)", t["carcass_m2"], f"Số tấm ván chính {c_mm}/{d_mm}mm (1220×2440, hao hụt 12%)", t.get("sheets_main", t["sheets_18mm"])])
+        w.writerow([f"Ván cánh {d_surf} {d_mm}mm (m2)", t["door_m2"], "Số tấm hậu 9mm (1220×2440)", t["sheets_9mm"]])
         w.writerow(["Ván hậu 9mm (m2)", t["back_m2"], "Tổng chỉ dán cạnh (m)", t["edge_banding_m"]])
         if t["stone_linear_m"] > 0:
             w.writerow(["Đá mặt bếp (md)", t["stone_linear_m"], "Kính ốp bếp (md)", t["glass_linear_m"]])
@@ -313,10 +344,14 @@ def format_bom_telegram_summary(bom: dict[str, Any]) -> str:
     """Compact Vietnamese summary of BOM & preliminary cost estimate for Telegram."""
     t = bom["totals"]
     e = bom["estimate_vnd"]
+    bs = bom.get("board_spec", {"carcass_mm": 17, "door_mm": 17, "door_surface": "melamine"})
+    c_mm = bs.get("carcass_mm", 17)
+    d_mm = bs.get("door_mm", 17)
+    d_surf = str(bs.get("door_surface", "melamine")).capitalize()
     fmt = lambda v: f"{int(v):,}".replace(",", ".")
     lines = [
         f"🧾 **BÓC TÁCH CNC & DỰ TOÁN SƠ BỘ** ({bom['panel_count']} chi tiết ván)",
-        f"• Ván 18mm: thùng {t['carcass_m2']}m² + cánh {t['door_m2']}m² (~**{t['sheets_18mm']} tấm** 1220×2440) | Hậu 9mm: {t['back_m2']}m² ({t['sheets_9mm']} tấm)",
+        f"• Ván thùng {c_mm}mm ({t['carcass_m2']}m²) + cánh {d_surf} {d_mm}mm ({t['door_m2']}m²) (~**{t.get('sheets_main', t['sheets_18mm'])} tấm** 1220×2440) | Hậu 9mm: {t['back_m2']}m² ({t['sheets_9mm']} tấm)",
         f"• Chỉ dán cạnh: ~{t['edge_banding_m']} md" + (f" | Đá: {t['stone_linear_m']} md | Kính: {t['glass_linear_m']} md" if t["stone_linear_m"] > 0 else ""),
         f"• Dự toán sơ bộ: **~{fmt(e['grand_total_vnd'])} đ** (Ván/chỉ {fmt(e['materials_vnd'])}đ + Phụ kiện {fmt(e['hardware_vnd'])}đ + Công CNC {fmt(e['labor_vnd'])}đ" + (f" + Đá/kính {fmt(e['stone_glass_vnd'])}đ" if e["stone_glass_vnd"] > 0 else "") + ")",
         "_(Đơn giá đọc từ `config/pricing_config.json` — anh tự chỉnh theo xưởng mình)_",

@@ -32,7 +32,7 @@ VI_COMMAND_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("zalo_files", "Xem file khách gửi tự động gom từ Zalo", "Học sâu & Dữ liệu"),
     ("steer", "Chỉ đạo chỉnh hướng giữa chừng cho MỘC & MAI", "Điều phối"),
     ("stop_task", "Dừng ngay tác vụ đang chạy & lưu checkpoint", "Điều phối"),
-    ("mode", "Đổi chế độ quản lý của LAN (giám sát/tự học/im lặng)", "Điều phối"),
+    ("mode", "Đổi làn thực thi AI (auto / fast / cnc)", "Điều phối"),
     ("ping3d", "Kiểm tra kết nối SketchUp 2023 & 3ds Max 2023", "Dựng 3D & CAD"),
     ("massing", "Dựng khối 3D tự động từ mặt bằng CAD đã đọc", "Dựng 3D & CAD"),
     ("help", "Xem hướng dẫn đầy đủ toàn bộ 25 lệnh & mẹo chat", "Trợ giúp"),

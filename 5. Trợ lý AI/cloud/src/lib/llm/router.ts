@@ -146,35 +146,7 @@ export function buildProviderChain(preferPro = false, preferFast = false): LLMPr
     }
   }
 
-  // Tier 3a: Cerebras Free (~1M tokens/day)
-  const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
-  if (cerebrasKey) {
-    providers.push({
-      id: "cerebras-free",
-      tier: 3,
-      label: "Cerebras Free",
-      baseUrl: "https://api.cerebras.ai/v1",
-      apiKey: cerebrasKey,
-      model: process.env.CEREBRAS_MODEL?.trim() || "gpt-oss-120b",
-      supportsVision: false,
-    });
-  }
-
-  // Tier 3b: Mistral Free
-  const mistralKey = process.env.MISTRAL_API_KEY?.trim();
-  if (mistralKey) {
-    providers.push({
-      id: "mistral-free",
-      tier: 3,
-      label: "Mistral Free",
-      baseUrl: "https://api.mistral.ai/v1",
-      apiKey: mistralKey,
-      model: process.env.MISTRAL_MODEL?.trim() || "mistral-small-latest",
-      supportsVision: false,
-    });
-  }
-
-  // Tier 3c: OpenRouter Free
+  // Tier 3: OpenRouter Free (aligned with Python 3-pool Free-Tier architecture: Gemini -> Groq -> OpenRouter)
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   if (openRouterKey) {
     providers.push({

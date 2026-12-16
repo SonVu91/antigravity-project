@@ -50,8 +50,8 @@ def build_default_wardrobe_2400_spec(width_mm: float = 2400.0, height_mm: float 
         backsplash_height_mm=0.0,
         upper_height_mm=0.0,
         loft_height_mm=loft_h,
-        board_thickness_mm=18.0,
-        door_gap_mm=2.5,
+        board_thickness_mm=17.0,
+        door_gap_mm=2.0,
         modules=[
             ShopModule(
                 index=1,
@@ -143,8 +143,8 @@ def build_default_tv_console_3200_spec(width_mm: float = 3200.0, height_mm: floa
         backsplash_height_mm=1450.0,
         upper_height_mm=max(200.0, height_mm - 2018.0),
         loft_height_mm=0.0,
-        board_thickness_mm=18.0,
-        door_gap_mm=2.5,
+        board_thickness_mm=17.0,
+        door_gap_mm=2.0,
         modules=[
             ShopModule(
                 index=1,
@@ -233,8 +233,8 @@ def build_default_wall_panel_3000_spec(width_mm: float = 3000.0, height_mm: floa
         backsplash_height_mm=600.0,
         upper_height_mm=max(400.0, height_mm - 1118.0),
         loft_height_mm=0.0,
-        board_thickness_mm=18.0,
-        door_gap_mm=2.5,
+        board_thickness_mm=17.0,
+        door_gap_mm=2.0,
         modules=[
             ShopModule(
                 index=1,
@@ -325,8 +325,8 @@ def build_default_study_desk_2000_spec(width_mm: float = 2000.0, height_mm: floa
         backsplash_height_mm=600.0,
         upper_height_mm=950.0,
         loft_height_mm=loft_h,
-        board_thickness_mm=18.0,
-        door_gap_mm=2.5,
+        board_thickness_mm=17.0,
+        door_gap_mm=2.0,
         modules=[
             ShopModule(
                 index=1,

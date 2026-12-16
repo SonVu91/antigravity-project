@@ -15,6 +15,29 @@ export async function claimTelegramUpdate(updateId: number): Promise<boolean> {
   return inserted.length > 0;
 }
 
+export function buildWorkerHeartbeatUpdateSet(
+  params: {
+    workerId: string;
+    displayName?: string;
+    capabilities?: Record<string, unknown>;
+    activeJobId?: string | null;
+  },
+  now = new Date(),
+): Record<string, unknown> {
+  const displayName = params.displayName?.trim() || params.workerId;
+  const updateSet: Record<string, unknown> = {
+    displayName,
+    status: "online",
+    lastSeenAt: now,
+    activeJobId: params.activeJobId ?? null,
+    updatedAt: now,
+  };
+  if (params.capabilities !== undefined) {
+    updateSet.capabilities = params.capabilities;
+  }
+  return updateSet;
+}
+
 export async function upsertWorkerHeartbeat(params: {
   workerId: string;
   displayName?: string;
@@ -24,6 +47,7 @@ export async function upsertWorkerHeartbeat(params: {
   const db = getDb();
   const now = new Date();
   const displayName = params.displayName?.trim() || params.workerId;
+  const updateSet = buildWorkerHeartbeatUpdateSet(params, now);
   await db
     .insert(schema.workers)
     .values({
@@ -37,14 +61,7 @@ export async function upsertWorkerHeartbeat(params: {
     })
     .onConflictDoUpdate({
       target: schema.workers.id,
-      set: {
-        displayName,
-        status: "online",
-        lastSeenAt: now,
-        capabilities: params.capabilities ?? {},
-        activeJobId: params.activeJobId ?? null,
-        updatedAt: now,
-      },
+      set: updateSet,
     });
 }
 

@@ -1,15 +1,43 @@
 // 100% READ-ONLY observer for Zalo Web (https://chat.zalo.me).
+// Strict Whitelist (default: "3s, 3s decor") + 1-click History Backfill.
 // NEVER clicks, types, or sends messages on Zalo.
 (() => {
   const DEFAULT_CLOUD_URL = "https://lan-cloud-orchestrator.vercel.app/api/zalo/ingest";
+  const DEFAULT_WHITELIST = "3s, 3s decor";
   const seenKeys = new Set();
-  let config = { enabled: false, token: "", cloudUrl: DEFAULT_CLOUD_URL };
+  let config = { enabled: false, token: "", cloudUrl: DEFAULT_CLOUD_URL, whitelist: ["3s", "3s decor"] };
+
+  function foldVi(str) {
+    return (str || "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "d")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function parseWhitelist(raw) {
+    const items = (raw || DEFAULT_WHITELIST)
+      .split(",")
+      .map((s) => foldVi(s))
+      .filter(Boolean);
+    return items.length > 0 ? items : ["3s", "3s decor"];
+  }
+
+  function matchesWhitelist(chatTitle) {
+    const folded = foldVi(chatTitle);
+    if (!folded) return false;
+    return config.whitelist.some((pat) => folded.includes(pat));
+  }
 
   function loadConfig() {
-    chrome.storage.local.get(["enabled", "token", "cloudUrl"], (res) => {
+    chrome.storage.local.get(["enabled", "token", "cloudUrl", "whitelist"], (res) => {
       config.enabled = Boolean(res.enabled);
       config.token = (res.token || "").trim();
       config.cloudUrl = (res.cloudUrl || DEFAULT_CLOUD_URL).trim();
+      config.whitelist = parseWhitelist(res.whitelist);
     });
   }
 
@@ -18,10 +46,12 @@
 
   async function pushToLanCloud(chatTitle, senderName, content) {
     if (!config.enabled || !config.token || !chatTitle || !content) return;
+    if (!matchesWhitelist(chatTitle)) return;
+
     const cleanContent = content.replace(/\s+/g, " ").trim();
     if (cleanContent.length < 3) return;
 
-    const key = `${chatTitle}|${cleanContent}`.toLowerCase();
+    const key = `${foldVi(chatTitle)}|${foldVi(cleanContent)}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     if (seenKeys.size > 500) {
@@ -55,36 +85,111 @@
     }
   }
 
+  function getActiveChatTitle() {
+    return (
+      document
+        .querySelector(".header-title, [data-id='lbl_ChatTitle'], #header .truncate, header .truncate")
+        ?.textContent?.trim() || ""
+    );
+  }
+
   function scanVisibleConversations() {
     if (!config.enabled || !config.token) return;
 
-    // 1. Scan conversation list items (left sidebar previews)
+    // 1. Scan conversation list previews (only whitelisted groups)
     const convItems = document.querySelectorAll('[id^="conv-item"], .msg-item, .conv-item');
     convItems.forEach((item) => {
       const titleEl = item.querySelector(".conv-item-title__name, .truncate, [data-id='txt_Main_ChatName']");
       const msgEl = item.querySelector(".conv-message, .truncate-2, [data-id='txt_Main_LastMsg']");
       const chatTitle = titleEl?.textContent?.trim() || "";
       const preview = msgEl?.textContent?.trim() || "";
-      if (chatTitle && preview && !preview.startsWith("Bạn:")) {
+      if (chatTitle && preview && !preview.startsWith("Bạn:") && matchesWhitelist(chatTitle)) {
         void pushToLanCloud(chatTitle, "", preview);
       }
     });
 
-    // 2. Scan active open chat's latest incoming message bubbles
-    const headerTitle =
-      document.querySelector(".header-title, [data-id='lbl_ChatTitle'], header .truncate")?.textContent?.trim() || "";
-    if (headerTitle) {
-      const bubbles = document.querySelectorAll(".chat-message .text, [data-id='txt_MsgText']");
-      const lastFew = Array.from(bubbles).slice(-5);
-      lastFew.forEach((b) => {
-        const text = b.textContent?.trim() || "";
-        if (text) {
-          void pushToLanCloud(headerTitle, "", text);
-        }
-      });
+    // 2. Scan active open chat's latest bubbles (only if group matches whitelist)
+    const headerTitle = getActiveChatTitle();
+    if (headerTitle && matchesWhitelist(headerTitle)) {
+      const bubbles = document.querySelectorAll(".chat-message .text, [data-id='txt_MsgText'], .card--text");
+      Array.from(bubbles)
+        .slice(-5)
+        .forEach((b) => {
+          const text = b.textContent?.trim() || "";
+          if (text) {
+            void pushToLanCloud(headerTitle, "", text);
+          }
+        });
     }
   }
 
-  // Passive scan every 15 seconds (gentle on DOM, zero interference)
+  // 1-Click History Backfill for currently open whitelisted group
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type !== "SCAN_HISTORY") return;
+    if (!config.token) {
+      sendResponse({ ok: false, error: "Chưa nhập ZALO_INGEST_TOKEN." });
+      return true;
+    }
+
+    const chatTitle = getActiveChatTitle();
+    if (!chatTitle) {
+      sendResponse({ ok: false, error: "Không tìm thấy tên nhóm đang mở trên Zalo Web." });
+      return true;
+    }
+    if (!matchesWhitelist(chatTitle)) {
+      sendResponse({
+        ok: false,
+        error: `Nhóm "${chatTitle}" không thuộc Whitelist (${config.whitelist.join(", ")}) nên bị chặn để bảo mật.`,
+      });
+      return true;
+    }
+
+    const nodes = document.querySelectorAll(".chat-message .text, [data-id='txt_MsgText'], .card--text");
+    const collected = [];
+    const localSet = new Set();
+    nodes.forEach((node) => {
+      const content = (node.textContent || "").replace(/\s+/g, " ").trim();
+      if (content.length >= 4 && !localSet.has(content)) {
+        localSet.add(content);
+        collected.push({ senderName: chatTitle, content: content.slice(0, 2500) });
+      }
+    });
+
+    if (collected.length === 0) {
+      sendResponse({ ok: false, error: "Chưa thấy tin nhắn chữ nào trong khung chat đang mở." });
+      return true;
+    }
+
+    fetch(config.cloudUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.token}`,
+      },
+      body: JSON.stringify({
+        mode: "history_backfill",
+        source: "chrome_ext",
+        chatTitle,
+        messages: collected.slice(-100),
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        sendResponse({
+          ok: Boolean(data.ok),
+          chatTitle,
+          storedCount: data.storedCount ?? 0,
+          actionItemsCount: data.actionItemsCount ?? 0,
+          droppedCount: data.droppedCount ?? 0,
+          error: data.error,
+        });
+      })
+      .catch((err) => {
+        sendResponse({ ok: false, error: String(err) });
+      });
+
+    return true; // keep async message channel open
+  });
+
   setInterval(scanVisibleConversations, 15000);
 })();

@@ -5,7 +5,7 @@
     <title>LAN Zalo Read-Only Sync</title>
     <style>
       body {
-        width: 300px;
+        width: 315px;
         margin: 0;
         padding: 14px;
         background: #0f172a;
@@ -14,7 +14,7 @@
         font-size: 13px;
       }
       h3 {
-        margin: 0 0 8px;
+        margin: 0 0 6px;
         font-size: 14px;
         color: #38bdf8;
       }
@@ -43,7 +43,7 @@
       }
       button {
         width: 100%;
-        margin-top: 12px;
+        margin-top: 10px;
         padding: 8px;
         border: none;
         border-radius: 8px;
@@ -52,20 +52,29 @@
         font-weight: 600;
         cursor: pointer;
       }
+      button.secondary {
+        background: #1e293b;
+        color: #38bdf8;
+        border: 1px solid #334155;
+      }
       #status {
         margin-top: 10px;
         font-size: 11px;
         color: #34d399;
+        line-height: 1.4;
       }
     </style>
   </head>
   <body>
     <h3>LAN Cloud 24/24 — Zalo Read-Only</h3>
     <div style="font-size: 11px; color: #94a3b8">
-      Chỉ đọc tin nhắn trên Zalo Web &amp; đẩy về LAN Cloud. Không tự nhắn tin.
+      Strict Whitelist bảo mật • Chỉ đọc nhóm được phép, không tự nhắn tin.
     </div>
     <label>Zalo Ingest Token</label>
     <input id="token" type="password" placeholder="Dán ZALO_INGEST_TOKEN..." />
+
+    <label>Whitelist nhóm được phép (cách nhau bằng dấu phẩy)</label>
+    <input id="whitelist" type="text" value="3s, 3s decor" />
 
     <label>Cloud Endpoint URL</label>
     <input id="cloudUrl" type="text" value="https://lan-cloud-orchestrator.vercel.app/api/zalo/ingest" />
@@ -76,6 +85,7 @@
     </div>
 
     <button id="saveBtn">Lưu cấu hình</button>
+    <button id="scanHistoryBtn" class="secondary">📜 Quét lịch sử nhóm đang mở (1 tin tổng hợp)</button>
     <div id="status"></div>
     <script src="popup.js"></script>
   </body>

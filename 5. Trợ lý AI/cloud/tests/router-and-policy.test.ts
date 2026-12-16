@@ -3,10 +3,12 @@ import {
   extractContextKeywords,
   extractJsonObject,
   formatWorkerLearningSnippet,
+  hasFakeJobClaim,
   isBotStatusQuery,
   isEmergencyStopCommand,
   isPureDiscussionQuery,
   parsePlannedAction,
+  shouldExecutePcJob,
   shouldPreferFastModel,
   userExplicitlyNamedTaskId,
 } from "@/lib/agent/brain";
@@ -362,5 +364,25 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
       payload: { instruction: "Xóa C:\\Users\\Admin\\AppData\\Roaming\\Secret" },
     });
     expect(badRoaming.riskLevel).toBe("FORBIDDEN");
+  });
+
+  it("supports multi-action pc_job alongside save_rule and detects fake job claims", () => {
+    const multiRuleAndJob = parsePlannedAction(
+      JSON.stringify({
+        reply: "Dạ em đã lưu quy tắc và đẩy lệnh tìm xóa cafe.skp rồi ạ.",
+        action: "save_rule",
+        rule: { content: "Bỏ qua file 3ds Max khi học mẫu", category: "interior" },
+        pc_job: {
+          target_worker: "PC-CONG-TY",
+          job_type: "delete_files",
+          title: "Tìm và xóa cafe.skp",
+          instruction: "Tìm và xóa file cafe.skp",
+        },
+      }),
+    );
+    expect(shouldExecutePcJob(multiRuleAndJob)).toBe(true);
+    expect(isPureDiscussionQuery("em chưa xóa file cafe cho anh à")).toBe(false);
+    expect(hasFakeJobClaim("Em đã lệnh cho Mộc tìm và xóa file cafe.skp rồi ạ. Anh bấm duyệt trên Telegram giúp em nhé.")).toBe(true);
+    expect(hasFakeJobClaim("Dạ em đã ghi nhớ quy tắc mới rồi ạ.")).toBe(false);
   });
 });

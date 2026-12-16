@@ -163,7 +163,7 @@ export function userExplicitlyNamedTaskId(text: string, taskId: number): boolean
 }
 
 const EXPLICIT_PC_ACTION_PATTERN =
-  /(kiểm tra giúp|kiem tra giup|check giúp|check giup|quét|quet|scan|dọn|don\s+rác|don\s+file|xóa\s+file|xoa\s+file|dựng\s+3d|dung\s+3d|vẽ\s+3d|ve\s+3d|mở\s+file|mo\s+file|chạy\s+lệnh|chay\s+lenh|chạy\s+script|đồng\s+bộ|dong\s+bo|sync|liệt\s+kê|liet\s+ke|xem\s+thư\s+mục|xem\s+thu\s+muc|tìm\s+file|tim\s+file|gửi\s+lệnh|gui\s+lenh|giao\s+(?:cho\s+)?(?:mộc|moc|mai)|bảo\s+(?:mộc|moc|mai)|cho\s+(?:mộc|moc|mai)\s+(?:chạy|làm|quét|dọn|dựng)|xuất\s+file|render|cập\s+nhật\s+chỉ\s+mục)/i;
+  /(kiểm tra giúp|kiem tra giup|check giúp|check giup|quét|quet|scan|dọn|don\s+rác|don\s+file|xóa\s+file|xoa\s+file|chưa\s+(?:xóa|xoa|dọn|don|quét|quet|dựng|dung|chạy|chay)|dựng\s+3d|dung\s+3d|vẽ\s+3d|ve\s+3d|mở\s+file|mo\s+file|chạy\s+lệnh|chay\s+lenh|chạy\s+script|đồng\s+bộ|dong\s+bo|sync|liệt\s+kê|liet\s+ke|xem\s+thư\s+mục|xem\s+thu\s+muc|tìm\s+file|tim\s+file|gửi\s+lệnh|gui\s+lenh|giao\s+(?:cho\s+)?(?:mộc|moc|mai)|bảo\s+(?:mộc|moc|mai)|cho\s+(?:mộc|moc|mai)\s+(?:chạy|làm|quét|dọn|dựng)|xuất\s+file|render|cập\s+nhật\s+chỉ\s+mục)/i;
 
 const DISCUSSION_QUERY_PATTERN =
   /(\?|có ảnh hưởng|co anh huong|ảnh hưởng đến|anh huong den|có sao không|co sao khong|có sao ko|có nên|co nen|là gì|la gi|tại sao|tai sao|vì sao|vi sao|như thế nào|nhu the nao|ra sao|thế nào|the nao|được không|duoc khong|được ko|duoc ko|có cần|co can|có phải|co phai|ko\s+lan\b|không\s+lan\b|khong\s+lan\b|nghĩa là gì|giải thích|giai thich|tư vấn|tu van|ý kiến|theo em)/i;
@@ -172,6 +172,21 @@ const DISCUSSION_QUERY_PATTERN =
  * Guard E: Prevents LLM (especially weaker fallback models) from spawning a PC job
  * when the user is purely asking a consultation/discussion question.
  */
+export function shouldExecutePcJob(plan: PlannedAction): boolean {
+  if (!plan.pc_job) return false;
+  return (
+    plan.action === "queue_pc_job" ||
+    plan.action === "save_rule" ||
+    plan.action === "create_task"
+  );
+}
+
+const FAKE_JOB_CLAIM_PATTERN =
+  /(đã\s+lệnh\s+cho\s+(?:mộc|mai)|đã\s+đẩy\s+lệnh|đã\s+gửi\s+lệnh|em\s+đã\s+giao\s+(?:cho\s+)?(?:mộc|mai)|anh\s+bấm\s+duyệt\s+trên\s+telegram)/i;
+
+export function hasFakeJobClaim(replyText: string): boolean {
+  return FAKE_JOB_CLAIM_PATTERN.test(replyText || "");
+}
 export function isPureDiscussionQuery(text: string): boolean {
   const low = text.trim().toLowerCase();
   if (!low) return false;
@@ -806,7 +821,8 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
   }
 
   let handledPcJob = false;
-  if (plan.action === "queue_pc_job" && plan.pc_job) {
+  let clarifyFallbackJob = plan.clarify_pc_job ?? null;
+  if (shouldExecutePcJob(plan) && plan.pc_job) {
     // Guard E: Suppress accidental PC job creation when user is purely asking a discussion question
     if (isPureDiscussionQuery(userText)) {
       await logAudit({
@@ -814,6 +830,9 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
         action: "job_suppressed_discussion_query",
         detail: { userText: userText.slice(0, 160), suppressedJob: plan.pc_job },
       });
+      if (!clarifyFallbackJob && hasFakeJobClaim(replyText)) {
+        clarifyFallbackJob = plan.pc_job;
+      }
     } else {
       handledPcJob = true;
       const policy = evaluateJobPolicy({
@@ -873,19 +892,19 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
     }
   }
 
-  // Optional intent clarification buttons when user's request is ambiguous between Cloud chat vs PC job
-  if (!handledPcJob && plan.clarify_pc_job && !isPureDiscussionQuery(userText)) {
+  // Optional intent clarification buttons when user's request is ambiguous or Guard E suppressed a claimed job
+  if (!handledPcJob && clarifyFallbackJob && (!isPureDiscussionQuery(userText) || hasFakeJobClaim(replyText))) {
     const clarifyPolicy = evaluateJobPolicy({
-      jobType: plan.clarify_pc_job.job_type,
-      title: plan.clarify_pc_job.title,
-      payload: { instruction: plan.clarify_pc_job.instruction },
+      jobType: clarifyFallbackJob.job_type,
+      title: clarifyFallbackJob.title,
+      payload: { instruction: clarifyFallbackJob.instruction },
     });
     if (clarifyPolicy.riskLevel !== "FORBIDDEN") {
       const pendingJob = await createJob({
-        targetWorker: plan.clarify_pc_job.target_worker || null,
-        jobType: plan.clarify_pc_job.job_type,
-        title: plan.clarify_pc_job.title,
-        payload: { instruction: plan.clarify_pc_job.instruction },
+        targetWorker: clarifyFallbackJob.target_worker || null,
+        jobType: clarifyFallbackJob.job_type,
+        title: clarifyFallbackJob.title,
+        payload: { instruction: clarifyFallbackJob.instruction },
         riskLevel: "CONFIRM_REQUIRED",
         requestedByChatId: chatId,
       });
@@ -895,7 +914,7 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
         targetType: "job",
         targetId: pendingJob.id,
       });
-      replyText += `\n\n💡 _Nếu anh muốn em đẩy lệnh **${pendingJob.title}** xuống PC kiểm tra sâu hơn, anh bấm nút bên dưới nhé:_`;
+      replyText += `\n\n💡 _Nếu anh muốn em đẩy lệnh **${pendingJob.title}** xuống PC kiểm tra/thực thi, anh bấm nút bên dưới nhé:_`;
       buttonRows.push([
         { text: "📤 Đẩy lệnh xuống PC", callback_data: `approve_job:${pendingJob.id}` },
         { text: "💬 Chỉ trao đổi trên Cloud", callback_data: `cancel_job:${pendingJob.id}` },
@@ -911,6 +930,12 @@ ${selectedRules.length ? selectedRules.map((r) => `- #${r.id} [${r.category}] ${
       await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: replyText });
       return;
     }
+  }
+
+  // Anti-hallucination guard: never let LAN claim a command was queued/needs approval if no job was created
+  if (!handledPcJob && hasFakeJobClaim(replyText)) {
+    replyText +=
+      "\n\n⚠️ _Lưu ý hệ thống: Lượt vừa rồi chưa tạo lệnh PC nào trong hàng đợi (không có nút Duyệt). Anh nhắn rõ lại tên lệnh giúp em (VD: `tạo lệnh xóa file cafe.skp`) để em gắn nút Duyệt ngay ạ._";
   }
 
   // Verify job existence if needed (no-op reference to keep getJobById imported cleanly)

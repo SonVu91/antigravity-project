@@ -171,3 +171,17 @@ async def test_cloud_worker_dispatches_shop_drawing_and_uploads_artifacts(tmp_pa
     assert uploaded == ["mau1_test.png", "mau1_test.pdf"]
     assert outcome["result"]["sent_artifacts"] == ["mau1_test.png", "mau1_test.pdf"]
     assert "mau1_test.png" in outcome["summary"]
+
+
+@pytest.mark.asyncio
+async def test_cloud_worker_collects_active_autopilot_task():
+    orch = _DummyOrchestrator()
+    orch.is_template_queue_running = MagicMock(return_value=True)
+    worker = CloudWorkerAgent(
+        orchestrator=orch,
+        cloud_url="https://lan-cloud.vercel.app",
+        worker_id="PC-CONG-TY",
+        auth_token="secret-token",
+    )
+    caps = await worker.collect_capabilities()
+    assert caps["autopilot_task"] == "golden_template_training"

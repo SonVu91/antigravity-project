@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import httpx
 
+from agents.skp_learner import ZaloFolderWatcher
 from worker.temp_cleaner import clean_whitelisted_temp_dirs
 from worker.zalo_pc_listener import ZaloPcListener
 
@@ -46,7 +47,24 @@ class CloudWorkerAgent:
         self._stop_event = asyncio.Event()
         self._tasks: list[asyncio.Task] = []
         self._active_job_id: Optional[str] = None
+        self._last_autopilot_action: str = "idle"
         self.zalo_pc_listener = ZaloPcListener(cloud_url=self.cloud_url)
+        self.zalo_folder_watcher = (
+            ZaloFolderWatcher(
+                memory=orchestrator.memory,
+                bridges=orchestrator.bridges,
+                router=orchestrator.router,
+                messenger=orchestrator.debate.messenger,
+            )
+            if (
+                hasattr(orchestrator, "memory")
+                and hasattr(orchestrator.memory, "list_zalo_archived_files")
+                and hasattr(orchestrator, "bridges")
+                and hasattr(orchestrator, "router")
+                and hasattr(orchestrator, "debate")
+            )
+            else None
+        )
 
     def is_configured(self) -> bool:
         return bool(self.cloud_url and self.auth_token)
@@ -100,6 +118,23 @@ class CloudWorkerAgent:
                 }
         except Exception as exc:
             caps["learning_summary_error"] = str(exc)[:120]
+
+        # Surface live MỘC–MAI autonomous background task status to LAN Cloud
+        active_bg = "idle"
+        try:
+            if hasattr(self.orchestrator, "debate") and self.orchestrator.debate.is_running():
+                active_bg = "study_debate_100"
+            elif hasattr(self.orchestrator, "is_cad_max_running") and self.orchestrator.is_cad_max_running():
+                active_bg = "cad_max_deep_learn"
+            elif hasattr(self.orchestrator, "is_template_queue_running") and self.orchestrator.is_template_queue_running():
+                active_bg = "golden_template_training"
+            elif getattr(self.orchestrator, "auto_pilot_enabled", True) is False:
+                active_bg = "paused_by_boss"
+            elif self._last_autopilot_action not in ("", "idle", "all_done", "paused_by_boss"):
+                active_bg = self._last_autopilot_action
+        except Exception:
+            pass
+        caps["autopilot_task"] = active_bg
         return caps
 
     async def send_heartbeat(self, client: Optional[httpx.AsyncClient] = None) -> bool:
@@ -516,6 +551,40 @@ class CloudWorkerAgent:
                 except asyncio.TimeoutError:
                     pass
 
+    async def _autopilot_watchdog_loop(self) -> None:
+        """Run LAN autonomous study/template queue every 60s in RUN_MODE=worker (non-blocking)."""
+        enabled = os.getenv("WORKER_AUTOPILOT_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+        if not enabled or not hasattr(self.orchestrator, "run_lan_autopilot_tick"):
+            return
+        await asyncio.sleep(5.0)
+        target_chat = os.getenv("TELEGRAM_GROUP_CHAT_ID", "").strip() or None
+        while not self._stop_event.is_set():
+            try:
+                res = await self.orchestrator.run_lan_autopilot_tick(chat_id=target_chat)
+                if isinstance(res, dict):
+                    self._last_autopilot_action = str(res.get("action") or "idle")
+                    if self._last_autopilot_action not in ("busy", "all_done", "paused_by_boss", "idle"):
+                        logger.info("Worker Autopilot tick: %s", res)
+            except Exception as exc:
+                logger.warning("Worker Autopilot watchdog error: %s", exc)
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=60.0)
+            except asyncio.TimeoutError:
+                pass
+
+    async def _zalo_folder_loop(self) -> None:
+        if self.zalo_folder_watcher is None:
+            return
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.to_thread(self.zalo_folder_watcher.archive_new_files)
+            except Exception as exc:
+                logger.warning("ZaloFolderWatcher loop error: %s", exc)
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=15.0)
+            except asyncio.TimeoutError:
+                pass
+
     async def start(self) -> None:
         if not self.is_configured():
             logger.info("CloudWorkerAgent skipped (CLOUD_CONTROL_PLANE_URL / WORKER_AUTH_TOKEN not set).")
@@ -526,6 +595,8 @@ class CloudWorkerAgent:
             asyncio.create_task(self._poll_loop(), name="cloud_worker_poll"),
             asyncio.create_task(self._heartbeat_loop(), name="cloud_worker_heartbeat"),
             asyncio.create_task(self._zalo_pc_loop(), name="cloud_worker_zalo_pc"),
+            asyncio.create_task(self._autopilot_watchdog_loop(), name="cloud_worker_autopilot"),
+            asyncio.create_task(self._zalo_folder_loop(), name="cloud_worker_zalo_folder"),
         ]
 
     async def stop(self) -> None:

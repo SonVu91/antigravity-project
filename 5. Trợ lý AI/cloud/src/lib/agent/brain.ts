@@ -256,7 +256,12 @@ export function formatWorkerLearningSnippet(capabilities: unknown): string {
   if (projects.length > 0) {
     parts.push(`gần nhất: ${projects.join(", ")}`);
   }
-  return parts.length > 0 ? ` | Học tập MỘC/MAI: ${parts.join("; ")}` : "";
+  const autoTask = typeof caps.autopilot_task === "string" ? caps.autopilot_task.trim() : "";
+  const autoPart =
+    autoTask && autoTask !== "idle" && autoTask !== "all_done"
+      ? ` | Autopilot: ${autoTask}`
+      : "";
+  return (parts.length > 0 ? ` | Học tập MỘC/MAI: ${parts.join("; ")}` : "") + autoPart;
 }
 
 export function formatVnTime(date: Date | string | null | undefined): string {

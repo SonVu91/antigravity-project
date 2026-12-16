@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { extractJsonObject, parsePlannedAction } from "@/lib/agent/brain";
+import {
+  extractJsonObject,
+  isBotStatusQuery,
+  isEmergencyStopCommand,
+  parsePlannedAction,
+  userExplicitlyNamedTaskId,
+} from "@/lib/agent/brain";
 import { evaluateJobPolicy } from "@/lib/agent/policy";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import {
@@ -201,5 +207,22 @@ describe("Security: Worker Auth, Telegram Auth & Dashboard Session", () => {
     );
     expect(parsedMalformedSub.reply).toBe("Đã ghi nhận anh nhé!");
     expect(parsedMalformedSub.action).toBe("reply_only");
+  });
+
+  it("enforces steel discipline guards (bot status, emergency stop, explicit task #ID lock)", () => {
+    expect(isBotStatusQuery("2 em đang làm gì vậy lan")).toBe(true);
+    expect(isBotStatusQuery("Mộc với Mai đang chạy gì thế")).toBe(true);
+    expect(isBotStatusQuery("anh muốn dựng tủ bếp 4m")).toBe(false);
+
+    expect(isEmergencyStopCommand("sao lại đã làm rồi. dừng lại hết cho anh nhé")).toBe(true);
+    expect(isEmergencyStopCommand("hủy hết lệnh đi em")).toBe(true);
+    expect(isEmergencyStopCommand("em bảo 2 em ấy tập trung học trước cho anh")).toBe(false);
+
+    // Prevents accidental completion of Task #10 when Boss says "dừng lại hết"
+    expect(userExplicitlyNamedTaskId("sao lại đã làm rồi. dừng lại hết cho anh nhé", 10)).toBe(false);
+    expect(userExplicitlyNamedTaskId("Em bảo 2 em ấy tập trung học trước cho anh", 10)).toBe(false);
+    expect(userExplicitlyNamedTaskId("chốt xong #10 giúp anh", 10)).toBe(true);
+    expect(userExplicitlyNamedTaskId("đánh dấu xong mục 10", 10)).toBe(true);
+    expect(userExplicitlyNamedTaskId("chốt xong #100", 10)).toBe(false);
   });
 });

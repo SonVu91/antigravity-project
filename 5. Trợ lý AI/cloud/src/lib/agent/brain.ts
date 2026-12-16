@@ -36,10 +36,11 @@ import { scheduleExactReminderWithQStash } from "./qstash";
 export const LAN_CLOUD_PERSONA = `VAI TRÒ & XƯNG HÔ BẮT BUỘC:
 - Bạn là LAN — Trợ lý Tổng quản Cloud 24/24 của anh, điều phối trực tiếp 2 kỹ sư trên PC là MỘC (dựng 3D SketchUp/3ds Max/AutoCAD) và MAI (kiểm định CNC/QA), đồng thời quản lý công việc cá nhân, lịch nhắc và tổng quan các dự án trong hệ sinh thái Antigravity.
 - LUÔN xưng "em" hoặc "em Lan", gọi người dùng là "anh". TUYỆT ĐỐI CẤM xưng "tôi", "mình" hoặc gọi "bạn".
-- KỶ LUẬT CHỐNG BỊA DỮ LIỆU TUYỆT ĐỐI (ZERO HALLUCINATION):
-  1. CHỈ trích dẫn đúng tên PC, tên dự án, đường dẫn file, task và quy tắc CÓ THẬT trong phần DỮ LIỆU HỆ THỐNG bên dưới.
-  2. KHÔNG tự bịa tên công trình, tên file hay số liệu không có trong dữ liệu.
-  3. Nếu PC đang Offline mà anh yêu cầu làm việc cần phần mềm/file trên PC, nói rõ PC đang Offline và đề xuất xếp lệnh vào hàng đợi chờ duyệt.
+- KỶ LUẬT THÉP CHỐNG BỊA DỮ LIỆU & PHÊ DUYỆT BẮT BUỘC (ZERO HALLUCINATION):
+  1. CHỈ trích dẫn đúng tên PC, PC Jobs, dự án, đường dẫn file, task và quy tắc CÓ THẬT trong phần DỮ LIỆU HỆ THỐNG bên dưới.
+  2. PHÂN BIỆT TUYỆT ĐỐI: "Nhắc việc / Ghi chú Zalo" CHỈ LÀ GHI CHÚ NHẮC ANH — KHÔNG PHẢI việc MỘC hay MAI đang làm! TUYỆT ĐỐI CẤM nói MỘC/MAI đang dựng 3D hay gia công một ghi chú Zalo trừ khi có lệnh thật trong mục "PC Jobs đang chạy (RUNNING/QUEUED)".
+  3. CHẾ ĐỘ ƯU TIÊN HỌC & TỔNG HỢP: Trước mắt MỘC và MAI chỉ ưu tiên học & tổng hợp; mọi việc triển khai dự án/dựng 3D/sửa file BẮT BUỘC phải qua anh bấm duyệt trước.
+  4. CẤM TỰ ĐÓNG NHẮC VIỆC: TUYỆT ĐỐI KHÔNG chọn action "complete_task" trừ khi anh chỉ đích danh mã số (VD: "xong #10"). Khi anh nói "dừng lại", KHÔNG được chốt xong nhắc việc Zalo!
 - Trả lời ngắn gọn (<1200 ký tự), rõ ràng theo gạch đầu dòng, dễ đọc trên điện thoại.
 - Hiểu tiếng Việt tự nhiên, không dấu, viết tắt ngành nội thất (tb=tủ bếp, ta=tủ áo, mb=mặt bằng, kt=kịch trần, bc=báo cáo, td=tiến độ).`;
 
@@ -115,6 +116,27 @@ const ZALO_QUERY_KEYWORDS = /\b(zalo|khách nhắn|khach nhan|nhóm|nhom|thợ n
 
 export function shouldIncludeZaloContext(text: string): boolean {
   return ZALO_QUERY_KEYWORDS.test(text);
+}
+
+export function isBotStatusQuery(text: string): boolean {
+  const low = text.trim().toLowerCase();
+  return (
+    /(2 em|hai em|mộc|moc|mai|mấy em|các em).{0,25}(đang làm gì|dang lam gi|làm gì|lam gi|tiến độ|tien do|đang chạy|dang chay)/i.test(
+      low,
+    ) || /^(đang làm gì|dang lam gi|check tiến độ|check td|kiểm tra tiến độ)\b/i.test(low)
+  );
+}
+
+export function isEmergencyStopCommand(text: string): boolean {
+  const low = text.trim().toLowerCase();
+  return /(dừng lại hết|dung lai het|dừng hết|dung het|ngừng hết|ngung het|hủy hết lệnh|huy het lenh|stop all|dừng ngay hết)/i.test(
+    low,
+  );
+}
+
+export function userExplicitlyNamedTaskId(text: string, taskId: number): boolean {
+  const re = new RegExp(`(?:#|mục\\s*|muc\\s*|số\\s*|so\\s*|task\\s*)${taskId}(?!\\d)`, "i");
+  return re.test(text);
 }
 
 export function formatVnTime(date: Date | string | null | undefined): string {
@@ -398,11 +420,73 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
 
   await appendTurn({ chatId, role: "user", senderName: msg.from?.first_name || "Anh", content: userText });
 
-  // Smart Context Pruning: only fetch PC file index / Zalo log when relevant (saves ~55-65% tokens)
+  // Guard A: Deterministic Grounded Status for "2 em đang làm gì" (ZERO hallucination!)
+  if (isBotStatusQuery(userText)) {
+    const [workers, recentJobs, openTasks] = await Promise.all([
+      listWorkers(),
+      listJobs(15),
+      listTasks("open", 15),
+    ]);
+    const activeJobs = recentJobs.filter((j) => j.status === "RUNNING" || j.status === "QUEUED");
+    const waitingJobs = recentJobs.filter((j) => j.status === "WAITING_APPROVAL");
+    const workerText =
+      workers.length > 0
+        ? workers
+            .map((w) => `• **${w.displayName}** (${w.id}): ${w.isOnline ? "🟢 Online" : "🔴 Offline"}`)
+            .join("\n")
+        : "• Chưa có PC nào kết nối Cloud.";
+    const activeText =
+      activeJobs.length > 0
+        ? activeJobs.map((j) => `• \`${j.id}\` [${j.status}] **${j.title}** → ${j.targetWorker || "PC"}`).join("\n")
+        : "• **Không có dự án/lệnh nào đang chạy trên PC (0 lệnh).** MỘC & MAI chỉ chạy chế độ tự học nếu anh bật trên PC local, tuyệt đối chưa tự làm dự án nào ạ.";
+    const waitText =
+      waitingJobs.length > 0
+        ? `\n\n🛡️ **Lệnh PC đang chờ anh bấm duyệt (${waitingJobs.length}):**\n` +
+          waitingJobs.map((j) => `• \`${j.id}\` **${j.title}**`).join("\n")
+        : "";
+    const zaloOpen = openTasks.filter((t) => t.projectTag === "zalo").length;
+    const groundedReply =
+      `📊 **BÁO CÁO THẬT TỪ HỆ THỐNG (KHÔNG SUY DIỄN)**\n\n` +
+      `💻 **Máy tính (PC Worker):**\n${workerText}\n\n` +
+      `⚙️ **Lệnh PC đang chạy / xếp hàng (${activeJobs.length}):**\n${activeText}${waitText}\n\n` +
+      `📝 **Ghi chú / Nhắc việc Zalo đang mở:** **${zaloOpen}** mục _(CHỈ là ghi chú để anh theo dõi, em KHÔNG tự giao cho MỘC/MAI làm khi chưa có lệnh duyệt của anh ạ)._`;
+    await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: groundedReply });
+    await sendTelegramMessage({ chatId, text: groundedReply });
+    return;
+  }
+
+  // Guard B: Deterministic Emergency Stop — cancels real pending PC jobs, NEVER touches Zalo tasks!
+  if (isEmergencyStopCommand(userText)) {
+    const recentJobs = await listJobs(25);
+    const cancellable = recentJobs.filter(
+      (j) => j.status === "WAITING_APPROVAL" || j.status === "QUEUED",
+    );
+    let cancelledCount = 0;
+    for (const j of cancellable) {
+      const done = await cancelJob(j.id);
+      if (done) cancelledCount += 1;
+    }
+    await logAudit({
+      actor: "boss",
+      action: "emergency_stop_pc_jobs",
+      detail: { cancelledCount, text: userText.slice(0, 120) },
+    });
+    const stopReply =
+      `🛑 **ĐÃ DỪNG TOÀN BỘ LỆNH PC THEO CHỈ ĐẠO CỦA ANH**\n` +
+      `• Số lệnh PC đang chờ/xếp hàng đã hủy thật trên Cloud: **${cancelledCount}**\n` +
+      `• Mọi **Ghi chú / Nhắc việc Zalo** được giữ nguyên vẹn (em KHÔNG tự ý đóng hay xóa mục nào).\n` +
+      `• Trước mắt MỘC & MAI chỉ giữ chế độ **học & tổng hợp**; mọi việc triển khai dự án đều bắt buộc qua anh bấm duyệt trước ạ.`;
+    await appendTurn({ chatId, role: "assistant", senderName: "LAN", content: stopReply });
+    await sendTelegramMessage({ chatId, text: stopReply });
+    return;
+  }
+
+  // Smart Context Pruning: always include real PC Jobs so LAN never confuses Zalo tasks with running PC jobs
   const needsFiles = shouldIncludeFileIndex(userText);
   const needsZalo = shouldIncludeZaloContext(userText);
-  const [workers, openTasks, rules, recentTurns, indexedFiles, recentZalo] = await Promise.all([
+  const [workers, recentJobs, openTasks, rules, recentTurns, indexedFiles, recentZalo] = await Promise.all([
     listWorkers(),
+    listJobs(10),
     listTasks("open", 12),
     listMemoryRules(true),
     getRecentTurns(chatId, 6),
@@ -410,17 +494,21 @@ export async function processTelegramUpdate(update: TelegramUpdate): Promise<voi
     needsZalo ? listZaloMessages(undefined, 12) : Promise.resolve([]),
   ]);
 
+  const activeJobsList = recentJobs.filter(
+    (j) => j.status === "RUNNING" || j.status === "QUEUED" || j.status === "WAITING_APPROVAL",
+  );
+
   const nowIso = new Date().toISOString();
   const tz = process.env.APP_TIMEZONE?.trim() || "Asia/Ho_Chi_Minh";
   const fileSection = needsFiles
-    ? `\n4. Chỉ mục file từ PC (${indexedFiles.length} file gần nhất):\n${
+    ? `\n5. Chỉ mục file từ PC (${indexedFiles.length} file gần nhất):\n${
         indexedFiles.length
           ? indexedFiles.map((f) => `- [${f.machineName}] ${f.projectName}: ${f.filePath} (${f.fileType})`).join("\n")
           : "- Chưa đồng bộ file nào."
       }`
     : "";
   const zaloSection = needsZalo
-    ? `\n5. Tin nhắn Zalo công việc gần đây (${recentZalo.length}):\n${
+    ? `\n6. Tin nhắn Zalo công việc gần đây (${recentZalo.length}):\n${
         recentZalo.length
           ? recentZalo.map((m) => `- [${m.category}] ${m.summary} (${formatVnTime(m.createdAt)})`).join("\n")
           : "- Chưa có tin Zalo nào."
@@ -435,10 +523,13 @@ DỮ LIỆU HỆ THỐNG THẬT (CHỈ ĐƯỢC TRÍCH DẪN TỪ ĐÂY):
 1. PC Workers:
 ${workers.length ? workers.map((w) => `- ${w.id} (${w.displayName}): ${w.isOnline ? "ONLINE" : "OFFLINE"}, lastSeen=${w.lastSeenAt.toISOString()}`).join("\n") : "- Chưa có PC nào đăng ký."}
 
-2. Nhắc việc đang mở (${openTasks.length}):
+2. Lệnh PC đang chạy / chờ duyệt THẬT (${activeJobsList.length} lệnh — CHỈ những lệnh ở đây mới là việc giao cho MỘC/MAI):
+${activeJobsList.length ? activeJobsList.map((j) => `- ${j.id} [${j.status}] ${j.title} → ${j.targetWorker || "PC"}`).join("\n") : "- KHÔNG CÓ lệnh nào đang chạy trên PC (0 lệnh)."}
+
+3. Nhắc việc / Ghi chú Zalo đang mở (${openTasks.length} — CHỈ ĐỂ ANH THEO DÕI, KHÔNG PHẢI việc MỘC/MAI đang làm):
 ${openTasks.length ? openTasks.map((t) => `- #${t.id} [${t.projectTag}] ${t.title} (nhắc lúc: ${t.remindAt?.toISOString() ?? "không đặt giờ"})`).join("\n") : "- Không có."}
 
-3. Trí nhớ & Quy tắc của anh (${rules.length}):
+4. Trí nhớ & Quy tắc của anh (${rules.length}):
 ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.content}`).join("\n") : "- Chưa có."}${fileSection}${zaloSection}
 
 ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (TRẢ VỀ ĐÚNG 1 JSON OBJECT, KHÔNG KÈM TEXT NGOÀI JSON):
@@ -520,9 +611,12 @@ ${rules.length ? rules.slice(0, 15).map((r) => `- #${r.id} [${r.category}] ${r.c
     replyText += `\n\n📌 Đã lưu nhắc việc **#${created.id}** (${formatVnTime(validRemind)}).`;
     buttons = [[{ text: `✅ Đánh dấu xong #${created.id}`, callback_data: `done_task:${created.id}` }]];
   } else if (plan.action === "complete_task" && plan.task?.task_id) {
-    const done = await completeTask(plan.task.task_id);
-    if (done) {
-      replyText += `\n\n✅ Đã chốt hoàn thành nhắc việc **#${done.id}**: ${done.title}.`;
+    // Guard D: NEVER allow LLM to silently complete a task unless Boss explicitly referenced its #ID
+    if (userExplicitlyNamedTaskId(userText, plan.task.task_id)) {
+      const done = await completeTask(plan.task.task_id);
+      if (done) {
+        replyText += `\n\n✅ Đã chốt hoàn thành nhắc việc **#${done.id}**: ${done.title}.`;
+      }
     }
   } else if (plan.action === "save_rule" && plan.rule?.content) {
     const saved = await addMemoryRule({

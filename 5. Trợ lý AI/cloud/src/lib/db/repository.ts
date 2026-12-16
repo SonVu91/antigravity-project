@@ -653,6 +653,22 @@ export async function markZaloMessagesDigested(ids: number[]) {
   }
 }
 
+export async function hasRecentBossActivityInChat(chatTitle: string, withinMinutes = 30): Promise<boolean> {
+  const db = getDb();
+  const cutoff = new Date(Date.now() - withinMinutes * 60 * 1000);
+  const rows = await db
+    .select({ senderName: schema.zaloMessages.senderName, createdAt: schema.zaloMessages.createdAt })
+    .from(schema.zaloMessages)
+    .where(eq(schema.zaloMessages.chatTitle, chatTitle))
+    .orderBy(desc(schema.zaloMessages.createdAt))
+    .limit(20);
+  return rows.some((r) => {
+    if (!r.createdAt || new Date(r.createdAt) < cutoff) return false;
+    const s = (r.senderName || "").trim().toLowerCase();
+    return s === "anh sơn (bạn)" || s === "bạn" || s === "ban";
+  });
+}
+
 export async function listZaloBlacklist() {
   const db = getDb();
   return db.select().from(schema.zaloBlacklist).orderBy(desc(schema.zaloBlacklist.createdAt));

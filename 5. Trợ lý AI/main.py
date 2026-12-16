@@ -9,8 +9,8 @@ from typing import Any, Literal, Optional
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from agents.orchestrator import Orchestrator
@@ -269,6 +269,66 @@ async def cad_parse(req: CadParseRequest) -> dict[str, Any]:
         project_id=req.project_id,
         ceiling_height_mm=req.ceiling_height_mm,
     )
+
+
+# ------------------------------------ Golden Templates & Design Sessions API
+@app.get("/api/templates")
+async def api_list_templates() -> dict[str, Any]:
+    from agents.category_specs import CORE_TEMPLATE_CATEGORIES
+
+    all_tpls = orchestrator.memory.list_golden_templates(limit=100)
+    sessions = orchestrator.memory.list_design_sessions(limit=20)
+    missing = orchestrator.template_trainer.get_missing_core_categories()
+    return {
+        "ok": True,
+        "core_categories": [{"category": c, "label": lbl} for c, lbl in CORE_TEMPLATE_CATEGORIES],
+        "templates": all_tpls,
+        "missing_categories": [{"category": c, "label": lbl} for c, lbl in missing],
+        "queue_running": orchestrator.is_template_queue_running(),
+        "design_sessions": sessions,
+    }
+
+
+@app.post("/api/templates/train-queue")
+async def api_start_template_queue() -> dict[str, Any]:
+    missing = orchestrator.template_trainer.get_missing_core_categories()
+    if not missing:
+        return {"ok": True, "started": False, "message": "Cả 5 hạng mục cốt lõi đều đã có Kiểu mẫu gốc."}
+    started = orchestrator.start_template_queue_background()
+    return {
+        "ok": True,
+        "started": started,
+        "categories": [c for c, _ in missing],
+    }
+
+
+@app.post("/api/templates/lock-all")
+async def api_lock_all_templates() -> dict[str, Any]:
+    return orchestrator.lock_all_pending_templates(boss_note="Anh duyệt khóa tất cả qua Web Dashboard")
+
+
+@app.post("/api/templates/{template_id}/lock")
+async def api_lock_single_template(template_id: str) -> dict[str, Any]:
+    res = orchestrator.lock_golden_template(template_id, boss_note="Anh duyệt khóa qua Web Dashboard")
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Template not found"))
+    return res
+
+
+@app.get("/api/templates/file")
+async def api_serve_template_file(path: str = Query(..., description="Path inside tmp/ or standards_docs/")) -> FileResponse:
+    from memory.db import get_standards_docs_dir
+
+    candidate = Path(path).resolve()
+    allowed_roots = [
+        (BASE_DIR / "tmp").resolve(),
+        get_standards_docs_dir().resolve(),
+    ]
+    if not any(candidate.is_relative_to(r) for r in allowed_roots):
+        raise HTTPException(status_code=403, detail="Truy cập file ngoài vùng cho phép.")
+    if not candidate.exists() or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy file.")
+    return FileResponse(str(candidate))
 
 
 if __name__ == "__main__":

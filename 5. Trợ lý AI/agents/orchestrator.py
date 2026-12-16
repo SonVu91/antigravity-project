@@ -22,6 +22,7 @@ from agents.playbook_distiller import format_playbooks_for_prompt, infer_furnitu
 from agents.portfolio_learner import PortfolioLearner
 from agents.skill_builder import SkillBuilder
 from agents.standard_critic import StandardCritic
+from agents.template_trainer import DesignSessionManager, TemplateTrainer
 from agents.vi_intent import IntentDecision, classify_vietnamese_intent, fold_vi, normalize_vietnamese_input
 from agents.vision_qa import run_visual_self_correction_loop
 from agents.workspace_tools import (
@@ -170,10 +171,15 @@ class Orchestrator:
         self.portfolio = PortfolioLearner(self.memory)
         self.skill_builder = SkillBuilder(self.registry, self.memory)
         self.debate = DebateEngine(self.memory, self.router, self.critic, bridges=self.bridges)
+        self.template_trainer = TemplateTrainer(self.router, self.memory)
+        self.design_sessions = DesignSessionManager(self.router, self.memory)
         self.execution_mode: str = "auto"
         self.auto_pilot_enabled: bool = True
         self._cad_max_task: Optional[asyncio.Task[Any]] = None
         self._cad_max_stop_event: asyncio.Event = asyncio.Event()
+        self._template_queue_task: Optional[asyncio.Task[Any]] = None
+        self._template_queue_stop_event: asyncio.Event = asyncio.Event()
+        self._on_template_trained_callback: Any = None
 
     def recover_stale_running_study_items(self) -> int:
         """Reset study_queue rows stuck in 'running' (e.g. after a restart/crash) back to 'queued'."""
@@ -187,16 +193,18 @@ class Orchestrator:
         return recovered
 
     def pause_all_work(self, reason: str = "Sếp yêu cầu tạm dừng") -> dict[str, Any]:
-        """Pause active MỘC-MAI debate, CAD/Max learning, and LAN's autonomous watchdog (checkpoints preserved)."""
+        """Pause active MỘC-MAI debate, CAD/Max learning, Template Queue, and LAN's autonomous watchdog."""
         self.auto_pilot_enabled = False
         debate_res = self.debate.interrupt_now(reason=reason[:120])
         cad_stopped = self.stop_cad_max_learning()
+        tpl_stopped = self.stop_template_queue()
         return {
             "ok": True,
             "auto_pilot_enabled": False,
             "debate_was_running": bool(debate_res.get("was_running")),
             "debate_info": debate_res,
             "cad_max_stopped": cad_stopped,
+            "template_queue_stopped": tpl_stopped,
         }
 
     async def resume_all_work(self, chat_id: Optional[str] = None) -> dict[str, Any]:
@@ -233,7 +241,7 @@ class Orchestrator:
         """
         if not self.auto_pilot_enabled:
             return {"action": "paused_by_boss"}
-        if self.debate.is_running() or self.is_cad_max_running():
+        if self.debate.is_running() or self.is_cad_max_running() or self.is_template_queue_running():
             return {"action": "busy"}
 
         target_chat = chat_id or self.debate.messenger.group_chat_id or None
@@ -273,7 +281,61 @@ class Orchestrator:
                 "remaining_projects": len(pending_cad_max),
             }
 
+        # Priority 4: Missing core Golden Templates (5 furniture categories: kitchen -> wardrobe -> tv -> wall -> desk)
+        missing_tpls = self.template_trainer.get_missing_core_categories()
+        if missing_tpls:
+            started = self.start_template_queue_background(chat_id=target_chat)
+            return {
+                "action": "started_template_queue" if started else "busy",
+                "remaining_categories": [c for c, _ in missing_tpls],
+            }
+
         return {"action": "all_done", "recovered": recovered}
+
+    def is_template_queue_running(self) -> bool:
+        return self._template_queue_task is not None and not self._template_queue_task.done()
+
+    def stop_template_queue(self) -> bool:
+        if not self.is_template_queue_running():
+            return False
+        self._template_queue_stop_event.set()
+        return True
+
+    def set_template_trained_callback(self, cb: Any) -> None:
+        self._on_template_trained_callback = cb
+
+    def start_template_queue_background(
+        self,
+        chat_id: Optional[str] = None,
+        categories: Optional[list[str]] = None,
+    ) -> bool:
+        """Continuously train all missing core furniture categories (MỘC -> MAI -> LAN) without blocking."""
+        if self.is_template_queue_running():
+            return False
+        self._template_queue_stop_event.clear()
+
+        async def _runner() -> None:
+            targets = categories or [c for c, _ in self.template_trainer.get_missing_core_categories()]
+            for cat in targets:
+                if self._template_queue_stop_event.is_set():
+                    break
+                try:
+                    res = await self.template_trainer.train_golden_template(
+                        category=cat,
+                        user_brief=f"LAN tự động luyện Kiểu mẫu gốc hạng mục {cat}",
+                        max_rounds=4,
+                        min_rounds=2,
+                    )
+                    if self._on_template_trained_callback and res.get("ok"):
+                        await self._on_template_trained_callback(res, chat_id)
+                except Exception:
+                    continue
+
+        self._template_queue_task = asyncio.create_task(_runner())
+        return True
+
+    def lock_all_pending_templates(self, boss_note: str = "Anh duyệt khóa tất cả") -> dict[str, Any]:
+        return self.template_trainer.lock_all_pending_templates(boss_note=boss_note)
 
     def is_cad_max_running(self) -> bool:
         return self._cad_max_task is not None and not self._cad_max_task.done()
@@ -426,6 +488,47 @@ class Orchestrator:
         res = await self.bridges.build_sketchup_layout(rpc_payload)
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
+
+    # --------------------------------- 3-Bot Golden Template & Design Sessions
+    async def train_golden_template(
+        self,
+        category: str = "kitchen_cabinet",
+        reference_image_path: Optional[str] = None,
+        user_brief: str = "",
+        max_rounds: int = 4,
+        min_rounds: int = 2,
+        on_progress: Any = None,
+    ) -> dict[str, Any]:
+        """Run the 3-bot MỘC → MAI → LAN collaborative template training & distillation loop."""
+        return await self.template_trainer.train_golden_template(
+            category=category,
+            reference_image_path=reference_image_path,
+            user_brief=user_brief,
+            max_rounds=max_rounds,
+            min_rounds=min_rounds,
+            on_progress=on_progress,
+        )
+
+    def lock_golden_template(self, template_id: str, boss_note: str = "") -> dict[str, Any]:
+        """Lock a LAN-approved Golden Template and sync its lessons into Playbooks & Rules."""
+        return self.template_trainer.lock_template_and_sync_playbook(template_id, boss_note=boss_note)
+
+    async def start_design_session(
+        self,
+        text: str,
+        chat_id: str = "default",
+        image_paths: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Start a stateful Mẫu 2 design discussion session using the locked Golden Template."""
+        return await self.design_sessions.start_session(text, chat_id=chat_id, image_paths=image_paths)
+
+    async def revise_design_session(self, session_id: str, instruction: str) -> dict[str, Any]:
+        """Revise an active design session (v1 → v2 → v3) and re-render Mẫu 2."""
+        return await self.design_sessions.revise_session(session_id, instruction)
+
+    def approve_design_session(self, session_id: str) -> dict[str, Any]:
+        """Approve & finalize an active design session → auto-render full Mẫu 1 (PNG + Vector PDF) + stage 3D build."""
+        return self.design_sessions.approve_and_finalize_session(session_id)
 
     def build_fast_context(self, query: str, chat_id: str = "default") -> str:
         """Compact context for FAST_OPS lane (<900 chars) to preserve Free-Tier token quota."""
@@ -1177,3 +1280,44 @@ class Orchestrator:
         res = await self.bridges.build_sketchup_layout(rpc_payload)
         self.memory.update_approval_status(approval_id, "approved" if res.ok else "failed")
         return res.model_dump()
+
+    # --------------------------------- 3-Bot Golden Template & Design Sessions
+    async def train_golden_template(
+        self,
+        category: str = "kitchen_cabinet",
+        reference_image_path: Optional[str] = None,
+        user_brief: str = "",
+        max_rounds: int = 4,
+        min_rounds: int = 2,
+        on_progress: Any = None,
+    ) -> dict[str, Any]:
+        """Run the 3-bot MỘC → MAI → LAN collaborative template training & distillation loop."""
+        return await self.template_trainer.train_golden_template(
+            category=category,
+            reference_image_path=reference_image_path,
+            user_brief=user_brief,
+            max_rounds=max_rounds,
+            min_rounds=min_rounds,
+            on_progress=on_progress,
+        )
+
+    def lock_golden_template(self, template_id: str, boss_note: str = "") -> dict[str, Any]:
+        """Lock a LAN-approved Golden Template and sync its lessons into Playbooks & Rules."""
+        return self.template_trainer.lock_template_and_sync_playbook(template_id, boss_note=boss_note)
+
+    async def start_design_session(
+        self,
+        text: str,
+        chat_id: str = "default",
+        image_paths: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Start a stateful Mẫu 2 design discussion session using the locked Golden Template."""
+        return await self.design_sessions.start_session(text, chat_id=chat_id, image_paths=image_paths)
+
+    async def revise_design_session(self, session_id: str, instruction: str) -> dict[str, Any]:
+        """Revise an active design session (v1 → v2 → v3) and re-render Mẫu 2."""
+        return await self.design_sessions.revise_session(session_id, instruction)
+
+    def approve_design_session(self, session_id: str) -> dict[str, Any]:
+        """Approve & finalize an active design session → auto-render full Mẫu 1 (PNG + Vector PDF) + stage 3D build."""
+        return self.design_sessions.approve_and_finalize_session(session_id)

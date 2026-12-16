@@ -8,7 +8,8 @@ import {
   markZaloMessagesDigested,
 } from "@/lib/db/repository";
 import { getPrimaryBossChatId, sendTelegramMessage, type InlineButton } from "@/lib/telegram/client";
-import { summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
+import { filterTranscriptForBossRelevance, isBossSelfSender } from "@/lib/zalo/filter";
+import { formatSenderGroupPrefix, summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
 
 export const maxDuration = 60;
 
@@ -54,21 +55,35 @@ async function runZaloDigest(request: Request) {
       : "• Không còn đầu mục Zalo nào tồn đọng.";
 
   let aiNotesSection = "";
+  let relevantCount = 0;
   if (newMessages.length > 0) {
-    const ordered = [...newMessages].reverse().map((m) => ({
+    const orderedRaw = [...newMessages].reverse().map((m) => ({
       chatTitle: m.chatTitle,
-      senderName: m.senderName,
+      senderName: m.senderName || "",
       timeLabel: formatVnTime(m.createdAt),
       content: m.content,
+      isFromMe: isBossSelfSender(m.senderName),
+      timestampMs: m.createdAt ? new Date(m.createdAt).getTime() : undefined,
     }));
-    const ai = await summarizeZaloTranscriptWithAI("Tổng hợp các nhóm 3S Decor", ordered);
-    if (ai.summary.design_notes.length > 0) {
-      aiNotesSection =
-        `\n\n📝 **Lưu ý thiết kế & trao đổi mới (${ai.summary.design_notes.length}):**\n` +
-        ai.summary.design_notes
-          .slice(0, 8)
-          .map((n) => `• ${n.time_label ? `[${n.time_label}] ` : ""}${n.note}`)
-          .join("\n");
+    const { kept: ordered } = filterTranscriptForBossRelevance(orderedRaw);
+    relevantCount = ordered.length;
+    if (ordered.length > 0) {
+      const ai = await summarizeZaloTranscriptWithAI("Tổng hợp các nhóm 3S Decor", ordered);
+      if (ai.summary.design_notes.length > 0) {
+        aiNotesSection =
+          `\n\n📝 **Lưu ý thiết kế & trao đổi liên quan anh (${ai.summary.design_notes.length}):**\n` +
+          ai.summary.design_notes
+            .slice(0, 8)
+            .map((n) => {
+              const pfx = formatSenderGroupPrefix({
+                timeLabel: n.time_label,
+                who: n.who,
+                chatTitle: n.chat_title,
+              });
+              return `• ${pfx}${n.note}`;
+            })
+            .join("\n");
+      }
     }
   }
 
@@ -78,8 +93,8 @@ async function runZaloDigest(request: Request) {
       : "";
 
   const text =
-    `💬 **TỔNG HỢP ZALO & RÀ ĐẦU MỤC (${slotLabel})**\n` +
-    `• Tin Zalo mới ghi nhận: **${newMessages.length}** | Đã hoàn thành gần đây: **${recentlyDoneCount}**\n\n` +
+    `💬 **TỔNG HỢP ZALO LIÊN QUAN ANH & RÀ ĐẦU MỤC (${slotLabel})**\n` +
+    `• Tin Zalo liên quan anh: **${relevantCount}/${newMessages.length}** | Đã hoàn thành gần đây: **${recentlyDoneCount}**\n\n` +
     `📌 **Đầu mục việc Zalo chưa xong (${openZaloTasks.length}):**\n${openLines}` +
     `${aiNotesSection}${otherLine}\n\n` +
     `_Anh bấm nút bên dưới để chốt xong hoặc bỏ qua đầu mục không quan trọng nhé!_`;

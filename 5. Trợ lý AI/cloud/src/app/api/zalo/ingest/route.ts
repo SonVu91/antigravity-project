@@ -2,19 +2,24 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   createTask,
+  hasRecentBossActivityInChat,
   insertZaloMessage,
   listZaloBlacklist,
   logAudit,
 } from "@/lib/db/repository";
 import { getPrimaryBossChatId, sendTelegramMessage, type InlineButton } from "@/lib/telegram/client";
 import {
+  BOSS_SELF_SENDER_LABEL,
   classifyZaloMessageFast,
   computeZaloDedupHash,
+  evaluateBossRelevance,
   evaluateZaloPrivacyAndNoise,
+  filterTranscriptForBossRelevance,
+  isBossSelfSender,
   normalizeZaloText,
   verifyZaloIngestAuth,
 } from "@/lib/zalo/filter";
-import { summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
+import { formatSenderGroupPrefix, summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
 
 const SingleIngestSchema = z.object({
   mode: z.literal("single").optional(),
@@ -22,6 +27,8 @@ const SingleIngestSchema = z.object({
   chatTitle: z.string().min(1).max(200),
   senderName: z.string().max(120).optional().default(""),
   content: z.string().min(1).max(3000),
+  isFromMe: z.boolean().optional().default(false),
+  replyToMe: z.boolean().optional().default(false),
   timestampMs: z.number().int().positive().optional(),
 });
 
@@ -36,6 +43,8 @@ const HistoryBackfillSchema = z.object({
         senderName: z.string().max(120).optional().default(""),
         timeLabel: z.string().max(60).optional().default(""),
         content: z.string().min(1).max(3000),
+        isFromMe: z.boolean().optional().default(false),
+        replyToMe: z.boolean().optional().default(false),
         timestampMs: z.number().int().positive().optional(),
       }),
     )
@@ -86,17 +95,22 @@ export async function POST(request: Request) {
     let storedCount = 0;
     let droppedCount = 0;
     let duplicateCount = 0;
-    const transcriptForAi: Array<{
+    const rawTranscript: Array<{
       chatTitle: string;
       senderName: string;
       timeLabel: string;
       content: string;
+      isFromMe: boolean;
+      replyToMe: boolean;
+      timestampMs?: number;
     }> = [];
 
     for (const item of messages) {
+      const fromMe = Boolean(item.isFromMe) || isBossSelfSender(item.senderName);
+      const effectiveSender = fromMe ? BOSS_SELF_SENDER_LABEL : (item.senderName || "").trim();
       const filter = evaluateZaloPrivacyAndNoise({
         chatTitle,
-        senderName: item.senderName,
+        senderName: effectiveSender,
         content: item.content,
         blacklistPatterns,
       });
@@ -106,18 +120,27 @@ export async function POST(request: Request) {
       }
 
       const cleanContent = normalizeZaloText(item.content);
-      transcriptForAi.push({
+      rawTranscript.push({
         chatTitle,
-        senderName: item.senderName || "",
+        senderName: effectiveSender,
         timeLabel: item.timeLabel || "",
         content: cleanContent,
+        isFromMe: fromMe,
+        replyToMe: Boolean(item.replyToMe),
+        timestampMs: item.timestampMs,
       });
+    }
 
-      const dedupHash = computeZaloDedupHash(chatTitle, cleanContent, item.timestampMs ?? Date.now());
+    // Filter strictly to messages relevant to Boss (mentions, @All/group broadcasts, or 30-min active Boss threads)
+    const { kept: transcriptForAi, droppedUnrelated } = filterTranscriptForBossRelevance(rawTranscript);
+    droppedCount += droppedUnrelated;
+
+    for (const item of transcriptForAi) {
+      const dedupHash = computeZaloDedupHash(chatTitle, item.content, item.timestampMs ?? Date.now());
       const triage = classifyZaloMessageFast({
         chatTitle,
         senderName: item.senderName,
-        content: cleanContent,
+        content: item.content,
       });
 
       const stored = await insertZaloMessage({
@@ -125,7 +148,7 @@ export async function POST(request: Request) {
         source,
         chatTitle,
         senderName: item.senderName,
-        content: cleanContent,
+        content: item.content,
         category: triage.category,
         priority: triage.priority,
         summary: item.timeLabel ? `[${item.timeLabel}] ${triage.summary}` : triage.summary,
@@ -141,16 +164,21 @@ export async function POST(request: Request) {
     }
 
     const createdActionItems: Array<{ id: number; title: string; timeLabel: string; priority: string }> = [];
-    let designNotes: Array<{ note: string; time_label?: string | null }> = [];
+    let designNotes: Array<{ note: string; time_label?: string | null; who?: string | null; chat_title?: string | null }> = [];
 
     if (transcriptForAi.length > 0 && (storedCount > 0 || forceResummarize)) {
       const aiRes = await summarizeZaloTranscriptWithAI(chatTitle, transcriptForAi);
       designNotes = aiRes.summary.design_notes;
 
       for (const act of aiRes.summary.action_items.slice(0, 8)) {
-        const timeTag = act.time_label ? `[${act.time_label}] ` : "";
-        const whoTag = act.who ? ` (${act.who})` : "";
-        const fullTitle = `[${chatTitle}] ${timeTag}${act.title}${whoTag}`.slice(0, 280);
+        const prefix = formatSenderGroupPrefix({
+          timeLabel: act.time_label,
+          who: act.who,
+          chatTitle: act.chat_title || chatTitle,
+          fallbackGroup: chatTitle,
+        });
+        const plainPrefix = prefix.replace(/\*\*/g, "");
+        const fullTitle = `${plainPrefix}${act.title}`.slice(0, 280);
         const createdTask = await createTask({
           title: fullTitle,
           notes: `AI tổng hợp lịch sử Zalo (${source})`,
@@ -159,7 +187,7 @@ export async function POST(request: Request) {
         });
         createdActionItems.push({
           id: createdTask.id,
-          title: `${timeTag}${act.title}${whoTag}`,
+          title: `${prefix}${act.title}`,
           timeLabel: act.time_label || "",
           priority: act.priority || "normal",
         });
@@ -176,19 +204,27 @@ export async function POST(request: Request) {
 
       const noteLines =
         designNotes.length > 0
-          ? `\n\n📝 **Lưu ý thiết kế & kỹ thuật (${designNotes.length}):**\n` +
+          ? `\n\n📝 **Lưu ý thiết kế & trao đổi liên quan anh (${designNotes.length}):**\n` +
             designNotes
               .slice(0, 10)
-              .map((n) => `• ${n.time_label ? `[${n.time_label}] ` : ""}${n.note}`)
+              .map((n) => {
+                const pfx = formatSenderGroupPrefix({
+                  timeLabel: n.time_label,
+                  who: n.who,
+                  chatTitle: n.chat_title || chatTitle,
+                  fallbackGroup: chatTitle,
+                });
+                return `• ${pfx}${n.note}`;
+              })
               .join("\n")
           : "";
 
       const summaryText =
-        `📜 **TỔNG HỢP THÔNG MINH LỊCH SỬ ZALO: ${chatTitle}**\n` +
-        `• Phân tích: **${transcriptForAi.length}** tin có ích (mới: ${storedCount}, trùng: ${duplicateCount}, lọc nhiễu: ${droppedCount})\n\n` +
+        `📜 **TỔNG HỢP ZALO LIÊN QUAN ANH: ${chatTitle}**\n` +
+        `• Lọc liên quan anh: **${transcriptForAi.length}** tin (mới: ${storedCount}, trùng: ${duplicateCount}, bỏ không liên quan/nhiễu: ${droppedCount})\n\n` +
         `📌 **Đầu mục việc & ưu tiên (${createdActionItems.length}):**\n${itemLines}` +
         `${noteLines}\n\n` +
-        `_(Em Lan đã đọc liền mạch toàn bộ ngữ cảnh & lưu ghi nhớ — anh bấm nút bên dưới để chốt xong hoặc bỏ qua mục không quan trọng nhé!)_`;
+        `_(Em Lan chỉ lọc tin nhắc anh / nhắc nhóm / hội thoại anh đang tham gia — anh bấm nút bên dưới để chốt xong hoặc bỏ qua nhé!)_`;
 
       const buttons: InlineButton[][] = createdActionItems.slice(0, 4).map((it) => [
         { text: `✅ Xong #${it.id}`, callback_data: `done_task:${it.id}` },
@@ -238,10 +274,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const { source, chatTitle, senderName, content, timestampMs } = parsed.data;
+  const { source, chatTitle, senderName, content, isFromMe, replyToMe, timestampMs } = parsed.data;
+  const fromMe = Boolean(isFromMe) || isBossSelfSender(senderName);
+  const effectiveSender = fromMe ? BOSS_SELF_SENDER_LABEL : (senderName || "").trim();
+
   const filter = evaluateZaloPrivacyAndNoise({
     chatTitle,
-    senderName,
+    senderName: effectiveSender,
     content,
     blacklistPatterns,
   });
@@ -254,15 +293,53 @@ export async function POST(request: Request) {
     );
   }
 
+  // Record Boss's own outgoing message silently (starts/extends 30-min active conversation window without spamming Telegram)
+  if (fromMe) {
+    const dedupHash = computeZaloDedupHash(chatTitle, content, timestampMs ?? Date.now());
+    await insertZaloMessage({
+      dedupHash,
+      source,
+      chatTitle,
+      senderName: BOSS_SELF_SENDER_LABEL,
+      content: normalizeZaloText(content),
+      category: "NOTE",
+      priority: "normal",
+      summary: `[${BOSS_SELF_SENDER_LABEL} (${chatTitle})] ${normalizeZaloText(content).slice(0, 140)}`,
+      notifiedAt: new Date(),
+      digestedAt: new Date(),
+    });
+    return NextResponse.json(
+      { ok: true, accepted: true, recordedBossContext: true },
+      { status: 200, headers: CORS_HEADERS },
+    );
+  }
+
+  // Boss Relevance Gate: keep only direct mentions, @All/group broadcasts, replies to Boss, or 30-min active Boss threads
+  const inActiveThread = await hasRecentBossActivityInChat(chatTitle, 30);
+  const relevance = evaluateBossRelevance({
+    content,
+    senderName: effectiveSender,
+    isFromMe: false,
+    replyToMe,
+    inActiveBossThread: inActiveThread,
+  });
+
+  if (!relevance.relevant) {
+    return NextResponse.json(
+      { ok: true, accepted: false, dropReason: "unrelated_to_boss" },
+      { status: 200, headers: CORS_HEADERS },
+    );
+  }
+
   const dedupHash = computeZaloDedupHash(chatTitle, content, timestampMs ?? Date.now());
-  const triage = classifyZaloMessageFast({ chatTitle, senderName, content });
+  const triage = classifyZaloMessageFast({ chatTitle, senderName: effectiveSender, content });
 
   // Insert first with dedup hash so Android + Chrome Extension + Zalo PC never create duplicate tasks/alerts
   const stored = await insertZaloMessage({
     dedupHash,
     source,
     chatTitle,
-    senderName,
+    senderName: effectiveSender,
     content: normalizeZaloText(content),
     category: triage.category,
     priority: triage.priority,

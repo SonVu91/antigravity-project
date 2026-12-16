@@ -74,6 +74,7 @@ class InteriorTelegramBot:
             messenger=self.orchestrator.debate.messenger,
         )
         self.orchestrator.router.set_quota_alert_callback(self._on_quota_alert)
+        self.orchestrator.set_template_trained_callback(self._on_auto_template_trained)
 
     def _get_boss_private_chat_id(self) -> Optional[str]:
         """Return first positive user ID (1-1 private chat with Lan), falling back to group chat."""
@@ -910,11 +911,20 @@ class InteriorTelegramBot:
         await tg_file.download_to_drive(str(local_img))
         caption = (update.message.caption or "Phân tích ảnh mẫu nội thất này: phong cách, bảng vật liệu, tỷ lệ chia cánh/vách và đề xuất thông số dựng SketchUp.").strip()
         cap_low = caption.lower()
+        if any(k in cap_low for k in ("học kiểu mẫu", "hoc kieu mau", "học mẫu", "luyện kiểu mẫu", "luyện mẫu", "kiểu mẫu gốc")):
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            await self._run_template_training_flow(update, chat_id, reference_image_path=str(local_img), user_brief=caption)
+            return
         if any(k in cap_low for k in ("bổ kỹ thuật", "bản vẽ bổ", "chốt phương án", "chia khoang", "lên phương án", "cad")):
             chat_id = str(update.effective_chat.id) if update.effective_chat else None
-            await update.message.reply_text("📐 Em MỘC đang đọc ảnh phương án CAD & lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu...")
-            res = await self.orchestrator.prepare_shop_drawing(caption, image_paths=[str(local_img)])
-            await self._deliver_shop_drawing(update, res, chat_id)
+            if any(k in cap_low for k in ("bổ kỹ thuật", "bản vẽ bổ")):
+                await update.message.reply_text("📐 Em MỘC đang đọc ảnh phương án CAD & lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mẫu 1)...")
+                res = await self.orchestrator.prepare_shop_drawing(caption, image_paths=[str(local_img)])
+                await self._deliver_shop_drawing(update, res, chat_id)
+            else:
+                await update.message.reply_text("🎨 Em MỘC đang đọc ảnh & lên Sơ đồ phân khu màu sắc (Mẫu 2) dựa trên Kiểu mẫu gốc để thảo luận cùng anh...")
+                res = await self.orchestrator.start_design_session(caption, chat_id=chat_id or "default", image_paths=[str(local_img)])
+                await self._deliver_design_session_mau2(update, res, chat_id)
             return
         try:
             async with self._typing_indicator(update, context):
@@ -970,6 +980,12 @@ class InteriorTelegramBot:
             return
 
         if intent == "boss_lock":
+            active_ds = self.orchestrator.memory.get_active_design_session(chat_id or "default")
+            if active_ds and any(k in txt.lower() for k in ("chốt phương án", "chốt bản vẽ", "chốt tủ", "chốt mẫu")):
+                await update.message.reply_text("📐 Đã chốt! Em MỘC đang xuất Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mẫu 1 — PNG + PDF vector)...")
+                fin = self.orchestrator.approve_design_session(active_ds["session_id"])
+                await self._deliver_finalized_session_mau1(update, fin, chat_id)
+                return
             res = self.orchestrator.debate.apply_boss_decisions(txt)
             await update.message.reply_text(
                 f"🔒 Đã chốt & lưu vào quy tắc #{res['rule_id']} "
@@ -977,6 +993,28 @@ class InteriorTelegramBot:
                 f"đã khóa {res['locked_open_decisions']} mục mở)."
             )
             return
+
+        # Stateful Design Session continuation (v1 -> v2 -> v3 in Mẫu 2, or finalize to Mẫu 1)
+        active_ds = self.orchestrator.memory.get_active_design_session(chat_id or "default")
+        if active_ds:
+            low_t = txt.lower().strip()
+            if low_t in ("chốt", "chot", "chốt phương án", "chot phuong an", "ok chốt", "duyệt phương án"):
+                await update.message.reply_text("📐 Đã chốt phương án! Em MỘC đang xuất Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mẫu 1 — PNG + PDF vector)...")
+                fin = self.orchestrator.approve_design_session(active_ds["session_id"])
+                await self._deliver_finalized_session_mau1(update, fin, chat_id)
+                return
+            if any(
+                k in low_t
+                for k in (
+                    "khoang", "đổi ", "doi ", "bỏ ", "bo ", "thêm ", "them ", "hạ ", "ha ",
+                    "tăng ", "giảm ", "máy rửa bát", "may rua bat", "tủ trên", "tủ kho", "thùng gạo",
+                    "dài ", "cao ", "chậu", "bếp từ",
+                )
+            ) and intent in ("general", "shop_drawing"):
+                await update.message.reply_text(f"✏️ Em MỘC đang chỉnh sửa phiên `{active_ds['session_id']}` (v{active_ds['version']} → v{active_ds['version'] + 1}) & kiểm toán cộng dồn...")
+                rev = await self.orchestrator.revise_design_session(active_ds["session_id"], txt)
+                await self._deliver_design_session_mau2(update, rev, chat_id)
+                return
 
         if intent == "learn_portfolio":
             folder = self.orchestrator.extract_windows_path(txt)
@@ -1064,9 +1102,15 @@ class InteriorTelegramBot:
             return
 
         if intent == "shop_drawing":
-            await update.message.reply_text("📐 Em MỘC đang lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mặt đứng, Mặt cắt A-A/B-B, Mặt bằng, Bảng phụ kiện)...")
-            res = await self.orchestrator.prepare_shop_drawing(txt)
-            await self._deliver_shop_drawing(update, res, chat_id)
+            low_txt = txt.lower()
+            if any(k in low_txt for k in ("bổ kỹ thuật", "bản vẽ bổ")):
+                await update.message.reply_text("📐 Em MỘC đang lập Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mẫu 1 — Mặt đứng, Mặt cắt A-A/B-B, Mặt bằng, Bảng phụ kiện)...")
+                res = await self.orchestrator.prepare_shop_drawing(txt)
+                await self._deliver_shop_drawing(update, res, chat_id)
+            else:
+                await update.message.reply_text("🎨 Em MỘC đang áp dụng Kinh nghiệm gốc để lên Sơ đồ phân khu màu sắc (Mẫu 2) thảo luận cùng anh...")
+                res = await self.orchestrator.start_design_session(txt, chat_id=chat_id or "default")
+                await self._deliver_design_session_mau2(update, res, chat_id)
             return
 
         if intent == "build_3d":
@@ -1237,6 +1281,55 @@ class InteriorTelegramBot:
         elif action == "reject_rule":
             self.orchestrator.memory.update_approval_status(aid, "rejected")
             await query.edit_message_text("👌 Đã bỏ qua, không lưu quy tắc.")
+        elif action == "tpl_lock_all":
+            res = self.orchestrator.lock_all_pending_templates(boss_note="Anh duyệt khóa tất cả qua Telegram")
+            await query.message.reply_text(
+                f"🔒 Đã KHÓA đồng loạt **{res['locked_count']} Kiểu mẫu gốc** vào Bộ nhớ & Playbook!\n"
+                + ("• Mã đã khóa: " + ", ".join(f"`{x}`" for x in res["locked_ids"]) if res["locked_ids"] else "• Không có mẫu nào đang chờ duyệt.")
+            )
+        elif action == "tpl_train_queue":
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            missing = self.orchestrator.template_trainer.get_missing_core_categories()
+            if not missing:
+                await query.message.reply_text("✅ Cả 5 hạng mục cốt lõi đều đã có Kiểu mẫu gốc (đã khóa hoặc đang chờ duyệt) rồi ạ!")
+            else:
+                started = self.orchestrator.start_template_queue_background(chat_id=chat_id)
+                if started:
+                    names = " → ".join(lbl for _, lbl in missing)
+                    await query.message.reply_text(
+                        f"🏛️ Em Lan đã khởi chạy hàng đợi tự động nối tiếp {len(missing)} hạng mục:\n"
+                        f"• Thứ tự: {names}\n"
+                        "• Xong món nào em sẽ báo gọn kèm ảnh Mẫu 1 & Mẫu 2 rồi tự chuyển sang món kế tiếp luôn. Tối rảnh anh gõ `/templates` để duyệt một lượt ạ!"
+                    )
+                else:
+                    await query.message.reply_text("⏳ Hàng đợi luyện Kiểu mẫu gốc đang chạy rồi ạ.")
+        elif action == "tpl_lock":
+            res = self.orchestrator.lock_golden_template(aid, boss_note="Anh duyệt khóa qua Telegram")
+            if res.get("ok"):
+                await query.message.reply_text(
+                    f"🔒 Đã KHÓA Kiểu mẫu gốc `{aid}` cho hạng mục `{res['category']}`!\n"
+                    f"• Đã đồng bộ vào Playbook #{res['playbook_id']} & Quy tắc #{res['rule_id']}.\n"
+                    "• Từ giờ mọi lần anh nhắn 'lên phương án / chia khoang' sẽ tự áp dụng bộ kinh nghiệm này (thảo luận Mẫu 2 → chốt xuất Mẫu 1)."
+                )
+            else:
+                await query.message.reply_text(f"❌ {res.get('error')}")
+        elif action == "tpl_revise":
+            self.orchestrator.memory.update_golden_template_status(aid, "needs_revision", boss_note="Anh yêu cầu LAN sửa thêm")
+            await query.message.reply_text(
+                f"✏️ Em Lan đã ghi nhận yêu cầu sửa thêm cho kiểu mẫu `{aid}`. "
+                "Anh nhắn ngắn gọn điểm cần chỉnh (hoặc gọi `/train_template <ghi chú>`) để 3 em chạy vòng hoàn thiện lại ạ."
+            )
+        elif action == "ds_approve":
+            chat_id = str(update.effective_chat.id) if update.effective_chat else None
+            await query.message.reply_text("📐 Đã chốt phương án! Em MỘC đang xuất Bản vẽ Bổ Kỹ thuật 4 hình chiếu (Mẫu 1 — PNG + PDF vector)...")
+            fin = self.orchestrator.approve_design_session(aid)
+            if fin.get("ok"):
+                await self._deliver_finalized_session_mau1(query, fin, chat_id)
+            else:
+                await query.message.reply_text(f"❌ {fin.get('error')}")
+        elif action == "ds_cancel":
+            self.orchestrator.memory.update_design_session(aid, status="cancelled")
+            await query.message.reply_text(f"👌 Đã hủy phiên thảo luận phương án `{aid}`.")
         elif action in ("approve_bp", "approve_shop"):
             chat_id = str(update.effective_chat.id) if update.effective_chat else None
             is_shop = action == "approve_shop"
@@ -1475,6 +1568,188 @@ class InteriorTelegramBot:
         )
         await self.orchestrator.debate.messenger.send_message("critic", mai_msg, chat_id)
 
+    async def cmd_train_template(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Command `/train_template [hạng mục / ghi chú]`: runs 3-bot MỘC–MAI–LAN Golden Template training."""
+        if not self._is_authorized(update) or not update.message:
+            return
+        chat_id = str(update.effective_chat.id) if update.effective_chat else None
+        user_brief = " ".join(context.args or []).strip()
+        await self._run_template_training_flow(update, chat_id, reference_image_path=None, user_brief=user_brief)
+
+    async def cmd_templates(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Command `/templates`: list all 5 core categories + batch-lock / auto-train queue buttons."""
+        if not self._is_authorized(update) or not update.message:
+            return
+        from agents.category_specs import CORE_TEMPLATE_CATEGORIES
+
+        tpls = self.orchestrator.memory.list_golden_templates(limit=50)
+        by_cat: dict[str, dict] = {}
+        for t in tpls:
+            cat = t["category"]
+            if cat not in by_cat or t["status"] == "locked":
+                by_cat[cat] = t
+
+        lines = ["📚 **KHO KIỂU MẪU GỐC 5 HẠNG MỤC (CATEGORY REGISTRY):**"]
+        pending_count = 0
+        missing_count = 0
+        for idx, (cat, label) in enumerate(CORE_TEMPLATE_CATEGORIES, start=1):
+            t = by_cat.get(cat)
+            if not t:
+                missing_count += 1
+                lines.append(f"{idx}. ⬜ **{label}** (`{cat}`): Chưa luyện")
+            elif t["status"] == "locked":
+                lines.append(f"{idx}. 🔒 **{label}** (`{t['template_id']}`) — ĐÃ KHÓA ({t['lan_score']}/100)")
+            elif t["status"] == "pending_boss_approval":
+                pending_count += 1
+                lines.append(f"{idx}. 🟡 **{label}** (`{t['template_id']}`) — CHỜ ANH DUYỆT ({t['lan_score']}/100, {t['rounds_used']} vòng)")
+            else:
+                lines.append(f"{idx}. 📦 **{label}** (`{t['template_id']}`) — {t['status']}")
+
+        buttons = []
+        if pending_count > 0:
+            buttons.append([InlineKeyboardButton(f"✅ Duyệt khóa TẤT CẢ ({pending_count} món)", callback_data="tpl_lock_all:all")])
+        if missing_count > 0:
+            buttons.append([InlineKeyboardButton(f"▶️ LAN tự luyện {missing_count} món còn thiếu", callback_data="tpl_train_queue:all")])
+        kb = InlineKeyboardMarkup(buttons) if buttons else None
+        await update.message.reply_text("\n".join(lines), reply_markup=kb)
+
+    async def _on_auto_template_trained(self, res: dict, chat_id: Optional[str]) -> None:
+        """Notify Telegram cleanly when LAN finishes a category in the background 5-category queue."""
+        target_chat = chat_id or self.orchestrator.debate.messenger.group_chat_id
+        if not target_chat:
+            return
+        tid = res["template_id"]
+        msg = (
+            f"🏛️ **[LAN HOÀN TẤT KIỂU MẪU GỐC]** `{res['category']}` (`{tid}`)\n"
+            f"• Kết quả kiểm duyệt MỘC–MAI–LAN: {res['lan_score']}/100 ({res['rounds_used']} vòng)\n"
+            "• Đã đẩy vào danh sách chờ duyệt (`/templates`) và LAN đang tự chuyển sang hạng mục tiếp theo ạ."
+        )
+        await self.orchestrator.debate.messenger.send_message("supervisor", msg, str(target_chat))
+        if res.get("mau1_pdf_path") and Path(res["mau1_pdf_path"]).exists():
+            await self.orchestrator.debate.messenger.send_pdf(
+                Path(res["mau1_pdf_path"]), f"📄 PDF Mẫu 1 (`{res['category']}`): {res['title']}", str(target_chat)
+            )
+
+    async def _run_template_training_flow(
+        self,
+        update: Update,
+        chat_id: Optional[str],
+        reference_image_path: Optional[str] = None,
+        user_brief: str = "",
+    ) -> None:
+        from agents.playbook_distiller import infer_furniture_category
+
+        cat = infer_furniture_category(user_brief) if user_brief else "kitchen_cabinet"
+        if cat == "general":
+            cat = "kitchen_cabinet"
+        status_msg = await update.message.reply_text(
+            f"🏛️ Em Lan đã nhận lệnh huấn luyện Kiểu mẫu gốc (`{cat}`).\n"
+            "• Quy trình nội bộ: MỘC vẽ → MAI chấm CNC & Vision QA → LAN kiểm duyệt lại cả 2 em tới khi hoàn thiện mới trình anh..."
+        )
+
+        async def _progress(line: str) -> None:
+            try:
+                await status_msg.edit_text(f"🏛️ Huấn luyện Kiểu mẫu gốc (`{cat}`)\n{line}")
+            except Exception:
+                pass
+
+        res = await self.orchestrator.train_golden_template(
+            category=cat,
+            reference_image_path=reference_image_path,
+            user_brief=user_brief,
+            max_rounds=4,
+            min_rounds=2,
+            on_progress=_progress,
+        )
+        tid = res["template_id"]
+        lessons = res.get("lessons", {})
+        erg = lessons.get("ergonomics_rules", [])[:3]
+        seq = lessons.get("module_sequence_rules", [])[:2]
+
+        kb = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("✅ Duyệt khóa Kiểu mẫu gốc", callback_data=f"tpl_lock:{tid}"),
+                    InlineKeyboardButton("✏️ Yêu cầu LAN sửa thêm", callback_data=f"tpl_revise:{tid}"),
+                ]
+            ]
+        )
+        cap_m1 = (
+            f"🏛️ [LAN TRÌNH DUYỆT KIỂU MẪU GỐC] `{tid}`\n"
+            f"• Kết quả kiểm duyệt 3 bot (MỘC–MAI–LAN): {res['lan_score']}/100 ({res['rounds_used']} vòng)\n"
+            f"• Mẫu 1 — Bản vẽ Bổ Kỹ thuật 4 hình chiếu\n"
+            + (f"• {res['summary_for_boss']}\n" if res.get("summary_for_boss") else "")
+        )
+        with open(res["mau1_png_path"], "rb") as img1:
+            await update.message.reply_photo(photo=img1, caption=cap_m1[:1000])
+
+        cap_m2 = (
+            f"🎨 Mẫu 2 — Sơ đồ phân khu màu sắc (dùng khi thảo luận dự án mới)\n"
+            f"📌 Kinh nghiệm đã đúc rút:\n"
+            + "\n".join(f"• {r}" for r in (erg + seq))
+        )
+        with open(res["mau2_png_path"], "rb") as img2:
+            await update.message.reply_photo(photo=img2, caption=cap_m2[:1000], reply_markup=kb)
+
+        if res.get("mau1_pdf_path") and Path(res["mau1_pdf_path"]).exists():
+            await self.orchestrator.debate.messenger.send_pdf(
+                Path(res["mau1_pdf_path"]), f"📄 PDF Vector Mẫu 1 — Kiểu mẫu gốc `{tid}`", chat_id
+            )
+
+    async def _deliver_design_session_mau2(self, update: Update, res: dict, chat_id: Optional[str]) -> None:
+        sid = res["session_id"]
+        ver = res["version"]
+        audit = res["audit"]
+        spec = res["spec"]
+        kb = InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("✅ Chốt phương án → Xuất Mẫu 1", callback_data=f"ds_approve:{sid}"),
+                    InlineKeyboardButton("❌ Hủy phiên", callback_data=f"ds_cancel:{sid}"),
+                ]
+            ]
+        )
+        changes = res.get("changes") or []
+        chg_txt = ("\n• Đã chỉnh: " + "; ".join(changes[:3])) if changes else ""
+        caption = (
+            f"🎨 PHƯƠNG ÁN THẢO LUẬN (Mẫu 2 · v{ver} · `{sid}`)\n"
+            f"• Cộng dồn: {audit['math'].get('width_equation')} mm ({'✅ ĐẠT' if audit['ok'] else '⚠️ CẦN XEM'})\n"
+            f"• Điểm CNC (MAI): {audit['score']}/100{chg_txt}\n"
+            f"👉 Anh nhắn chỉnh trực tiếp từng khoang (VD: 'đổi khoang 4 thành máy rửa bát 600', 'bỏ thùng gạo') hoặc bấm [Chốt phương án] để xuất Bản vẽ Bổ Kỹ thuật Mẫu 1."
+        )
+        with open(res["mau2_png_path"], "rb") as img:
+            await update.message.reply_photo(photo=img, caption=caption[:1000], reply_markup=kb)
+
+    async def _deliver_finalized_session_mau1(self, target: Any, fin: dict, chat_id: Optional[str]) -> None:
+        aid = fin["approval_id"]
+        math_info = fin["math"]
+        spec = fin["spec"]
+        msg_obj = target.message if hasattr(target, "message") and target.message else target
+        kb = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("✅ Đẩy dựng SketchUp 3D", callback_data=f"approve_shop:{aid}")]]
+        )
+        caption = (
+            f"📐 BẢN VẼ BỔ KỸ THUẬT ĐÃ CHỐT (Mẫu 1 — 4 hình chiếu)\n"
+            f"• {spec['title']}\n"
+            f"• Cộng dồn: {math_info.get('width_equation')} mm ({'✅ ĐẠT' if math_info.get('ok') else '⚠️ LỆCH'})\n"
+            f"• Tổng khoang: {len(spec['modules'])} · Sẵn sàng xuất xưởng / dựng 3D SketchUp."
+        )
+        with open(fin["mau1_png_path"], "rb") as img:
+            await msg_obj.reply_photo(photo=img, caption=caption[:1000], reply_markup=kb)
+        if fin.get("mau1_pdf_path") and Path(fin["mau1_pdf_path"]).exists():
+            await self.orchestrator.debate.messenger.send_pdf(
+                Path(fin["mau1_pdf_path"]), f"📄 PDF Vector Mẫu 1 (Đã chốt): {spec['title']}", chat_id
+            )
+        if fin.get("bom_summary"):
+            await msg_obj.reply_text(fin["bom_summary"])
+        if fin.get("bom_csv_path") and Path(fin["bom_csv_path"]).exists():
+            with open(fin["bom_csv_path"], "rb") as csv_f:
+                await msg_obj.reply_document(
+                    document=csv_f,
+                    filename=Path(fin["bom_csv_path"]).name,
+                    caption=f"🧾 Bảng Bóc Tách CNC & Dự Toán Sơ Bộ (Excel CSV): {spec['title']}",
+                )
+
     async def _mai_audit_3d_stage(
         self,
         stage_name: str,
@@ -1663,6 +1938,8 @@ class InteriorTelegramBot:
         self.app.add_handler(CommandHandler("steer", self.cmd_steer))
         self.app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
         self.app.add_handler(CommandHandler("reports", self.cmd_reports))
+        self.app.add_handler(CommandHandler("train_template", self.cmd_train_template))
+        self.app.add_handler(CommandHandler("templates", self.cmd_templates))
         self.app.add_handler(CommandHandler("mode", self.cmd_mode))
         self.app.add_handler(CommandHandler(["boss", "supervisor"], self.cmd_boss))
         self.app.add_handler(MessageHandler(filters.Document.ALL, self.on_document))
@@ -1704,6 +1981,8 @@ class InteriorTelegramBot:
                 self.supervisor_app.add_handler(CommandHandler("status", self.cmd_status))
                 self.supervisor_app.add_handler(CommandHandler("reports", self.cmd_reports))
                 self.supervisor_app.add_handler(CommandHandler("playbooks", self.cmd_playbooks))
+                self.supervisor_app.add_handler(CommandHandler("train_template", self.cmd_train_template))
+                self.supervisor_app.add_handler(CommandHandler("templates", self.cmd_templates))
                 self.supervisor_app.add_handler(CommandHandler("study_start", self.cmd_study_start))
                 self.supervisor_app.add_handler(CommandHandler("study_add", self.cmd_study_add))
                 self.supervisor_app.add_handler(CommandHandler("study_queue", self.cmd_study_queue))

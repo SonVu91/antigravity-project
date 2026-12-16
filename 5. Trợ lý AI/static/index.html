@@ -117,6 +117,19 @@
         </div>
         <pre id="chatOut"></pre>
       </div>
+
+      <div class="card" style="grid-column: 1 / -1;">
+        <h2>7. Kho Kiểu mẫu Gốc (5 Hạng mục MỘC–MAI–LAN) &amp; Lịch sử Phiên thiết kế (v1 → v2 → v3)</h2>
+        <div class="row">
+          <button onclick="loadTemplates()">Làm mới Kho Kiểu mẫu</button>
+          <button class="secondary" onclick="startTemplateQueue()">▶️ LAN tự luyện các món còn thiếu</button>
+          <button style="background:#16a34a" onclick="lockAllTemplates()">✅ Duyệt khóa TẤT CẢ mẫu chờ</button>
+          <span id="tplQueueStatus" class="muted" style="align-self:center;"></span>
+        </div>
+        <div id="tplGrid" class="grid" style="margin-top:10px;"></div>
+        <h3 style="margin:16px 0 8px;font-size:14px;color:var(--accent);">Lịch sử Phiên thảo luận &amp; Chốt phương án (Mẫu 2 → Mẫu 1)</h3>
+        <div id="sessionsList" class="muted">Đang tải...</div>
+      </div>
     </div>
   </div>
 
@@ -200,8 +213,75 @@
       const res = await api("/triage", "POST", { text: chatText.value, source: "manual_input" });
       document.getElementById("chatOut").textContent = JSON.stringify(res, null, 2);
     }
+    function fileUrl(p) {
+      return p ? `/api/templates/file?path=${encodeURIComponent(p)}` : "";
+    }
+    async function loadTemplates() {
+      try {
+        const res = await api("/api/templates");
+        if (!res.ok) return;
+        document.getElementById("tplQueueStatus").textContent = res.queue_running
+          ? "🔄 LAN đang tự chạy hàng đợi luyện Kiểu mẫu gốc..."
+          : `Còn thiếu: ${(res.missing_categories || []).length}/5 hạng mục`;
+        const byCat = {};
+        for (const t of (res.templates || [])) {
+          if (!byCat[t.category] || t.status === "locked") byCat[t.category] = t;
+        }
+        const grid = document.getElementById("tplGrid");
+        grid.innerHTML = (res.core_categories || []).map(c => {
+          const t = byCat[c.category];
+          if (!t) {
+            return `<div class="card" style="background:#0b1220;">
+              <strong>⬜ ${c.label}</strong> <span class="muted">(${c.category})</span>
+              <div class="muted" style="margin-top:6px;">Chưa luyện — bấm "LAN tự luyện" để 3 bot tự xử lý.</div>
+            </div>`;
+          }
+          const badge = t.status === "locked" ? "🔒 ĐÃ KHÓA" : (t.status === "pending_boss_approval" ? "🟡 CHỜ DUYỆT" : t.status);
+          const lockBtn = t.status !== "locked" ? `<button style="background:#16a34a;padding:4px 8px;font-size:12px;" onclick="lockOneTemplate('${t.template_id}')">🔒 Khóa mẫu này</button>` : "";
+          const m1Link = t.mau1_png_path ? `<a href="${fileUrl(t.mau1_png_path)}" target="_blank" style="color:var(--accent);font-size:12px;">📐 Xem Mẫu 1</a>` : "";
+          const m2Link = t.mau2_png_path ? `<a href="${fileUrl(t.mau2_png_path)}" target="_blank" style="color:var(--ok);font-size:12px;margin-left:10px;">🎨 Xem Mẫu 2</a>` : "";
+          const pdfLink = t.mau1_pdf_path ? `<a href="${fileUrl(t.mau1_pdf_path)}" target="_blank" style="color:var(--warn);font-size:12px;margin-left:10px;">📄 PDF</a>` : "";
+          const logSummary = (t.training_log || []).map(r => `Vòng ${r.round}: MAI=${r.mai_review?.score ?? '?'}/100, LAN=${r.lan_review?.score ?? '?'}/100 (${r.lan_review?.approved ? 'ĐẠT' : 'SỬA LẠI'})`).join("\n");
+          return `<div class="card" style="background:#0b1220;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>${c.label}</strong>
+              <span class="badge" style="background:${t.status === 'locked' ? '#15803d' : '#b45309'}">${badge}</span>
+            </div>
+            <div class="muted" style="margin:4px 0;"><code>${t.template_id}</code> • LAN chấm <b>${t.lan_score}/100</b> (${t.rounds_used} vòng)</div>
+            <div style="margin:6px 0;">${m1Link}${m2Link}${pdfLink}</div>
+            <div style="margin:6px 0;">${lockBtn}</div>
+            ${logSummary ? `<details><summary class="muted" style="cursor:pointer;">Xem log nội bộ MỘC–MAI–LAN</summary><pre style="max-height:110px;">${logSummary}</pre></details>` : ""}
+          </div>`;
+        }).join("");
+
+        const sList = document.getElementById("sessionsList");
+        const sess = res.design_sessions || [];
+        sList.innerHTML = sess.length ? sess.map(s => {
+          const hist = (s.history || []).map(h => `v${h.version}: ${h.instruction || ''}`).join(" → ");
+          const m2 = s.mau2_png_path ? `<a href="${fileUrl(s.mau2_png_path)}" target="_blank" style="color:var(--ok);margin-left:8px;">Mẫu 2 (v${s.version})</a>` : "";
+          const m1 = s.mau1_png_path ? `<a href="${fileUrl(s.mau1_png_path)}" target="_blank" style="color:var(--accent);margin-left:8px;">Mẫu 1 (Đã chốt)</a>` : "";
+          return `<div style="padding:8px;border-bottom:1px solid var(--border);">
+            <b>${s.title || s.session_id}</b> <code>${s.session_id}</code> • <span class="badge">${s.status}</span>${m2}${m1}
+            <div class="muted" style="margin-top:3px;">${hist}</div>
+          </div>`;
+        }).join("") : "Chưa có phiên thảo luận phương án nào.";
+      } catch (e) {}
+    }
+    async function startTemplateQueue() {
+      await api("/api/templates/train-queue", "POST");
+      await loadTemplates();
+    }
+    async function lockAllTemplates() {
+      await api("/api/templates/lock-all", "POST");
+      await loadTemplates();
+    }
+    async function lockOneTemplate(tid) {
+      await api(`/api/templates/${encodeURIComponent(tid)}/lock`, "POST");
+      await loadTemplates();
+    }
     loadCommands();
     refreshStatus();
+    loadTemplates();
   </script>
 </body>
 </html>

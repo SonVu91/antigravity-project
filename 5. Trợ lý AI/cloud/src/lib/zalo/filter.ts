@@ -249,3 +249,174 @@ export function classifyZaloMessageFast(params: {
     summary,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Boss Relevance Filtering (Mentions, Group Broadcasts & 30-min Active Thread)
+// ---------------------------------------------------------------------------
+
+export const BOSS_SELF_SENDER_LABEL = "Anh Sơn (Bạn)";
+
+const DEFAULT_BOSS_ALIASES = [
+  "@sơn",
+  "@son",
+  "anh sơn",
+  "anh son",
+  "a sơn",
+  "a son",
+  "sếp sơn",
+  "sep son",
+  "sơn ơi",
+  "son oi",
+  "sơn",
+];
+
+const GROUP_BROADCAST_KEYWORDS = [
+  "@all",
+  "@mọi người",
+  "@moi nguoi",
+  "mọi người",
+  "moi nguoi",
+  "cả nhóm",
+  "ca nhom",
+  "cả nhà",
+  "ca nha",
+  "anh em",
+  "ae ơi",
+  "ae oi",
+  "team",
+  "các bạn",
+  "cac ban",
+  "mn ơi",
+  "mn oi",
+];
+
+// Prevent paint-material mentions ("sơn tường", "sơn PU", "sơn bả"...) from triggering bare "sơn"
+const PAINT_MATERIAL_REGEX =
+  /\b(sơn\s+(tường|bả|pu|inchem|nước|lót|trắng|đen|xám|kem|màu|xịt|tĩnh\s*điện|dầu|bóng|mờ|chống\s*thấm|2k|công\s*nghiệp)|màu\s+sơn|nước\s+sơn|thợ\s+sơn|lớp\s+sơn|bả\s+sơn|mã\s+sơn|son\s+(tuong|ba|pu|inchem|nuoc|lot|trang|den|xit|tinh\s*dien))\b/gi;
+
+export interface BossRelevanceDecision {
+  relevant: boolean;
+  reason: "from_boss" | "reply_to_boss" | "active_thread" | "direct_mention" | "group_broadcast" | "unrelated";
+}
+
+export function getBossAliases(customRaw?: string): string[] {
+  const raw = (customRaw ?? process.env.ZALO_BOSS_ALIASES ?? "").trim();
+  if (!raw) return DEFAULT_BOSS_ALIASES;
+  const parsed = raw
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : DEFAULT_BOSS_ALIASES;
+}
+
+export function isBossSelfSender(senderName?: string): boolean {
+  const s = (senderName || "").trim().toLowerCase();
+  return s === "bạn" || s === "ban" || s === "you" || s === BOSS_SELF_SENDER_LABEL.toLowerCase();
+}
+
+export function evaluateBossRelevance(params: {
+  content: string;
+  senderName?: string;
+  isFromMe?: boolean;
+  replyToMe?: boolean;
+  inActiveBossThread?: boolean;
+  customAliases?: string;
+}): BossRelevanceDecision {
+  if (params.isFromMe || isBossSelfSender(params.senderName)) {
+    return { relevant: true, reason: "from_boss" };
+  }
+  if (params.replyToMe) {
+    return { relevant: true, reason: "reply_to_boss" };
+  }
+
+  const text = normalizeZaloText(params.content);
+  const low = text.toLowerCase();
+
+  // 1. Group-wide broadcast (@All, mọi người, cả nhóm, anh em, team...)
+  for (const kw of GROUP_BROADCAST_KEYWORDS) {
+    if (low.includes(kw)) {
+      return { relevant: true, reason: "group_broadcast" };
+    }
+  }
+
+  // 2. Direct mention / tag of Boss (with paint-material false-positive stripping for bare "sơn")
+  const sanitizedForBareSon = low.replace(PAINT_MATERIAL_REGEX, " ");
+  const aliases = getBossAliases(params.customAliases);
+  for (const alias of aliases) {
+    if (alias === "sơn" || alias === "son") {
+      // Match bare name only as a whole word after stripping paint phrases
+      const re = new RegExp(`(^|[^a-zA-Z0-9\\u00c0-\\u024f\\u1e00-\\u1eff])${alias}($|[^a-zA-Z0-9\\u00c0-\\u024f\\u1e00-\\u1eff])`, "i");
+      if (re.test(sanitizedForBareSon)) {
+        return { relevant: true, reason: "direct_mention" };
+      }
+    } else if (low.includes(alias)) {
+      return { relevant: true, reason: "direct_mention" };
+    }
+  }
+
+  // 3. Active conversation window (within 30 min of Boss participating in this group)
+  if (params.inActiveBossThread) {
+    return { relevant: true, reason: "active_thread" };
+  }
+
+  return { relevant: false, reason: "unrelated" };
+}
+
+export function filterTranscriptForBossRelevance<
+  T extends {
+    content: string;
+    senderName?: string;
+    isFromMe?: boolean;
+    replyToMe?: boolean;
+    timestampMs?: number;
+  },
+>(entries: T[], windowMs = 30 * 60 * 1000): { kept: T[]; droppedUnrelated: number } {
+  if (entries.length === 0) return { kept: [], droppedUnrelated: 0 };
+
+  const keepFlags = new Array<boolean>(entries.length).fill(false);
+  let lastBossIdx = -1;
+  let lastBossTs: number | null = null;
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const fromBoss = Boolean(e.isFromMe) || isBossSelfSender(e.senderName);
+    if (fromBoss) {
+      lastBossIdx = i;
+      lastBossTs = typeof e.timestampMs === "number" ? e.timestampMs : null;
+      keepFlags[i] = true;
+      // Keep up to 3 preceding messages for conversation context
+      for (let prev = Math.max(0, i - 3); prev < i; prev++) {
+        keepFlags[prev] = true;
+      }
+      continue;
+    }
+
+    let inActiveThread = false;
+    if (lastBossIdx >= 0) {
+      if (lastBossTs !== null && typeof e.timestampMs === "number") {
+        inActiveThread = e.timestampMs - lastBossTs <= windowMs;
+      } else {
+        // Fallback when DOM timestamps aren't parsed: up to 15 messages following Boss's message
+        inActiveThread = i - lastBossIdx <= 15;
+      }
+    }
+
+    const decision = evaluateBossRelevance({
+      content: e.content,
+      senderName: e.senderName,
+      isFromMe: false,
+      replyToMe: e.replyToMe,
+      inActiveBossThread: inActiveThread,
+    });
+
+    if (decision.relevant) {
+      keepFlags[i] = true;
+      if (decision.reason === "reply_to_boss" && i > 0) {
+        keepFlags[i - 1] = true;
+      }
+    }
+  }
+
+  const kept = entries.filter((_, i) => keepFlags[i]);
+  return { kept, droppedUnrelated: entries.length - kept.length };
+}

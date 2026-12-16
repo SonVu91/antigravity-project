@@ -233,6 +233,45 @@ class MemoryStore:
                     created_at TEXT NOT NULL,
                     reviewed_at TEXT
                 );
+
+                CREATE TABLE IF NOT EXISTS golden_templates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    template_id TEXT NOT NULL UNIQUE,
+                    category TEXT NOT NULL DEFAULT 'kitchen_cabinet',
+                    title TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending_boss_approval',
+                    spec_json TEXT NOT NULL DEFAULT '{}',
+                    lessons_json TEXT NOT NULL DEFAULT '{}',
+                    reference_image_path TEXT DEFAULT '',
+                    mau1_png_path TEXT DEFAULT '',
+                    mau1_pdf_path TEXT DEFAULT '',
+                    mau2_png_path TEXT DEFAULT '',
+                    training_log_json TEXT NOT NULL DEFAULT '[]',
+                    lan_score INTEGER NOT NULL DEFAULT 0,
+                    rounds_used INTEGER NOT NULL DEFAULT 1,
+                    boss_note TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    locked_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS design_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    chat_id TEXT NOT NULL DEFAULT 'default',
+                    category TEXT NOT NULL DEFAULT 'kitchen_cabinet',
+                    template_id TEXT DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'discussing',
+                    version INTEGER NOT NULL DEFAULT 1,
+                    spec_json TEXT NOT NULL DEFAULT '{}',
+                    history_json TEXT NOT NULL DEFAULT '[]',
+                    mau2_png_path TEXT DEFAULT '',
+                    mau1_png_path TEXT DEFAULT '',
+                    mau1_pdf_path TEXT DEFAULT '',
+                    approval_id TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -1035,3 +1074,289 @@ class MemoryStore:
             )
             imported += 1
         return imported
+
+    # --------------------------------------- Golden Templates (Category Registry)
+    def upsert_golden_template(
+        self,
+        template_id: str,
+        category: str,
+        title: str,
+        spec: dict[str, Any],
+        lessons: dict[str, Any],
+        status: str = "pending_boss_approval",
+        reference_image_path: str = "",
+        mau1_png_path: str = "",
+        mau1_pdf_path: str = "",
+        mau2_png_path: str = "",
+        training_log: Optional[list[dict[str, Any]]] = None,
+        lan_score: int = 0,
+        rounds_used: int = 1,
+        boss_note: str = "",
+    ) -> dict[str, Any]:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO golden_templates (
+                    template_id, category, title, status, spec_json, lessons_json,
+                    reference_image_path, mau1_png_path, mau1_pdf_path, mau2_png_path,
+                    training_log_json, lan_score, rounds_used, boss_note, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(template_id) DO UPDATE SET
+                    category = excluded.category,
+                    title = excluded.title,
+                    status = excluded.status,
+                    spec_json = excluded.spec_json,
+                    lessons_json = excluded.lessons_json,
+                    reference_image_path = excluded.reference_image_path,
+                    mau1_png_path = excluded.mau1_png_path,
+                    mau1_pdf_path = excluded.mau1_pdf_path,
+                    mau2_png_path = excluded.mau2_png_path,
+                    training_log_json = excluded.training_log_json,
+                    lan_score = excluded.lan_score,
+                    rounds_used = excluded.rounds_used,
+                    boss_note = CASE WHEN excluded.boss_note != '' THEN excluded.boss_note ELSE golden_templates.boss_note END,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    template_id,
+                    category,
+                    title,
+                    status,
+                    json.dumps(spec, ensure_ascii=False),
+                    json.dumps(lessons, ensure_ascii=False),
+                    str(reference_image_path or ""),
+                    str(mau1_png_path or ""),
+                    str(mau1_pdf_path or ""),
+                    str(mau2_png_path or ""),
+                    json.dumps(training_log or [], ensure_ascii=False),
+                    int(lan_score),
+                    int(rounds_used),
+                    boss_note,
+                    now,
+                    now,
+                ),
+            )
+        return self.get_golden_template(template_id) or {"template_id": template_id}
+
+    @staticmethod
+    def _decode_golden_row(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        for jcol, out_key in (
+            ("spec_json", "spec"),
+            ("lessons_json", "lessons"),
+            ("training_log_json", "training_log"),
+        ):
+            try:
+                d[out_key] = json.loads(d.pop(jcol) or ("[]" if out_key == "training_log" else "{}"))
+            except Exception:
+                d[out_key] = [] if out_key == "training_log" else {}
+        return d
+
+    def get_golden_template(self, template_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM golden_templates WHERE template_id = ?", (template_id,)
+            ).fetchone()
+            return self._decode_golden_row(row) if row else None
+
+    def get_locked_golden_template(self, category: str = "kitchen_cabinet") -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM golden_templates
+                WHERE category = ? AND status = 'locked'
+                ORDER BY locked_at DESC, id DESC LIMIT 1
+                """,
+                (category,),
+            ).fetchone()
+            return self._decode_golden_row(row) if row else None
+
+    def list_golden_templates(
+        self,
+        category: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM golden_templates WHERE 1=1"
+        params: list[Any] = []
+        if category:
+            sql += " AND category = ?"
+            params.append(category)
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as conn:
+            return [self._decode_golden_row(r) for r in conn.execute(sql, params).fetchall()]
+
+    def lock_golden_template(self, template_id: str, boss_note: str = "") -> Optional[dict[str, Any]]:
+        """Lock a Golden Template as the active standard for its category (archiving previous locked ones)."""
+        tpl = self.get_golden_template(template_id)
+        if not tpl:
+            return None
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE golden_templates SET status = 'archived', updated_at = ? WHERE category = ? AND status = 'locked' AND template_id != ?",
+                (now, tpl["category"], template_id),
+            )
+            conn.execute(
+                "UPDATE golden_templates SET status = 'locked', boss_note = ?, locked_at = ?, updated_at = ? WHERE template_id = ?",
+                (boss_note, now, now, template_id),
+            )
+        return self.get_golden_template(template_id)
+
+    def update_golden_template_status(self, template_id: str, status: str, boss_note: str = "") -> bool:
+        now = datetime.now().isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE golden_templates SET status = ?, boss_note = ?, updated_at = ? WHERE template_id = ?",
+                (status, boss_note, now, template_id),
+            )
+            return cur.rowcount > 0
+
+    # --------------------------------------- Stateful Design Sessions (v1->v2->v3)
+    @staticmethod
+    def _decode_session_row(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        try:
+            d["spec"] = json.loads(d.pop("spec_json") or "{}")
+        except Exception:
+            d["spec"] = {}
+        try:
+            d["history"] = json.loads(d.pop("history_json") or "[]")
+        except Exception:
+            d["history"] = []
+        return d
+
+    def create_design_session(
+        self,
+        session_id: str,
+        chat_id: str,
+        category: str,
+        title: str,
+        spec: dict[str, Any],
+        template_id: str = "",
+        mau2_png_path: str = "",
+        initial_instruction: str = "",
+    ) -> dict[str, Any]:
+        now = datetime.now().isoformat()
+        history = [
+            {
+                "version": 1,
+                "instruction": initial_instruction or title,
+                "mau2_png_path": str(mau2_png_path or ""),
+                "timestamp": now,
+            }
+        ]
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO design_sessions (
+                    session_id, chat_id, category, template_id, title, status, version,
+                    spec_json, history_json, mau2_png_path, mau1_png_path, mau1_pdf_path,
+                    approval_id, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'discussing', 1, ?, ?, ?, '', '', '', ?, ?)
+                """,
+                (
+                    session_id,
+                    str(chat_id or "default"),
+                    category,
+                    template_id,
+                    title,
+                    json.dumps(spec, ensure_ascii=False),
+                    json.dumps(history, ensure_ascii=False),
+                    str(mau2_png_path or ""),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_design_session(session_id) or {"session_id": session_id}
+
+    def get_design_session(self, session_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM design_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            return self._decode_session_row(row) if row else None
+
+    def get_active_design_session(self, chat_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            if chat_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT * FROM design_sessions
+                    WHERE chat_id = ? AND status = 'discussing'
+                    ORDER BY updated_at DESC LIMIT 1
+                    """,
+                    (str(chat_id),),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT * FROM design_sessions
+                    WHERE status = 'discussing'
+                    ORDER BY updated_at DESC LIMIT 1
+                    """
+                ).fetchone()
+            return self._decode_session_row(row) if row else None
+
+    def update_design_session(
+        self,
+        session_id: str,
+        spec: Optional[dict[str, Any]] = None,
+        status: Optional[str] = None,
+        version: Optional[int] = None,
+        mau2_png_path: Optional[str] = None,
+        mau1_png_path: Optional[str] = None,
+        mau1_pdf_path: Optional[str] = None,
+        approval_id: Optional[str] = None,
+        append_history: Optional[dict[str, Any]] = None,
+    ) -> Optional[dict[str, Any]]:
+        cur = self.get_design_session(session_id)
+        if not cur:
+            return None
+        now = datetime.now().isoformat()
+        new_spec = spec if spec is not None else cur["spec"]
+        new_status = status if status is not None else cur["status"]
+        new_ver = version if version is not None else cur["version"]
+        new_m2 = str(mau2_png_path) if mau2_png_path is not None else cur["mau2_png_path"]
+        new_m1_png = str(mau1_png_path) if mau1_png_path is not None else cur["mau1_png_path"]
+        new_m1_pdf = str(mau1_pdf_path) if mau1_pdf_path is not None else cur["mau1_pdf_path"]
+        new_aid = approval_id if approval_id is not None else cur["approval_id"]
+        hist = list(cur.get("history", []))
+        if append_history:
+            hist.append(append_history)
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE design_sessions SET
+                    status = ?, version = ?, spec_json = ?, history_json = ?,
+                    mau2_png_path = ?, mau1_png_path = ?, mau1_pdf_path = ?,
+                    approval_id = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+                (
+                    new_status,
+                    int(new_ver),
+                    json.dumps(new_spec, ensure_ascii=False),
+                    json.dumps(hist, ensure_ascii=False),
+                    new_m2,
+                    new_m1_png,
+                    new_m1_pdf,
+                    new_aid,
+                    now,
+                    session_id,
+                ),
+            )
+        return self.get_design_session(session_id)
+
+    def list_design_sessions(self, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM design_sessions ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [self._decode_session_row(r) for r in rows]

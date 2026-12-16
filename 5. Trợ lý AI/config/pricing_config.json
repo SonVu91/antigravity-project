@@ -1,0 +1,29 @@
+{
+  "note": "Đơn giá tham khảo xưởng CNC nội thất VN (VND). Anh có thể tự chỉnh trực tiếp file này theo báo giá xưởng mình.",
+  "currency": "VND",
+  "waste_factor": 1.12,
+  "sheet_area_m2": 2.9768,
+  "materials": {
+    "carcass_mdf_18_per_m2": 320000,
+    "door_melamine_18_per_m2": 380000,
+    "back_mdf_9_per_m2": 180000,
+    "edge_banding_per_m": 12000,
+    "countertop_stone_per_m": 1650000,
+    "backsplash_glass_per_m": 950000,
+    "cnc_labor_and_install_per_m2": 240000
+  },
+  "hardware_default_vnd": {
+    "EGA300": 1450000,
+    "EPV9080": 1850000,
+    "EPV9070": 1750000,
+    "EP35": 1650000,
+    "EP30": 1550000,
+    "EPV6070": 1950000,
+    "EPV6060": 1850000,
+    "EP30B": 1550000,
+    "HINGE_SOFT_CLOSE": 65000,
+    "SLIDE_SOFT_CLOSE": 185000,
+    "LED_STRIP_PER_M": 280000,
+    "OVAL_ROD_PER_M": 190000
+  }
+}

@@ -14,6 +14,7 @@ import {
   normalizeZaloText,
   verifyZaloIngestAuth,
 } from "@/lib/zalo/filter";
+import { summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
 
 const SingleIngestSchema = z.object({
   mode: z.literal("single").optional(),
@@ -28,10 +29,12 @@ const HistoryBackfillSchema = z.object({
   mode: z.literal("history_backfill"),
   source: z.enum(["android", "chrome_ext", "zalo_pc", "manual"]).default("chrome_ext"),
   chatTitle: z.string().min(1).max(200),
+  forceResummarize: z.boolean().optional().default(true),
   messages: z
     .array(
       z.object({
         senderName: z.string().max(120).optional().default(""),
+        timeLabel: z.string().max(60).optional().default(""),
         content: z.string().min(1).max(3000),
         timestampMs: z.number().int().positive().optional(),
       }),
@@ -79,11 +82,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const { source, chatTitle, messages } = parsedBatch.data;
+    const { source, chatTitle, messages, forceResummarize } = parsedBatch.data;
     let storedCount = 0;
     let droppedCount = 0;
     let duplicateCount = 0;
-    const createdActionItems: Array<{ id: number; summary: string; category: string }> = [];
+    const transcriptForAi: Array<{
+      chatTitle: string;
+      senderName: string;
+      timeLabel: string;
+      content: string;
+    }> = [];
 
     for (const item of messages) {
       const filter = evaluateZaloPrivacyAndNoise({
@@ -97,11 +105,19 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const dedupHash = computeZaloDedupHash(chatTitle, item.content, item.timestampMs ?? Date.now());
+      const cleanContent = normalizeZaloText(item.content);
+      transcriptForAi.push({
+        chatTitle,
+        senderName: item.senderName || "",
+        timeLabel: item.timeLabel || "",
+        content: cleanContent,
+      });
+
+      const dedupHash = computeZaloDedupHash(chatTitle, cleanContent, item.timestampMs ?? Date.now());
       const triage = classifyZaloMessageFast({
         chatTitle,
         senderName: item.senderName,
-        content: item.content,
+        content: cleanContent,
       });
 
       const stored = await insertZaloMessage({
@@ -109,51 +125,72 @@ export async function POST(request: Request) {
         source,
         chatTitle,
         senderName: item.senderName,
-        content: normalizeZaloText(item.content),
+        content: cleanContent,
         category: triage.category,
         priority: triage.priority,
-        summary: triage.summary,
+        summary: item.timeLabel ? `[${item.timeLabel}] ${triage.summary}` : triage.summary,
         notifiedAt: new Date(),
         digestedAt: new Date(),
       });
 
       if (!stored) {
         duplicateCount += 1;
-        continue;
+      } else {
+        storedCount += 1;
       }
-      storedCount += 1;
+    }
 
-      if (triage.createActionItem) {
+    const createdActionItems: Array<{ id: number; title: string; timeLabel: string; priority: string }> = [];
+    let designNotes: Array<{ note: string; time_label?: string | null }> = [];
+
+    if (transcriptForAi.length > 0 && (storedCount > 0 || forceResummarize)) {
+      const aiRes = await summarizeZaloTranscriptWithAI(chatTitle, transcriptForAi);
+      designNotes = aiRes.summary.design_notes;
+
+      for (const act of aiRes.summary.action_items.slice(0, 8)) {
+        const timeTag = act.time_label ? `[${act.time_label}] ` : "";
+        const whoTag = act.who ? ` (${act.who})` : "";
+        const fullTitle = `[${chatTitle}] ${timeTag}${act.title}${whoTag}`.slice(0, 280);
         const createdTask = await createTask({
-          title: triage.summary,
-          notes: `Lịch sử Zalo (${source}) • Phân loại: ${triage.category}`,
+          title: fullTitle,
+          notes: `AI tổng hợp lịch sử Zalo (${source})`,
           projectTag: "zalo",
           createdByChatId: bossChatId || "zalo",
         });
         createdActionItems.push({
           id: createdTask.id,
-          summary: triage.summary,
-          category: triage.category,
+          title: `${timeTag}${act.title}${whoTag}`,
+          timeLabel: act.time_label || "",
+          priority: act.priority || "normal",
         });
       }
     }
 
-    if (bossChatId && (storedCount > 0 || createdActionItems.length > 0)) {
+    if (bossChatId && transcriptForAi.length > 0) {
       const itemLines =
         createdActionItems.length > 0
           ? createdActionItems
-              .slice(0, 10)
-              .map((it) => `• **#${it.id}** [${it.category}] ${it.summary}`)
+              .map((it) => `• **#${it.id}** ${it.priority === "high" ? "🔴 " : ""}${it.title}`)
               .join("\n")
-          : "• Không phát hiện đầu mục việc mới cần chú ý trong đoạn lịch sử này.";
+          : "• Không có đầu mục việc khẩn mới.";
+
+      const noteLines =
+        designNotes.length > 0
+          ? `\n\n📝 **Lưu ý thiết kế & kỹ thuật (${designNotes.length}):**\n` +
+            designNotes
+              .slice(0, 10)
+              .map((n) => `• ${n.time_label ? `[${n.time_label}] ` : ""}${n.note}`)
+              .join("\n")
+          : "";
 
       const summaryText =
-        `📜 **TỔNG HỢP LỊCH SỬ ZALO: ${chatTitle}**\n` +
-        `• Đã lưu: **${storedCount}** tin có ích | Bỏ qua nhiễu/OTP: **${droppedCount}** | Trùng: **${duplicateCount}**\n\n` +
-        `📌 **Đầu mục việc rút ra (${createdActionItems.length}):**\n${itemLines}\n\n` +
-        `_(Em Lan chỉ ghi nhớ & báo gọn 1 lần — anh bấm nút bên dưới để chốt xong hoặc bỏ qua mục không quan trọng nhé!)_`;
+        `📜 **TỔNG HỢP THÔNG MINH LỊCH SỬ ZALO: ${chatTitle}**\n` +
+        `• Phân tích: **${transcriptForAi.length}** tin có ích (mới: ${storedCount}, trùng: ${duplicateCount}, lọc nhiễu: ${droppedCount})\n\n` +
+        `📌 **Đầu mục việc & ưu tiên (${createdActionItems.length}):**\n${itemLines}` +
+        `${noteLines}\n\n` +
+        `_(Em Lan đã đọc liền mạch toàn bộ ngữ cảnh & lưu ghi nhớ — anh bấm nút bên dưới để chốt xong hoặc bỏ qua mục không quan trọng nhé!)_`;
 
-      const buttons: InlineButton[][] = createdActionItems.slice(0, 3).map((it) => [
+      const buttons: InlineButton[][] = createdActionItems.slice(0, 4).map((it) => [
         { text: `✅ Xong #${it.id}`, callback_data: `done_task:${it.id}` },
         { text: `🗑️ Bỏ qua #${it.id}`, callback_data: `dismiss_task:${it.id}` },
       ]);
@@ -168,7 +205,14 @@ export async function POST(request: Request) {
     await logAudit({
       actor: `zalo:${source}`,
       action: "zalo_history_backfill",
-      detail: { chatTitle, storedCount, droppedCount, duplicateCount, actionItems: createdActionItems.length },
+      detail: {
+        chatTitle,
+        storedCount,
+        droppedCount,
+        duplicateCount,
+        actionItems: createdActionItems.length,
+        designNotes: designNotes.length,
+      },
     });
 
     return NextResponse.json(
@@ -179,6 +223,7 @@ export async function POST(request: Request) {
         droppedCount,
         duplicateCount,
         actionItemsCount: createdActionItems.length,
+        designNotesCount: designNotes.length,
       },
       { status: 200, headers: CORS_HEADERS },
     );

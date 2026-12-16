@@ -144,16 +144,62 @@
       return true;
     }
 
-    const nodes = document.querySelectorAll(".chat-message .text, [data-id='txt_MsgText'], .card--text");
+    // Walk message items in chronological order, tracking date divider, sender name & send time
     const collected = [];
     const localSet = new Set();
-    nodes.forEach((node) => {
-      const content = (node.textContent || "").replace(/\s+/g, " ").trim();
-      if (content.length >= 4 && !localSet.has(content)) {
-        localSet.add(content);
-        collected.push({ senderName: chatTitle, content: content.slice(0, 2500) });
+    let currentDateLabel = "";
+    let lastSender = "";
+
+    const streamNodes = document.querySelectorAll(
+      ".chat-date, .date-divider, [data-id='div_Date'], .chat-item, .chat-message, .message-item",
+    );
+
+    streamNodes.forEach((el) => {
+      if (
+        el.classList.contains("chat-date") ||
+        el.classList.contains("date-divider") ||
+        el.getAttribute("data-id") === "div_Date"
+      ) {
+        const dTxt = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (dTxt && dTxt.length <= 40) currentDateLabel = dTxt;
+        return;
       }
+
+      const textEl = el.querySelector(".text, [data-id='txt_MsgText'], .card--text");
+      if (!textEl) return;
+      const content = (textEl.textContent || "").replace(/\s+/g, " ").trim();
+      if (content.length < 4) return;
+
+      const senderEl = el.querySelector(".message-sender-name, .sender-name, [data-id='txt_SenderName']");
+      const sender = (senderEl?.textContent || "").replace(/\s+/g, " ").trim();
+      if (sender) lastSender = sender;
+
+      const timeEl = el.querySelector(".card-send-time, .message-action-time, .send-time, time");
+      const timeRaw = (timeEl?.textContent || "").replace(/\s+/g, " ").trim();
+      const timeLabel = [currentDateLabel, timeRaw].filter(Boolean).join(" ").trim();
+
+      const dedupKey = `${timeLabel}|${content}`;
+      if (localSet.has(dedupKey)) return;
+      localSet.add(dedupKey);
+
+      collected.push({
+        senderName: sender || lastSender || chatTitle,
+        timeLabel: timeLabel.slice(0, 50),
+        content: content.slice(0, 2500),
+      });
     });
+
+    // Fallback if Zalo DOM wrapper class changed
+    if (collected.length === 0) {
+      const nodes = document.querySelectorAll(".chat-message .text, [data-id='txt_MsgText'], .card--text");
+      nodes.forEach((node) => {
+        const content = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (content.length >= 4 && !localSet.has(content)) {
+          localSet.add(content);
+          collected.push({ senderName: chatTitle, timeLabel: "", content: content.slice(0, 2500) });
+        }
+      });
+    }
 
     if (collected.length === 0) {
       sendResponse({ ok: false, error: "Chưa thấy tin nhắn chữ nào trong khung chat đang mở." });
@@ -170,6 +216,7 @@
         mode: "history_backfill",
         source: "chrome_ext",
         chatTitle,
+        forceResummarize: true,
         messages: collected.slice(-100),
       }),
     })
@@ -180,6 +227,7 @@
           chatTitle,
           storedCount: data.storedCount ?? 0,
           actionItemsCount: data.actionItemsCount ?? 0,
+          designNotesCount: data.designNotesCount ?? 0,
           droppedCount: data.droppedCount ?? 0,
           error: data.error,
         });

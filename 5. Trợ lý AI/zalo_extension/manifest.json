@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LAN Cloud 24/24 — Zalo Read-Only Sync",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "100% Read-Only observer for Zalo Web with Strict Whitelist (3s, 3s decor) and 1-click History Backfill.",
   "permissions": ["storage", "activeTab"],
   "host_permissions": [

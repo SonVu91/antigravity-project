@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { formatVnTime } from "@/lib/agent/brain";
 import { verifyCronOrQStashAuth } from "@/lib/agent/qstash";
 import {
   listTasks,
@@ -7,6 +8,7 @@ import {
   markZaloMessagesDigested,
 } from "@/lib/db/repository";
 import { getPrimaryBossChatId, sendTelegramMessage, type InlineButton } from "@/lib/telegram/client";
+import { summarizeZaloTranscriptWithAI } from "@/lib/zalo/summarizer";
 
 export const maxDuration = 60;
 
@@ -51,12 +53,24 @@ async function runZaloDigest(request: Request) {
           .join("\n")
       : "• Không còn đầu mục Zalo nào tồn đọng.";
 
-  const noteMsgs = newMessages.filter((m) => m.category === "NOTE").slice(0, 6);
-  const noteLines =
-    noteMsgs.length > 0
-      ? `\n\n📝 **Ghi chú mới từ Zalo (${noteMsgs.length}):**\n` +
-        noteMsgs.map((m) => `• ${m.summary}`).join("\n")
-      : "";
+  let aiNotesSection = "";
+  if (newMessages.length > 0) {
+    const ordered = [...newMessages].reverse().map((m) => ({
+      chatTitle: m.chatTitle,
+      senderName: m.senderName,
+      timeLabel: formatVnTime(m.createdAt),
+      content: m.content,
+    }));
+    const ai = await summarizeZaloTranscriptWithAI("Tổng hợp các nhóm 3S Decor", ordered);
+    if (ai.summary.design_notes.length > 0) {
+      aiNotesSection =
+        `\n\n📝 **Lưu ý thiết kế & trao đổi mới (${ai.summary.design_notes.length}):**\n` +
+        ai.summary.design_notes
+          .slice(0, 8)
+          .map((n) => `• ${n.time_label ? `[${n.time_label}] ` : ""}${n.note}`)
+          .join("\n");
+    }
+  }
 
   const otherLine =
     openOtherTasks.length > 0
@@ -67,7 +81,7 @@ async function runZaloDigest(request: Request) {
     `💬 **TỔNG HỢP ZALO & RÀ ĐẦU MỤC (${slotLabel})**\n` +
     `• Tin Zalo mới ghi nhận: **${newMessages.length}** | Đã hoàn thành gần đây: **${recentlyDoneCount}**\n\n` +
     `📌 **Đầu mục việc Zalo chưa xong (${openZaloTasks.length}):**\n${openLines}` +
-    `${noteLines}${otherLine}\n\n` +
+    `${aiNotesSection}${otherLine}\n\n` +
     `_Anh bấm nút bên dưới để chốt xong hoặc bỏ qua đầu mục không quan trọng nhé!_`;
 
   // Provide quick 1-tap buttons for up to 3 top open Zalo tasks

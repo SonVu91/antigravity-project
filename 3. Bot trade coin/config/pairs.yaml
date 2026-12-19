@@ -1,0 +1,29 @@
+﻿default_tp_mode: SINGLE_TP
+sd:
+  sl_buffer_atr: 0.15   # Đệm SL ngoài distal của vùng S&D (x ATR)
+watchlist:
+  BTC/USDT:
+    risk_pct: 1.0
+    max_alloc_pct: 25
+    box_min_width_pct: {4h: 4.5, 1d: 9.0}
+    proximal_max_pct: {4h: 6.0, 1d: 6.0}
+    working_type: CONTRACT_PRICE
+  ADA/USDT:
+    risk_pct: 1.0
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 7.0, 1d: 14.0}
+    proximal_max_pct: {4h: 10.0, 1d: 10.0}
+    working_type: CONTRACT_PRICE
+  NIGHT/USDT:
+    risk_pct: 0.5
+    max_alloc_pct: 10
+    box_min_width_pct: {4h: 10.0, 1d: 20.0}
+    proximal_max_pct: {4h: 15.0, 1d: 15.0}
+    working_type: MARK_PRICE
+  NIGHT/ADA:
+    synthetic: true
+    base: NIGHT/USDT
+    quote: ADA/USDT
+    resample_from: {4h: 15m, 1d: 1h, 1w: 1h}
+    box_min_width_pct: {4h: 10.0, 1d: 20.0}
+timeframes: [1w, 1d, 4h, 1h, 15m]

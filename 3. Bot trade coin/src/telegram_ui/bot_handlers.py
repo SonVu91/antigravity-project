@@ -1,0 +1,281 @@
+"""Handler Telegram: khóa ALLOWED_USER_IDS, phân Topic 1 (Tra cứu & Radar) / Topic 2 (Quản trị)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime
+from typing import Dict, List, Optional, Set, Tuple
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction, ParseMode
+from telegram.error import BadRequest
+from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
+                          MessageHandler, filters)
+
+from config.settings import Settings
+from src.core.analysis import radar_signals
+from src.core.models import Signal
+from src.data.cex_feed import FeedError
+from src.data.symbol_resolver import SymbolNotFound
+from src.telegram_ui import formatters as fm
+from src.telegram_ui.command_parser import ParseError, parse_lookup
+from src.telegram_ui.lookup_service import LookupService
+from src.visualizer import chart_renderer as cr
+
+log = logging.getLogger(__name__)
+
+RADAR_TIMEFRAMES = ("4h", "1d")
+LOOKUP_CMDS = {"plan", "watchlist"}
+ADMIN_CMDS = {"status"}
+
+
+def rss_mb() -> Optional[float]:
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        h = ctypes.windll.kernel32.GetCurrentProcess()
+        if ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+            return pmc.WorkingSetSize / 1048576
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def safe_edit_text(message, text: str, **kw) -> None:
+    """Bỏ qua lỗi vô hại `Message is not modified`."""
+    try:
+        await message.edit_text(text, **kw)
+    except BadRequest as e:
+        if "message is not modified" not in str(e).lower():
+            raise
+
+
+def scanner_keyboard(base: str, quote: str, exchange: Optional[str]) -> InlineKeyboardMarkup:
+    """SCANNER_ONLY: ẩn toàn bộ nút đặt lệnh, chỉ giữ [🔍 Xem MTF]."""
+    return InlineKeyboardMarkup([[InlineKeyboardButton("🔍 Xem MTF", callback_data=fm.mtf_callback(base, quote, exchange))]])
+
+
+class BotHandlers:
+    def __init__(self, settings: Settings, pairs_cfg: dict, service: LookupService):
+        self.s = settings
+        self.cfg = pairs_cfg
+        self.service = service
+        self.allowed: Set[int] = set(settings.allowed_user_id_list)
+        self.started = time.time()
+        self.last_radar: Optional[str] = None
+        self._last_candle: Dict[Tuple[str, str], object] = {}
+        self._seen_zones: Dict[Tuple[str, str], Set[tuple]] = {}
+        self._sem = asyncio.Semaphore(3)
+
+    # ------------------------------------------------------------ đăng ký
+    def register(self, app: Application) -> None:
+        app.add_handler(CommandHandler("help", self.cmd_help))
+        app.add_handler(CommandHandler("start", self.cmd_help))
+        app.add_handler(CommandHandler("plan", self.cmd_plan))
+        app.add_handler(CommandHandler("watchlist", self.cmd_watchlist))
+        app.add_handler(CommandHandler("status", self.cmd_status))
+        app.add_handler(MessageHandler(filters.TEXT & filters.Regex(r"^\s*\?"), self.on_query))
+        app.add_handler(CallbackQueryHandler(self.on_mtf_callback, pattern=r"^mtf:"))
+        app.add_error_handler(self.on_error)
+
+    # ------------------------------------------------------------ kiểm soát truy cập
+    def _is_allowed_user(self, update: Update) -> bool:
+        u = update.effective_user
+        return bool(u and u.id in self.allowed)  # danh sách rỗng = khóa tất cả
+
+    def _topic_ok(self, update: Update, kind: str) -> bool:
+        """kind: 'lookup' | 'admin' | 'any'. Chat riêng không có topic -> luôn cho phép."""
+        chat = update.effective_chat
+        if chat is None or chat.type == "private":
+            return True
+        thread = update.effective_message.message_thread_id if update.effective_message else None
+        lookup_id, admin_id = self.s.telegram_topic_lookup_id, self.s.telegram_topic_admin_id
+        if self.s.telegram_chat_id and str(chat.id) != str(self.s.telegram_chat_id):
+            return False
+        if not thread:  # Topic General: không dùng
+            return False
+        if kind == "lookup":
+            return thread == lookup_id if lookup_id else True
+        if kind == "admin":
+            return thread == admin_id if admin_id else True
+        return thread in {t for t in (lookup_id, admin_id) if t} or not (lookup_id or admin_id)
+
+    def _gate(self, update: Update, kind: str) -> bool:
+        if not self._is_allowed_user(update):
+            u = update.effective_user
+            log.warning("Chặn user không được phép: %s", u.id if u else None)
+            return False
+        return self._topic_ok(update, kind)
+
+    # ------------------------------------------------------------ lệnh
+    async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._gate(update, "any"):
+            return
+        await update.effective_message.reply_text(fm.help_text(), parse_mode=ParseMode.HTML)
+
+    async def cmd_watchlist(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._gate(update, "lookup"):
+            return
+        await update.effective_message.reply_text(fm.watchlist_text(self.cfg), parse_mode=ParseMode.HTML)
+
+    async def cmd_status(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._gate(update, "admin"):
+            return
+        await update.effective_message.reply_text(fm.status_text(self.status_info()), parse_mode=ParseMode.HTML)
+
+    def status_info(self) -> dict:
+        res = self.service.feed.resolver
+        ram = rss_mb()
+        up = int(time.time() - self.started)
+        return {
+            "Chế độ": self.s.run_mode,
+            "Uptime": f"{up // 3600}h{up % 3600 // 60:02d}m",
+            "Sàn đã nạp markets": ", ".join(res.loaded_exchanges()) or "chưa",
+            "Cache nến": len(self.service.feed._cache),
+            "Radar gần nhất": self.last_radar or "chưa chạy",
+            "RAM": f"{ram:.0f} MB" if ram else "n/a",
+        }
+
+    async def cmd_plan(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._gate(update, "lookup"):
+            return
+        msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
+        items = await self.scan_watchlist()
+        await safe_edit_text(msg, fm.radar_text("🎯 /plan — Radar tức thì", items), parse_mode=ParseMode.HTML)
+
+    # ------------------------------------------------------------ tra cứu
+    async def on_query(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._gate(update, "lookup"):
+            return
+        msg = update.effective_message
+        try:
+            q = parse_lookup(msg.text)
+        except ParseError as e:
+            await msg.reply_text(f"⚠️ {e}\nGõ /help để xem cú pháp.")
+            return
+        await ctx.bot.send_chat_action(msg.chat_id, ChatAction.UPLOAD_PHOTO,
+                                       message_thread_id=msg.message_thread_id)
+        try:
+            if q.mtf:
+                await self._send_mtf(msg, q.base, q.quote, q.exchange)
+                return
+            res = await self.service.lookup(q.base, q.quote, q.timeframe, q.exchange)
+            png = await cr.render_lookup_chart(res.feed.df, res.analysis)
+            caption = fm.lookup_caption(res.analysis, res.feed.exchange, res.feed.synthetic)
+            await msg.reply_photo(png, caption=caption, parse_mode=ParseMode.HTML,
+                                  reply_markup=scanner_keyboard(q.base, q.quote, q.exchange))
+        except SymbolNotFound as e:
+            await msg.reply_text(f"❌ {e}")
+        except FeedError as e:
+            await msg.reply_text(f"❌ {e}")
+
+    async def _send_mtf(self, msg, base: str, quote: str, exchange: Optional[str]) -> None:
+        results = await self.service.mtf(base, quote, exchange)
+        png = await cr.render_mtf_chart([(r.feed.df, r.analysis) for r in results])
+        caption = fm.mtf_caption(results[-1].feed.symbol, results[-1].feed.exchange,
+                                 [r.analysis for r in results])
+        await msg.reply_photo(png, caption=caption, parse_mode=ParseMode.HTML)
+
+    async def on_mtf_callback(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        q = update.callback_query
+        if q is None:
+            return
+        if not self._is_allowed_user(update):
+            await q.answer()
+            return
+        await q.answer("Đang dựng MTF…")
+        try:
+            _, base, quote, exch = (q.data.split(":") + [""] * 4)[:4]
+            await self._send_mtf(q.message, base, quote, exch or None)
+        except (SymbolNotFound, FeedError) as e:
+            await q.message.reply_text(f"❌ {e}")
+
+    async def on_error(self, update: object, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        err = ctx.error
+        if isinstance(err, BadRequest) and "message is not modified" in str(err).lower():
+            return
+        log.error("Lỗi handler: %s", err, exc_info=err)
+        if isinstance(update, Update) and update.effective_message:
+            try:
+                await update.effective_message.reply_text("⚠️ Có lỗi khi xử lý lệnh, thử lại sau.")
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ------------------------------------------------------------ Radar
+    def _pairs(self) -> List[Tuple[str, str]]:
+        return [tuple(s.split("/")) for s in self.cfg.get("watchlist", {})]
+
+    async def _scan_one(self, base: str, quote: str, tf: str) -> List[Tuple[str, str, Signal]]:
+        async with self._sem:
+            try:
+                res = await self.service.lookup(base, quote, tf)
+            except Exception as e:  # noqa: BLE001 - 1 cặp lỗi không làm hỏng cả vòng quét
+                log.warning("Radar bỏ qua %s/%s %s: %s", base, quote, tf, e)
+                return []
+        sigs = radar_signals(res.analysis, self.service.proximal_max(base, quote, tf))
+        return [(res.analysis.symbol, tf, s) for s in sigs]
+
+    async def scan_watchlist(self, timeframes: Tuple[str, ...] = RADAR_TIMEFRAMES) -> List[Tuple[str, str, Signal]]:
+        tasks = [self._scan_one(b, q, tf) for b, q in self._pairs() for tf in timeframes]
+        out: List[Tuple[str, str, Signal]] = []
+        for part in await asyncio.gather(*tasks):
+            out += part
+        return out
+
+    async def _post_lookup_topic(self, bot, text: str) -> None:
+        if not self.s.telegram_chat_id:
+            log.warning("Chưa cấu hình TELEGRAM_CHAT_ID, bỏ qua gửi Radar")
+            return
+        await bot.send_message(self.s.telegram_chat_id, text, parse_mode=ParseMode.HTML,
+                               message_thread_id=self.s.telegram_topic_lookup_id or None,
+                               disable_notification=True)
+
+    async def post_admin(self, bot, text: str) -> None:
+        if not self.s.telegram_chat_id:
+            return
+        await bot.send_message(self.s.telegram_chat_id, text, parse_mode=ParseMode.HTML,
+                               message_thread_id=self.s.telegram_topic_admin_id or None)
+
+    async def radar_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1."""
+        items = await self.scan_watchlist()
+        self.last_radar = datetime.now().strftime("%d/%m %H:%M")
+        await self._post_lookup_topic(ctx.bot, fm.radar_text("🎯 Radar định kỳ", items))
+
+    async def new_zone_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        """Sau khi đóng nến 4h/1d: nếu xuất hiện vùng S/A mới thì đẩy kèo vào Topic 1."""
+        for base, quote in self._pairs():
+            for tf in RADAR_TIMEFRAMES:
+                key = (f"{base}/{quote}", tf)
+                try:
+                    res = await self.service.lookup(base, quote, tf)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("new_zone_job %s %s: %s", key[0], tf, e)
+                    continue
+                an = res.analysis
+                if self._last_candle.get(key) == an.last_ts:
+                    continue
+                self._last_candle[key] = an.last_ts
+                cur = {(z.kind, round(z.proximal, 8)) for z in an.zones if z.grade in ("S", "A")}
+                prev = self._seen_zones.get(key)
+                self._seen_zones[key] = cur
+                if prev is None or not (cur - prev):  # lần đầu chỉ ghi nhận nền
+                    continue
+                sigs = radar_signals(an, self.service.proximal_max(base, quote, tf))
+                if sigs:
+                    await self._post_lookup_topic(
+                        ctx.bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", [(an.symbol, tf, s) for s in sigs]))

@@ -1,32 +1,26 @@
-# Virtual Environment
-venv/
-.venv/
-env/
-
-# Python cache
+﻿# Python
 __pycache__/
 *.py[cod]
 *$py.class
-*.pyd
+.pytest_cache/
+.venv/
+venv/
+env/
 
-# Local Database & Models
-data/
-*.db
-*.sqlite
-*.sqlite3
-models/*.pkl
-models/*.joblib
-
-# Environment Variables & Secrets
-.env
+# Secrets
+config/config.env
 config/.env
+.env
 *.env.local
-*.skey
-*.vkey
-root.xprv
-wallets/
 
-# Logs & temp
+# Data & logs
+data/*.db
+data/*.db-*
+data/*.db*
+data/historical/
+logs/
 *.log
+
+# Misc
 .coverage
 htmlcov/

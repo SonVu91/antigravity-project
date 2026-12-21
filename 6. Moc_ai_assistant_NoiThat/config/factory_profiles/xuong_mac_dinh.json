@@ -1,0 +1,16 @@
+{
+  "profile_id": "xuong_mac_dinh",
+  "display_name": "Xưởng Mặc Định (Chuẩn MỘC v5.5.1)",
+  "schema_version": "5.5.1",
+  "board_thickness": 17.0,
+  "back_panel_thickness": 9.0,
+  "default_base_depth": 600.0,
+  "default_upper_depth": 350.0,
+  "default_plinth_height": 100.0,
+  "default_top_filler": 50.0,
+  "kitchen_l_meter_formula": "DEDUCT_CORNER_ONCE",
+  "stone_front_overhang": 15.0,
+  "corner_filler_base": 50.0,
+  "corner_filler_upper": 50.0,
+  "exposed_panel_mode": "REPLACE_SIDE"
+}

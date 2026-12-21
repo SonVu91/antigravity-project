@@ -1,0 +1,349 @@
+{
+  "spec": {
+    "schema_version": "5.5.1",
+    "moc_cabinet_id": "TB01_BEP_20261217",
+    "cabinet_type": "kitchen",
+    "room_name": "BEP",
+    "factory_profile": "xuong_mac_dinh",
+    "ceiling_height": 2700.0,
+    "placement": {
+      "shape": "L_SHAPE",
+      "base_z": 0.0,
+      "world_transform": { "x": 1200.0, "y": 3500.0, "z": 0.0, "rotation_z": 0.0 },
+      "wall_polyline": [[0.0, 0.0], [3200.0, 0.0], [3200.0, 1850.0]],
+      "flip_wall_side": false,
+      "segments": [
+        { "id": "SEG_A", "length": 3200.0, "base_depth": 650.0, "upper_depth": 350.0 },
+        { "id": "SEG_B", "length": 1850.0, "base_depth": 600.0, "upper_depth": 350.0 }
+      ]
+    },
+    "overrides": {
+      "counter_height": 850.0,
+      "plinth_height": 100.0,
+      "top_filler": 50.0,
+      "stone_thickness": 20.0,
+      "stone_apron_height": 0.0,
+      "stone_front_overhang": 15.0,
+      "corner_filler_base": 50.0,
+      "corner_filler_upper": 50.0,
+      "left_exposed": true,
+      "right_exposed": false,
+      "exposed_panel_mode": "REPLACE_SIDE",
+      "left_wall_filler": 0.0,
+      "right_wall_filler": 40.0,
+      "is_client_custom": true
+    },
+    "modules": [
+      { "id": "M1",  "segment_id": "SEG_A", "tier": "TALL",  "role": "FRIDGE",        "width": 950.0,  "door_count": 2, "module_overrides": { "base_depth": 700.0, "appliance_height": 1850.0 } },
+      { "id": "M2",  "segment_id": "SEG_A", "tier": "BASE",  "role": "SINK",          "width": 850.0,  "door_count": 2, "cutout": { "w": 780.0, "d": 460.0 } },
+      { "id": "M3",  "segment_id": "SEG_A", "tier": "BASE",  "role": "DISHWASHER",    "width": 600.0,  "door_count": 1 },
+      { "id": "M4",  "segment_id": "SEG_A", "tier": "BASE",  "role": "PULLOUT_SPICE", "width": 150.0,  "door_count": 1 },
+      { "id": "M5",  "segment_id": "SEG_A", "tier": "UPPER", "role": "DISH_RACK",     "width": 850.0,  "door_count": 2, "align_to_module_id": "M2" },
+      { "id": "M6",  "segment_id": "SEG_A", "tier": "UPPER", "role": "STANDARD",      "width": 1000.0, "door_count": 2 },
+      { "id": "M7",  "segment_id": "SEG_B", "tier": "BASE",  "role": "COOKTOP",       "width": 800.0,  "door_count": 2, "cutout": { "w": 680.0, "d": 380.0 } },
+      { "id": "M8",  "segment_id": "SEG_B", "tier": "BASE",  "role": "DRAWER_BANK",   "width": 310.0,  "drawer_count": 3 },
+      { "id": "M9",  "segment_id": "SEG_B", "tier": "UPPER", "role": "STANDARD",      "width": 300.0,  "door_count": 1 },
+      { "id": "M10", "segment_id": "SEG_B", "tier": "UPPER", "role": "HOOD",          "width": 800.0,  "door_count": 2, "align_to_module_id": "M7" },
+      { "id": "M11", "segment_id": "SEG_B", "tier": "UPPER", "role": "STANDARD",      "width": 310.0,  "door_count": 1 }
+    ],
+    "confirmed_warnings": []
+  },
+  "compiled": {
+    "moc_cabinet_id": "TB01_BEP_20261217",
+    "schema_version": "5.5.1",
+    "ceiling_height": 2700.0,
+    "drawing_status": null,
+    "pending_confirmations": [],
+    "world_transform": { "x": 1200.0, "y": 3500.0, "z": 0.0, "rotation_z": 0.0 },
+    "parts": [
+      {
+        "id": "P_M1_CARCASS",
+        "module_id": "M1",
+        "group": "TB01_TUKHO_THUNG",
+        "role": "FRIDGE",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 0.0, "y": 0.0, "z": 0.0 },
+        "size": { "w": 950.0, "d": 700.0, "h": 2650.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M2_CARCASS",
+        "module_id": "M2",
+        "group": "TB01_DUOI_THUNG",
+        "role": "SINK",
+        "material_group": "WPB_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 950.0, "y": 0.0, "z": 100.0 },
+        "size": { "w": 850.0, "d": 650.0, "h": 730.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M3_CARCASS",
+        "module_id": "M3",
+        "group": "TB01_THIET_BI",
+        "role": "DISHWASHER",
+        "material_group": "APPLIANCE",
+        "geom_type": "BOX",
+        "origin": { "x": 1800.0, "y": 0.0, "z": 0.0 },
+        "size": { "w": 600.0, "d": 650.0, "h": 830.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOWN", "hinge_side": "NONE", "door_count": 1, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M4_CARCASS",
+        "module_id": "M4",
+        "group": "TB01_DUOI_THUNG",
+        "role": "PULLOUT_SPICE",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2400.0, "y": 0.0, "z": 100.0 },
+        "size": { "w": 150.0, "d": 650.0, "h": 730.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DRAWER", "hinge_side": "NONE", "door_count": 1, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_CORNER_BASE_A",
+        "module_id": null,
+        "group": "TB01_DUOI_THUNG",
+        "role": "CORNER_FILLER",
+        "material_group": "MDF_CANH",
+        "geom_type": "BOX",
+        "origin": { "x": 2550.0, "y": 0.0, "z": 100.0 },
+        "size": { "w": 50.0, "d": 650.0, "h": 730.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M5_CARCASS",
+        "module_id": "M5",
+        "group": "TB01_TREN_THUNG",
+        "role": "DISH_RACK",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 950.0, "y": 0.0, "z": 1470.0 },
+        "size": { "w": 850.0, "d": 350.0, "h": 1180.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M6_CARCASS",
+        "module_id": "M6",
+        "group": "TB01_TREN_THUNG",
+        "role": "STANDARD",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 1800.0, "y": 0.0, "z": 1470.0 },
+        "size": { "w": 1000.0, "d": 350.0, "h": 1180.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M7_CARCASS",
+        "module_id": "M7",
+        "group": "TB01_DUOI_THUNG",
+        "role": "COOKTOP",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2600.0, "y": 700.0, "z": 100.0 },
+        "size": { "w": 600.0, "d": 800.0, "h": 730.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M8_CARCASS",
+        "module_id": "M8",
+        "group": "TB01_DUOI_THUNG",
+        "role": "DRAWER_BANK",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2600.0, "y": 1500.0, "z": 100.0 },
+        "size": { "w": 600.0, "d": 310.0, "h": 730.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DRAWER", "hinge_side": "NONE", "door_count": 0, "drawer_count": 3 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M9_CARCASS",
+        "module_id": "M9",
+        "group": "TB01_TREN_THUNG",
+        "role": "STANDARD",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2850.0, "y": 400.0, "z": 1470.0 },
+        "size": { "w": 350.0, "d": 300.0, "h": 1180.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "LEFT", "hinge_side": "LEFT", "door_count": 1, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M10_CARCASS",
+        "module_id": "M10",
+        "group": "TB01_TREN_THUNG",
+        "role": "HOOD",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2850.0, "y": 700.0, "z": 1470.0 },
+        "size": { "w": 350.0, "d": 800.0, "h": 1180.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M11_CARCASS",
+        "module_id": "M11",
+        "group": "TB01_TREN_THUNG",
+        "role": "STANDARD",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 2850.0, "y": 1500.0, "z": 1470.0 },
+        "size": { "w": 350.0, "d": 310.0, "h": 1180.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "RIGHT", "hinge_side": "RIGHT", "door_count": 1, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_COUNTERTOP_L",
+        "module_id": null,
+        "group": "TB01_DA_OP",
+        "role": "COUNTERTOP",
+        "material_group": "STONE_QUARTZ",
+        "geom_type": "EXTRUDED_POLY",
+        "origin": { "x": 0.0, "y": 0.0, "z": 830.0 },
+        "size": { "w": 2250.0, "d": 1850.0, "h": 20.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "extrude_plane": "XY",
+        "outer_2d": [
+          [950.0, 0.0],
+          [3200.0, 0.0],
+          [3200.0, 1850.0],
+          [2585.0, 1850.0],
+          [2585.0, 665.0],
+          [950.0, 665.0]
+        ],
+        "holes_2d": [
+          [
+            [985.0, 140.0],
+            [1765.0, 140.0],
+            [1765.0, 600.0],
+            [985.0, 600.0]
+          ],
+          [
+            [2650.0, 760.0],
+            [3030.0, 760.0],
+            [3030.0, 1440.0],
+            [2650.0, 1440.0]
+          ]
+        ],
+        "thickness": 20.0,
+        "skp_export": true,
+        "max_only": false
+      }
+    ],
+    "mep_points": [
+      {
+        "type": "DIEN",
+        "code": "E_FRIDGE_M1",
+        "x": 475.0,
+        "y": 50.0,
+        "elevation_z": 1200.0,
+        "ref_z": "FLOOR",
+        "label": "O cam tu lanh M1"
+      },
+      {
+        "type": "NUOC",
+        "code": "W_SINK_M2",
+        "x": 1375.0,
+        "y": 50.0,
+        "elevation_z": 450.0,
+        "ref_z": "FLOOR",
+        "label": "Cap thoat nuoc chau rua M2 + MRB M3"
+      },
+      {
+        "type": "DIEN",
+        "code": "E_DW_AT_M2",
+        "x": 1650.0,
+        "y": 50.0,
+        "elevation_z": 500.0,
+        "ref_z": "FLOOR",
+        "label": "O cam MRB M3 (day sang khoang chau M2)"
+      },
+      {
+        "type": "DIEN",
+        "code": "E_COOKTOP_M7",
+        "x": 3150.0,
+        "y": 1100.0,
+        "elevation_z": 500.0,
+        "ref_z": "FLOOR",
+        "label": "Nguon bep tu M7"
+      },
+      {
+        "type": "DIEN",
+        "code": "E_HOOD_M10",
+        "x": 3150.0,
+        "y": 1100.0,
+        "elevation_z": 2150.0,
+        "ref_z": "FLOOR",
+        "label": "O cam hut mui M10"
+      }
+    ],
+    "audit_report": {
+      "status": "WARN",
+      "items": [
+        {
+          "code": "KITCHEN_BASE_DEPTH_650:SEG_A",
+          "level": "WARN",
+          "message": "Bep sau 650mm (> 600mm tieu chuan), dung thang theo yeu cau.",
+          "module_id": null
+        },
+        {
+          "code": "STONE_THICKNESS_20:P_COUNTERTOP_L",
+          "level": "WARN",
+          "message": "Mat da mong 20mm (khong kep mui 40mm).",
+          "module_id": null
+        }
+      ]
+    },
+    "summary_2d": {
+      "plan_2d": { "shape": "L_SHAPE", "segments": ["SEG_A", "SEG_B"] },
+      "elevations": [
+        { "segment_id": "SEG_A", "length": 3200.0 },
+        { "segment_id": "SEG_B", "length": 1850.0 }
+      ]
+    }
+  }
+}

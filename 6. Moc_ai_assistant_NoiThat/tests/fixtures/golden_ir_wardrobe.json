@@ -1,0 +1,188 @@
+{
+  "spec": {
+    "schema_version": "5.5.1",
+    "moc_cabinet_id": "TA01_PN_MASTER_20261217",
+    "cabinet_type": "wardrobe",
+    "room_name": "PN_MASTER",
+    "factory_profile": "xuong_mac_dinh",
+    "ceiling_height": 2700.0,
+    "placement": {
+      "shape": "I_SHAPE",
+      "base_z": 0.0,
+      "world_transform": { "x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0 },
+      "wall_polyline": [[0.0, 0.0], [2400.0, 0.0]],
+      "flip_wall_side": false,
+      "segments": [
+        { "id": "SEG_A", "length": 2400.0, "base_depth": 600.0, "upper_depth": 600.0 }
+      ]
+    },
+    "overrides": {
+      "door_type": "HINGED",
+      "total_height": 2700.0,
+      "upper_cabinet_height": 500.0,
+      "plinth_height": 80.0,
+      "top_filler": 50.0,
+      "left_exposed": false,
+      "right_exposed": false,
+      "exposed_panel_mode": "REPLACE_SIDE",
+      "left_wall_filler": 30.0,
+      "right_wall_filler": 30.0,
+      "is_client_custom": false
+    },
+    "modules": [
+      { "id": "M1", "segment_id": "SEG_A", "tier": "FULL", "role": "HANGING_LONG",  "width": 800.0, "door_count": 2, "door_material": "WOOD",  "inner_drawers": 0 },
+      { "id": "M2", "segment_id": "SEG_A", "tier": "FULL", "role": "HANGING_SHORT", "width": 800.0, "door_count": 2, "door_material": "GLASS", "inner_drawers": 2 },
+      { "id": "M3", "segment_id": "SEG_A", "tier": "FULL", "role": "SHELVES",       "width": 740.0, "door_count": 2, "door_material": "WOOD",  "inner_drawers": 3 }
+    ],
+    "confirmed_warnings": []
+  },
+  "compiled": {
+    "moc_cabinet_id": "TA01_PN_MASTER_20261217",
+    "schema_version": "5.5.1",
+    "ceiling_height": 2700.0,
+    "drawing_status": null,
+    "pending_confirmations": [],
+    "world_transform": { "x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0 },
+    "parts": [
+      {
+        "id": "P_LEFT_FILLER",
+        "module_id": null,
+        "group": "TA01_THUNG",
+        "role": "WALL_FILLER_LEFT",
+        "material_group": "MDF_CANH",
+        "geom_type": "BOX",
+        "origin": { "x": 0.0, "y": 0.0, "z": 80.0 },
+        "size": { "w": 30.0, "d": 600.0, "h": 2570.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M1_LOWER",
+        "module_id": "M1",
+        "group": "TA01_THUNG",
+        "role": "HANGING_LONG",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 30.0, "y": 0.0, "z": 80.0 },
+        "size": { "w": 800.0, "d": 600.0, "h": 2070.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M1_UPPER",
+        "module_id": "M1",
+        "group": "TA01_THUNG",
+        "role": "UPPER_CABINET",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 30.0, "y": 0.0, "z": 2150.0 },
+        "size": { "w": 800.0, "d": 600.0, "h": 500.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M2_LOWER",
+        "module_id": "M2",
+        "group": "TA01_THUNG",
+        "role": "HANGING_SHORT",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 830.0, "y": 0.0, "z": 80.0 },
+        "size": { "w": 800.0, "d": 600.0, "h": 2070.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 2 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M2_UPPER",
+        "module_id": "M2",
+        "group": "TA01_THUNG",
+        "role": "UPPER_CABINET",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 830.0, "y": 0.0, "z": 2150.0 },
+        "size": { "w": 800.0, "d": 600.0, "h": 500.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M3_LOWER",
+        "module_id": "M3",
+        "group": "TA01_THUNG",
+        "role": "SHELVES",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 1630.0, "y": 0.0, "z": 80.0 },
+        "size": { "w": 740.0, "d": 600.0, "h": 2070.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 3 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_M3_UPPER",
+        "module_id": "M3",
+        "group": "TA01_THUNG",
+        "role": "UPPER_CABINET",
+        "material_group": "MDF_THUNG",
+        "geom_type": "BOX",
+        "origin": { "x": 1630.0, "y": 0.0, "z": 2150.0 },
+        "size": { "w": 740.0, "d": 600.0, "h": 500.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "opening_symbol": { "swing_dir": "DOUBLE", "hinge_side": "BOTH", "door_count": 2, "drawer_count": 0 },
+        "skp_export": true,
+        "max_only": false
+      },
+      {
+        "id": "P_RIGHT_FILLER",
+        "module_id": null,
+        "group": "TA01_THUNG",
+        "role": "WALL_FILLER_RIGHT",
+        "material_group": "MDF_CANH",
+        "geom_type": "BOX",
+        "origin": { "x": 2370.0, "y": 0.0, "z": 80.0 },
+        "size": { "w": 30.0, "d": 600.0, "h": 2570.0 },
+        "pivot_mode": "MIN_CORNER",
+        "rotation_z": 0.0,
+        "skp_export": true,
+        "max_only": false
+      }
+    ],
+    "mep_points": [
+      {
+        "type": "DIEN",
+        "code": "E_LED_TA01",
+        "x": 1200.0,
+        "y": 50.0,
+        "elevation_z": 2400.0,
+        "ref_z": "FLOOR",
+        "label": "Nguon LED tu ao TA01"
+      }
+    ],
+    "audit_report": {
+      "status": "OK",
+      "items": []
+    },
+    "summary_2d": {
+      "plan_2d": { "shape": "I_SHAPE", "segments": ["SEG_A"] },
+      "elevations": [
+        { "segment_id": "SEG_A", "length": 2400.0 }
+      ]
+    }
+  }
+}

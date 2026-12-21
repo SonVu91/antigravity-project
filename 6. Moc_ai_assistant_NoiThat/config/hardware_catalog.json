@@ -1,0 +1,126 @@
+{
+  "schema_version": "5.5.1",
+  "note": "Danh muc phu kien pho thong tham chieu cho GĐ 2-3 (Eurogold / Garis / pho thong). Don vi: mm.",
+  "items": [
+    {
+      "code": "EGA300",
+      "brand": "Eurogold",
+      "role": "RICE_BIN",
+      "name_vi": "Thùng gạo mặt gương 300",
+      "cabinet_w_nominal": 300.0,
+      "min_inner_w": 264.0,
+      "min_inner_d": 420.0,
+      "min_inner_h": 500.0,
+      "actual_size_mm": "260x390x480",
+      "note": "Thùng gạo âm tủ khoang 300"
+    },
+    {
+      "code": "EPV9080",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát cố định / nâng hạ 800",
+      "cabinet_w_nominal": 800.0,
+      "min_inner_w": 763.0,
+      "min_inner_d": 280.0,
+      "min_inner_h": 560.0,
+      "actual_size_mm": "763x265x546",
+      "note": "Kiểm tra sát hồi nếu dùng ván 18mm (lọt lòng 764mm, dư 1mm)"
+    },
+    {
+      "code": "EPV9090",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát cố định / nâng hạ 900",
+      "cabinet_w_nominal": 900.0,
+      "min_inner_w": 863.0,
+      "min_inner_d": 280.0,
+      "min_inner_h": 560.0,
+      "actual_size_mm": "863x265x546",
+      "note": "Phù hợp khoang chậu 900mm"
+    },
+    {
+      "code": "EP30B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị 300",
+      "cabinet_w_nominal": 300.0,
+      "min_inner_w": 264.0,
+      "min_inner_d": 480.0,
+      "min_inner_h": 480.0,
+      "actual_size_mm": "260x475x465",
+      "note": "Đặt cạnh bếp từ"
+    },
+    {
+      "code": "EP35",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt 350",
+      "cabinet_w_nominal": 350.0,
+      "min_inner_w": 314.0,
+      "min_inner_d": 480.0,
+      "min_inner_h": 480.0,
+      "actual_size_mm": "310x475x455",
+      "note": "Đặt sát khoang chậu rửa"
+    },
+    {
+      "code": "EP40",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt 400",
+      "cabinet_w_nominal": 400.0,
+      "min_inner_w": 364.0,
+      "min_inner_d": 480.0,
+      "min_inner_h": 480.0,
+      "actual_size_mm": "360x475x455",
+      "note": "Đặt sát khoang chậu rửa"
+    },
+    {
+      "code": "EPV6070",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi 700",
+      "cabinet_w_nominal": 700.0,
+      "min_inner_w": 664.0,
+      "min_inner_d": 500.0,
+      "min_inner_h": 200.0,
+      "actual_size_mm": "664x490x180",
+      "note": "Đo lọt lòng thực tế >= 664mm"
+    },
+    {
+      "code": "EPV6080",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi 800",
+      "cabinet_w_nominal": 800.0,
+      "min_inner_w": 764.0,
+      "min_inner_d": 500.0,
+      "min_inner_h": 200.0,
+      "actual_size_mm": "764x490x180",
+      "note": "Đo lọt lòng thực tế >= 764mm"
+    },
+    {
+      "code": "TR_AM_300",
+      "brand": "PhoThong",
+      "role": "TRASH_BIN",
+      "name_vi": "Thùng rác âm tủ 300",
+      "cabinet_w_nominal": 300.0,
+      "min_inner_w": 264.0,
+      "min_inner_d": 450.0,
+      "min_inner_h": 420.0,
+      "actual_size_mm": "255x420x400",
+      "note": "Có thể đặt trong khoang chậu cùng máy lọc nước"
+    },
+    {
+      "code": "ANTI_WARP_2000",
+      "brand": "PhoThong",
+      "role": "WARDROBE_DOOR",
+      "name_vi": "Thanh chống cong cánh tủ áo (>2000mm)",
+      "cabinet_w_nominal": 0.0,
+      "min_inner_w": 0.0,
+      "min_inner_d": 0.0,
+      "min_inner_h": 2000.0,
+      "actual_size_mm": "2000x12x10",
+      "note": "Tự động ghi chú BOM khi cánh tủ áo cao > 2000mm"
+    }
+  ]
+}

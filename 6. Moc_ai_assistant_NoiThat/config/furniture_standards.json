@@ -1,0 +1,62 @@
+{
+  "schema_version": "5.5.1",
+  "global": {
+    "ceiling_height": 2700.0,
+    "board_thickness": 17.0,
+    "back_panel_thickness": 9.0,
+    "back_panel_recess": 10.0,
+    "door_gap": 2.0,
+    "exposed_panel_mode": "REPLACE_SIDE",
+    "left_wall_filler": 0.0,
+    "right_wall_filler": 0.0
+  },
+  "kitchen": {
+    "counter_height": 820.0,
+    "counter_height_dishwasher": 850.0,
+    "base_depth": 600.0,
+    "upper_depth": 350.0,
+    "plinth_height": 100.0,
+    "plinth_recess": 50.0,
+    "backsplash_height": 620.0,
+    "upper_height": 800.0,
+    "top_filler": 50.0,
+    "stone_thickness": 20.0,
+    "stone_apron_height": 0.0,
+    "stone_front_overhang": 15.0,
+    "corner_filler_base": 50.0,
+    "corner_filler_upper": 50.0,
+    "cutout_front_offset_min": 60.0,
+    "cutout_front_offset_max": 70.0,
+    "cutout_back_faucet_clearance_min": 55.0,
+    "cutout_side_clearance_min": 15.0,
+    "dishwasher_clear_height_min": 815.0,
+    "fridge_vent_gap_each_side": 20.0
+  },
+  "wardrobe": {
+    "total_height": 2700.0,
+    "upper_cabinet_height": 500.0,
+    "depth_outer_hinged": 600.0,
+    "depth_outer_sliding": 650.0,
+    "hinged_depth_deduction": 38.0,
+    "sliding_depth_deduction": 85.0,
+    "min_depth_inner_ok": 520.0,
+    "min_depth_inner_warn": 480.0,
+    "plinth_height": 80.0,
+    "top_filler": 50.0,
+    "anti_warp_door_height_threshold": 2000.0
+  },
+  "vanity": {
+    "board_material": "WPB",
+    "board_thickness": 17.0,
+    "wall_hung_base_z": 300.0,
+    "standing_plinth_height": 100.0,
+    "counter_height_undermount": 830.0,
+    "counter_height_vessel": 730.0,
+    "outlet_min_dist_from_basin": 300.0
+  },
+  "tv_unit": {
+    "tv_center_z_min": 1000.0,
+    "tv_gap_above_console_min": 150.0,
+    "tv_gap_below_ceiling_min": 100.0
+  }
+}

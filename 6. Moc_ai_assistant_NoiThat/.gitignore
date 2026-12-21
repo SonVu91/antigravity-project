@@ -1,0 +1,30 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 3D & CAD binary outputs / working files
+*.max
+*.skp
+*.skb
+*.bak
+
+# Logs & runtime exports
+logs/
+memory/exports/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

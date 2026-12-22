@@ -220,3 +220,27 @@ def test_clean_imports_outside_3ds_max() -> None:
         assert mod is not None
     assert callable(launcher.launch)
     assert callable(panel_ui.show_moc_panel)
+
+
+# ---------------------------------------------------------------------------
+# 6. Test bộ cài MacroScript kéo-thả cho 3ds Max 2023
+# ---------------------------------------------------------------------------
+def test_install_moc_macro_script_exists_and_is_portable() -> None:
+    macro_installer = MAX_PLUGIN_DIR / "install_moc_macro.ms"
+    assert macro_installer.is_file(), f"Thiếu file {macro_installer}"
+
+    content = macro_installer.read_text(encoding="utf-8")
+    assert content.isascii(), "install_moc_macro.ms phải dùng 100% ký tự ASCII sạch"
+
+    for token in (
+        "getSourceFileName()",
+        "launcher.py",
+        "macroScript MOC_Builder_Panel",
+        'category:"MOC Builder"',
+        "getDir #userMacros",
+    ):
+        assert token in content, f"Thiếu token bắt buộc: {token}"
+
+    lowered = content.lower()
+    assert r"e:\antigravity" not in lowered
+    assert "c:\\" not in lowered

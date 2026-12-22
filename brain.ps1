@@ -179,8 +179,11 @@ $gitExe = Find-Executable -Name "git" -FallbackPaths @(
     "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe",
     "C:\Program Files\Git\cmd\git.exe"
 )
-if ($gitExe) {
+if ($gitExe -and (Test-Path -LiteralPath (Join-Path $repoRoot ".git"))) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $dirty = & $gitExe -C $repoRoot status -s -- $selected.Name 2>$null
+    $ErrorActionPreference = $prevEap
     if ($dirty) {
         Write-Host ""
         Write-Host "[!] CẢNH BÁO GIT CHECKPOINT: Dự án '$($selected.Name)' đang có thay đổi chưa commit:" -ForegroundColor Yellow

@@ -156,15 +156,17 @@ def _build_wardrobe_detail_parts(
         drawers_zone_h = 0.0
 
         if n_drw > 0 and w_in > 0.0:
-            drawer_h = 180.0
+            drawer_face_h = 165.0
+            drawer_finger_gap = 25.0
+            step_z = drawer_face_h + drawer_finger_gap
             drw_y = y_in + 10.0
             drw_d = max(50.0, carcass_d - drw_y - 15.0)
             drw_w = max(10.0, w_in - 2.0 * gap)
-            for idx in range(1, n_drw + 1):
-                z_drw = z_lower + t + gap + (idx - 1) * (drawer_h + gap)
-                if z_drw + drawer_h <= inner_top_z:
+            for i in range(n_drw):
+                z_drw = z_lower + t + gap + i * step_z
+                if z_drw + drawer_face_h <= inner_top_z:
                     _add_part(
-                        f"P_{mod.id}_DRW_{idx}",
+                        f"P_{mod.id}_DRW_{i + 1}",
                         mod.id,
                         group_ngan_keo,
                         "INNER_DRAWER_BOX",
@@ -174,11 +176,11 @@ def _build_wardrobe_detail_parts(
                         z_drw,
                         drw_w,
                         drw_d,
-                        drawer_h,
+                        drawer_face_h,
                     )
-            drawers_zone_h = n_drw * (drawer_h + gap) + t
-            z_drw_top = z_lower + t + n_drw * (drawer_h + gap)
-            if z_drw_top + t <= inner_top_z:
+            drawers_zone_h = gap + n_drw * step_z + t
+            z_cap = z_lower + t + gap + n_drw * step_z
+            if z_cap + t <= inner_top_z:
                 _add_part(
                     f"P_{mod.id}_DRW_TOP_SHELF",
                     mod.id,
@@ -187,7 +189,7 @@ def _build_wardrobe_detail_parts(
                     "MDF_THUNG",
                     x0 + t,
                     y_in,
-                    z_drw_top,
+                    z_cap,
                     w_in,
                     d_in,
                     t,
@@ -311,6 +313,55 @@ def _build_wardrobe_detail_parts(
                             )
                         else:
                             _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}", mod.id, group_canh_go, "DOOR_WOOD", "MDF_CANH", x_door, y_door, z_door, door_w, t, door_h)
+
+                        # Tay nắm dọc chuẩn nội thất cho cánh tủ mở (HINGED)
+                        handle_w = 14.0
+                        handle_d = 22.0
+                        handle_x = (
+                            x_door + 35.0
+                            if (n_doors > 1 and idx % 2 == 1)
+                            else x_door + door_w - 35.0 - handle_w
+                        )
+                        if tier_tag == "LOW" and door_h >= 1000.0:
+                            base_z = float(spec.placement.base_z)
+                            handle_h = 600.0 if door_h >= 1800.0 else 300.0
+                            z_center = max(z_lower + 400.0, base_z + 1000.0)
+                            handle_z = z_center - handle_h / 2.0
+                            min_hz = z_door + 40.0
+                            max_hz = z_door + door_h - handle_h - 40.0
+                            if max_hz >= min_hz:
+                                handle_z = max(min_hz, min(handle_z, max_hz))
+                            else:
+                                handle_z = z_door + (door_h - handle_h) / 2.0
+                            _add_part(
+                                f"P_{mod.id}_LOWER_HANDLE_{d_num}",
+                                mod.id,
+                                group_phu_kien,
+                                "DOOR_HANDLE",
+                                "NHOM_KHUNG",
+                                handle_x,
+                                d_outer,
+                                handle_z,
+                                handle_w,
+                                handle_d,
+                                handle_h,
+                            )
+                        elif tier_tag == "UPP" and upper_h > 0.0:
+                            handle_h = min(160.0, max(60.0, door_h - 80.0))
+                            handle_z = z_door + 40.0
+                            _add_part(
+                                f"P_{mod.id}_UPPER_HANDLE_{d_num}",
+                                mod.id,
+                                group_phu_kien,
+                                "DOOR_HANDLE",
+                                "NHOM_KHUNG",
+                                handle_x,
+                                d_outer,
+                                handle_z,
+                                handle_w,
+                                handle_d,
+                                handle_h,
+                            )
 
     return detail_parts
 

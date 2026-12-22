@@ -285,7 +285,11 @@ def test_wardrobe_detail_parts_from_golden_spec() -> None:
     assert all(r.material_group == "INOX_PHU_KIEN" for r in rods)
 
     # Cánh kính M2: mỗi cánh có 4 thanh NHOM_KHUNG + 1 tấm CANH_KINH dày 5.0mm (2 cánh = 8 + 2)
-    m2_frames = [p for p in detail_parts if p.module_id == "M2" and p.material_group == "NHOM_KHUNG"]
+    m2_frames = [
+        p
+        for p in detail_parts
+        if p.module_id == "M2" and p.role == "DOOR_GLASS_FRAME" and p.material_group == "NHOM_KHUNG"
+    ]
     m2_panes = [p for p in detail_parts if p.module_id == "M2" and p.material_group == "CANH_KINH"]
     assert len(m2_frames) == 8
     assert len(m2_panes) == 2
@@ -425,3 +429,71 @@ def test_chamfer_smooth_fix_and_new_materials() -> None:
     rt_std = _DetailedFakeRT(use_standard_mat=True)
     mat_kinh_std = get_or_create_material(rt_std, "CANH_KINH")
     assert mat_kinh_std.opacity == pytest.approx(35.0)
+
+
+# ---------------------------------------------------------------------------
+# 5. Task 07: Khe móc ngăn kéo 25mm, tay nắm cánh tủ mở & hot-reload launcher
+# ---------------------------------------------------------------------------
+def test_inner_drawers_have_25mm_finger_pull_gap() -> None:
+    raw = _load_golden()
+    spec = CabinetSpec.model_validate(raw["spec"])
+    compiled = compile_cabinet(spec)
+
+    m3_drawers = sorted(
+        [p for p in compiled.parts if p.module_id == "M3" and p.role == "INNER_DRAWER_BOX"],
+        key=lambda p: p.origin.z,
+    )
+    assert len(m3_drawers) == 3
+
+    for i in range(len(m3_drawers) - 1):
+        gap = m3_drawers[i + 1].origin.z - (m3_drawers[i].origin.z + m3_drawers[i].size.h)
+        assert gap == pytest.approx(25.0, abs=0.1)
+
+    m3_cap = next(p for p in compiled.parts if p.id == "P_M3_DRW_TOP_SHELF")
+    top_gap = m3_cap.origin.z - (m3_drawers[-1].origin.z + m3_drawers[-1].size.h)
+    assert top_gap == pytest.approx(25.0, abs=0.1)
+
+
+def test_hinged_doors_have_symmetric_handles() -> None:
+    raw = _load_golden()
+    spec = CabinetSpec.model_validate(raw["spec"])
+    compiled = compile_cabinet(spec)
+
+    d_outer = float(spec.placement.segments[0].base_depth)
+    handles = [p for p in compiled.parts if p.role == "DOOR_HANDLE"]
+    assert len(handles) > 0
+
+    for h in handles:
+        assert h.max_only is True
+        assert h.skp_export is False
+        assert h.material_group == "NHOM_KHUNG"
+        assert h.origin.y == pytest.approx(d_outer)
+
+    by_id = {p.id: p for p in compiled.parts}
+    # M1 có 2 cánh mở: tay nắm đối xứng gần khe giữa 2 cánh
+    h_l = by_id["P_M1_LOWER_HANDLE_1"]
+    h_r = by_id["P_M1_LOWER_HANDLE_2"]
+    d_l = by_id["P_M1_LOW_DOOR_1"]
+    d_r = by_id["P_M1_LOW_DOOR_2"]
+    assert (d_l.origin.x + d_l.size.w) - (h_l.origin.x + h_l.size.w) == pytest.approx(35.0)
+    assert h_r.origin.x - d_r.origin.x == pytest.approx(35.0)
+
+    # Cánh lùa SLIDING không gắn tay nắm nổi
+    sliding_raw = json.loads(json.dumps(raw["spec"]))
+    sliding_raw["style_preset"] = dict(sliding_raw.get("style_preset") or {})
+    sliding_raw["style_preset"]["door_type"] = "SLIDING"
+    for m in sliding_raw["modules"]:
+        overrides = dict(m.get("module_overrides") or {})
+        overrides["door_type"] = "SLIDING"
+        m["module_overrides"] = overrides
+    sliding_spec = CabinetSpec.model_validate(sliding_raw)
+    sliding_compiled = compile_cabinet(sliding_spec)
+    assert [p for p in sliding_compiled.parts if p.role == "DOOR_HANDLE"] == []
+
+
+def test_launcher_supports_hot_reload() -> None:
+    import max_plugin.launcher as launcher
+
+    assert hasattr(launcher, "_reload_plugin_modules")
+    # Gọi sạch không lỗi ngoài môi trường 3ds Max
+    launcher._reload_plugin_modules()

@@ -48,6 +48,13 @@ def read_box_input(rt: Any, node: Any) -> Dict[str, Any]:
         raise ValueError("Box đầu vào thiếu thuộc tính min.")
     base_z = float(min_pt.z)
     rotation_z = float(getattr(node, "rotation_z", 0.0))
+    if hasattr(rt, "quatToEuler") and getattr(node, "rotation", None) is not None:
+        try:
+            euler = rt.quatToEuler(node.rotation)
+            if euler is not None and hasattr(euler, "z"):
+                rotation_z = float(euler.z)
+        except Exception:
+            pass
 
     return {
         "width": width,
@@ -187,18 +194,96 @@ def _safe_delete_nodes(rt: Any, nodes: List[Any]) -> None:
             continue
 
 
+_SHARED_STRUCTURAL_ROLES = {
+    "WALL_FILLER_LEFT",
+    "WALL_FILLER_RIGHT",
+    "AUTO_FILLER",
+    "CLAD_PANEL_LEFT",
+    "CLAD_PANEL_RIGHT",
+    "PLINTH",
+    "TOP_FILLER",
+}
+
+
+def _select_parts_for_max(parts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Nếu có part max_only=True thì dựng kết cấu chi tiết + nẹp/chân/phào; ngược lại dựng toàn bộ."""
+    has_max_only = any(p.get("max_only") is True for p in parts)
+    if not has_max_only:
+        return list(parts)
+    return [
+        p
+        for p in parts
+        if p.get("max_only") is True
+        or p.get("module_id") is None
+        or p.get("role") in _SHARED_STRUCTURAL_ROLES
+    ]
+
+
+def _build_layer_name(moc_cabinet_id: str, spec: Optional[Dict[str, Any]]) -> str:
+    cid = str(moc_cabinet_id or "TA01").strip()
+    prefix = cid.split("_", 1)[0].strip() if "_" in cid else cid
+    prefix = prefix or "TA01"
+    room = ""
+    if isinstance(spec, dict) and spec.get("room_name"):
+        room = str(spec["room_name"]).strip()
+    if not room:
+        tokens = cid.split("_")
+        if len(tokens) >= 3 and tokens[-1].isdigit():
+            room = "_".join(tokens[1:-1])
+        elif len(tokens) >= 2:
+            room = "_".join(tokens[1:])
+        else:
+            room = "DEFAULT"
+    return f"MOC_{prefix}_{room}"
+
+
+def _assign_to_cabinet_layer(
+    rt: Any,
+    moc_cabinet_id: str,
+    spec: Optional[Dict[str, Any]],
+    nodes: List[Any],
+) -> Optional[str]:
+    layer_name = _build_layer_name(moc_cabinet_id, spec)
+    layer_mgr = getattr(rt, "LayerManager", None)
+    if layer_mgr is None:
+        return None
+    layer = layer_mgr.getLayerFromName(layer_name)
+    if layer is None:
+        layer = layer_mgr.newLayerFromName(layer_name)
+    if layer is not None and hasattr(layer, "addNode"):
+        for node in nodes:
+            layer.addNode(node)
+    return layer_name
+
+
+def _collect_subtree_nodes(root_node: Any) -> List[Any]:
+    result: List[Any] = []
+    stack: List[Any] = [root_node]
+    while stack:
+        current = stack.pop(0)
+        if current is None or current in result:
+            continue
+        result.append(current)
+        children = getattr(current, "children", None)
+        if children:
+            stack.extend(list(children))
+    return result
+
+
 def build_compiled_cabinet(
     rt: Any,
     compiled: Dict[str, Any],
     spec: Optional[Dict[str, Any]] = None,
     undo_ctx_factory: Optional[Callable[[str], Any]] = None,
+    replace_root: Any = None,
 ) -> Dict[str, Any]:
     """Dựng toàn bộ CompiledCabinet dưới Dummy MOC_ROOT trong undo block an toàn."""
     validate_system_units(rt)
 
     moc_cabinet_id = str(compiled["moc_cabinet_id"])
     root_wt = compiled.get("world_transform") or {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0}
-    parts = compiled.get("parts") or []
+    raw_parts = compiled.get("parts") or []
+    parts = _select_parts_for_max(raw_parts)
     created_nodes: List[Any] = []
 
     undo_ctx = _resolve_undo_ctx(undo_ctx_factory)
@@ -208,14 +293,14 @@ def build_compiled_cabinet(
     try:
         with undo_ctx:
             moc_root = rt.Dummy(name=f"MOC_ROOT_{moc_cabinet_id}")
+            root_rot_z = float(root_wt.get("rotation_z", 0.0))
+            if abs(root_rot_z) > 1e-9:
+                _set_node_euler_angles(rt, moc_root, 0.0, 0.0, root_rot_z)
             moc_root.pos = rt.Point3(
                 float(root_wt.get("x", 0.0)),
                 float(root_wt.get("y", 0.0)),
                 float(root_wt.get("z", 0.0)),
             )
-            root_rot_z = float(root_wt.get("rotation_z", 0.0))
-            if abs(root_rot_z) > 1e-9:
-                _set_node_euler_angles(rt, moc_root, 0.0, 0.0, root_rot_z)
             created_nodes.append(moc_root)
 
             for part in parts:
@@ -243,7 +328,12 @@ def build_compiled_cabinet(
 
                 created_nodes.append(node)
 
+            _assign_to_cabinet_layer(rt, moc_cabinet_id, spec, created_nodes)
             save_node_appdata(rt, moc_root, {"spec": spec, "compiled": compiled})
+
+            if replace_root is not None:
+                old_nodes = _collect_subtree_nodes(replace_root)
+                _safe_delete_nodes(rt, old_nodes)
 
         return {
             "moc_cabinet_id": moc_cabinet_id,

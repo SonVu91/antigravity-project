@@ -38,6 +38,20 @@ MATERIAL_PRESETS: Dict[str, Dict[str, Any]] = {
         "is_glass": False,
         "use_round_edges": False,
     },
+    "NHOM_KHUNG": {
+        "rgb": (42, 44, 48),
+        "roughness": 0.30,
+        "metalness": 0.85,
+        "is_glass": False,
+        "use_round_edges": False,
+    },
+    "INOX_PHU_KIEN": {
+        "rgb": (195, 200, 205),
+        "roughness": 0.20,
+        "metalness": 0.90,
+        "is_glass": False,
+        "use_round_edges": False,
+    },
 }
 
 _DEFAULT_PRESET: Dict[str, Any] = {
@@ -78,10 +92,21 @@ def _apply_preset_properties(rt: Any, mat: Any, preset: Dict[str, Any]) -> None:
     elif hasattr(mat, "roughness"):
         setattr(mat, "roughness", roughness)
 
+    metalness = preset.get("metalness")
+    if metalness is not None:
+        if hasattr(mat, "baseMetalness"):
+            setattr(mat, "baseMetalness", float(metalness))
+        elif hasattr(mat, "metalness"):
+            setattr(mat, "metalness", float(metalness))
+
     if preset.get("is_glass"):
-        if hasattr(mat, "refractionAmount"):
-            setattr(mat, "refractionAmount", 0.9)
-        elif hasattr(mat, "opacity"):
+        if hasattr(mat, "refractionLevel"):
+            setattr(mat, "refractionLevel", 0.85)
+        elif hasattr(mat, "refractionAmount"):
+            setattr(mat, "refractionAmount", 0.85)
+        if hasattr(mat, "refractionIor"):
+            setattr(mat, "refractionIor", 1.52)
+        if hasattr(mat, "opacity"):
             setattr(mat, "opacity", 35.0)
 
     if preset.get("use_round_edges") and hasattr(rt, "CoronaRoundEdgesTex"):
@@ -119,15 +144,31 @@ def get_or_create_material(rt: Any, material_group: str) -> Any:
 
 
 def apply_chamfer_for_box(rt: Any, node: Any, amount_mm: float = 0.8) -> bool:
-    """Gắn modifier Chamfer (Smooth Chamfers Only, 30°) chỉ cho khối BOX phẳng."""
+    """Gắn Chamfer không loang bóng + Smooth(autosmooth=True, threshold=30°) cho khối BOX phẳng."""
     if not (hasattr(rt, "Chamfer") and hasattr(rt, "addModifier")):
         return False
-    mod = rt.Chamfer(amount=float(amount_mm), smooth=True, smoothThreshold=30.0)
+
+    has_smooth_mod = hasattr(rt, "Smooth")
+    use_chamfer_smooth = not has_smooth_mod
+
+    try:
+        mod = rt.Chamfer(amount=float(amount_mm), segments=2, smooth=use_chamfer_smooth)
+    except TypeError:
+        mod = rt.Chamfer(amount=float(amount_mm), smooth=use_chamfer_smooth, smoothThreshold=30.0)
+
     if hasattr(mod, "amount"):
         setattr(mod, "amount", float(amount_mm))
+    if hasattr(mod, "segments"):
+        setattr(mod, "segments", 2)
     if hasattr(mod, "smooth"):
-        setattr(mod, "smooth", True)
-    if hasattr(mod, "smoothThreshold"):
-        setattr(mod, "smoothThreshold", 30.0)
+        setattr(mod, "smooth", use_chamfer_smooth)
     rt.addModifier(node, mod)
+
+    if has_smooth_mod:
+        smooth_mod = rt.Smooth(autosmooth=True, threshold=30.0)
+        if hasattr(smooth_mod, "autosmooth"):
+            setattr(smooth_mod, "autosmooth", True)
+        if hasattr(smooth_mod, "threshold"):
+            setattr(smooth_mod, "threshold", 30.0)
+        rt.addModifier(node, smooth_mod)
     return True

@@ -88,10 +88,11 @@ if QtWidgets is not None and QtCore is not None:
         ) -> None:
             super().__init__(parent)
             self.setWindowTitle("MỘC — 3ds Max 2023 & Corona 9 Builder (v5.5.1)")
-            self.setMinimumSize(760, 680)
+            self.setMinimumSize(880, 740)
 
             self._current_spec: Optional[Dict[str, Any]] = None
             self._current_compiled: Optional[Dict[str, Any]] = None
+            self._editing_root_node: Any = None
             self._active_workers: List[Any] = []
             self._confirm_checkboxes: Dict[str, Any] = {}
 
@@ -161,19 +162,31 @@ if QtWidgets is not None and QtCore is not None:
 
             # 3. Cụm nút hành động chính
             btn_layout = QtWidgets.QHBoxLayout()
-            self.btn_preset = QtWidgets.QPushButton("📦 Tạo Tủ Preset")
+            self.btn_preset = QtWidgets.QPushButton("📦 Tạo Preset")
             self.btn_ai_plan = QtWidgets.QPushButton("✨ AI Thiết Kế")
             self.btn_edit_cabinet = QtWidgets.QPushButton("🔄 Sửa Tủ")
-            self.btn_build_max = QtWidgets.QPushButton("🏗️ Dựng vào 3ds Max")
+            self.btn_update_audit = QtWidgets.QPushButton("🔁 Cập Nhật")
+            self.btn_build_max = QtWidgets.QPushButton("🏗️ Dựng 3ds Max")
+
+            for btn in (
+                self.btn_preset,
+                self.btn_ai_plan,
+                self.btn_edit_cabinet,
+                self.btn_update_audit,
+                self.btn_build_max,
+            ):
+                btn.setMinimumHeight(32)
 
             self.btn_preset.clicked.connect(self._on_preset_compile)
             self.btn_ai_plan.clicked.connect(self._on_ai_plan)
             self.btn_edit_cabinet.clicked.connect(self._on_edit_selected_cabinet)
+            self.btn_update_audit.clicked.connect(self._on_update_audit)
             self.btn_build_max.clicked.connect(self._on_build_in_max)
 
             btn_layout.addWidget(self.btn_preset)
             btn_layout.addWidget(self.btn_ai_plan)
             btn_layout.addWidget(self.btn_edit_cabinet)
+            btn_layout.addWidget(self.btn_update_audit)
             btn_layout.addWidget(self.btn_build_max)
             root_layout.addLayout(btn_layout)
 
@@ -258,6 +271,7 @@ if QtWidgets is not None and QtCore is not None:
             return read_box_input(rt, selection[0])
 
         def _on_preset_compile(self) -> None:
+            self._editing_root_node = None
             try:
                 box_data = self._read_selected_box_on_main_thread()
             except Exception as exc:
@@ -281,6 +295,7 @@ if QtWidgets is not None and QtCore is not None:
             self._start_worker("POST", url, payload, self._handle_compile_response, timeout=30.0)
 
         def _on_ai_plan(self) -> None:
+            self._editing_root_node = None
             prompt_text = self.prompt_input.text().strip()
             if not prompt_text:
                 self._on_worker_failed("Vui lòng nhập mô tả yêu cầu tiếng Việt cho AI.")
@@ -321,6 +336,7 @@ if QtWidgets is not None and QtCore is not None:
                 expected_parts = compiled_saved.get("parts") or []
                 drift = check_sync_drift(rt, root_node, expected_parts)
 
+                self._editing_root_node = root_node
                 self._current_spec = spec
                 self._populate_fields_from_spec(spec)
 
@@ -339,6 +355,23 @@ if QtWidgets is not None and QtCore is not None:
                 self._start_worker("POST", url, spec, self._handle_audit_only_response, timeout=30.0)
             except Exception as exc:
                 self._on_worker_failed(str(exc))
+
+        def _on_update_audit(self) -> None:
+            if not isinstance(self._current_spec, dict):
+                self._on_worker_failed("Chưa có thiết kế hiện tại để cập nhật. Hãy chọn tủ hoặc tạo Preset trước.")
+                return
+            self._current_spec["room_name"] = self.room_name_input.text().strip() or "PN_MASTER"
+            self._current_spec["factory_profile"] = (
+                self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh"
+            )
+            overrides = dict(self._current_spec.get("overrides") or {})
+            overrides["door_type"] = self.door_type_combo.currentText().strip() or "HINGED"
+            overrides["left_wall_filler"] = float(self.left_filler_spin.value())
+            overrides["right_wall_filler"] = float(self.right_filler_spin.value())
+            self._current_spec["overrides"] = overrides
+
+            url = f"{self._base_url()}/audit/compile"
+            self._start_worker("POST", url, self._current_spec, self._handle_audit_only_response, timeout=30.0)
 
         def _populate_fields_from_spec(self, spec: Dict[str, Any]) -> None:
             room = str(spec.get("room_name", "PN_MASTER"))
@@ -367,7 +400,11 @@ if QtWidgets is not None and QtCore is not None:
         def _refresh_preview_and_audit(self) -> None:
             if not self._current_compiled:
                 return
-            self.elevation_view.render_compiled(self._current_compiled)
+            preview_compiled = dict(self._current_compiled)
+            preview_compiled["parts"] = [
+                p for p in (self._current_compiled.get("parts") or []) if not p.get("max_only")
+            ]
+            self.elevation_view.render_compiled(preview_compiled)
             self._render_audit_report(self._current_compiled)
             ok, msg = can_build_compiled(self._current_compiled, self._get_confirmed_codes())
             self._set_status(msg, is_error=not ok)
@@ -422,7 +459,13 @@ if QtWidgets is not None and QtCore is not None:
                 spec_to_save = dict(self._current_spec) if isinstance(self._current_spec, dict) else None
                 if spec_to_save is not None and confirmed:
                     spec_to_save["confirmed_warnings"] = list(confirmed)
-                result = build_compiled_cabinet(rt, self._current_compiled, spec_to_save)
+                result = build_compiled_cabinet(
+                    rt,
+                    self._current_compiled,
+                    spec_to_save,
+                    replace_root=self._editing_root_node,
+                )
+                self._editing_root_node = None
                 self._set_status(
                     f"Đã dựng xong {result['root_name']} ({result['part_count']} khối)."
                 )

@@ -222,7 +222,18 @@ if (-not $tsExe) {
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[!] Tailscale đã cài nhưng chưa kết nối (Connected). Hãy mở app Tailscale ở khay hệ thống và đăng nhập." -ForegroundColor Yellow
     } else {
-        Write-Host "[v] Tailscale đang kết nối." -ForegroundColor Green
+        $tsHost = ""
+        try {
+            $tsJson = & $tsExe status --json 2>$null | ConvertFrom-Json
+            if ($tsJson.Self.DNSName) {
+                $tsHost = $tsJson.Self.DNSName.TrimEnd('.')
+            }
+        } catch {}
+        if ($tsHost) {
+            Write-Host "[v] Tailscale đang kết nối: https://$tsHost/mcp" -ForegroundColor Green
+        } else {
+            Write-Host "[v] Tailscale đang kết nối." -ForegroundColor Green
+        }
     }
 }
 

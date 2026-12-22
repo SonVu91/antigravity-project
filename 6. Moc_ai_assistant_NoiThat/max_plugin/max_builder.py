@@ -1,0 +1,261 @@
+"""Lõi dựng hình 3ds Max 2023 cho CompiledCabinet (PartList IR v5.5.1).
+
+Thuần Python 3.9 stdlib (0 thư viện ngoài). Tuân thủ Coordinate Contract MIN_CORNER,
+Dummy MOC_ROOT, AppData slot 73001, pymxs.undo + rollback an toàn khi lỗi.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import math
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from max_plugin.appdata_codec import save_node_appdata
+from max_plugin.corona_materials import apply_chamfer_for_box, get_or_create_material
+
+
+def validate_system_units(rt: Any) -> None:
+    """Chặn cứng nếu System Unit không phải millimeters hoặc SystemScale != 1.0."""
+    units = getattr(rt, "units", None)
+    if units is None:
+        raise ValueError("Không thể đọc thiết lập units từ runtime 3ds Max.")
+    sys_type_raw = getattr(units, "SystemType", "")
+    sys_type = str(sys_type_raw).lstrip("#").strip().lower()
+    sys_scale = float(getattr(units, "SystemScale", 0.0))
+    if sys_type != "millimeters" or abs(sys_scale - 1.0) > 1e-6:
+        raise ValueError(
+            f"System Unit không hợp lệ: SystemType='{sys_type_raw}', "
+            f"SystemScale={sys_scale}. Yêu cầu millimeters và SystemScale=1.0."
+        )
+
+
+def read_box_input(rt: Any, node: Any) -> Dict[str, Any]:
+    """Đọc Box đầu vào theo Coordinate Contract v5.5.1."""
+    validate_system_units(rt)
+
+    scale = getattr(node, "scale", None)
+    if scale is None:
+        raise ValueError("Box đầu vào thiếu thuộc tính scale.")
+    sx, sy, sz = float(scale.x), float(scale.y), float(scale.z)
+    if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
+        raise ValueError("Phát hiện negative scale / mirror trên Box đầu vào.")
+
+    width = float(node.width) * abs(sx)
+    depth = float(node.length) * abs(sy)
+    height = float(node.height) * abs(sz)
+    min_pt = getattr(node, "min", None)
+    if min_pt is None:
+        raise ValueError("Box đầu vào thiếu thuộc tính min.")
+    base_z = float(min_pt.z)
+    rotation_z = float(getattr(node, "rotation_z", 0.0))
+
+    return {
+        "width": width,
+        "depth": depth,
+        "height": height,
+        "base_z": base_z,
+        "world_transform": {
+            "x": float(min_pt.x),
+            "y": float(min_pt.y),
+            "z": base_z,
+            "rotation_z": rotation_z,
+        },
+    }
+
+
+def _compute_box_max_position(
+    origin: Dict[str, float],
+    size: Dict[str, float],
+    rotation_z_deg: float = 0.0,
+) -> Tuple[float, float, float]:
+    """Quy đổi origin (MIN_CORNER) sang pivot tâm đáy của Box 3ds Max."""
+    dx = float(size["w"]) / 2.0
+    dy = float(size["d"]) / 2.0
+    rad = math.radians(float(rotation_z_deg))
+    px = float(origin["x"]) + dx * math.cos(rad) - dy * math.sin(rad)
+    py = float(origin["y"]) + dx * math.sin(rad) + dy * math.cos(rad)
+    pz = float(origin["z"])
+    return px, py, pz
+
+
+def _transform_local_to_world(
+    local_xyz: Tuple[float, float, float],
+    root_wt: Dict[str, float],
+) -> Tuple[float, float, float]:
+    root_x = float(root_wt.get("x", 0.0))
+    root_y = float(root_wt.get("y", 0.0))
+    root_z = float(root_wt.get("z", 0.0))
+    root_rot = float(root_wt.get("rotation_z", 0.0))
+    if abs(root_rot) <= 1e-9:
+        return root_x + local_xyz[0], root_y + local_xyz[1], root_z + local_xyz[2]
+    rad = math.radians(root_rot)
+    cos_a = math.cos(rad)
+    sin_a = math.sin(rad)
+    return (
+        root_x + local_xyz[0] * cos_a - local_xyz[1] * sin_a,
+        root_y + local_xyz[0] * sin_a + local_xyz[1] * cos_a,
+        root_z + local_xyz[2],
+    )
+
+
+def _set_node_euler_angles(rt: Any, node: Any, rx: float, ry: float, rz: float) -> None:
+    if hasattr(rt, "EulerAngles") and hasattr(node, "rotation"):
+        node.rotation = rt.EulerAngles(rx, ry, rz)
+    if hasattr(node, "rotation_x"):
+        setattr(node, "rotation_x", rx)
+    if hasattr(node, "rotation_y"):
+        setattr(node, "rotation_y", ry)
+    if hasattr(node, "rotation_z"):
+        setattr(node, "rotation_z", rz)
+
+
+def _build_extruded_poly(rt: Any, part: Dict[str, Any]) -> Any:
+    """Dựng EXTRUDED_POLY bằng SplineShape + Extrude (tuyệt đối không dùng ProBoolean)."""
+    part_id = str(part["id"])
+    outer_2d = part.get("outer_2d") or []
+    holes_2d = part.get("holes_2d") or []
+    thickness = float(part.get("thickness", 0.0))
+    extrude_plane = str(part.get("extrude_plane", "XY")).upper()
+
+    shape = rt.SplineShape(name=part_id)
+    knot_type = rt.name("corner") if hasattr(rt, "name") else "corner"
+    seg_type = rt.name("line") if hasattr(rt, "name") else "line"
+
+    loops: List[Any] = [outer_2d] + list(holes_2d)
+    for loop in loops:
+        if not loop:
+            continue
+        sp_idx = rt.addNewSpline(shape)
+        for pt in loop:
+            rt.addKnot(shape, sp_idx, knot_type, seg_type, rt.Point3(float(pt[0]), float(pt[1]), 0.0))
+        rt.close(shape, sp_idx)
+    rt.updateShape(shape)
+
+    extrude_mod = rt.Extrude(amount=thickness, capStart=True, capEnd=True)
+    if hasattr(extrude_mod, "capStart"):
+        setattr(extrude_mod, "capStart", True)
+    if hasattr(extrude_mod, "capEnd"):
+        setattr(extrude_mod, "capEnd", True)
+    rt.addModifier(shape, extrude_mod)
+
+    rot_z = float(part.get("rotation_z", 0.0))
+    if extrude_plane == "XZ":
+        _set_node_euler_angles(rt, shape, -90.0, 0.0, rot_z)
+    elif extrude_plane == "YZ":
+        _set_node_euler_angles(rt, shape, 0.0, 90.0, rot_z)
+    else:
+        _set_node_euler_angles(rt, shape, 0.0, 0.0, rot_z)
+
+    return shape
+
+
+def _build_box(rt: Any, part: Dict[str, Any]) -> Any:
+    part_id = str(part["id"])
+    size = part["size"]
+    node = rt.Box(
+        name=part_id,
+        width=float(size["w"]),
+        length=float(size["d"]),
+        height=float(size["h"]),
+    )
+    rot_z = float(part.get("rotation_z", 0.0))
+    if abs(rot_z) > 1e-9:
+        _set_node_euler_angles(rt, node, 0.0, 0.0, rot_z)
+    apply_chamfer_for_box(rt, node, amount_mm=0.8)
+    return node
+
+
+def _resolve_undo_ctx(undo_ctx_factory: Optional[Callable[[str], Any]]) -> Any:
+    if undo_ctx_factory is not None:
+        return undo_ctx_factory("MOC_Build")
+    try:
+        import pymxs  # type: ignore
+
+        return pymxs.undo(True, "MOC_Build")
+    except Exception:
+        return contextlib.nullcontext()
+
+
+def _safe_delete_nodes(rt: Any, nodes: List[Any]) -> None:
+    is_valid = getattr(rt, "isValidNode", None)
+    for node in reversed(nodes):
+        try:
+            if is_valid is not None and not is_valid(node):
+                continue
+            rt.delete(node)
+        except Exception:
+            continue
+
+
+def build_compiled_cabinet(
+    rt: Any,
+    compiled: Dict[str, Any],
+    spec: Optional[Dict[str, Any]] = None,
+    undo_ctx_factory: Optional[Callable[[str], Any]] = None,
+) -> Dict[str, Any]:
+    """Dựng toàn bộ CompiledCabinet dưới Dummy MOC_ROOT trong undo block an toàn."""
+    validate_system_units(rt)
+
+    moc_cabinet_id = str(compiled["moc_cabinet_id"])
+    root_wt = compiled.get("world_transform") or {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0}
+    parts = compiled.get("parts") or []
+    created_nodes: List[Any] = []
+
+    undo_ctx = _resolve_undo_ctx(undo_ctx_factory)
+    if hasattr(rt, "disableSceneRedraw"):
+        rt.disableSceneRedraw()
+
+    try:
+        with undo_ctx:
+            moc_root = rt.Dummy(name=f"MOC_ROOT_{moc_cabinet_id}")
+            moc_root.pos = rt.Point3(
+                float(root_wt.get("x", 0.0)),
+                float(root_wt.get("y", 0.0)),
+                float(root_wt.get("z", 0.0)),
+            )
+            root_rot_z = float(root_wt.get("rotation_z", 0.0))
+            if abs(root_rot_z) > 1e-9:
+                _set_node_euler_angles(rt, moc_root, 0.0, 0.0, root_rot_z)
+            created_nodes.append(moc_root)
+
+            for part in parts:
+                geom_type = str(part.get("geom_type", "BOX")).upper()
+                part_rot_z = float(part.get("rotation_z", 0.0))
+                if geom_type == "BOX":
+                    node = _build_box(rt, part)
+                    local_xyz = _compute_box_max_position(part["origin"], part["size"], part_rot_z)
+                elif geom_type == "EXTRUDED_POLY":
+                    node = _build_extruded_poly(rt, part)
+                    origin = part["origin"]
+                    local_xyz = (float(origin["x"]), float(origin["y"]), float(origin["z"]))
+                else:
+                    raise ValueError(f"geom_type không được hỗ trợ: '{geom_type}'.")
+
+                world_xyz = _transform_local_to_world(local_xyz, root_wt)
+                node.pos = rt.Point3(world_xyz[0], world_xyz[1], world_xyz[2])
+                node.parent = moc_root
+
+                mat = get_or_create_material(rt, str(part.get("material_group", "MDF_THUNG")))
+                node.material = mat
+
+                if hasattr(rt, "setUserProp"):
+                    rt.setUserProp(node, "moc_part_id", str(part["id"]))
+
+                created_nodes.append(node)
+
+            save_node_appdata(rt, moc_root, {"spec": spec, "compiled": compiled})
+
+        return {
+            "moc_cabinet_id": moc_cabinet_id,
+            "root_name": moc_root.name,
+            "part_count": len(parts),
+            "created_names": [n.name for n in created_nodes],
+        }
+    except Exception:
+        _safe_delete_nodes(rt, created_nodes)
+        raise
+    finally:
+        if hasattr(rt, "enableSceneRedraw"):
+            rt.enableSceneRedraw()
+        if hasattr(rt, "completeRedraw"):
+            rt.completeRedraw()

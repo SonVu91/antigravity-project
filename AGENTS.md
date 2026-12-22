@@ -93,3 +93,14 @@ Monorepo này được thiết kế vận hành theo mô hình **Hybrid** trên 
    * Khi người dùng mở Antigravity trên máy tính ở nhà và yêu cầu *"đồng bộ máy ở nhà"* / *"cài đặt LAN Cloud cho máy ở nhà"*, Trợ lý AI tự động thực hiện quy trình tại `5. Trợ lý AI/docs/HOME_PC_AUTO_SYNC.md` bằng lệnh:
      `powershell -ExecutionPolicy Bypass -File "E:\Antigravity\5. Trợ lý AI\scripts\sync_home_worker.ps1" -MachineName "PC-O-NHA"`
    * Script sẽ tự kéo Git, đọc file bàn giao bí mật từ Google Drive cá nhân (`Antigravity_AI_Memory\.private_worker_handoff.env` — không lưu trên Git), cài `.venv` + 3D Bridges, cấu hình `RUN_MODE=worker` và kiểm thử bắt tay sống (`LIVE_HEARTBEAT=True`) với `https://lan-cloud-orchestrator.vercel.app`.
+
+---
+
+## 6. Quy trình Gemini Web (Brain) + Antigravity (Hands) tiết kiệm Quota
+
+Monorepo hỗ trợ tách vai trò giữa **Gemini Web** (suy luận, lập kế hoạch, nghiệm thu qua `gemini-hands` MCP) và **Antigravity** (thực thi code 1 lượt theo SPEC):
+
+1. **Khởi động nhanh theo từng dự án con:** Chạy `brain.bat` (hoặc `brain.ps1 -Project <số>`) ở gốc `E:\Antigravity`. Script tự cô lập workspace vào đúng dự án được chọn (tránh quét chéo sang `1. Tạo ví Cardano/`), tự tạo `AGENTS.md`, `docs/specs/`, `docs/reports/` từ `templates/` nếu chưa có, kiểm tra Git checkpoint và khởi chạy `gemini-hands serve --workspace <dự-án>` ở chế độ an toàn (**không bật `--yolo`** trên Windows).
+2. **Handoff sạch Git:** `**/docs/specs/` và `**/docs/reports/` nằm trong `.gitignore` để `git diff` chỉ chứa mã nguồn.
+3. **Circuit Breaker bảo vệ quota:** Antigravity sửa theo đúng danh sách file trong `docs/specs/task_XX.md` (tối đa 5 file/task), thử sửa test tối đa **2 lần**; nếu vẫn lỗi thì dừng ngay, ghi 30 dòng lỗi cuối vào `docs/reports/report_XX.md` trả về Gemini Web chẩn đoán.
+4. **Đồng bộ 2 máy (máy công ty & `PC-O-NHA`):** Mã nguồn, `templates/`, `brain.ps1` đồng bộ qua `sync_pull.bat` / `sync_push.bat`. Riêng `~/.gemini-hands/` (`config.json`, `auth.json`, `oauth.json`) **giữ cục bộ từng máy, tuyệt đối không sync**. Trên cùng tài khoản Gemini Web, tạo **2 Custom Connector riêng** theo từng hostname Tailscale Funnel (`Hands-CongTy` và `Hands-ONha`) để tránh lỗi `401`.

@@ -67,3 +67,7 @@ Thumbs.db
 1. Tạo ví Cardano/output/*-v2.0.1[0-9]*
 1. Tạo ví Cardano/output/*-v2.0.20*
 1. Tạo ví Cardano/output/*-v2.0.21*
+
+# Gemini Web (Brain) <-> Antigravity (Hands) ephemeral handoff files
+**/docs/specs/
+**/docs/reports/

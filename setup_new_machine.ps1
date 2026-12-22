@@ -75,6 +75,28 @@ if (Get-Command python -ErrorAction SilentlyContinue) {
     Write-Host " [!] Python: Chưa có trong PATH (cần thiết cho các script phụ trợ workbench)" -ForegroundColor DarkYellow
 }
 
+# gemini-hands (Local MCP cho Gemini Web)
+$ghCmd = Get-Command gemini-hands -ErrorAction SilentlyContinue
+$ghLocal = "$env:LOCALAPPDATA\gemini-hands\gemini-hands.exe"
+if ($ghCmd) {
+    $ghVer = (& $ghCmd.Source version 2>&1)
+    Write-Host " [v] gemini-hands: Đã cài đặt ($ghVer)" -ForegroundColor Green
+} elseif (Test-Path $ghLocal) {
+    $ghVer = (& $ghLocal version 2>&1)
+    Write-Host " [v] gemini-hands: Đã cài đặt tại $ghLocal ($ghVer)" -ForegroundColor Green
+} else {
+    Write-Host " [!] gemini-hands: Chưa cài (dùng để nối Gemini Web làm Brain qua brain.bat)" -ForegroundColor DarkYellow
+}
+
+# Tailscale (Tunnel HTTPS cố định cho gemini-hands)
+$tsCmd = Get-Command tailscale -ErrorAction SilentlyContinue
+$tsProg = "C:\Program Files\Tailscale\tailscale.exe"
+if ($tsCmd -or (Test-Path $tsProg)) {
+    Write-Host " [v] Tailscale: Đã cài đặt" -ForegroundColor Green
+} else {
+    Write-Host " [!] Tailscale: Chưa cài (chạy 'winget install Tailscale.Tailscale' rồi bật Funnel cổng 7676)" -ForegroundColor DarkYellow
+}
+
 # 4. Kiểm tra cấu hình dự án
 Write-Host "`n[4/4] Kiểm tra các tệp cấu hình mẫu..." -ForegroundColor Yellow
 $repoRoot = $PSScriptRoot

@@ -22,6 +22,7 @@ _RELOAD_ORDER = (
     "max_plugin.appdata_codec",
     "max_plugin.corona_materials",
     "max_plugin.max_builder",
+    "max_plugin.smart_resize",
     "max_plugin.api_client",
     "max_plugin.elevation_view",
     "max_plugin.panel_ui",

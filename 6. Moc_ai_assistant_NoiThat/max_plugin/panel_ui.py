@@ -18,6 +18,7 @@ from max_plugin.appdata_codec import (
 )
 from max_plugin.elevation_view import ElevationView
 from max_plugin.max_builder import build_compiled_cabinet, read_box_input
+from max_plugin.smart_resize import measure_nodes_bbox, smart_resize_nodes
 
 try:
     from PySide2 import QtCore, QtWidgets  # type: ignore
@@ -134,11 +135,22 @@ if QtWidgets is not None and QtCore is not None:
             self._confirm_checkboxes: Dict[str, Any] = {}
             self._ref_image_base64: Optional[str] = None
             self._ref_image_mime: str = "image/jpeg"
+            self._resize_source_nodes: List[Any] = []
 
             self._build_ui(server_url)
 
         def _build_ui(self, server_url: str) -> None:
             root_layout = QtWidgets.QVBoxLayout(self)
+
+            self.main_tabs = QtWidgets.QTabWidget(self)
+            root_layout.addWidget(self.main_tabs, 1)
+
+            self.status_label = QtWidgets.QLabel("Chưa kiểm tra kết nối")
+            root_layout.addWidget(self.status_label)
+
+            # ===== TAB 1: Tủ Áo Tham Số & AI =====
+            tab_wardrobe = QtWidgets.QWidget(self)
+            tab1_layout = QtWidgets.QVBoxLayout(tab_wardrobe)
 
             # 1. Thanh kết nối Server
             conn_group = QtWidgets.QGroupBox("Kết nối MỘC API Server")
@@ -151,15 +163,12 @@ if QtWidgets is not None and QtCore is not None:
             self.factory_profile_combo = QtWidgets.QComboBox()
             self.factory_profile_combo.addItem("xuong_mac_dinh")
 
-            self.status_label = QtWidgets.QLabel("Chưa kiểm tra kết nối")
-
             conn_layout.addWidget(QtWidgets.QLabel("URL:"))
             conn_layout.addWidget(self.server_url_input, 2)
             conn_layout.addWidget(self.btn_health)
             conn_layout.addWidget(QtWidgets.QLabel("Xưởng:"))
             conn_layout.addWidget(self.factory_profile_combo, 1)
-            root_layout.addWidget(conn_group)
-            root_layout.addWidget(self.status_label)
+            tab1_layout.addWidget(conn_group)
 
             # 2. Thông số tủ áo & mô tả AI
             param_group = QtWidgets.QGroupBox("Thông số Tủ Áo & Yêu cầu AI")
@@ -216,7 +225,7 @@ if QtWidgets is not None and QtCore is not None:
             img_row.addWidget(self.ref_image_label, 1)
             param_grid.addWidget(QtWidgets.QLabel("Ảnh mẫu AI:"), 3, 0)
             param_grid.addLayout(img_row, 3, 1, 1, 3)
-            root_layout.addWidget(param_group)
+            tab1_layout.addWidget(param_group)
 
             # 3. Cụm nút hành động chính
             btn_layout = QtWidgets.QHBoxLayout()
@@ -247,7 +256,7 @@ if QtWidgets is not None and QtCore is not None:
             btn_layout.addWidget(self.btn_edit_cabinet)
             btn_layout.addWidget(self.btn_update_audit)
             btn_layout.addWidget(self.btn_build_max)
-            root_layout.addLayout(btn_layout)
+            tab1_layout.addLayout(btn_layout)
 
             # 4. Xem trước 2D (2 Tab: Mặt đứng cánh / Mặt cắt trong)
             elev_group = QtWidgets.QGroupBox("Xem trước 2D (Mặt đứng cánh / Mặt cắt trong)")
@@ -259,7 +268,7 @@ if QtWidgets is not None and QtCore is not None:
             self.preview_tabs.addTab(self.elevation_front_view, "Mặt đứng cánh")
             self.preview_tabs.addTab(self.elevation_section_view, "Mặt cắt trong")
             elev_layout.addWidget(self.preview_tabs)
-            root_layout.addWidget(elev_group, 2)
+            tab1_layout.addWidget(elev_group, 2)
 
             # 5. Kiểm toán 3 cấp & Checkbox xác nhận mục Cam
             audit_group = QtWidgets.QGroupBox("Kiểm toán Thiết kế 3 Cấp (Vàng / Cam / Đỏ)")
@@ -272,7 +281,105 @@ if QtWidgets is not None and QtCore is not None:
             self.confirm_layout = QtWidgets.QVBoxLayout(self.confirm_container)
             self.confirm_layout.setContentsMargins(0, 0, 0, 0)
             audit_layout.addWidget(self.confirm_container)
-            root_layout.addWidget(audit_group, 1)
+            tab1_layout.addWidget(audit_group, 1)
+
+            self.main_tabs.addTab(tab_wardrobe, "Tủ Áo Tham Số & AI")
+
+            # ===== TAB 2: Smart Resize (Thư viện) =====
+            tab_resize = QtWidgets.QWidget(self)
+            tab2_layout = QtWidgets.QVBoxLayout(tab_resize)
+
+            src_group = QtWidgets.QGroupBox("1. Chọn mẫu thư viện & Box đích trong 3ds Max")
+            src_layout = QtWidgets.QVBoxLayout(src_group)
+
+            src_btn_row = QtWidgets.QHBoxLayout()
+            self.btn_resize_read_source = QtWidgets.QPushButton("Đọc mẫu đang chọn")
+            self.btn_resize_read_source.setMinimumHeight(34)
+            self.btn_resize_read_source.setStyleSheet("padding: 6px 12px;")
+            self.btn_resize_read_source.clicked.connect(self._on_resize_read_source)
+
+            self.btn_resize_read_target_box = QtWidgets.QPushButton("Lấy W×D×H từ Box đích")
+            self.btn_resize_read_target_box.setMinimumHeight(34)
+            self.btn_resize_read_target_box.setStyleSheet("padding: 6px 12px;")
+            self.btn_resize_read_target_box.clicked.connect(self._on_resize_read_target_box)
+
+            src_btn_row.addWidget(self.btn_resize_read_source)
+            src_btn_row.addWidget(self.btn_resize_read_target_box)
+            src_layout.addLayout(src_btn_row)
+
+            self.resize_origin_label = QtWidgets.QLabel(
+                "Chưa đọc mẫu gốc. Hãy chọn cụm đối tượng thư viện và bấm 'Đọc mẫu đang chọn'."
+            )
+            src_layout.addWidget(self.resize_origin_label)
+            tab2_layout.addWidget(src_group)
+
+            dim_group = QtWidgets.QGroupBox("2. Kích thước đích & Số lát giãn (9-Slice / Multi-Slice)")
+            dim_grid = QtWidgets.QGridLayout(dim_group)
+
+            self.resize_w_spin = QtWidgets.QDoubleSpinBox()
+            self.resize_w_spin.setRange(50.0, 20000.0)
+            self.resize_w_spin.setSuffix(" mm")
+            self.resize_w_spin.setValue(2400.0)
+
+            self.resize_d_spin = QtWidgets.QDoubleSpinBox()
+            self.resize_d_spin.setRange(50.0, 20000.0)
+            self.resize_d_spin.setSuffix(" mm")
+            self.resize_d_spin.setValue(600.0)
+
+            self.resize_h_spin = QtWidgets.QDoubleSpinBox()
+            self.resize_h_spin.setRange(50.0, 20000.0)
+            self.resize_h_spin.setSuffix(" mm")
+            self.resize_h_spin.setValue(2600.0)
+
+            self.resize_slices_x_spin = QtWidgets.QSpinBox()
+            self.resize_slices_x_spin.setRange(1, 6)
+            self.resize_slices_x_spin.setValue(1)
+
+            self.resize_slices_y_spin = QtWidgets.QSpinBox()
+            self.resize_slices_y_spin.setRange(1, 4)
+            self.resize_slices_y_spin.setValue(1)
+
+            self.resize_slices_z_spin = QtWidgets.QSpinBox()
+            self.resize_slices_z_spin.setRange(1, 4)
+            self.resize_slices_z_spin.setValue(1)
+
+            dim_grid.addWidget(QtWidgets.QLabel("Rộng W đích (mm):"), 0, 0)
+            dim_grid.addWidget(self.resize_w_spin, 0, 1)
+            dim_grid.addWidget(QtWidgets.QLabel("Số lát giãn X:"), 0, 2)
+            dim_grid.addWidget(self.resize_slices_x_spin, 0, 3)
+
+            dim_grid.addWidget(QtWidgets.QLabel("Sâu D đích (mm):"), 1, 0)
+            dim_grid.addWidget(self.resize_d_spin, 1, 1)
+            dim_grid.addWidget(QtWidgets.QLabel("Lát Y:"), 1, 2)
+            dim_grid.addWidget(self.resize_slices_y_spin, 1, 3)
+
+            dim_grid.addWidget(QtWidgets.QLabel("Cao H đích (mm):"), 2, 0)
+            dim_grid.addWidget(self.resize_h_spin, 2, 1)
+            dim_grid.addWidget(QtWidgets.QLabel("Lát Z:"), 2, 2)
+            dim_grid.addWidget(self.resize_slices_z_spin, 2, 3)
+            tab2_layout.addWidget(dim_group)
+
+            opt_group = QtWidgets.QGroupBox("3. Bảo vệ chi tiết & Vật liệu")
+            opt_layout = QtWidgets.QVBoxLayout(opt_group)
+
+            self.resize_protect_rigid_cb = QtWidgets.QCheckBox("Khóa cứng tay nắm / hoa văn nhỏ")
+            self.resize_protect_rigid_cb.setChecked(True)
+
+            self.resize_auto_uvw_cb = QtWidgets.QCheckBox("Tự gắn Box UVW Map (1000mm)")
+            self.resize_auto_uvw_cb.setChecked(True)
+
+            opt_layout.addWidget(self.resize_protect_rigid_cb)
+            opt_layout.addWidget(self.resize_auto_uvw_cb)
+            tab2_layout.addWidget(opt_group)
+
+            self.btn_smart_resize_apply = QtWidgets.QPushButton("Biến đổi thông minh (Smart Resize)")
+            self.btn_smart_resize_apply.setMinimumHeight(40)
+            self.btn_smart_resize_apply.setStyleSheet("padding: 8px 16px; font-weight: bold;")
+            self.btn_smart_resize_apply.clicked.connect(self._on_smart_resize_apply)
+            tab2_layout.addWidget(self.btn_smart_resize_apply)
+            tab2_layout.addStretch(1)
+
+            self.main_tabs.addTab(tab_resize, "Smart Resize (Thư viện)")
 
         def _base_url(self) -> str:
             return self.server_url_input.text().strip().rstrip("/") or DEFAULT_SERVER_URL
@@ -561,6 +668,78 @@ if QtWidgets is not None and QtCore is not None:
                 self._editing_root_node = None
                 self._set_status(
                     f"Đã dựng xong {result['root_name']} ({result['part_count']} khối)."
+                )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _on_resize_read_source(self) -> None:
+            try:
+                rt = _get_max_runtime()
+                selection = list(rt.selection)
+                if not selection:
+                    raise ValueError("Hãy chọn cụm đối tượng mẫu cần co giãn trong 3ds Max trước.")
+                bbox = measure_nodes_bbox(selection)
+                self._resize_source_nodes = selection
+                w0 = float(bbox["width"])
+                d0 = float(bbox["depth"])
+                h0 = float(bbox["height"])
+                self.resize_w_spin.setValue(w0)
+                self.resize_d_spin.setValue(d0)
+                self.resize_h_spin.setValue(h0)
+                self.resize_origin_label.setText(
+                    f"Mẫu gốc ({len(selection)} node): W={w0:.1f} × D={d0:.1f} × H={h0:.1f} mm"
+                )
+                self._set_status(
+                    f"Đã đọc mẫu gốc ({len(selection)} node): {w0:.1f} × {d0:.1f} × {h0:.1f} mm."
+                )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _on_resize_read_target_box(self) -> None:
+            try:
+                box_data = self._read_selected_box_on_main_thread()
+                w_dst = float(box_data["width"])
+                d_dst = float(box_data["depth"])
+                h_dst = float(box_data["height"])
+                self.resize_w_spin.setValue(w_dst)
+                self.resize_d_spin.setValue(d_dst)
+                self.resize_h_spin.setValue(h_dst)
+                self._set_status(
+                    f"Đã lấy kích thước đích từ Box: W={w_dst:.1f} × D={d_dst:.1f} × H={h_dst:.1f} mm."
+                )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _on_smart_resize_apply(self) -> None:
+            try:
+                rt = _get_max_runtime()
+                nodes = list(self._resize_source_nodes) if self._resize_source_nodes else list(rt.selection)
+                if not nodes:
+                    raise ValueError(
+                        "Chưa có mẫu gốc. Hãy chọn cụm đối tượng và bấm 'Đọc mẫu đang chọn' trước."
+                    )
+                result = smart_resize_nodes(
+                    rt=rt,
+                    nodes=nodes,
+                    target_w=float(self.resize_w_spin.value()),
+                    target_d=float(self.resize_d_spin.value()),
+                    target_h=float(self.resize_h_spin.value()),
+                    slices_x=int(self.resize_slices_x_spin.value()),
+                    slices_y=int(self.resize_slices_y_spin.value()),
+                    slices_z=int(self.resize_slices_z_spin.value()),
+                    protect_rigid=bool(self.resize_protect_rigid_cb.isChecked()),
+                    auto_uvw=bool(self.resize_auto_uvw_cb.isChecked()),
+                    uvw_tile_mm=1000.0,
+                )
+                nw, nd, nh = result["new_size"]
+                self.resize_origin_label.setText(
+                    f"Mẫu hiện tại ({len(nodes)} node): W={nw:.1f} × D={nd:.1f} × H={nh:.1f} mm"
+                )
+                self._set_status(
+                    f"Smart Resize xong: {result['meshes_processed']} mesh, "
+                    f"{result['vertices_moved']} vertex đã dời, "
+                    f"{result['rigid_nodes_moved']} phụ kiện khóa cứng → "
+                    f"W={nw:.1f} × D={nd:.1f} × H={nh:.1f} mm."
                 )
             except Exception as exc:
                 self._on_worker_failed(str(exc))

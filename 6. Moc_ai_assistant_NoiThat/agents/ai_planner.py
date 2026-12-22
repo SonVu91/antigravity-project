@@ -1,0 +1,188 @@
+"""AI Planner GĐ 1: nhận tiếng Việt + ảnh mẫu + Box, tự sửa lỗi tối đa 2 vòng."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Callable, Literal, Optional, Tuple
+
+import httpx
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+from agents.cabinet_compiler import compile_cabinet
+from agents.schemas import CabinetSpec, CompiledCabinet, WorldTransform
+
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+class BoxInput(BaseModel):
+    width: float = Field(..., gt=0.0)
+    depth: float = Field(..., gt=0.0)
+    height: float = Field(..., gt=0.0)
+    base_z: float = 0.0
+    world_transform: WorldTransform = Field(default_factory=WorldTransform)
+    ceiling_height: Optional[float] = None
+
+
+class AIPlanRequest(BaseModel):
+    prompt: str = Field(..., min_length=1)
+    box: BoxInput
+    cabinet_type: Literal["wardrobe"] = "wardrobe"
+    room_name: str = "PN_MASTER"
+    factory_profile: str = "xuong_mac_dinh"
+    image_base64: Optional[str] = None
+    image_mime_type: str = "image/jpeg"
+
+
+class MissingAPIKeyError(RuntimeError):
+    """Không tìm thấy GEMINI_API_KEY trong biến môi trường."""
+
+
+class AIPlanValidationError(ValueError):
+    """Hết số vòng retry nhưng AI vẫn không sinh được CabinetSpec hợp lệ không BLOCK."""
+
+    def __init__(self, message: str, last_error: str, attempts: int) -> None:
+        super().__init__(message)
+        self.last_error = last_error
+        self.attempts = attempts
+
+
+def _extract_json_text(raw_text: str) -> str:
+    """Bóc chuỗi JSON sạch từ phản hồi LLM (hỗ trợ cả khối ```json ... ```)."""
+    text = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
+    if fence_match:
+        text = fence_match.group(1).strip()
+    if not text.startswith("{"):
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            text = text[start : end + 1]
+    return text
+
+
+def _call_gemini_api(
+    prompt_text: str,
+    image_base64: Optional[str] = None,
+    image_mime_type: str = "image/jpeg",
+) -> str:
+    """Gọi trực tiếp Gemini REST API qua httpx (không phụ thuộc SDK ngoài)."""
+    load_dotenv()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise MissingAPIKeyError("Thiếu biến môi trường GEMINI_API_KEY để gọi AI Planner.")
+
+    model = os.getenv("GEMINI_PLANNER_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={api_key}"
+
+    parts = [{"text": prompt_text}]
+    if image_base64:
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": image_mime_type,
+                    "data": image_base64,
+                }
+            }
+        )
+
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "temperature": 0.2,
+        },
+    }
+
+    response = httpx.post(url, json=payload, timeout=30.0)
+    response.raise_for_status()
+    body = response.json()
+    try:
+        return str(body["candidates"][0]["content"]["parts"][0]["text"])
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ValueError(f"Phản hồi Gemini không hợp lệ: {body}") from exc
+
+
+def _build_planner_prompt(req: AIPlanRequest, last_error: Optional[str], attempt: int) -> str:
+    ceiling_h = (
+        req.box.ceiling_height
+        if req.box.ceiling_height is not None
+        else max(2700.0, req.box.base_z + req.box.height)
+    )
+    box_info = {
+        "cabinet_type": req.cabinet_type,
+        "room_name": req.room_name,
+        "factory_profile": req.factory_profile,
+        "width": req.box.width,
+        "depth": req.box.depth,
+        "height": req.box.height,
+        "base_z": req.box.base_z,
+        "ceiling_height": ceiling_h,
+        "world_transform": req.box.world_transform.model_dump(),
+    }
+
+    base_prompt = (
+        "Bạn là kiến trúc sư nội thất hệ MỘC. Hãy trả về DUY NHẤT 1 JSON hợp lệ theo schema "
+        "CabinetSpec v5.5.1 (không thêm giải thích ngoài JSON).\n"
+        f"Yêu cầu người dùng: {req.prompt}\n"
+        f"Thông số Box cố định (mm): {json.dumps(box_info, ensure_ascii=False)}\n"
+        "Ràng buộc bắt buộc:\n"
+        "- schema_version = '5.5.1'\n"
+        "- cabinet_type = 'wardrobe'\n"
+        "- placement.shape = 'I_SHAPE', wall_polyline = [[0.0, 0.0], [width, 0.0]], "
+        "segments = [{'id': 'SEG_A', 'length': width, 'base_depth': depth, 'upper_depth': depth}]\n"
+        "- Tổng width các module + left_wall_filler + right_wall_filler <= width (ưu tiên bằng đúng width).\n"
+        "- Với cánh mở (HINGED), mỗi cánh nên <= 600mm để không bị lỗi BLOCK (ví dụ khoang 800mm dùng door_count=2).\n"
+    )
+    if attempt > 0 and last_error:
+        base_prompt += (
+            f"\nLỖI Ở LẦN THỬ TRƯỚC (lần {attempt}):\n{last_error}\n"
+            "Hãy sửa triệt để lỗi trên và trả về lại JSON CabinetSpec hoàn chỉnh.\n"
+        )
+    return base_prompt
+
+
+def plan_cabinet_with_ai(
+    req: AIPlanRequest,
+    max_retries: int = 2,
+    llm_callable: Optional[Callable[[str, Optional[str], str], str]] = None,
+    base_dir: Optional[Path] = None,
+) -> Tuple[CabinetSpec, CompiledCabinet, int]:
+    """Lập kế hoạch `CabinetSpec` bằng AI với vòng tự sửa tối đa `max_retries` lần."""
+    caller = llm_callable if llm_callable is not None else _call_gemini_api
+    last_error = ""
+    total_attempts = max_retries + 1
+
+    for attempt in range(total_attempts):
+        prompt_text = _build_planner_prompt(req, last_error or None, attempt)
+        raw_response = caller(prompt_text, req.image_base64, req.image_mime_type)
+
+        try:
+            clean_json = _extract_json_text(raw_response)
+            data = json.loads(clean_json)
+            spec = CabinetSpec.model_validate(data)
+            compiled = compile_cabinet(spec, base_dir=base_dir)
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+            continue
+
+        if compiled.audit_report.status == "BLOCK":
+            block_messages = [
+                f"{item.code}: {item.message}"
+                for item in compiled.audit_report.items
+                if item.level == "BLOCK"
+            ]
+            last_error = "Audit BLOCK: " + "; ".join(block_messages or ["Không rõ nguyên nhân BLOCK."])
+            continue
+
+        return spec, compiled, attempt
+
+    raise AIPlanValidationError(
+        f"AI Planner không thể sinh CabinetSpec hợp lệ sau {total_attempts} lần thử. Lỗi cuối: {last_error}",
+        last_error=last_error,
+        attempts=total_attempts,
+    )

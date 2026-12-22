@@ -6,6 +6,8 @@ Main Thread chỉ chạy pymxs; mọi lời gọi HTTP chạy trên QThread (Api
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from max_plugin.api_client import ApiWorker
@@ -36,6 +38,41 @@ except ImportError:
 
 DEFAULT_SERVER_URL: str = "http://127.0.0.1:8000"
 _PANEL_INSTANCE: Any = None
+_ALLOWED_REF_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+_EXT_TO_MIME: Dict[str, str] = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+_MAX_REF_IMAGE_BYTES: int = 10 * 1024 * 1024
+
+
+def encode_reference_image(file_path: str) -> Tuple[str, str]:
+    """Đọc ảnh mẫu (.jpg/.jpeg/.png/.webp, <= 10MB) và trả về (base64_ascii, mime_type)."""
+    path = Path(str(file_path))
+    if not path.is_file():
+        raise ValueError(f"Không tìm thấy tệp ảnh mẫu: '{file_path}'.")
+
+    ext = path.suffix.lower()
+    if ext not in _ALLOWED_REF_IMAGE_EXTS:
+        raise ValueError(
+            f"Định dạng ảnh '{ext or '(không có)'}' không được hỗ trợ. "
+            "Chỉ chấp nhận .jpg, .jpeg, .png, .webp."
+        )
+
+    size_bytes = path.stat().st_size
+    if size_bytes <= 0:
+        raise ValueError("Tệp ảnh mẫu rỗng (0 byte).")
+    if size_bytes > _MAX_REF_IMAGE_BYTES:
+        raise ValueError(
+            f"Ảnh mẫu quá lớn ({size_bytes / (1024 * 1024):.1f} MB). Giới hạn tối đa là 10 MB."
+        )
+
+    raw_bytes = path.read_bytes()
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    mime_type = _EXT_TO_MIME.get(ext, "image/jpeg")
+    return encoded, mime_type
 
 
 def can_build_compiled(
@@ -88,13 +125,15 @@ if QtWidgets is not None and QtCore is not None:
         ) -> None:
             super().__init__(parent)
             self.setWindowTitle("MỘC — 3ds Max 2023 & Corona 9 Builder (v5.5.1)")
-            self.setMinimumSize(880, 740)
+            self.setMinimumSize(960, 780)
 
             self._current_spec: Optional[Dict[str, Any]] = None
             self._current_compiled: Optional[Dict[str, Any]] = None
             self._editing_root_node: Any = None
             self._active_workers: List[Any] = []
             self._confirm_checkboxes: Dict[str, Any] = {}
+            self._ref_image_base64: Optional[str] = None
+            self._ref_image_mime: str = "image/jpeg"
 
             self._build_ui(server_url)
 
@@ -158,15 +197,34 @@ if QtWidgets is not None and QtCore is not None:
 
             param_grid.addWidget(QtWidgets.QLabel("Yêu cầu AI:"), 2, 0)
             param_grid.addWidget(self.prompt_input, 2, 1, 1, 3)
+
+            img_row = QtWidgets.QHBoxLayout()
+            self.btn_choose_image = QtWidgets.QPushButton("Chọn ảnh mẫu")
+            self.btn_choose_image.setMinimumHeight(28)
+            self.btn_choose_image.setStyleSheet("padding: 4px 10px;")
+            self.btn_choose_image.clicked.connect(self._on_choose_reference_image)
+
+            self.btn_clear_image = QtWidgets.QPushButton("Xóa ảnh")
+            self.btn_clear_image.setMinimumHeight(28)
+            self.btn_clear_image.setStyleSheet("padding: 4px 10px;")
+            self.btn_clear_image.clicked.connect(self._on_clear_reference_image)
+
+            self.ref_image_label = QtWidgets.QLabel("Chưa đính kèm ảnh mẫu")
+
+            img_row.addWidget(self.btn_choose_image)
+            img_row.addWidget(self.btn_clear_image)
+            img_row.addWidget(self.ref_image_label, 1)
+            param_grid.addWidget(QtWidgets.QLabel("Ảnh mẫu AI:"), 3, 0)
+            param_grid.addLayout(img_row, 3, 1, 1, 3)
             root_layout.addWidget(param_group)
 
             # 3. Cụm nút hành động chính
             btn_layout = QtWidgets.QHBoxLayout()
-            self.btn_preset = QtWidgets.QPushButton("📦 Tạo Preset")
-            self.btn_ai_plan = QtWidgets.QPushButton("✨ AI Thiết Kế")
-            self.btn_edit_cabinet = QtWidgets.QPushButton("🔄 Sửa Tủ")
-            self.btn_update_audit = QtWidgets.QPushButton("🔁 Cập Nhật")
-            self.btn_build_max = QtWidgets.QPushButton("🏗️ Dựng 3ds Max")
+            self.btn_preset = QtWidgets.QPushButton("Tạo Preset")
+            self.btn_ai_plan = QtWidgets.QPushButton("AI Thiết Kế")
+            self.btn_edit_cabinet = QtWidgets.QPushButton("Sửa Tủ")
+            self.btn_update_audit = QtWidgets.QPushButton("Cập Nhật")
+            self.btn_build_max = QtWidgets.QPushButton("Dựng 3ds Max")
 
             for btn in (
                 self.btn_preset,
@@ -175,7 +233,8 @@ if QtWidgets is not None and QtCore is not None:
                 self.btn_update_audit,
                 self.btn_build_max,
             ):
-                btn.setMinimumHeight(32)
+                btn.setMinimumHeight(34)
+                btn.setStyleSheet("padding: 6px 12px;")
 
             self.btn_preset.clicked.connect(self._on_preset_compile)
             self.btn_ai_plan.clicked.connect(self._on_ai_plan)
@@ -190,11 +249,16 @@ if QtWidgets is not None and QtCore is not None:
             btn_layout.addWidget(self.btn_build_max)
             root_layout.addLayout(btn_layout)
 
-            # 4. Mặt đứng 2D
-            elev_group = QtWidgets.QGroupBox("Xem trước Mặt Đứng 2D")
+            # 4. Xem trước 2D (2 Tab: Mặt đứng cánh / Mặt cắt trong)
+            elev_group = QtWidgets.QGroupBox("Xem trước 2D (Mặt đứng cánh / Mặt cắt trong)")
             elev_layout = QtWidgets.QVBoxLayout(elev_group)
-            self.elevation_view = ElevationView(self)
-            elev_layout.addWidget(self.elevation_view)
+            self.preview_tabs = QtWidgets.QTabWidget(self)
+            self.elevation_front_view = ElevationView(self)
+            self.elevation_section_view = ElevationView(self)
+            self.elevation_view = self.elevation_front_view
+            self.preview_tabs.addTab(self.elevation_front_view, "Mặt đứng cánh")
+            self.preview_tabs.addTab(self.elevation_section_view, "Mặt cắt trong")
+            elev_layout.addWidget(self.preview_tabs)
             root_layout.addWidget(elev_group, 2)
 
             # 5. Kiểm toán 3 cấp & Checkbox xác nhận mục Cam
@@ -294,6 +358,30 @@ if QtWidgets is not None and QtCore is not None:
             url = f"{self._base_url()}/preset/compile"
             self._start_worker("POST", url, payload, self._handle_compile_response, timeout=30.0)
 
+        def _on_choose_reference_image(self) -> None:
+            file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self,
+                "Chọn ảnh mẫu cho AI Thiết Kế",
+                "",
+                "Hình ảnh (*.jpg *.jpeg *.png *.webp)",
+            )
+            if not file_path:
+                return
+            try:
+                encoded, mime_type = encode_reference_image(file_path)
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+                return
+            self._ref_image_base64 = encoded
+            self._ref_image_mime = mime_type
+            self.ref_image_label.setText(Path(file_path).name)
+            self._set_status(f"Đã đính kèm ảnh mẫu: {Path(file_path).name} ({mime_type}).")
+
+        def _on_clear_reference_image(self) -> None:
+            self._ref_image_base64 = None
+            self._ref_image_mime = "image/jpeg"
+            self.ref_image_label.setText("Chưa đính kèm ảnh mẫu")
+
         def _on_ai_plan(self) -> None:
             self._editing_root_node = None
             prompt_text = self.prompt_input.text().strip()
@@ -313,6 +401,9 @@ if QtWidgets is not None and QtCore is not None:
                 "room_name": self.room_name_input.text().strip() or "PN_MASTER",
                 "factory_profile": self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh",
             }
+            if self._ref_image_base64:
+                payload["image_base64"] = self._ref_image_base64
+                payload["image_mime_type"] = self._ref_image_mime
             url = f"{self._base_url()}/ai/plan"
             self._start_worker("POST", url, payload, self._handle_compile_response, timeout=60.0)
 
@@ -324,12 +415,17 @@ if QtWidgets is not None and QtCore is not None:
                     raise ValueError("Hãy chọn 1 node MOC_ROOT cần sửa trong 3ds Max.")
                 root_node = selection[0]
 
-                final_cid, id_changed = ensure_unique_cabinet_root(rt, root_node)
                 appdata = load_node_appdata(rt, root_node)
                 if not appdata or not isinstance(appdata.get("spec"), dict):
+                    node_name = getattr(root_node, "name", "")
                     raise ValueError(
-                        f"Node '{getattr(root_node, 'name', '')}' không chứa dữ liệu CabinetSpec hợp lệ."
+                        f"Node '{node_name}' là khối Box thô đầu vào, không phải tủ MỘC đã dựng. "
+                        "Hãy bấm 'Tạo Preset' hoặc 'AI Thiết Kế' để tạo tủ mới, "
+                        "hoặc chọn node 'MOC_ROOT_...' để sửa tủ."
                     )
+
+                final_cid, id_changed = ensure_unique_cabinet_root(rt, root_node)
+                appdata = load_node_appdata(rt, root_node) or appdata
 
                 spec = appdata["spec"]
                 compiled_saved = appdata.get("compiled") or {}
@@ -400,11 +496,8 @@ if QtWidgets is not None and QtCore is not None:
         def _refresh_preview_and_audit(self) -> None:
             if not self._current_compiled:
                 return
-            preview_compiled = dict(self._current_compiled)
-            preview_compiled["parts"] = [
-                p for p in (self._current_compiled.get("parts") or []) if not p.get("max_only")
-            ]
-            self.elevation_view.render_compiled(preview_compiled)
+            self.elevation_front_view.render_compiled(self._current_compiled, view_mode="FRONT")
+            self.elevation_section_view.render_compiled(self._current_compiled, view_mode="SECTION")
             self._render_audit_report(self._current_compiled)
             ok, msg = can_build_compiled(self._current_compiled, self._get_confirmed_codes())
             self._set_status(msg, is_error=not ok)

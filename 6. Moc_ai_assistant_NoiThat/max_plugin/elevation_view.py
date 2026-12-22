@@ -52,17 +52,134 @@ def _extract_module_summaries(
     return module_map, segment_module_ids
 
 
+_FRONT_ROLES: Set[str] = {
+    "DOOR",
+    "DOOR_WOOD",
+    "DOOR_GLASS",
+    "DOOR_GLASS_FRAME",
+    "DOOR_GLASS_PANEL",
+    "DOOR_GLASS_PANE",
+    "DOOR_BEVELED_45",
+    "SLIDING_DOOR",
+    "DOOR_HANDLE",
+    "OUTER_DRAWER",
+    "OUTER_DRAWER_BOX",
+    "PLINTH",
+    "TOP_FILLER",
+    "WALL_FILLER_LEFT",
+    "WALL_FILLER_RIGHT",
+    "AUTO_FILLER",
+    "CLAD_PANEL_LEFT",
+    "CLAD_PANEL_RIGHT",
+}
+
+_FRONT_EXCLUDED_ROLES: Set[str] = {
+    "SHELF",
+    "HANGING_ROD",
+    "SIDE_LEFT",
+    "SIDE_RIGHT",
+    "BOTTOM_PANEL",
+    "TOP_PANEL",
+    "BACK_PANEL",
+    "INNER_DRAWER_BOX",
+    "DRAWER_HINGE_SPACER",
+    "INNER_DRAWERS",
+}
+
+_DOOR_AND_HANDLE_ROLES: Set[str] = {
+    "DOOR",
+    "DOOR_WOOD",
+    "DOOR_GLASS",
+    "DOOR_GLASS_FRAME",
+    "DOOR_GLASS_PANEL",
+    "DOOR_GLASS_PANE",
+    "DOOR_BEVELED_45",
+    "SLIDING_DOOR",
+    "DOOR_HANDLE",
+}
+
+_STRUCTURAL_TRIM_ROLES: Set[str] = {
+    "PLINTH",
+    "TOP_FILLER",
+    "WALL_FILLER_LEFT",
+    "WALL_FILLER_RIGHT",
+    "AUTO_FILLER",
+    "CLAD_PANEL_LEFT",
+    "CLAD_PANEL_RIGHT",
+}
+
+
+def _is_front_part(part_id: str, role: str, group: str) -> bool:
+    role_u = role.upper()
+    if role_u in _FRONT_EXCLUDED_ROLES:
+        return False
+    grp_u = group.upper()
+    pid_u = part_id.upper()
+    if "CANH" in grp_u or role_u in _FRONT_ROLES:
+        return True
+    return any(tok in pid_u for tok in ("_DOOR", "_HANDLE", "_OUTER_DRW", "_FILLER", "_PLINTH"))
+
+
+def _front_z_order(role: str, part_id: str) -> int:
+    role_u = role.upper()
+    pid_u = part_id.upper()
+    if role_u == "DOOR_HANDLE" or "_HANDLE" in pid_u:
+        return 30
+    if role_u == "DOOR_GLASS_FRAME":
+        return 20
+    if role_u in _STRUCTURAL_TRIM_ROLES or any(tok in pid_u for tok in ("_FILLER", "_PLINTH")):
+        return 10
+    return 15
+
+
+def _is_section_part(part_id: str, role: str, group: str, max_only: bool) -> bool:
+    role_u = role.upper()
+    pid_u = part_id.upper()
+    if role_u in _DOOR_AND_HANDLE_ROLES:
+        return False
+    if any(tok in pid_u for tok in ("_DOOR", "_HANDLE", "_SLIDE_")):
+        return False
+    if max_only:
+        return True
+    return role_u in _STRUCTURAL_TRIM_ROLES
+
+
+def _section_z_order(role: str) -> int:
+    role_u = role.upper()
+    if role_u == "BACK_PANEL":
+        return 5
+    if role_u in _STRUCTURAL_TRIM_ROLES:
+        return 10
+    if role_u in {"SIDE_LEFT", "SIDE_RIGHT", "BOTTOM_PANEL", "TOP_PANEL", "SHELF"}:
+        return 15
+    if role_u in {"INNER_DRAWER_BOX", "OUTER_DRAWER_BOX", "DRAWER_HINGE_SPACER"}:
+        return 20
+    if role_u == "HANGING_ROD":
+        return 25
+    return 15
+
+
 def compute_elevation_rects(
     compiled: Dict[str, Any],
     segment_id: Optional[str] = None,
+    view_mode: str = "ALL",
 ) -> List[Dict[str, Any]]:
-    """Chuyển danh sách parts của CompiledCabinet thành các hình chữ nhật mặt đứng 2D (X-Z)."""
+    """Chuyển danh sách parts của CompiledCabinet thành các hình chữ nhật mặt đứng 2D (X-Z).
+
+    view_mode:
+    - "ALL" (mặc định): giữ toàn bộ parts như cũ (tương thích ngược 100%).
+    - "FRONT": chỉ hiển thị mặt đứng cánh, tay nắm, ngăn kéo ngoài, chân/phào/nẹp.
+    - "SECTION": ẩn cánh/tay nắm, chỉ hiển thị mặt cắt kết cấu & bố trí nội thất bên trong.
+    """
     if not isinstance(compiled, dict):
         return []
 
     parts = compiled.get("parts")
     if not isinstance(parts, list):
         return []
+
+    mode = str(view_mode or "ALL").strip().upper()
+    has_detail = any(isinstance(p, dict) and bool(p.get("max_only")) for p in parts)
 
     module_map, segment_module_ids = _extract_module_summaries(compiled, segment_id=segment_id)
     rects: List[Dict[str, Any]] = []
@@ -103,6 +220,17 @@ def compute_elevation_rects(
         role = str(part.get("role", ""))
         group = str(part.get("group", ""))
         material_group = str(part.get("material_group", "MDF_THUNG"))
+        max_only = bool(part.get("max_only", False))
+
+        z_order = 0
+        if has_detail and mode == "FRONT":
+            if not _is_front_part(part_id, role, group):
+                continue
+            z_order = _front_z_order(role, part_id)
+        elif has_detail and mode == "SECTION":
+            if not _is_section_part(part_id, role, group, max_only):
+                continue
+            z_order = _section_z_order(role)
 
         mod_info = module_map.get(module_id) if isinstance(module_id, str) else None
         w_inner = mod_info.get("w_inner") if isinstance(mod_info, dict) else None
@@ -135,28 +263,55 @@ def compute_elevation_rects(
                 "h": h,
                 "w_inner": w_inner,
                 "anti_warp_required": anti_warp_required,
+                "z_order": z_order,
                 "label": "\n".join(label_lines),
             }
         )
 
+    if has_detail and mode in ("FRONT", "SECTION"):
+        rects.sort(key=lambda item: int(item.get("z_order", 0)))
+
     return rects
 
 
-def _pick_rect_color_rgb(role: str, material_group: str, group: str) -> Tuple[int, int, int]:
-    """Chọn màu tô phân biệt trực quan theo role / material_group / group."""
+def _pick_rect_color_rgba(role: str, material_group: str, group: str) -> Tuple[int, int, int, int]:
+    """Chọn màu tô (R, G, B, Alpha) phân biệt trực quan theo role / material_group / group."""
     role_u = role.upper()
     mat_u = material_group.upper()
     grp_u = group.upper()
 
+    if role_u == "DOOR_HANDLE":
+        return (70, 76, 84, 240)  # Xám đậm nổi bật — Tay nắm
+    if role_u == "DOOR_BEVELED_45":
+        return (236, 190, 146, 220)  # Cam ấm — Cánh vát chéo 45°
+    if role_u == "DRAWER_HINGE_SPACER":
+        return (250, 215, 160, 225)  # Vàng cam nhạt — Nẹp chặn bản lề 60mm
+    if role_u == "HANGING_ROD":
+        return (158, 168, 178, 240)  # Xám inox — Suốt treo
+    if role_u == "DOOR_GLASS_FRAME":
+        return (62, 66, 72, 235)  # Khung nhôm cánh kính
+    if (
+        role_u in ("DOOR_GLASS", "DOOR_GLASS_PANE", "DOOR_GLASS_PANEL")
+        or "KINH" in mat_u
+        or "GLASS" in mat_u
+        or "CANH_KINH" in grp_u
+    ):
+        return (174, 214, 241, 155)  # Xanh kính bán trong suốt — Cánh kính
     if "DRAWER" in role_u or "NGAN_KEO" in grp_u or "NGAN_KEO" in mat_u:
-        return (215, 189, 226)  # Tím nhạt — Ngăn kéo
-    if "KINH" in mat_u or "GLASS" in mat_u or "CANH_KINH" in grp_u:
-        return (174, 214, 241)  # Xanh kính — Cánh kính
+        return (215, 189, 226, 215)  # Tím nhạt — Ngăn kéo
+    if role_u == "BACK_PANEL":
+        return (242, 236, 224, 190)  # Be sáng — Hậu tủ
     if "CANH" in mat_u or "FILLER" in role_u or "TOP_FILLER" in role_u:
-        return (245, 203, 167)  # Cam gỗ nhạt — Cánh / nẹp
+        return (245, 203, 167, 215)  # Cam gỗ nhạt — Cánh / nẹp
     if "PLINTH" in role_u:
-        return (213, 216, 220)  # Xám — Chân tủ
-    return (234, 222, 201)  # Be gỗ — Thùng MDF_THUNG
+        return (213, 216, 220, 220)  # Xám — Chân tủ
+    return (234, 222, 201, 210)  # Be gỗ — Thùng MDF_THUNG
+
+
+def _pick_rect_color_rgb(role: str, material_group: str, group: str) -> Tuple[int, int, int]:
+    """Giữ tương thích ngược trả về bộ màu (R, G, B)."""
+    r, g, b, _ = _pick_rect_color_rgba(role, material_group, group)
+    return (r, g, b)
 
 
 if QtWidgets is not None and QtGui is not None and QtCore is not None:
@@ -176,10 +331,11 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
             self,
             compiled: Dict[str, Any],
             segment_id: Optional[str] = None,
+            view_mode: str = "ALL",
         ) -> None:
-            """Xóa scene cũ và vẽ lại toàn bộ mặt đứng 2D từ CompiledCabinet."""
+            """Xóa scene cũ và vẽ lại toàn bộ mặt đứng / mặt cắt 2D từ CompiledCabinet."""
             self._scene.clear()
-            rects = compute_elevation_rects(compiled, segment_id=segment_id)
+            rects = compute_elevation_rects(compiled, segment_id=segment_id, view_mode=view_mode)
             if not rects:
                 empty_item = self._scene.addText("Chưa có dữ liệu mặt đứng 2D.")
                 empty_item.setDefaultTextColor(QtGui.QColor(120, 120, 120))
@@ -187,7 +343,7 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
 
             pen = QtGui.QPen(QtGui.QColor(60, 60, 60))
             pen.setWidthF(4.0)
-            font = QtGui.QFont("Segoe UI", 28)
+            font = QtGui.QFont("Segoe UI", 26)
 
             for item in rects:
                 x = float(item["x"])
@@ -196,22 +352,31 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
                 h = float(item["h"])
                 scene_y = -(z + h)
 
-                r, g, b = _pick_rect_color_rgb(
+                r, g, b, alpha = _pick_rect_color_rgba(
                     str(item.get("role", "")),
                     str(item.get("material_group", "")),
                     str(item.get("group", "")),
                 )
-                brush = QtGui.QBrush(QtGui.QColor(r, g, b, 210))
+                brush = QtGui.QBrush(QtGui.QColor(r, g, b, alpha))
                 rect_item = self._scene.addRect(x, scene_y, w, h, pen, brush)
                 rect_item.setToolTip(str(item.get("label", "")))
 
-                if w >= 120.0 and h >= 120.0:
-                    text_item = self._scene.addText(str(item.get("label", "")), font)
+                # Ẩn nhãn trên chi tiết hẹp (w < 80mm hoặc h < 40mm) để tránh chữ đè nhau
+                if w >= 80.0 and h >= 40.0:
+                    full_label = str(item.get("label", ""))
+                    if w < 180.0 or h < 110.0:
+                        display_label = f"{w:.0f}x{h:.0f}"
+                    else:
+                        display_label = full_label
+                    text_item = self._scene.addText(display_label, font)
                     text_item.setDefaultTextColor(QtGui.QColor(30, 30, 30))
                     bounds = text_item.boundingRect()
-                    tx = x + max(4.0, (w - bounds.width()) / 2.0)
-                    ty = scene_y + max(4.0, (h - bounds.height()) / 2.0)
-                    text_item.setPos(tx, ty)
+                    if bounds.width() <= w * 0.95 and bounds.height() <= h * 0.95:
+                        tx = x + max(4.0, (w - bounds.width()) / 2.0)
+                        ty = scene_y + max(4.0, (h - bounds.height()) / 2.0)
+                        text_item.setPos(tx, ty)
+                    else:
+                        self._scene.removeItem(text_item)
 
             scene_rect = self._scene.itemsBoundingRect().adjusted(-120.0, -120.0, 120.0, 120.0)
             self._scene.setSceneRect(scene_rect)

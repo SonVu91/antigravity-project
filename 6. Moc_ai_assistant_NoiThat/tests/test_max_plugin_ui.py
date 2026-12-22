@@ -244,3 +244,81 @@ def test_install_moc_macro_script_exists_and_is_portable() -> None:
     lowered = content.lower()
     assert r"e:\antigravity" not in lowered
     assert "c:\\" not in lowered
+
+
+# ---------------------------------------------------------------------------
+# 7. Kiểm chứng Task 09: 2 chế độ FRONT / SECTION, ảnh mẫu AI & cấm pymxs
+# ---------------------------------------------------------------------------
+def test_elevation_front_and_section_modes() -> None:
+    from agents.cabinet_compiler import compile_cabinet
+    from agents.schemas import CabinetSpec
+
+    fixture = json.loads(GOLDEN_WARDROBE_PATH.read_text(encoding="utf-8"))
+    spec = CabinetSpec(**fixture["spec"])
+    compiled = compile_cabinet(spec).model_dump(mode="json")
+
+    front_rects = elevation_view.compute_elevation_rects(compiled, view_mode="FRONT")
+    assert len(front_rects) > 0
+    front_roles = {r["role"] for r in front_rects}
+    assert any(role in front_roles for role in ("DOOR_WOOD", "DOOR_BEVELED_45", "DOOR_GLASS_PANE"))
+    assert "DOOR_HANDLE" in front_roles
+    assert "PLINTH" in front_roles
+    assert "TOP_FILLER" in front_roles
+    assert "SHELF" not in front_roles
+    assert "HANGING_ROD" not in front_roles
+
+    # Tay nắm phải có z_order lớn hơn cánh để vẽ trên cùng
+    door_orders = [r["z_order"] for r in front_rects if r["role"] in ("DOOR_WOOD", "DOOR_BEVELED_45")]
+    handle_orders = [r["z_order"] for r in front_rects if r["role"] == "DOOR_HANDLE"]
+    assert door_orders and handle_orders
+    assert min(handle_orders) > max(door_orders)
+
+    section_rects = elevation_view.compute_elevation_rects(compiled, view_mode="SECTION")
+    assert len(section_rects) > 0
+    section_roles = {r["role"] for r in section_rects}
+    for required_role in (
+        "SIDE_LEFT",
+        "SIDE_RIGHT",
+        "BOTTOM_PANEL",
+        "TOP_PANEL",
+        "BACK_PANEL",
+        "INNER_DRAWER_BOX",
+        "DRAWER_HINGE_SPACER",
+        "HANGING_ROD",
+    ):
+        assert required_role in section_roles, f"Mặt cắt SECTION thiếu {required_role}"
+    assert "DOOR_HANDLE" not in section_roles
+    assert "DOOR_BEVELED_45" not in section_roles
+    assert "DOOR_WOOD" not in section_roles
+
+
+def test_encode_reference_image_roundtrip(tmp_path: Path) -> None:
+    import base64
+
+    sample_bytes = b"\x89PNG\r\n\x1a\nfake-png-content-1234"
+    img_path = tmp_path / "mau_tu_ao.png"
+    img_path.write_bytes(sample_bytes)
+
+    encoded, mime_type = panel_ui.encode_reference_image(str(img_path))
+    assert mime_type == "image/png"
+    assert encoded.isascii()
+    assert base64.b64decode(encoded) == sample_bytes
+
+    bad_path = tmp_path / "notes.txt"
+    bad_path.write_text("not an image", encoding="utf-8")
+    with pytest.raises(ValueError):
+        panel_ui.encode_reference_image(str(bad_path))
+
+
+def test_elevation_view_still_forbids_pymxs() -> None:
+    target = MAX_PLUGIN_DIR / "elevation_view.py"
+    source = target.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(target))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] != "pymxs"
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                assert node.module.split(".")[0] != "pymxs"

@@ -162,6 +162,16 @@ def apply_chamfer_for_box(rt: Any, node: Any, amount_mm: float = 0.8) -> bool:
         setattr(mod, "segments", 2)
     if hasattr(mod, "smooth"):
         setattr(mod, "smooth", use_chamfer_smooth)
+    for attr_name, attr_val in (
+        ("smoothType", 1),
+        ("smoothThreshold", 30.0),
+        ("miteringType", 0),
+    ):
+        if hasattr(mod, attr_name):
+            try:
+                setattr(mod, attr_name, attr_val)
+            except Exception:
+                pass
     rt.addModifier(node, mod)
 
     if has_smooth_mod:

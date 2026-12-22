@@ -42,6 +42,10 @@ class MissingAPIKeyError(RuntimeError):
     """Không tìm thấy GEMINI_API_KEY trong biến môi trường."""
 
 
+class AIProviderError(RuntimeError):
+    """Lỗi giao tiếp hoặc phản hồi lỗi HTTP từ nhà cung cấp AI (Gemini API)."""
+
+
 class AIPlanValidationError(ValueError):
     """Hết số vòng retry nhưng AI vẫn không sinh được CabinetSpec hợp lệ không BLOCK."""
 
@@ -98,8 +102,22 @@ def _call_gemini_api(
         },
     }
 
-    response = httpx.post(url, json=payload, timeout=30.0)
-    response.raise_for_status()
+    try:
+        response = httpx.post(url, json=payload, timeout=30.0)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        msg = exc.response.text.strip()
+        try:
+            err_body = exc.response.json()
+            if isinstance(err_body, dict) and isinstance(err_body.get("error"), dict):
+                msg = str(err_body["error"].get("message") or msg)
+        except Exception:
+            pass
+        raise AIProviderError(f"Gemini API lỗi HTTP {status}: {msg}") from exc
+    except httpx.RequestError as exc:
+        raise AIProviderError(f"Không kết nối được Gemini API: {exc}") from exc
+
     body = response.json()
     try:
         return str(body["candidates"][0]["content"]["parts"][0]["text"])
@@ -133,10 +151,20 @@ def _build_planner_prompt(req: AIPlanRequest, last_error: Optional[str], attempt
         "Ràng buộc bắt buộc:\n"
         "- schema_version = '5.5.1'\n"
         "- cabinet_type = 'wardrobe'\n"
+        f"- moc_cabinet_id chuẩn: 'TA01_{req.room_name}_AI' (định dạng 'TA01_<ROOM>_AI').\n"
         "- placement.shape = 'I_SHAPE', wall_polyline = [[0.0, 0.0], [width, 0.0]], "
         "segments = [{'id': 'SEG_A', 'length': width, 'base_depth': depth, 'upper_depth': depth}]\n"
         "- Tổng width các module + left_wall_filler + right_wall_filler <= width (ưu tiên bằng đúng width).\n"
         "- Với cánh mở (HINGED), mỗi cánh nên <= 600mm để không bị lỗi BLOCK (ví dụ khoang 800mm dùng door_count=2).\n"
+        "- Các giá trị CabinetOverrides & ModuleSpec hợp lệ:\n"
+        "  * overrides: door_type ('HINGED' | 'SLIDING'), total_height, upper_cabinet_height, plinth_height, top_filler, left_wall_filler, right_wall_filler, left_exposed.\n"
+        "  * module: id ('M1', 'M2', ...), segment_id ('SEG_A'), role ('HANGING_LONG' | 'HANGING_SHORT' | 'SHELVES'), "
+        "tier ('FULL'), width, door_count, door_material ('WOOD' | 'GLASS'), inner_drawers (int >= 0), "
+        "module_overrides (hỗ trợ {'outer_drawers': <số nguyên>} cho ngăn kéo ngoài ở đáy khoang).\n"
+        "- Quy chuẩn kỹ thuật tủ áo mặc định:\n"
+        "  * Khối tủ dưới ưu tiên 2200–2300mm (khi total_height >= 2600, đặt upper_cabinet_height = total_height - plinth_height - top_filler - 2200).\n"
+        "  * Cánh trên ưu tiên vát chéo 45° (không tay nắm nổi); cánh dưới dùng tay nắm dọc.\n"
+        "  * Ngăn kéo không tay nắm, khe móc 25mm; ngăn kéo trong cánh mở (HINGED) tự động có nẹp chặn bản lề 60mm hai bên.\n"
     )
     if attempt > 0 and last_error:
         base_prompt += (

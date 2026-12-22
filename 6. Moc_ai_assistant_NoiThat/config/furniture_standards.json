@@ -43,7 +43,15 @@
     "min_depth_inner_warn": 480.0,
     "plinth_height": 80.0,
     "top_filler": 50.0,
-    "anti_warp_door_height_threshold": 2000.0
+    "anti_warp_door_height_threshold": 2000.0,
+    "lower_height_min": 2200.0,
+    "lower_height_max": 2300.0,
+    "upper_door_style": "BEVELED_45",
+    "lower_door_style": "HANDLE",
+    "drawer_finger_gap": 25.0,
+    "drawer_face_height": 165.0,
+    "inner_drawer_hinge_spacer": 60.0,
+    "hinge_projection_clearance": 30.0
   },
   "vanity": {
     "board_material": "WPB",

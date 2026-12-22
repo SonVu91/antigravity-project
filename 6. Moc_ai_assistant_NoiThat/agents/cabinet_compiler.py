@@ -78,6 +78,11 @@ def _build_wardrobe_detail_parts(
     t_back = float(resolved.get("back_panel_thickness", 9.0))
     back_recess = float(resolved.get("back_panel_recess", 10.0))
     gap = float(resolved.get("door_gap", 2.0))
+    spacer_w = float(resolved.get("inner_drawer_hinge_spacer", 60.0))
+    drawer_face_h = float(resolved.get("drawer_face_height", 165.0))
+    drawer_finger_gap = float(resolved.get("drawer_finger_gap", 25.0))
+    upper_door_style = str(resolved.get("upper_door_style", "BEVELED_45")).upper()
+    lower_door_style = str(resolved.get("lower_door_style", "HANDLE")).upper()
 
     group_thung = f"{prefix}_THUNG"
     group_canh_go = f"{prefix}_CANH_GO"
@@ -124,6 +129,7 @@ def _build_wardrobe_detail_parts(
         w = float(mod.width)
         mod_door_type = str(mod.module_overrides.get("door_type") or default_door_type).upper()
         n_drw = int(mod.inner_drawers or 0)
+        n_outer_drw = int(mod.module_overrides.get("outer_drawers") or 0)
         door_material = str(mod.door_material or "WOOD").upper()
 
         if mod_door_type == "SLIDING":
@@ -154,14 +160,61 @@ def _build_wardrobe_detail_parts(
         inner_bottom_z = z_lower + t
         inner_top_z = z_lower + lower_h - t
         drawers_zone_h = 0.0
+        outer_drawers_h = 0.0
+        step_z = drawer_face_h + drawer_finger_gap
+
+        if n_outer_drw > 0 and w_in > 0.0:
+            drw_y = y_in + 10.0
+            outer_drw_d = max(50.0, d_outer - drw_y)
+            outer_drw_w = max(10.0, w - gap)
+            outer_drw_x = x0 + gap / 2.0
+            placed_outer = 0
+            for i in range(n_outer_drw):
+                z_odrw = z_lower + gap / 2.0 + i * step_z
+                if z_odrw + drawer_face_h <= inner_top_z:
+                    _add_part(
+                        f"P_{mod.id}_OUTER_DRW_{i + 1}",
+                        mod.id,
+                        group_canh_go,
+                        "OUTER_DRAWER_BOX",
+                        "MDF_CANH",
+                        outer_drw_x,
+                        drw_y,
+                        z_odrw,
+                        outer_drw_w,
+                        outer_drw_d,
+                        drawer_face_h,
+                    )
+                    placed_outer += 1
+            if placed_outer > 0:
+                outer_drawers_h = placed_outer * step_z
+                z_outer_cap = z_lower + outer_drawers_h
+                if z_outer_cap + t <= inner_top_z:
+                    _add_part(
+                        f"P_{mod.id}_OUTER_DRW_TOP_SHELF",
+                        mod.id,
+                        group_thung,
+                        "SHELF",
+                        "MDF_THUNG",
+                        x0 + t,
+                        y_in,
+                        z_outer_cap,
+                        w_in,
+                        d_in,
+                        t,
+                    )
+                drawers_zone_h = max(drawers_zone_h, outer_drawers_h)
 
         if n_drw > 0 and w_in > 0.0:
-            drawer_face_h = 165.0
-            drawer_finger_gap = 25.0
-            step_z = drawer_face_h + drawer_finger_gap
             drw_y = y_in + 10.0
             drw_d = max(50.0, carcass_d - drw_y - 15.0)
-            drw_w = max(10.0, w_in - 2.0 * gap)
+            use_hinge_spacer = mod_door_type == "HINGED" and w_in > 2.0 * spacer_w + 150.0
+            if use_hinge_spacer:
+                drw_x = x0 + t + spacer_w + gap
+                drw_w = max(10.0, w_in - 2.0 * spacer_w - 2.0 * gap)
+            else:
+                drw_x = x0 + t + gap
+                drw_w = max(10.0, w_in - 2.0 * gap)
             for i in range(n_drw):
                 z_drw = z_lower + t + gap + i * step_z
                 if z_drw + drawer_face_h <= inner_top_z:
@@ -171,14 +224,42 @@ def _build_wardrobe_detail_parts(
                         group_ngan_keo,
                         "INNER_DRAWER_BOX",
                         "MDF_CANH",
-                        x0 + t + gap,
+                        drw_x,
                         drw_y,
                         z_drw,
                         drw_w,
                         drw_d,
                         drawer_face_h,
                     )
-            drawers_zone_h = gap + n_drw * step_z + t
+            inner_drw_zone_h = gap + n_drw * step_z + t
+            if use_hinge_spacer:
+                _add_part(
+                    f"P_{mod.id}_DRW_SPACER_L",
+                    mod.id,
+                    group_ngan_keo,
+                    "DRAWER_HINGE_SPACER",
+                    "MDF_THUNG",
+                    x0 + t,
+                    y_in,
+                    z_lower + t,
+                    spacer_w,
+                    d_in,
+                    inner_drw_zone_h,
+                )
+                _add_part(
+                    f"P_{mod.id}_DRW_SPACER_R",
+                    mod.id,
+                    group_ngan_keo,
+                    "DRAWER_HINGE_SPACER",
+                    "MDF_THUNG",
+                    x0 + t + w_in - spacer_w,
+                    y_in,
+                    z_lower + t,
+                    spacer_w,
+                    d_in,
+                    inner_drw_zone_h,
+                )
+            drawers_zone_h = max(drawers_zone_h, inner_drw_zone_h)
             z_cap = z_lower + t + gap + n_drw * step_z
             if z_cap + t <= inner_top_z:
                 _add_part(
@@ -270,10 +351,12 @@ def _build_wardrobe_detail_parts(
             y1 = d_outer - t
             y2 = d_outer - 2.0 * t - 8.0
             for tier_tag, z0, h0 in tiers:
-                door_h = h0 - gap
+                tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
+                tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
+                door_h = tier_h0 - gap
                 if door_h <= 0.0:
                     continue
-                z_door = z0 + gap / 2.0
+                z_door = tier_z0 + gap / 2.0
                 _add_part(f"P_{mod.id}_{tier_tag}_SLIDE_1", mod.id, group_canh_go, "SLIDING_DOOR", "MDF_CANH", x0, y1, z_door, w_slide, t, door_h)
                 _add_part(f"P_{mod.id}_{tier_tag}_SLIDE_2", mod.id, group_canh_go, "SLIDING_DOOR", "MDF_CANH", x0 + w - w_slide, y2, z_door, w_slide, t, door_h)
         else:
@@ -282,11 +365,14 @@ def _build_wardrobe_detail_parts(
                 door_w = (w - n_doors * gap) / n_doors
                 y_door = d_outer - t
                 for tier_tag, z0, h0 in tiers:
-                    door_h = h0 - gap
+                    tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
+                    tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
+                    door_h = tier_h0 - gap
                     if door_w <= 0.0 or door_h <= 0.0:
                         continue
-                    z_door = z0 + gap / 2.0
+                    z_door = tier_z0 + gap / 2.0
                     is_glass_tier = (tier_tag == "LOW") and (door_material == "GLASS")
+                    is_upper_beveled = (tier_tag == "UPP") and (upper_door_style == "BEVELED_45")
                     for idx in range(n_doors):
                         x_door = x0 + gap / 2.0 + idx * (door_w + gap)
                         d_num = idx + 1
@@ -312,7 +398,8 @@ def _build_wardrobe_detail_parts(
                                 inner_gh,
                             )
                         else:
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}", mod.id, group_canh_go, "DOOR_WOOD", "MDF_CANH", x_door, y_door, z_door, door_w, t, door_h)
+                            door_role = "DOOR_BEVELED_45" if is_upper_beveled else "DOOR_WOOD"
+                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}", mod.id, group_canh_go, door_role, "MDF_CANH", x_door, y_door, z_door, door_w, t, door_h)
 
                         # Tay nắm dọc chuẩn nội thất cho cánh tủ mở (HINGED)
                         handle_w = 14.0
@@ -322,7 +409,7 @@ def _build_wardrobe_detail_parts(
                             if (n_doors > 1 and idx % 2 == 1)
                             else x_door + door_w - 35.0 - handle_w
                         )
-                        if tier_tag == "LOW" and door_h >= 1000.0:
+                        if tier_tag == "LOW" and mod_door_type == "HINGED" and lower_door_style == "HANDLE" and door_h >= 1000.0:
                             base_z = float(spec.placement.base_z)
                             handle_h = 600.0 if door_h >= 1800.0 else 300.0
                             z_center = max(z_lower + 400.0, base_z + 1000.0)
@@ -346,7 +433,7 @@ def _build_wardrobe_detail_parts(
                                 handle_d,
                                 handle_h,
                             )
-                        elif tier_tag == "UPP" and upper_h > 0.0:
+                        elif tier_tag == "UPP" and upper_h > 0.0 and not is_upper_beveled and upper_door_style == "HANDLE":
                             handle_h = min(160.0, max(60.0, door_h - 80.0))
                             handle_z = z_door + 40.0
                             _add_part(

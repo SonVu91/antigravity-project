@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from agents.ai_planner import (
     AIPlanRequest,
     AIPlanValidationError,
+    AIProviderError,
     MissingAPIKeyError,
     plan_cabinet_with_ai,
 )
@@ -83,6 +84,8 @@ def ai_plan(req: AIPlanRequest) -> AIPlanResponse:
         spec, compiled, retries_used = plan_cabinet_with_ai(req, max_retries=2, base_dir=BASE_DIR)
     except MissingAPIKeyError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AIProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AIPlanValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return AIPlanResponse(spec=spec, compiled=compiled, retries_used=retries_used)

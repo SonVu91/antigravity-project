@@ -1,0 +1,462 @@
+"""UI Panel PySide2 Singleton gắn GetQMaxMainWindow() cho 3ds Max 2023.
+
+Thuần Python 3.9 stdlib + nội bộ max_plugin.* + PySide2 / qtmax / pymxs có guard.
+Main Thread chỉ chạy pymxs; mọi lời gọi HTTP chạy trên QThread (ApiWorker).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+from max_plugin.api_client import ApiWorker
+from max_plugin.appdata_codec import (
+    check_sync_drift,
+    ensure_unique_cabinet_root,
+    load_node_appdata,
+)
+from max_plugin.elevation_view import ElevationView
+from max_plugin.max_builder import build_compiled_cabinet, read_box_input
+
+try:
+    from PySide2 import QtCore, QtWidgets  # type: ignore
+except ImportError:
+    QtCore = None  # type: ignore
+    QtWidgets = None  # type: ignore
+
+try:
+    import qtmax  # type: ignore
+except ImportError:
+    qtmax = None  # type: ignore
+
+try:
+    import pymxs  # type: ignore
+except ImportError:
+    pymxs = None  # type: ignore
+
+
+DEFAULT_SERVER_URL: str = "http://127.0.0.1:8000"
+_PANEL_INSTANCE: Any = None
+
+
+def can_build_compiled(
+    compiled: Optional[Dict[str, Any]],
+    confirmed_codes: Optional[List[str]] = None,
+) -> Tuple[bool, str]:
+    """Kiểm tra điều kiện dựng 3ds Max theo trạng thái kiểm toán 3 cấp."""
+    if compiled is None:
+        return False, "Chưa có dữ liệu thiết kế để dựng."
+
+    audit = compiled.get("audit_report") or {}
+    status = str(audit.get("status", "OK")).upper()
+    if status == "BLOCK":
+        return False, "Bị chặn bởi lỗi Đỏ (BLOCK). Hãy sửa thông số trước khi dựng."
+
+    pending = compiled.get("pending_confirmations") or []
+    confirmed_set = set(confirmed_codes or [])
+    unconfirmed = [code for code in pending if code not in confirmed_set]
+    if unconfirmed:
+        return False, "Còn mục cảnh báo Cam (CONFIRM_REQUIRED) chưa được xác nhận."
+
+    return True, "Sẵn sàng dựng vào 3ds Max."
+
+
+def _get_max_runtime() -> Any:
+    if pymxs is None:
+        raise RuntimeError("pymxs không khả dụng ngoài môi trường 3ds Max 2023.")
+    return pymxs.runtime
+
+
+def _is_qt_widget_alive(widget: Any) -> bool:
+    if widget is None:
+        return False
+    try:
+        widget.isVisible()
+        return True
+    except RuntimeError:
+        return False
+
+
+if QtWidgets is not None and QtCore is not None:
+
+    class MocBuilderPanel(QtWidgets.QDialog):
+        """Bảng điều khiển MỘC 3ds Max 2023 & Corona 9 Builder (Singleton)."""
+
+        def __init__(
+            self,
+            server_url: str = DEFAULT_SERVER_URL,
+            parent: Any = None,
+        ) -> None:
+            super().__init__(parent)
+            self.setWindowTitle("MỘC — 3ds Max 2023 & Corona 9 Builder (v5.5.1)")
+            self.setMinimumSize(760, 680)
+
+            self._current_spec: Optional[Dict[str, Any]] = None
+            self._current_compiled: Optional[Dict[str, Any]] = None
+            self._active_workers: List[Any] = []
+            self._confirm_checkboxes: Dict[str, Any] = {}
+
+            self._build_ui(server_url)
+
+        def _build_ui(self, server_url: str) -> None:
+            root_layout = QtWidgets.QVBoxLayout(self)
+
+            # 1. Thanh kết nối Server
+            conn_group = QtWidgets.QGroupBox("Kết nối MỘC API Server")
+            conn_layout = QtWidgets.QHBoxLayout(conn_group)
+
+            self.server_url_input = QtWidgets.QLineEdit(server_url)
+            self.btn_health = QtWidgets.QPushButton("Kiểm tra Server")
+            self.btn_health.clicked.connect(self._on_check_health)
+
+            self.factory_profile_combo = QtWidgets.QComboBox()
+            self.factory_profile_combo.addItem("xuong_mac_dinh")
+
+            self.status_label = QtWidgets.QLabel("Chưa kiểm tra kết nối")
+
+            conn_layout.addWidget(QtWidgets.QLabel("URL:"))
+            conn_layout.addWidget(self.server_url_input, 2)
+            conn_layout.addWidget(self.btn_health)
+            conn_layout.addWidget(QtWidgets.QLabel("Xưởng:"))
+            conn_layout.addWidget(self.factory_profile_combo, 1)
+            root_layout.addWidget(conn_group)
+            root_layout.addWidget(self.status_label)
+
+            # 2. Thông số tủ áo & mô tả AI
+            param_group = QtWidgets.QGroupBox("Thông số Tủ Áo & Yêu cầu AI")
+            param_grid = QtWidgets.QGridLayout(param_group)
+
+            self.door_type_combo = QtWidgets.QComboBox()
+            self.door_type_combo.addItems(["HINGED", "SLIDING"])
+
+            self.room_name_input = QtWidgets.QLineEdit("PN_MASTER")
+
+            self.left_filler_spin = QtWidgets.QDoubleSpinBox()
+            self.left_filler_spin.setRange(0.0, 500.0)
+            self.left_filler_spin.setSuffix(" mm")
+            self.left_filler_spin.setValue(0.0)
+
+            self.right_filler_spin = QtWidgets.QDoubleSpinBox()
+            self.right_filler_spin.setRange(0.0, 500.0)
+            self.right_filler_spin.setSuffix(" mm")
+            self.right_filler_spin.setValue(0.0)
+
+            self.prompt_input = QtWidgets.QLineEdit()
+            self.prompt_input.setPlaceholderText(
+                "Mô tả tiếng Việt cho AI (vd: Tủ áo 3 khoang, 1 khoang cánh kính, 2 ngăn kéo trong)..."
+            )
+
+            param_grid.addWidget(QtWidgets.QLabel("Loại cánh:"), 0, 0)
+            param_grid.addWidget(self.door_type_combo, 0, 1)
+            param_grid.addWidget(QtWidgets.QLabel("Tên phòng:"), 0, 2)
+            param_grid.addWidget(self.room_name_input, 0, 3)
+
+            param_grid.addWidget(QtWidgets.QLabel("Nẹp tường trái:"), 1, 0)
+            param_grid.addWidget(self.left_filler_spin, 1, 1)
+            param_grid.addWidget(QtWidgets.QLabel("Nẹp tường phải:"), 1, 2)
+            param_grid.addWidget(self.right_filler_spin, 1, 3)
+
+            param_grid.addWidget(QtWidgets.QLabel("Yêu cầu AI:"), 2, 0)
+            param_grid.addWidget(self.prompt_input, 2, 1, 1, 3)
+            root_layout.addWidget(param_group)
+
+            # 3. Cụm nút hành động chính
+            btn_layout = QtWidgets.QHBoxLayout()
+            self.btn_preset = QtWidgets.QPushButton("📦 Tạo Tủ Preset")
+            self.btn_ai_plan = QtWidgets.QPushButton("✨ AI Thiết Kế")
+            self.btn_edit_cabinet = QtWidgets.QPushButton("🔄 Sửa Tủ")
+            self.btn_build_max = QtWidgets.QPushButton("🏗️ Dựng vào 3ds Max")
+
+            self.btn_preset.clicked.connect(self._on_preset_compile)
+            self.btn_ai_plan.clicked.connect(self._on_ai_plan)
+            self.btn_edit_cabinet.clicked.connect(self._on_edit_selected_cabinet)
+            self.btn_build_max.clicked.connect(self._on_build_in_max)
+
+            btn_layout.addWidget(self.btn_preset)
+            btn_layout.addWidget(self.btn_ai_plan)
+            btn_layout.addWidget(self.btn_edit_cabinet)
+            btn_layout.addWidget(self.btn_build_max)
+            root_layout.addLayout(btn_layout)
+
+            # 4. Mặt đứng 2D
+            elev_group = QtWidgets.QGroupBox("Xem trước Mặt Đứng 2D")
+            elev_layout = QtWidgets.QVBoxLayout(elev_group)
+            self.elevation_view = ElevationView(self)
+            elev_layout.addWidget(self.elevation_view)
+            root_layout.addWidget(elev_group, 2)
+
+            # 5. Kiểm toán 3 cấp & Checkbox xác nhận mục Cam
+            audit_group = QtWidgets.QGroupBox("Kiểm toán Thiết kế 3 Cấp (Vàng / Cam / Đỏ)")
+            audit_layout = QtWidgets.QVBoxLayout(audit_group)
+            self.audit_list = QtWidgets.QListWidget()
+            self.audit_list.setMaximumHeight(120)
+            audit_layout.addWidget(self.audit_list)
+
+            self.confirm_container = QtWidgets.QWidget()
+            self.confirm_layout = QtWidgets.QVBoxLayout(self.confirm_container)
+            self.confirm_layout.setContentsMargins(0, 0, 0, 0)
+            audit_layout.addWidget(self.confirm_container)
+            root_layout.addWidget(audit_group, 1)
+
+        def _base_url(self) -> str:
+            return self.server_url_input.text().strip().rstrip("/") or DEFAULT_SERVER_URL
+
+        def _start_worker(
+            self,
+            method: str,
+            url: str,
+            payload: Optional[Dict[str, Any]],
+            on_ok: Any,
+            timeout: float = 30.0,
+        ) -> None:
+            if ApiWorker is None:
+                self._set_status("Lỗi: PySide2/ApiWorker không khả dụng.", is_error=True)
+                return
+            worker = ApiWorker(method=method, url=url, payload=payload, timeout=timeout, parent=self)
+            worker.finished_ok.connect(on_ok)
+            worker.failed.connect(self._on_worker_failed)
+            worker.finished.connect(lambda w=worker: self._cleanup_worker(w))
+            self._active_workers.append(worker)
+            self._set_status(f"Đang gọi {method} {url} ...")
+            worker.start()
+
+        def _cleanup_worker(self, worker: Any) -> None:
+            if worker in self._active_workers:
+                self._active_workers.remove(worker)
+            worker.deleteLater()
+
+        def _set_status(self, message: str, is_error: bool = False) -> None:
+            color = "#b71c1c" if is_error else "#1b5e20"
+            self.status_label.setStyleSheet(f"color: {color}; font-weight: bold;")
+            self.status_label.setText(message)
+
+        def _on_worker_failed(self, err_msg: str) -> None:
+            self._set_status(f"Lỗi: {err_msg}", is_error=True)
+            QtWidgets.QMessageBox.warning(self, "MỘC — Lỗi kết nối / API", err_msg)
+
+        def _on_check_health(self) -> None:
+            url = f"{self._base_url()}/health"
+            self._start_worker("GET", url, None, self._handle_health_ok, timeout=10.0)
+
+        def _handle_health_ok(self, data: Dict[str, Any]) -> None:
+            profiles = data.get("factory_profiles") or []
+            if isinstance(profiles, list) and profiles:
+                current = self.factory_profile_combo.currentText()
+                self.factory_profile_combo.clear()
+                for prof in profiles:
+                    self.factory_profile_combo.addItem(str(prof))
+                idx = self.factory_profile_combo.findText(current)
+                if idx >= 0:
+                    self.factory_profile_combo.setCurrentIndex(idx)
+            version = data.get("version", "?")
+            self._set_status(f"Kết nối OK — MỘC v{version} ({len(profiles)} hồ sơ xưởng).")
+
+        def _read_selected_box_on_main_thread(self) -> Dict[str, Any]:
+            rt = _get_max_runtime()
+            selection = list(rt.selection)
+            if not selection:
+                raise ValueError("Hãy chọn 1 khối Box đầu vào trong 3ds Max trước.")
+            return read_box_input(rt, selection[0])
+
+        def _on_preset_compile(self) -> None:
+            try:
+                box_data = self._read_selected_box_on_main_thread()
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+                return
+
+            payload: Dict[str, Any] = {
+                "cabinet_type": "wardrobe",
+                "width": box_data["width"],
+                "depth": box_data["depth"],
+                "height": box_data["height"],
+                "base_z": box_data["base_z"],
+                "world_transform": box_data["world_transform"],
+                "room_name": self.room_name_input.text().strip() or "PN_MASTER",
+                "factory_profile": self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh",
+                "door_type": self.door_type_combo.currentText().strip() or "HINGED",
+                "left_wall_filler": float(self.left_filler_spin.value()),
+                "right_wall_filler": float(self.right_filler_spin.value()),
+            }
+            url = f"{self._base_url()}/preset/compile"
+            self._start_worker("POST", url, payload, self._handle_compile_response, timeout=30.0)
+
+        def _on_ai_plan(self) -> None:
+            prompt_text = self.prompt_input.text().strip()
+            if not prompt_text:
+                self._on_worker_failed("Vui lòng nhập mô tả yêu cầu tiếng Việt cho AI.")
+                return
+            try:
+                box_data = self._read_selected_box_on_main_thread()
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+                return
+
+            payload: Dict[str, Any] = {
+                "prompt": prompt_text,
+                "box": box_data,
+                "cabinet_type": "wardrobe",
+                "room_name": self.room_name_input.text().strip() or "PN_MASTER",
+                "factory_profile": self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh",
+            }
+            url = f"{self._base_url()}/ai/plan"
+            self._start_worker("POST", url, payload, self._handle_compile_response, timeout=60.0)
+
+        def _on_edit_selected_cabinet(self) -> None:
+            try:
+                rt = _get_max_runtime()
+                selection = list(rt.selection)
+                if not selection:
+                    raise ValueError("Hãy chọn 1 node MOC_ROOT cần sửa trong 3ds Max.")
+                root_node = selection[0]
+
+                final_cid, id_changed = ensure_unique_cabinet_root(rt, root_node)
+                appdata = load_node_appdata(rt, root_node)
+                if not appdata or not isinstance(appdata.get("spec"), dict):
+                    raise ValueError(
+                        f"Node '{getattr(root_node, 'name', '')}' không chứa dữ liệu CabinetSpec hợp lệ."
+                    )
+
+                spec = appdata["spec"]
+                compiled_saved = appdata.get("compiled") or {}
+                expected_parts = compiled_saved.get("parts") or []
+                drift = check_sync_drift(rt, root_node, expected_parts)
+
+                self._current_spec = spec
+                self._populate_fields_from_spec(spec)
+
+                notes: List[str] = []
+                if id_changed:
+                    notes.append(f"Đã cấp ID mới chống trùng: {final_cid}")
+                if not drift.get("ok", True):
+                    notes.append(
+                        f"Cảnh báo Sync Drift: scale_ok={drift.get('scale_ok')}, "
+                        f"lệch {len(drift.get('drifted_parts', []))} phần tử."
+                    )
+                if notes:
+                    QtWidgets.QMessageBox.information(self, "MỘC — Kiểm tra Sửa Tủ", "\n".join(notes))
+
+                url = f"{self._base_url()}/audit/compile"
+                self._start_worker("POST", url, spec, self._handle_audit_only_response, timeout=30.0)
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _populate_fields_from_spec(self, spec: Dict[str, Any]) -> None:
+            room = str(spec.get("room_name", "PN_MASTER"))
+            self.room_name_input.setText(room)
+            prof = str(spec.get("factory_profile", "xuong_mac_dinh"))
+            idx = self.factory_profile_combo.findText(prof)
+            if idx >= 0:
+                self.factory_profile_combo.setCurrentIndex(idx)
+            overrides = spec.get("overrides") or {}
+            door_type = str(overrides.get("door_type", "HINGED"))
+            d_idx = self.door_type_combo.findText(door_type)
+            if d_idx >= 0:
+                self.door_type_combo.setCurrentIndex(d_idx)
+            self.left_filler_spin.setValue(float(overrides.get("left_wall_filler", 0.0)))
+            self.right_filler_spin.setValue(float(overrides.get("right_wall_filler", 0.0)))
+
+        def _handle_compile_response(self, data: Dict[str, Any]) -> None:
+            self._current_spec = data.get("spec")
+            self._current_compiled = data.get("compiled")
+            self._refresh_preview_and_audit()
+
+        def _handle_audit_only_response(self, compiled_data: Dict[str, Any]) -> None:
+            self._current_compiled = compiled_data
+            self._refresh_preview_and_audit()
+
+        def _refresh_preview_and_audit(self) -> None:
+            if not self._current_compiled:
+                return
+            self.elevation_view.render_compiled(self._current_compiled)
+            self._render_audit_report(self._current_compiled)
+            ok, msg = can_build_compiled(self._current_compiled, self._get_confirmed_codes())
+            self._set_status(msg, is_error=not ok)
+
+        def _clear_confirm_checkboxes(self) -> None:
+            self._confirm_checkboxes.clear()
+            while self.confirm_layout.count():
+                item = self.confirm_layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+
+        def _render_audit_report(self, compiled: Dict[str, Any]) -> None:
+            self.audit_list.clear()
+            self._clear_confirm_checkboxes()
+
+            audit = compiled.get("audit_report") or {}
+            items = audit.get("items") or []
+            if not items:
+                self.audit_list.addItem("[OK] Không có cảnh báo kỹ thuật.")
+            else:
+                for it in items:
+                    level = str(it.get("level", "WARN")).upper()
+                    code = str(it.get("code", ""))
+                    msg = str(it.get("message", ""))
+                    self.audit_list.addItem(f"[{level}] {code}: {msg}")
+
+            pending = compiled.get("pending_confirmations") or []
+            for code in pending:
+                cb = QtWidgets.QCheckBox(f"Xác nhận mục Cam (CONFIRM_REQUIRED): {code}")
+                cb.stateChanged.connect(self._on_confirm_changed)
+                self.confirm_layout.addWidget(cb)
+                self._confirm_checkboxes[str(code)] = cb
+
+        def _get_confirmed_codes(self) -> List[str]:
+            return [code for code, cb in self._confirm_checkboxes.items() if cb.isChecked()]
+
+        def _on_confirm_changed(self) -> None:
+            ok, msg = can_build_compiled(self._current_compiled, self._get_confirmed_codes())
+            self._set_status(msg, is_error=not ok)
+
+        def _on_build_in_max(self) -> None:
+            confirmed = self._get_confirmed_codes()
+            ok, msg = can_build_compiled(self._current_compiled, confirmed)
+            if not ok:
+                self._set_status(msg, is_error=True)
+                QtWidgets.QMessageBox.warning(self, "MỘC — Chưa thể dựng", msg)
+                return
+
+            try:
+                rt = _get_max_runtime()
+                spec_to_save = dict(self._current_spec) if isinstance(self._current_spec, dict) else None
+                if spec_to_save is not None and confirmed:
+                    spec_to_save["confirmed_warnings"] = list(confirmed)
+                result = build_compiled_cabinet(rt, self._current_compiled, spec_to_save)
+                self._set_status(
+                    f"Đã dựng xong {result['root_name']} ({result['part_count']} khối)."
+                )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def closeEvent(self, event: Any) -> None:
+            for worker in list(self._active_workers):
+                try:
+                    worker.cancel()
+                    worker.wait(1000)
+                except Exception:
+                    pass
+            self._active_workers.clear()
+            super().closeEvent(event)
+
+else:
+    MocBuilderPanel = None  # type: ignore
+
+
+def show_moc_panel(server_url: str = DEFAULT_SERVER_URL) -> Any:
+    """Mở hoặc đưa lên trước cửa sổ Panel MỘC dạng Singleton gắn GetQMaxMainWindow()."""
+    global _PANEL_INSTANCE
+
+    if QtWidgets is None or MocBuilderPanel is None:
+        raise RuntimeError("PySide2 không khả dụng trong môi trường Python hiện tại.")
+
+    if _is_qt_widget_alive(_PANEL_INSTANCE):
+        _PANEL_INSTANCE.show()
+        _PANEL_INSTANCE.raise_()
+        _PANEL_INSTANCE.activateWindow()
+        return _PANEL_INSTANCE
+
+    parent = qtmax.GetQMaxMainWindow() if qtmax is not None else None
+    _PANEL_INSTANCE = MocBuilderPanel(server_url=server_url, parent=parent)
+    _PANEL_INSTANCE.show()
+    return _PANEL_INSTANCE

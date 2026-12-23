@@ -165,7 +165,7 @@ export async function POST(request: Request) {
             },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
-            ...buildLowLatencyLiveConfig(account.ageGroup),
+            ...buildLowLatencyLiveConfig(account.ageGroup, model),
           },
         },
       },

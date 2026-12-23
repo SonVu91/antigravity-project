@@ -95,11 +95,13 @@ export function buildSilenceHintCue(stage: number, ageGroup?: AgeGroup): string 
   return "Let us try a brand-new, super-easy everyday topic! Ask me a fun, simple 2-choice question, spoken slowly and clearly.";
 }
 
-export function buildLowLatencyLiveConfig(ageGroup: AgeGroup) {
-  return {
-    thinkingConfig: {
-      thinkingBudget: 0,
-    },
+export function isLegacyThinkingBudgetLiveModel(model?: string): boolean {
+  if (!model) return false;
+  return model.includes("gemini-2.5");
+}
+
+export function buildLowLatencyLiveConfig(ageGroup: AgeGroup, model?: string) {
+  const base = {
     realtimeInputConfig: {
       automaticActivityDetection: {
         disabled: false,
@@ -110,4 +112,17 @@ export function buildLowLatencyLiveConfig(ageGroup: AgeGroup) {
       },
     },
   };
+
+  // gemini-live-1 & gemini-4-live reject `thinkingBudget` (omitting thinkingLevel
+  // defaults to fastest MINIMAL latency). Only legacy 2.5 Live models use thinkingBudget: 0.
+  if (isLegacyThinkingBudgetLiveModel(model)) {
+    return {
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
+      ...base,
+    };
+  }
+
+  return base;
 }

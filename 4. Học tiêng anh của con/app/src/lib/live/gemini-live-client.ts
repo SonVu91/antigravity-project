@@ -113,6 +113,7 @@ export class GeminiLiveClient {
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=${encodedToken}`;
 
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 
@@ -138,7 +139,10 @@ export class GeminiLiveClient {
               await micPromise;
             } catch (micErr) {
               this.disconnect();
-              reject(micErr);
+              if (!settled) {
+                settled = true;
+                reject(micErr);
+              }
               return;
             }
             this.isConnected = true;
@@ -148,7 +152,10 @@ export class GeminiLiveClient {
               params.initialCue ||
                 "Hello! Please greet me warmly and start our English chat."
             );
-            resolve();
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
             return;
           }
 
@@ -214,11 +221,16 @@ export class GeminiLiveClient {
         const message = "Voice connection error. Please try again.";
         this.callbacks.onError(message);
         this.callbacks.onStateChange("error");
-        reject(new Error(message));
+        if (!settled) {
+          settled = true;
+          reject(new Error(message));
+        }
       };
 
-      ws.onclose = () => {
-        const wasUnexpected = this.isConnected && !this.manualDisconnect;
+      ws.onclose = (event: CloseEvent) => {
+        const wasConnected = this.isConnected;
+        const wasUnexpected = wasConnected && !this.manualDisconnect;
+        const closedBeforeSetup = !wasConnected && !this.manualDisconnect && !settled;
         this.isConnected = false;
         this.hasAiSpokenAtLeastOnce = false;
         this.silenceHintCount = 0;
@@ -229,7 +241,16 @@ export class GeminiLiveClient {
         this.player?.dispose();
         this.player = null;
         this.ws = null;
-        if (wasUnexpected) {
+        if (closedBeforeSetup) {
+          const reason = event?.reason?.trim();
+          const detail = reason
+            ? `Voice setup rejected (${event.code}): ${reason}`
+            : `Voice connection closed before setup completed (${event?.code ?? "unknown"}).`;
+          settled = true;
+          this.callbacks.onError(detail);
+          this.callbacks.onStateChange("error");
+          reject(new Error(detail));
+        } else if (wasUnexpected) {
           this.flushUserTranscript();
           this.flushAssistantTranscript();
           this.callbacks.onError(

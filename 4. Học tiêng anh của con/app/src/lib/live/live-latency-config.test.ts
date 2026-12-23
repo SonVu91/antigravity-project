@@ -24,9 +24,9 @@ describe("Gemini Live low-latency & toddler-friendly configuration", () => {
     expect(UNIFIED_VAD_SILENCE_DURATION_MS).toBe(300);
   });
 
-  it("disables internal thinking budget and enables high-sensitivity VAD", () => {
-    const adultCfg = buildLowLatencyLiveConfig("13+");
-    expect(adultCfg.thinkingConfig.thinkingBudget).toBe(0);
+  it("omits thinkingBudget for gemini-live-1 and keeps it only for legacy 2.5 models", () => {
+    const adultCfg = buildLowLatencyLiveConfig("13+", "gemini-live-1");
+    expect("thinkingConfig" in adultCfg).toBe(false);
     expect(adultCfg.realtimeInputConfig.automaticActivityDetection).toEqual({
       disabled: false,
       startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
@@ -35,11 +35,19 @@ describe("Gemini Live low-latency & toddler-friendly configuration", () => {
       silenceDurationMs: 300,
     });
 
-    const toddlerCfg = buildLowLatencyLiveConfig("2-3");
-    expect(toddlerCfg.thinkingConfig.thinkingBudget).toBe(0);
+    const toddlerCfg = buildLowLatencyLiveConfig("2-3", "gemini-live-1");
+    expect("thinkingConfig" in toddlerCfg).toBe(false);
     expect(
       toddlerCfg.realtimeInputConfig.automaticActivityDetection.silenceDurationMs
     ).toBe(500);
+
+    const legacyCfg = buildLowLatencyLiveConfig(
+      "4-5",
+      "gemini-2.5-flash-native-audio-preview-12-2025"
+    );
+    expect(
+      "thinkingConfig" in legacyCfg ? legacyCfg.thinkingConfig?.thinkingBudget : -1
+    ).toBe(0);
   });
 
   it("uses 20ms mic chunking, throttled RMS updates, and crisp 25ms audio buffer", () => {

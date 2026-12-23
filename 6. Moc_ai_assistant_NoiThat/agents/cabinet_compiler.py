@@ -5,8 +5,9 @@ GĐ 1 triển khai hệ Tủ áo (`wardrobe`).
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from agents.config_loader import resolve_cabinet_params
 from agents.design_auditor import audit_wardrobe
@@ -61,16 +62,48 @@ def _build_opening_symbol(door_type: str, door_count: Optional[int], drawer_coun
     )
 
 
+def _make_rounded_rect_2d(
+    w: float,
+    d: float,
+    radius: float,
+    round_right: bool = True,
+    segments: int = 8,
+) -> List[Tuple[float, float]]:
+    """Tạo đa giác 2D hình chữ nhật (0..w, 0..d) bo cung tròn ở góc trước-ngoài."""
+    r = max(1.0, min(float(radius), w * 0.49, d * 0.49))
+    seg = max(4, int(segments))
+    pts: List[Tuple[float, float]] = [(0.0, 0.0), (w, 0.0)]
+    if round_right:
+        cx = w - r
+        cy = d - r
+        for k in range(seg + 1):
+            ang = (math.pi / 2.0) * (k / seg)
+            pts.append((round(cx + r * math.cos(ang), 3), round(cy + r * math.sin(ang), 3)))
+        pts.append((0.0, d))
+    else:
+        pts.append((w, d))
+        cx = r
+        cy = d - r
+        for k in range(seg + 1):
+            ang = (math.pi / 2.0) + (math.pi / 2.0) * (k / seg)
+            pts.append((round(cx + r * math.cos(ang), 3), round(cy + r * math.sin(ang), 3)))
+    return pts
+
+
 def _build_wardrobe_detail_parts(
     spec: CabinetSpec,
     resolved: Dict[str, Any],
     prefix: str,
     module_layouts: List[Dict[str, Any]],
     d_outer: float,
+    base_z: float,
+    plinth_height: float,
     z_lower: float,
     lower_h: float,
     z_upper: float,
     upper_h: float,
+    z_top: float,
+    top_filler: float,
     default_door_type: str,
 ) -> List[PartIR]:
     """Sinh đầy đủ kết cấu ván chi tiết 3ds Max (max_only=True, skp_export=False)."""
@@ -123,14 +156,167 @@ def _build_wardrobe_detail_parts(
             )
         )
 
-    for layout in module_layouts:
+    for mod_idx, layout in enumerate(module_layouts):
         mod = layout["mod"]
         x0 = float(layout["x0"])
         w = float(mod.width)
+        mod_role = str(mod.role or "").upper()
         mod_door_type = str(mod.module_overrides.get("door_type") or default_door_type).upper()
         n_drw = int(mod.inner_drawers or 0)
         n_outer_drw = int(mod.module_overrides.get("outer_drawers") or 0)
         door_material = str(mod.door_material or "WOOD").upper()
+
+        if mod_role == "ROUNDED_END_SHELF":
+            round_right = mod_idx == len(module_layouts) - 1
+            full_h = lower_h + upper_h
+            carcass_d_r = (
+                max(50.0, d_outer - 70.0)
+                if mod_door_type == "SLIDING"
+                else max(50.0, d_outer - t - gap)
+            )
+            radius = min(80.0, w * 0.45, d_outer * 0.35)
+            outer_2d = _make_rounded_rect_2d(w, d_outer, radius, round_right=round_right, segments=8)
+            outer_2d_plinth = _make_rounded_rect_2d(
+                w, carcass_d_r, radius, round_right=round_right, segments=8
+            )
+            y_in_r = back_recess + t_back
+
+            def _add_rounded_poly(
+                part_id: str,
+                role_name: str,
+                z_pos: float,
+                thickness_val: float = t,
+                poly_2d: Optional[List[Tuple[float, float]]] = None,
+                depth_val: float = d_outer,
+                mod_id_val: Optional[str] = mod.id,
+                mat_group: str = "MDF_THUNG",
+            ) -> None:
+                if thickness_val <= 0.0:
+                    return
+                detail_parts.append(
+                    PartIR(
+                        id=part_id,
+                        module_id=mod_id_val,
+                        group=group_thung,
+                        role=role_name,
+                        material_group=mat_group,
+                        geom_type="EXTRUDED_POLY",
+                        origin=Point3D(x=x0, y=0.0, z=z_pos),
+                        size=Size3D(w=w, d=depth_val, h=thickness_val),
+                        pivot_mode="MIN_CORNER",
+                        extrude_plane="XY",
+                        outer_2d=poly_2d if poly_2d is not None else outer_2d,
+                        thickness=thickness_val,
+                        skp_export=False,
+                        max_only=True,
+                    )
+                )
+
+            # Chân bo cong riêng & Phào trần bo cong riêng (tách khỏi chân/phào tủ thẳng)
+            if plinth_height > 0.0:
+                _add_rounded_poly(
+                    f"P_{mod.id}_ROUNDED_PLINTH",
+                    "PLINTH",
+                    base_z,
+                    thickness_val=plinth_height,
+                    poly_2d=outer_2d_plinth,
+                    depth_val=carcass_d_r,
+                    mod_id_val=None,
+                    mat_group="MDF_THUNG",
+                )
+            if top_filler > 0.0:
+                _add_rounded_poly(
+                    f"P_{mod.id}_ROUNDED_TOP_FILLER",
+                    "TOP_FILLER",
+                    z_top,
+                    thickness_val=top_filler,
+                    poly_2d=outer_2d,
+                    depth_val=d_outer,
+                    mod_id_val=None,
+                    mat_group="MDF_CANH",
+                )
+
+            if round_right:
+                _add_part(f"P_{mod.id}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, z_lower, t, d_outer, full_h)
+                back_x = x0 + t
+                cover_x = x0 + w - t
+                post_w = min(w, max(t, radius))
+                post_x = x0 + w - post_w
+            else:
+                _add_part(f"P_{mod.id}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, z_lower, t, d_outer, full_h)
+                back_x = x0
+                cover_x = x0
+                post_w = min(w, max(t, radius))
+                post_x = x0
+
+            back_w = max(10.0, w - t)
+            back_h = full_h - 2.0 * t
+            if back_h > 0.0:
+                _add_part(f"P_{mod.id}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", back_x, back_recess, z_lower + t, back_w, t_back, back_h)
+
+            # Phân khu 1: Đáy kín cao ~500mm
+            closed_bot_h = min(500.0, max(200.0, lower_h * 0.25))
+            _add_rounded_poly(f"P_{mod.id}_LOW_BOTTOM", "BOTTOM_PANEL", z_lower)
+            _add_rounded_poly(f"P_{mod.id}_CLOSED_BOT_TOP", "SHELF", z_lower + closed_bot_h - t)
+            cover_d = max(10.0, d_outer - y_in_r - radius)
+            _add_part(
+                f"P_{mod.id}_ROUNDED_BOT_COVER",
+                mod.id,
+                group_canh_go,
+                "ROUNDED_LOWER_COVER",
+                "MDF_CANH",
+                cover_x,
+                y_in_r,
+                z_lower,
+                t,
+                cover_d,
+                closed_bot_h,
+            )
+
+            # Phân khu 2: Tầng giữa hở trang trí (3 đợt ngang bo cong + trụ bo mặt trước)
+            mid_start_z = z_lower + closed_bot_h
+            mid_end_z = z_upper if upper_h > 0.0 else (z_lower + lower_h - t)
+            mid_span = mid_end_z - mid_start_z
+            if mid_span > 3.0 * t + 30.0:
+                step_r = mid_span / 4.0
+                for s_idx in range(1, 4):
+                    z_sh = mid_start_z + s_idx * step_r - t / 2.0
+                    _add_rounded_poly(f"P_{mod.id}_SHELF_{s_idx}", "SHELF", z_sh)
+
+            _add_part(
+                f"P_{mod.id}_ROUNDED_FRONT_POST",
+                mod.id,
+                group_thung,
+                "ROUNDED_FRONT_POST",
+                "MDF_THUNG",
+                post_x,
+                d_outer - t,
+                z_lower,
+                post_w,
+                t,
+                full_h,
+            )
+
+            # Phân khu 3: Tầng đỉnh trên cùng (hộc kín đồng bộ khối trên)
+            if upper_h > 0.0:
+                _add_rounded_poly(f"P_{mod.id}_UPP_BOTTOM", "BOTTOM_PANEL", z_upper)
+                _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + full_h - t)
+                _add_part(
+                    f"P_{mod.id}_ROUNDED_TOP_COVER",
+                    mod.id,
+                    group_canh_go,
+                    "ROUNDED_TOP_COVER",
+                    "MDF_CANH",
+                    cover_x,
+                    y_in_r,
+                    z_upper,
+                    t,
+                    cover_d,
+                    upper_h,
+                )
+            else:
+                _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + lower_h - t)
+            continue
 
         if mod_door_type == "SLIDING":
             carcass_d = max(50.0, d_outer - 70.0)
@@ -198,6 +384,7 @@ def _build_wardrobe_detail_parts(
                             t_back,
                             back_h,
                         )
+                    clamp_d = min(70.0, carcass_d)
                     _add_part(
                         f"P_{mod.id}_UPP_FINGER_BACKING",
                         mod.id,
@@ -205,10 +392,10 @@ def _build_wardrobe_detail_parts(
                         "UPPER_FINGER_BACKING",
                         "MDF_CANH",
                         x0 + t,
-                        max(y_in, carcass_d - 35.0 - t),
+                        carcass_d - clamp_d,
                         z0,
                         w_in,
-                        t,
+                        clamp_d,
                         upper_finger_gap,
                     )
                 else:
@@ -371,6 +558,19 @@ def _build_wardrobe_detail_parts(
                         t,
                         drawer_face_h,
                     )
+                    _add_part(
+                        f"P_{mod.id}_DRW_{i + 1}_STOP",
+                        mod.id,
+                        group_ngan_keo,
+                        "DRAWER_FACE_STOP",
+                        "MDF_THUNG",
+                        drw_x,
+                        max(drw_y, drw_front_y - 25.0 - t),
+                        z_drw + drawer_face_h - 5.0,
+                        drw_w,
+                        t,
+                        drawer_finger_gap + 10.0,
+                    )
                     if box_w > 2.0 * t + 20.0:
                         _add_part(
                             f"P_{mod.id}_DRW_{i + 1}_SIDE_L",
@@ -485,7 +685,58 @@ def _build_wardrobe_detail_parts(
         avail_bottom_z = inner_bottom_z + drawers_zone_h
         avail_h = inner_top_z - avail_bottom_z
 
-        if mod.role == "SHELVES" and w_in > 0.0 and avail_h > 4.0 * t + 50.0:
+        if mod_role == "OPEN_SHELF" and w_in > 0.0:
+            max_closed_top = z_lower + lower_h - 300.0
+            closed_top_z = max(z_lower + t, base_z + 400.0)
+            if max_closed_top > z_lower + t:
+                closed_top_z = min(closed_top_z, max_closed_top)
+            cover_h = closed_top_z - z_lower
+            if cover_h > 0.0:
+                _add_part(
+                    f"P_{mod.id}_OPEN_BOT_COVER",
+                    mod.id,
+                    group_canh_go,
+                    "OPEN_SHELF_LOWER_COVER",
+                    "MDF_CANH",
+                    x0 + gap / 2.0,
+                    d_outer - t,
+                    z_lower,
+                    max(10.0, w - gap),
+                    t,
+                    cover_h,
+                )
+            _add_part(
+                f"P_{mod.id}_OPEN_BOT_SHELF",
+                mod.id,
+                group_thung,
+                "SHELF",
+                "MDF_THUNG",
+                x0 + t,
+                y_in,
+                closed_top_z - t,
+                w_in,
+                d_in,
+                t,
+            )
+            open_avail_h = inner_top_z - closed_top_z
+            if open_avail_h > 3.0 * t + 50.0:
+                step = open_avail_h / 4.0
+                for idx in range(1, 4):
+                    z_sh = closed_top_z + idx * step - t / 2.0
+                    _add_part(
+                        f"P_{mod.id}_SHELF_{idx}",
+                        mod.id,
+                        group_thung,
+                        "SHELF",
+                        "MDF_THUNG",
+                        x0 + t,
+                        y_in,
+                        z_sh,
+                        w_in,
+                        d_in,
+                        t,
+                    )
+        elif mod_role == "SHELVES" and w_in > 0.0 and avail_h > 4.0 * t + 50.0:
             step = avail_h / 5.0
             for idx in range(1, 5):
                 z_sh = avail_bottom_z + idx * step - t / 2.0
@@ -550,6 +801,21 @@ def _build_wardrobe_detail_parts(
                             25.0,
                             25.0,
                         )
+                        z_mid_shelf = rod_z_2 + 70.0
+                        if z_mid_shelf + t < rod_z_1 - 50.0:
+                            _add_part(
+                                f"P_{mod.id}_MID_SHELF",
+                                mod.id,
+                                group_thung,
+                                "SHELF",
+                                "MDF_THUNG",
+                                x0 + t,
+                                y_in,
+                                z_mid_shelf,
+                                w_in,
+                                d_in,
+                                t,
+                            )
 
         # 3. Cánh tủ rời
         if mod_door_type == "SLIDING":
@@ -557,6 +823,8 @@ def _build_wardrobe_detail_parts(
             y1 = d_outer - t
             y2 = d_outer - 2.0 * t - 8.0
             for tier_tag, z0, h0 in tiers:
+                if mod_role == "OPEN_SHELF" and tier_tag == "LOW":
+                    continue
                 tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
                 tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
                 door_h = tier_h0 - gap
@@ -566,99 +834,107 @@ def _build_wardrobe_detail_parts(
                 _add_part(f"P_{mod.id}_{tier_tag}_SLIDE_1", mod.id, group_canh_go, "SLIDING_DOOR", "MDF_CANH", x0, y1, z_door, w_slide, t, door_h)
                 _add_part(f"P_{mod.id}_{tier_tag}_SLIDE_2", mod.id, group_canh_go, "SLIDING_DOOR", "MDF_CANH", x0 + w - w_slide, y2, z_door, w_slide, t, door_h)
         else:
-            n_doors = mod.door_count if mod.door_count is not None else (2 if w > 550.0 else 1)
-            if n_doors >= 1:
+            default_doors = 2 if w > 550.0 else 1
+            n_doors_low = 0 if mod_role == "OPEN_SHELF" else (mod.door_count if mod.door_count is not None else default_doors)
+            n_doors_upp = (
+                (mod.door_count if (mod.door_count is not None and mod.door_count >= 1) else default_doors)
+                if mod_role == "OPEN_SHELF"
+                else (mod.door_count if mod.door_count is not None else default_doors)
+            )
+            y_door = d_outer - t
+            for tier_tag, z0, h0 in tiers:
+                n_doors = n_doors_low if tier_tag == "LOW" else n_doors_upp
+                if n_doors < 1:
+                    continue
                 door_w = (w - n_doors * gap) / n_doors
-                y_door = d_outer - t
-                for tier_tag, z0, h0 in tiers:
-                    tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
-                    tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
-                    is_upper_beveled = (tier_tag == "UPP") and (upper_door_style == "BEVELED_45")
-                    if tier_tag == "UPP" and use_upper_beveled_gap:
-                        z_door = z0 + upper_finger_gap
-                        door_h = h0 - upper_finger_gap - gap / 2.0
-                    else:
-                        z_door = tier_z0 + gap / 2.0
-                        door_h = tier_h0 - gap
-                    if door_w <= 0.0 or door_h <= 0.0:
-                        continue
-                    is_glass_tier = (tier_tag == "LOW") and (door_material == "GLASS")
-                    for idx in range(n_doors):
-                        x_door = x0 + gap / 2.0 + idx * (door_w + gap)
-                        d_num = idx + 1
-                        if is_glass_tier:
-                            fw = min(40.0, door_w / 3.0, door_h / 3.0)
-                            inner_gw = door_w - 2.0 * fw
-                            inner_gh = door_h - 2.0 * fw
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_L", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door, y_door, z_door, fw, t, door_h)
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_R", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + door_w - fw, y_door, z_door, fw, t, door_h)
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_B", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + fw, y_door, z_door, inner_gw, t, fw)
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_T", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + fw, y_door, z_door + door_h - fw, inner_gw, t, fw)
-                            _add_part(
-                                f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_GLASS",
-                                mod.id,
-                                group_canh_kinh,
-                                "DOOR_GLASS_PANE",
-                                "CANH_KINH",
-                                x_door + fw,
-                                d_outer - t / 2.0 - 2.5,
-                                z_door + fw,
-                                inner_gw,
-                                5.0,
-                                inner_gh,
-                            )
-                        else:
-                            door_role = "DOOR_BEVELED_45" if is_upper_beveled else "DOOR_WOOD"
-                            _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}", mod.id, group_canh_go, door_role, "MDF_CANH", x_door, y_door, z_door, door_w, t, door_h)
-
-                        # Tay nắm dọc chuẩn nội thất cho cánh tủ mở (HINGED)
-                        handle_w = 14.0
-                        handle_d = 22.0
-                        handle_x = (
-                            x_door + 35.0
-                            if (n_doors > 1 and idx % 2 == 1)
-                            else x_door + door_w - 35.0 - handle_w
+                tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
+                tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
+                is_upper_beveled = (tier_tag == "UPP") and (upper_door_style == "BEVELED_45")
+                if tier_tag == "UPP" and use_upper_beveled_gap:
+                    z_door = z0 + upper_finger_gap
+                    door_h = h0 - upper_finger_gap - gap / 2.0
+                else:
+                    z_door = tier_z0 + gap / 2.0
+                    door_h = tier_h0 - gap
+                if door_w <= 0.0 or door_h <= 0.0:
+                    continue
+                is_glass_tier = (tier_tag == "LOW") and (door_material == "GLASS")
+                for idx in range(n_doors):
+                    x_door = x0 + gap / 2.0 + idx * (door_w + gap)
+                    d_num = idx + 1
+                    if is_glass_tier:
+                        fw = min(40.0, door_w / 3.0, door_h / 3.0)
+                        inner_gw = door_w - 2.0 * fw
+                        inner_gh = door_h - 2.0 * fw
+                        _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_L", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door, y_door, z_door, fw, t, door_h)
+                        _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_R", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + door_w - fw, y_door, z_door, fw, t, door_h)
+                        _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_B", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + fw, y_door, z_door, inner_gw, t, fw)
+                        _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_FRM_T", mod.id, group_canh_kinh, "DOOR_GLASS_FRAME", "NHOM_KHUNG", x_door + fw, y_door, z_door + door_h - fw, inner_gw, t, fw)
+                        _add_part(
+                            f"P_{mod.id}_{tier_tag}_DOOR_{d_num}_GLASS",
+                            mod.id,
+                            group_canh_kinh,
+                            "DOOR_GLASS_PANE",
+                            "CANH_KINH",
+                            x_door + fw,
+                            d_outer - t / 2.0 - 2.5,
+                            z_door + fw,
+                            inner_gw,
+                            5.0,
+                            inner_gh,
                         )
-                        if tier_tag == "LOW" and mod_door_type == "HINGED" and lower_door_style == "HANDLE" and door_h >= 1000.0:
-                            base_z = float(spec.placement.base_z)
-                            handle_h = 600.0 if door_h >= 1800.0 else 300.0
-                            z_center = max(z_lower + 400.0, base_z + 1000.0)
-                            handle_z = z_center - handle_h / 2.0
-                            min_hz = z_door + 40.0
-                            max_hz = z_door + door_h - handle_h - 40.0
-                            if max_hz >= min_hz:
-                                handle_z = max(min_hz, min(handle_z, max_hz))
-                            else:
-                                handle_z = z_door + (door_h - handle_h) / 2.0
-                            _add_part(
-                                f"P_{mod.id}_LOWER_HANDLE_{d_num}",
-                                mod.id,
-                                group_phu_kien,
-                                "DOOR_HANDLE",
-                                "NHOM_KHUNG",
-                                handle_x,
-                                d_outer,
-                                handle_z,
-                                handle_w,
-                                handle_d,
-                                handle_h,
-                            )
-                        elif tier_tag == "UPP" and upper_h > 0.0 and not is_upper_beveled and upper_door_style == "HANDLE":
-                            handle_h = min(160.0, max(60.0, door_h - 80.0))
-                            handle_z = z_door + 40.0
-                            _add_part(
-                                f"P_{mod.id}_UPPER_HANDLE_{d_num}",
-                                mod.id,
-                                group_phu_kien,
-                                "DOOR_HANDLE",
-                                "NHOM_KHUNG",
-                                handle_x,
-                                d_outer,
-                                handle_z,
-                                handle_w,
-                                handle_d,
-                                handle_h,
-                            )
+                    else:
+                        door_role = "DOOR_BEVELED_45" if is_upper_beveled else "DOOR_WOOD"
+                        _add_part(f"P_{mod.id}_{tier_tag}_DOOR_{d_num}", mod.id, group_canh_go, door_role, "MDF_CANH", x_door, y_door, z_door, door_w, t, door_h)
+
+                    # Tay nắm dọc chuẩn nội thất cho cánh tủ mở (HINGED)
+                    handle_w = 14.0
+                    handle_d = 22.0
+                    handle_x = (
+                        x_door + 35.0
+                        if (n_doors > 1 and idx % 2 == 1)
+                        else x_door + door_w - 35.0 - handle_w
+                    )
+                    if tier_tag == "LOW" and mod_door_type == "HINGED" and lower_door_style == "HANDLE" and door_h >= 1000.0:
+                        base_z = float(spec.placement.base_z)
+                        handle_h = 600.0 if door_h >= 1800.0 else 300.0
+                        z_center = max(z_lower + 400.0, base_z + 1000.0)
+                        handle_z = z_center - handle_h / 2.0
+                        min_hz = z_door + 40.0
+                        max_hz = z_door + door_h - handle_h - 40.0
+                        if max_hz >= min_hz:
+                            handle_z = max(min_hz, min(handle_z, max_hz))
+                        else:
+                            handle_z = z_door + (door_h - handle_h) / 2.0
+                        _add_part(
+                            f"P_{mod.id}_LOWER_HANDLE_{d_num}",
+                            mod.id,
+                            group_phu_kien,
+                            "DOOR_HANDLE",
+                            "NHOM_KHUNG",
+                            handle_x,
+                            d_outer,
+                            handle_z,
+                            handle_w,
+                            handle_d,
+                            handle_h,
+                        )
+                    elif tier_tag == "UPP" and upper_h > 0.0 and not is_upper_beveled and upper_door_style == "HANDLE":
+                        handle_h = min(160.0, max(60.0, door_h - 80.0))
+                        handle_z = z_door + 40.0
+                        _add_part(
+                            f"P_{mod.id}_UPPER_HANDLE_{d_num}",
+                            mod.id,
+                            group_phu_kien,
+                            "DOOR_HANDLE",
+                            "NHOM_KHUNG",
+                            handle_x,
+                            d_outer,
+                            handle_z,
+                            handle_w,
+                            handle_d,
+                            handle_h,
+                        )
 
     return detail_parts
 
@@ -838,11 +1114,39 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
         cursor_x += right_wall_filler
 
     total_w = max(cursor_x, float(seg.length))
-    span_x = left_wall_filler
-    span_w = max(10.0, total_w - left_wall_filler - right_wall_filler)
+    gap_main = float(resolved.get("door_gap", 2.0))
+    if str(door_type).upper() == "SLIDING":
+        plinth_d = max(50.0, d_outer - 70.0)
+    else:
+        plinth_d = max(50.0, d_outer - board_thickness - gap_main)
 
-    # Chân tủ (lọt lòng giữa 2 nẹp tường tránh Z-fighting)
-    if plinth_height > 0.0:
+    # Tách khoảng [straight_x0, straight_x1] cho phần tủ thẳng (loại trừ khối bo cong đầu hồi)
+    straight_layouts = [
+        ly for ly in module_layouts if str(ly["mod"].role or "").upper() != "ROUNDED_END_SHELF"
+    ]
+    if straight_layouts:
+        first_is_rounded = (
+            bool(module_layouts)
+            and str(module_layouts[0]["mod"].role or "").upper() == "ROUNDED_END_SHELF"
+        )
+        last_is_rounded = (
+            bool(module_layouts)
+            and str(module_layouts[-1]["mod"].role or "").upper() == "ROUNDED_END_SHELF"
+        )
+        straight_x0 = float(straight_layouts[0]["x0"]) if first_is_rounded else left_wall_filler
+        straight_x1 = (
+            float(straight_layouts[-1]["x0"]) + float(straight_layouts[-1]["mod"].width)
+            if last_is_rounded
+            else (total_w - right_wall_filler)
+        )
+        span_x = straight_x0
+        span_w = max(0.0, straight_x1 - straight_x0)
+    else:
+        span_x = left_wall_filler
+        span_w = 0.0
+
+    # Chân tủ (bằng mặt thùng carcass_d, chỉ chạy trên phần tủ thẳng)
+    if plinth_height > 0.0 and span_w > 1.0:
         parts.append(
             PartIR(
                 id="P_PLINTH",
@@ -852,13 +1156,13 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
                 material_group="MDF_THUNG",
                 geom_type="BOX",
                 origin=Point3D(x=span_x, y=0.0, z=base_z),
-                size=Size3D(w=span_w, d=max(10.0, d_outer - 50.0), h=plinth_height),
+                size=Size3D(w=span_w, d=plinth_d, h=plinth_height),
                 pivot_mode="MIN_CORNER",
             )
         )
 
-    # Phào trần (lọt lòng giữa 2 nẹp tường tránh Z-fighting)
-    if top_filler > 0.0:
+    # Phào trần (lọt lòng giữa 2 nẹp tường, chỉ chạy trên phần tủ thẳng)
+    if top_filler > 0.0 and span_w > 1.0:
         parts.append(
             PartIR(
                 id="P_TOP_FILLER",
@@ -896,10 +1200,14 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
         prefix=prefix,
         module_layouts=module_layouts,
         d_outer=d_outer,
+        base_z=base_z,
+        plinth_height=plinth_height,
         z_lower=z_lower,
         lower_h=lower_h,
         z_upper=z_upper,
         upper_h=upper_h,
+        z_top=z_top,
+        top_filler=top_filler,
         default_door_type=door_type,
     )
     parts.extend(detail_parts)

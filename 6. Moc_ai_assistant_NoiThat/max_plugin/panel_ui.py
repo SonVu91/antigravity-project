@@ -60,9 +60,46 @@ PRESET_TEMPLATES: Tuple[Tuple[str, str], ...] = (
     ("MASTER_4BAY", "4 khoang Master (2 treo + 1 đợt + 1 cánh kính)"),
     ("SLIDING_2BAY", "2 khoang cánh lùa hiện đại"),
     ("OUTER_DRW_3BAY", "3 khoang + Ngăn kéo ngoài"),
+    ("SHOWROOM_4BAY", "Mẫu phòng ngủ: Hộc hở trái + 2 khoang gỗ/kính + Bo cong phải"),
 )
 
-_MODULE_ROLES: Tuple[str, ...] = ("HANGING_LONG", "HANGING_SHORT", "SHELVES")
+DOOR_TYPE_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("HINGED", "Cánh mở"),
+    ("SLIDING", "Cánh lùa"),
+)
+
+UPPER_DOOR_STYLE_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("BEVELED_45", "Vát 45° khe móc 25mm"),
+    ("HANDLE", "Tay nắm nổi"),
+)
+
+MODULE_ROLE_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("HANGING_LONG", "Treo áo dài"),
+    ("HANGING_SHORT", "Treo 2 tầng"),
+    ("SHELVES", "Đợt gấp đồ"),
+    ("OPEN_SHELF", "Hộc trang trí hở"),
+    ("ROUNDED_END_SHELF", "Kệ bo cong đầu hồi"),
+)
+
+DOOR_MATERIAL_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("WOOD", "Cánh gỗ"),
+    ("GLASS", "Cánh kính"),
+)
+
+_AUDIT_LEVEL_LABELS: Dict[str, str] = {
+    "CONFIRM_REQUIRED": "Cần xác nhận",
+    "BLOCK": "Chặn kỹ thuật",
+    "WARN": "Cảnh báo",
+    "OK": "OK",
+}
+
+_MODULE_ROLES: Tuple[str, ...] = (
+    "HANGING_LONG",
+    "HANGING_SHORT",
+    "SHELVES",
+    "OPEN_SHELF",
+    "ROUNDED_END_SHELF",
+)
 _DOOR_MATERIALS: Tuple[str, ...] = ("WOOD", "GLASS")
 
 DARK_PANEL_QSS: str = """
@@ -174,6 +211,150 @@ def _split_exact_widths(usable_w: float, count: int) -> List[float]:
     return widths
 
 
+def rebalance_module_widths(
+    rows: List[Dict[str, Any]],
+    total_width: float,
+    left_filler: float = 0.0,
+    right_filler: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Giữ nguyên các khoang locked=True và chia đều phần dư vào các khoang giữa khớp 100% usable_w."""
+    result = [copy.deepcopy(r) for r in rows]
+    if not result:
+        return result
+
+    lf = max(0.0, float(left_filler))
+    rf = max(0.0, float(right_filler))
+    usable_w = max(0.0, float(total_width) - lf - rf)
+
+    unlocked_indices = [i for i, r in enumerate(result) if not bool(r.get("locked", False))]
+    if not unlocked_indices:
+        return result
+
+    fixed_sum = sum(
+        float(r.get("width", 0.0)) for r in result if bool(r.get("locked", False))
+    )
+    remaining = max(1.0, usable_w - fixed_sum)
+    new_widths = _split_exact_widths(remaining, len(unlocked_indices))
+    for idx, w_val in zip(unlocked_indices, new_widths):
+        result[idx]["width"] = w_val
+    return result
+
+
+def flip_wardrobe_left_right(
+    rows: List[Dict[str, Any]],
+    left_filler: float,
+    right_filler: float,
+) -> Tuple[List[Dict[str, Any]], float, float]:
+    """Đảo vế Trái <-> Phải: đảo ngược thứ tự khoang (đánh lại M1..Mn) và hoán đổi nẹp trái/phải."""
+    flipped = [copy.deepcopy(r) for r in reversed(rows)]
+    for idx, row in enumerate(flipped, start=1):
+        row["id"] = f"M{idx}"
+    return flipped, float(right_filler), float(left_filler)
+
+
+def build_combinatorial_wardrobe_rows(
+    total_width: float,
+    left_end: str,
+    left_end_w: float,
+    mid_count: int,
+    mid_door_mode: str,
+    glass_bays: int,
+    right_end: str,
+    right_end_w: float,
+    door_type: str = "HINGED",
+    left_filler: float = 0.0,
+    right_filler: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Tạo tổ hợp khoang đầy đủ (đầu trái/phải khóa cứng + 2/3/4 khoang giữa tự cân + cánh kính)."""
+    le = str(left_end or "NONE").strip().upper()
+    re = str(right_end or "NONE").strip().upper()
+    mc = max(1, min(6, int(mid_count)))
+    dm = str(mid_door_mode or "AUTO").strip().upper()
+    gb = max(0, min(mc, int(glass_bays)))
+    dt = str(door_type or "HINGED").strip().upper()
+
+    rows: List[Dict[str, Any]] = []
+    if le in ("OPEN_SHELF", "ROUNDED_END_SHELF"):
+        rows.append(
+            {
+                "id": "",
+                "width": max(150.0, float(left_end_w)),
+                "role": le,
+                "door_material": "WOOD",
+                "door_count": 0,
+                "inner_drawers": 0,
+                "outer_drawers": 0,
+                "door_type": dt,
+                "locked": True,
+            }
+        )
+
+    role_cycle_map: Dict[int, List[str]] = {
+        1: ["HANGING_LONG"],
+        2: ["HANGING_SHORT", "HANGING_LONG"],
+        3: ["HANGING_LONG", "HANGING_SHORT", "SHELVES"],
+        4: ["HANGING_LONG", "HANGING_SHORT", "SHELVES", "HANGING_LONG"],
+    }
+    base_roles = role_cycle_map.get(mc) or [
+        ("HANGING_LONG", "HANGING_SHORT", "SHELVES")[i % 3] for i in range(mc)
+    ]
+
+    mid_rows: List[Dict[str, Any]] = []
+    for i in range(mc):
+        is_glass = i >= (mc - gb)
+        mid_rows.append(
+            {
+                "id": "",
+                "width": 800.0,
+                "role": base_roles[i],
+                "door_material": "GLASS" if is_glass else "WOOD",
+                "door_count": 2,
+                "inner_drawers": 2 if (is_glass or (gb == 0 and i == 1)) else 0,
+                "outer_drawers": 0,
+                "door_type": dt,
+                "locked": False,
+            }
+        )
+    rows.extend(mid_rows)
+
+    if re in ("OPEN_SHELF", "ROUNDED_END_SHELF"):
+        rows.append(
+            {
+                "id": "",
+                "width": max(150.0, float(right_end_w)),
+                "role": re,
+                "door_material": "WOOD",
+                "door_count": 0,
+                "inner_drawers": 0,
+                "outer_drawers": 0,
+                "door_type": dt,
+                "locked": True,
+            }
+        )
+
+    rows = rebalance_module_widths(
+        rows,
+        total_width=total_width,
+        left_filler=left_filler,
+        right_filler=right_filler,
+    )
+
+    for idx, r in enumerate(rows, start=1):
+        r["id"] = f"M{idx}"
+        if r.get("role") in ("OPEN_SHELF", "ROUNDED_END_SHELF"):
+            r["door_count"] = 0
+        elif dt == "SLIDING":
+            r["door_count"] = 1
+        elif dm == "1_DOOR":
+            r["door_count"] = 1
+        elif dm == "2_DOORS":
+            r["door_count"] = 2
+        else:
+            r["door_count"] = 1 if float(r["width"]) <= 550.0 else 2
+
+    return rows
+
+
 def build_preset_template_spec(
     template_key: str,
     total_width: float,
@@ -191,13 +372,27 @@ def build_preset_template_spec(
     usable_w = max(400.0, float(total_width) - lf - rf)
     style = str(upper_door_style or "BEVELED_45").strip().upper()
 
-    if key == "GLASS_3BAY":
+    if key == "SHOWROOM_4BAY":
+        door_type = "HINGED"
+        w_open = min(400.0, round(usable_w * 0.2, 1))
+        w_round = min(250.0, round(usable_w * 0.15, 1))
+        rem_w = max(200.0, usable_w - w_open - w_round)
+        mid_widths = _split_exact_widths(rem_w, 2)
+        bay_defs = [
+            ("OPEN_SHELF", "WOOD", 0, 0),
+            ("HANGING_SHORT", "WOOD", 0, 0),
+            ("HANGING_LONG", "GLASS", 2, 0),
+            ("ROUNDED_END_SHELF", "WOOD", 0, 0),
+        ]
+        widths = [w_open, mid_widths[0], mid_widths[1], w_round]
+    elif key == "GLASS_3BAY":
         door_type = "HINGED"
         bay_defs = [
             ("HANGING_LONG", "WOOD", 0, 0),
             ("HANGING_SHORT", "GLASS", 2, 0),
             ("SHELVES", "WOOD", 0, 0),
         ]
+        widths = _split_exact_widths(usable_w, len(bay_defs))
     elif key == "MASTER_4BAY":
         door_type = "HINGED"
         bay_defs = [
@@ -206,12 +401,14 @@ def build_preset_template_spec(
             ("SHELVES", "WOOD", 0, 0),
             ("HANGING_LONG", "GLASS", 0, 0),
         ]
+        widths = _split_exact_widths(usable_w, len(bay_defs))
     elif key == "SLIDING_2BAY":
         door_type = "SLIDING"
         bay_defs = [
             ("HANGING_LONG", "WOOD", 2, 0),
             ("SHELVES", "WOOD", 2, 0),
         ]
+        widths = _split_exact_widths(usable_w, len(bay_defs))
     elif key == "OUTER_DRW_3BAY":
         door_type = "HINGED"
         bay_defs = [
@@ -219,6 +416,7 @@ def build_preset_template_spec(
             ("HANGING_SHORT", "WOOD", 0, 2),
             ("SHELVES", "WOOD", 0, 2),
         ]
+        widths = _split_exact_widths(usable_w, len(bay_defs))
     else:
         door_type = "HINGED"
         bay_defs = [
@@ -226,11 +424,13 @@ def build_preset_template_spec(
             ("HANGING_SHORT", "WOOD", 2, 0),
             ("SHELVES", "WOOD", 0, 0),
         ]
+        widths = _split_exact_widths(usable_w, len(bay_defs))
 
-    widths = _split_exact_widths(usable_w, len(bay_defs))
     modules: List[Dict[str, Any]] = []
     for idx, ((role, mat, inner_drw, outer_drw), bw) in enumerate(zip(bay_defs, widths), start=1):
-        if door_type == "SLIDING":
+        if role in ("OPEN_SHELF", "ROUNDED_END_SHELF"):
+            door_count = 0
+        elif door_type == "SLIDING":
             door_count = 1
         else:
             door_count = 1 if bw <= 550.0 else 2
@@ -316,10 +516,12 @@ def apply_module_rows_to_spec(
     if new_modules:
         updated["modules"] = new_modules
 
+    lf = max(0.0, float(left_filler))
+    rf = max(0.0, float(right_filler))
     overrides = dict(updated.get("overrides") or {})
     overrides["door_type"] = dt
-    overrides["left_wall_filler"] = max(0.0, float(left_filler))
-    overrides["right_wall_filler"] = max(0.0, float(right_filler))
+    overrides["left_wall_filler"] = lf
+    overrides["right_wall_filler"] = rf
     overrides["upper_door_style"] = style
     if not has_upper:
         overrides["upper_cabinet_height"] = 0.0
@@ -330,6 +532,15 @@ def apply_module_rows_to_spec(
         if overrides.get("top_filler") == 0.0:
             overrides.pop("top_filler", None)
     updated["overrides"] = overrides
+
+    if new_modules and isinstance(segments, list) and segments and isinstance(segments[0], dict):
+        new_total_len = round(sum(float(m["width"]) for m in new_modules) + lf + rf, 3)
+        old_len = float(segments[0].get("length", new_total_len))
+        if abs(new_total_len - old_len) > 0.1:
+            segments[0]["length"] = new_total_len
+            placement["wall_polyline"] = [[0.0, 0.0], [new_total_len, 0.0]]
+            updated["placement"] = placement
+
     return updated
 
 
@@ -434,6 +645,7 @@ if QtWidgets is not None and QtCore is not None:
             self._ref_image_mime: str = "image/jpeg"
             self._resize_source_nodes: List[Any] = []
             self._resize_origin_size: Optional[Tuple[float, float, float]] = None
+            self._syncing_table: bool = False
 
             self.setStyleSheet(DARK_PANEL_QSS)
             self._build_ui(server_url)
@@ -456,13 +668,14 @@ if QtWidgets is not None and QtCore is not None:
             conn_layout = QtWidgets.QHBoxLayout(conn_group)
 
             self.server_url_input = QtWidgets.QLineEdit(server_url)
+            self.server_url_input.setPlaceholderText(DEFAULT_SERVER_URL)
             self.btn_health = QtWidgets.QPushButton("Kiểm tra Server")
             self.btn_health.clicked.connect(self._on_check_health)
 
             self.factory_profile_combo = QtWidgets.QComboBox()
             self.factory_profile_combo.addItem("xuong_mac_dinh")
 
-            conn_layout.addWidget(QtWidgets.QLabel("URL:"))
+            conn_layout.addWidget(QtWidgets.QLabel("Địa chỉ máy chủ:"))
             conn_layout.addWidget(self.server_url_input, 2)
             conn_layout.addWidget(self.btn_health)
             conn_layout.addWidget(QtWidgets.QLabel("Xưởng:"))
@@ -470,11 +683,12 @@ if QtWidgets is not None and QtCore is not None:
             tab1_layout.addWidget(conn_group)
 
             # 2. Thông số tủ áo & mô tả AI
-            param_group = QtWidgets.QGroupBox("Thông số Tủ Áo & Yêu cầu AI")
+            param_group = QtWidgets.QGroupBox("Thông số Tủ Áo / Yêu cầu AI")
             param_grid = QtWidgets.QGridLayout(param_group)
 
             self.door_type_combo = QtWidgets.QComboBox()
-            self.door_type_combo.addItems(["HINGED", "SLIDING"])
+            for code, vi_label in DOOR_TYPE_LABELS:
+                self.door_type_combo.addItem(vi_label, code)
 
             self.room_name_input = QtWidgets.QLineEdit("PN_MASTER")
 
@@ -482,11 +696,41 @@ if QtWidgets is not None and QtCore is not None:
             self.left_filler_spin.setRange(0.0, 500.0)
             self.left_filler_spin.setSuffix(" mm")
             self.left_filler_spin.setValue(0.0)
+            self.left_filler_spin.valueChanged.connect(self._on_total_width_changed)
 
             self.right_filler_spin = QtWidgets.QDoubleSpinBox()
             self.right_filler_spin.setRange(0.0, 500.0)
             self.right_filler_spin.setSuffix(" mm")
             self.right_filler_spin.setValue(0.0)
+            self.right_filler_spin.valueChanged.connect(self._on_total_width_changed)
+
+            dims_row = QtWidgets.QHBoxLayout()
+            self.total_w_spin = QtWidgets.QDoubleSpinBox()
+            self.total_w_spin.setRange(400.0, 12000.0)
+            self.total_w_spin.setSuffix(" mm")
+            self.total_w_spin.setValue(2400.0)
+            self.total_w_spin.valueChanged.connect(self._on_total_width_changed)
+
+            self.total_d_spin = QtWidgets.QDoubleSpinBox()
+            self.total_d_spin.setRange(300.0, 1200.0)
+            self.total_d_spin.setSuffix(" mm")
+            self.total_d_spin.setValue(600.0)
+
+            self.total_h_spin = QtWidgets.QDoubleSpinBox()
+            self.total_h_spin.setRange(1000.0, 4500.0)
+            self.total_h_spin.setSuffix(" mm")
+            self.total_h_spin.setValue(2700.0)
+
+            self.btn_read_box_dims = QtWidgets.QPushButton("Đọc từ Box đang chọn")
+            self.btn_read_box_dims.clicked.connect(self._on_read_box_dims)
+
+            dims_row.addWidget(QtWidgets.QLabel("W:"))
+            dims_row.addWidget(self.total_w_spin)
+            dims_row.addWidget(QtWidgets.QLabel("D:"))
+            dims_row.addWidget(self.total_d_spin)
+            dims_row.addWidget(QtWidgets.QLabel("H:"))
+            dims_row.addWidget(self.total_h_spin)
+            dims_row.addWidget(self.btn_read_box_dims)
 
             self.prompt_input = QtWidgets.QLineEdit()
             self.prompt_input.setPlaceholderText(
@@ -503,8 +747,11 @@ if QtWidgets is not None and QtCore is not None:
             param_grid.addWidget(QtWidgets.QLabel("Nẹp tường phải:"), 1, 2)
             param_grid.addWidget(self.right_filler_spin, 1, 3)
 
-            param_grid.addWidget(QtWidgets.QLabel("Yêu cầu AI:"), 2, 0)
-            param_grid.addWidget(self.prompt_input, 2, 1, 1, 3)
+            param_grid.addWidget(QtWidgets.QLabel("Kích thước tổng (mm):"), 2, 0)
+            param_grid.addLayout(dims_row, 2, 1, 1, 3)
+
+            param_grid.addWidget(QtWidgets.QLabel("Yêu cầu AI:"), 3, 0)
+            param_grid.addWidget(self.prompt_input, 3, 1, 1, 3)
 
             img_row = QtWidgets.QHBoxLayout()
             self.btn_choose_image = QtWidgets.QPushButton("Chọn ảnh mẫu")
@@ -520,12 +767,12 @@ if QtWidgets is not None and QtCore is not None:
             img_row.addWidget(self.btn_choose_image)
             img_row.addWidget(self.btn_clear_image)
             img_row.addWidget(self.ref_image_label, 1)
-            param_grid.addWidget(QtWidgets.QLabel("Ảnh mẫu AI:"), 3, 0)
-            param_grid.addLayout(img_row, 3, 1, 1, 3)
+            param_grid.addWidget(QtWidgets.QLabel("Ảnh mẫu AI:"), 4, 0)
+            param_grid.addLayout(img_row, 4, 1, 1, 3)
             tab1_layout.addWidget(param_group)
 
-            # 2b. Cấu hình nhanh kiểu Dynamic Block CAD (0-Token)
-            dyn_group = QtWidgets.QGroupBox("Cấu hình nhanh kiểu Dynamic Block (0-Token)")
+            # 2b. Cấu hình nhanh theo từng khoang (Không tốn AI)
+            dyn_group = QtWidgets.QGroupBox("Cấu hình nhanh theo từng khoang (Không tốn AI)")
             dyn_layout = QtWidgets.QVBoxLayout(dyn_group)
 
             tpl_row = QtWidgets.QHBoxLayout()
@@ -540,7 +787,8 @@ if QtWidgets is not None and QtCore is not None:
             self.upper_cabinet_cb.setChecked(True)
 
             self.upper_door_style_combo = QtWidgets.QComboBox()
-            self.upper_door_style_combo.addItems(["BEVELED_45", "HANDLE"])
+            for code, vi_label in UPPER_DOOR_STYLE_LABELS:
+                self.upper_door_style_combo.addItem(vi_label, code)
 
             tpl_row.addWidget(QtWidgets.QLabel("Mẫu nhanh:"))
             tpl_row.addWidget(self.preset_template_combo, 2)
@@ -550,13 +798,75 @@ if QtWidgets is not None and QtCore is not None:
             tpl_row.addWidget(self.upper_door_style_combo)
             dyn_layout.addLayout(tpl_row)
 
-            self.module_table = QtWidgets.QTableWidget(0, 7)
+            # Hàng bộ tạo tổ hợp đầy đủ
+            combo_row = QtWidgets.QHBoxLayout()
+            self.combo_left_end = QtWidgets.QComboBox()
+            for code, lbl in (
+                ("NONE", "Không"),
+                ("OPEN_SHELF", "Hộc hở"),
+                ("ROUNDED_END_SHELF", "Bo cong"),
+            ):
+                self.combo_left_end.addItem(lbl, code)
+            self.combo_left_w_spin = QtWidgets.QDoubleSpinBox()
+            self.combo_left_w_spin.setRange(150.0, 1000.0)
+            self.combo_left_w_spin.setValue(400.0)
+
+            self.combo_mid_count = QtWidgets.QComboBox()
+            for n_mid in (2, 3, 4):
+                self.combo_mid_count.addItem(f"{n_mid} khoang", n_mid)
+
+            self.combo_mid_door_mode = QtWidgets.QComboBox()
+            for code, lbl in (("AUTO", "Tự động"), ("1_DOOR", "1 cánh"), ("2_DOORS", "2 cánh")):
+                self.combo_mid_door_mode.addItem(lbl, code)
+
+            self.combo_glass_bays = QtWidgets.QComboBox()
+            for n_gl in (0, 1, 2):
+                self.combo_glass_bays.addItem(f"{n_gl} kính", n_gl)
+
+            self.combo_right_end = QtWidgets.QComboBox()
+            for code, lbl in (
+                ("NONE", "Không"),
+                ("OPEN_SHELF", "Hộc hở"),
+                ("ROUNDED_END_SHELF", "Bo cong"),
+            ):
+                self.combo_right_end.addItem(lbl, code)
+            self.combo_right_w_spin = QtWidgets.QDoubleSpinBox()
+            self.combo_right_w_spin.setRange(150.0, 1000.0)
+            self.combo_right_w_spin.setValue(250.0)
+
+            self.btn_build_combo = QtWidgets.QPushButton("Tạo tổ hợp & Xem 2D")
+            self.btn_build_combo.setObjectName("accentButton")
+            self.btn_build_combo.clicked.connect(self._on_build_combinatorial)
+
+            combo_row.addWidget(QtWidgets.QLabel("Đầu trái:"))
+            combo_row.addWidget(self.combo_left_end)
+            combo_row.addWidget(self.combo_left_w_spin)
+            combo_row.addWidget(QtWidgets.QLabel("Giữa:"))
+            combo_row.addWidget(self.combo_mid_count)
+            combo_row.addWidget(self.combo_mid_door_mode)
+            combo_row.addWidget(self.combo_glass_bays)
+            combo_row.addWidget(QtWidgets.QLabel("Đầu phải:"))
+            combo_row.addWidget(self.combo_right_end)
+            combo_row.addWidget(self.combo_right_w_spin)
+            combo_row.addWidget(self.btn_build_combo)
+            dyn_layout.addLayout(combo_row)
+
+            self.module_table = QtWidgets.QTableWidget(0, 8)
             self.module_table.setHorizontalHeaderLabels(
-                ["Khoang", "Rộng (mm)", "Công năng", "Cánh", "Số cánh", "NK trong", "NK ngoài"]
+                ["Khoang", "Rộng (mm)", "Công năng", "Cánh", "Số cánh", "NK trong", "NK ngoài", "Khóa"]
             )
             self.module_table.setMaximumHeight(140)
             self.module_table.verticalHeader().setVisible(False)
-            self.module_table.horizontalHeader().setStretchLastSection(True)
+            header = self.module_table.horizontalHeader()
+            header.setStretchLastSection(False)
+            header.setSectionResizeMode(2, QtWidgets.QHeaderView.Stretch)
+            self.module_table.setColumnWidth(0, 50)
+            self.module_table.setColumnWidth(1, 90)
+            self.module_table.setColumnWidth(3, 95)
+            self.module_table.setColumnWidth(4, 65)
+            self.module_table.setColumnWidth(5, 68)
+            self.module_table.setColumnWidth(6, 68)
+            self.module_table.setColumnWidth(7, 48)
             dyn_layout.addWidget(self.module_table)
 
             mod_btn_row = QtWidgets.QHBoxLayout()
@@ -566,12 +876,23 @@ if QtWidgets is not None and QtCore is not None:
             self.btn_remove_module = QtWidgets.QPushButton("- Xóa khoang")
             self.btn_remove_module.clicked.connect(self._on_remove_module_row)
 
-            self.btn_apply_modules_2d = QtWidgets.QPushButton("Áp dụng vào 2D (0-Token)")
+            self.btn_rebalance_mid = QtWidgets.QPushButton("Cân khoang giữa")
+            self.btn_rebalance_mid.clicked.connect(self._on_rebalance_middle_bays)
+
+            self.btn_flip_lr = QtWidgets.QPushButton("Đảo vế Trái ↔ Phải")
+            self.btn_flip_lr.clicked.connect(self._on_flip_left_right)
+
+            self.width_sum_label = QtWidgets.QLabel("Tổng khoang: 0 / W tổng: 2400 mm")
+
+            self.btn_apply_modules_2d = QtWidgets.QPushButton("Áp dụng vào bản vẽ 2D")
             self.btn_apply_modules_2d.setObjectName("accentButton")
             self.btn_apply_modules_2d.clicked.connect(self._on_apply_modules_to_2d)
 
             mod_btn_row.addWidget(self.btn_add_module)
             mod_btn_row.addWidget(self.btn_remove_module)
+            mod_btn_row.addWidget(self.btn_rebalance_mid)
+            mod_btn_row.addWidget(self.btn_flip_lr)
+            mod_btn_row.addWidget(self.width_sum_label)
             mod_btn_row.addStretch(1)
             mod_btn_row.addWidget(self.btn_apply_modules_2d)
             dyn_layout.addLayout(mod_btn_row)
@@ -579,7 +900,7 @@ if QtWidgets is not None and QtCore is not None:
 
             # 3. Cụm nút hành động chính
             btn_layout = QtWidgets.QHBoxLayout()
-            self.btn_preset = QtWidgets.QPushButton("Tạo Preset")
+            self.btn_preset = QtWidgets.QPushButton("Tạo mẫu chuẩn")
             self.btn_ai_plan = QtWidgets.QPushButton("AI Thiết Kế")
             self.btn_ai_plan.setObjectName("accentButton")
             self.btn_edit_cabinet = QtWidgets.QPushButton("Sửa Tủ")
@@ -636,13 +957,13 @@ if QtWidgets is not None and QtCore is not None:
             audit_layout.addWidget(self.confirm_container)
             tab1_layout.addWidget(audit_group, 1)
 
-            self.main_tabs.addTab(tab_wardrobe, "Tủ Áo Tham Số & AI")
+            self.main_tabs.addTab(tab_wardrobe, "Tủ Áo Tham Số / AI")
 
-            # ===== TAB 2: Smart Resize (Thư viện) =====
+            # ===== TAB 2: Co giãn thông minh (Thư viện) =====
             tab_resize = QtWidgets.QWidget(self)
             tab2_layout = QtWidgets.QVBoxLayout(tab_resize)
 
-            src_group = QtWidgets.QGroupBox("1. Chọn mẫu thư viện & Box đích trong 3ds Max")
+            src_group = QtWidgets.QGroupBox("1. Chọn mẫu thư viện && Box đích trong 3ds Max")
             src_layout = QtWidgets.QVBoxLayout(src_group)
 
             src_btn_row = QtWidgets.QHBoxLayout()
@@ -664,7 +985,7 @@ if QtWidgets is not None and QtCore is not None:
             src_layout.addWidget(self.resize_origin_label)
             tab2_layout.addWidget(src_group)
 
-            dim_group = QtWidgets.QGroupBox("2. Kích thước đích & Số lát giãn (9-Slice / Multi-Slice)")
+            dim_group = QtWidgets.QGroupBox("2. Kích thước đích && Số lát cắt giãn")
             dim_grid = QtWidgets.QGridLayout(dim_group)
 
             self.resize_w_spin = QtWidgets.QDoubleSpinBox()
@@ -717,7 +1038,7 @@ if QtWidgets is not None and QtCore is not None:
             self.resize_delta_label = QtWidgets.QLabel("Chênh lệch: chưa đọc mẫu gốc")
             tab2_layout.addWidget(self.resize_delta_label)
 
-            opt_group = QtWidgets.QGroupBox("3. Bảo vệ chi tiết & Vật liệu")
+            opt_group = QtWidgets.QGroupBox("3. Bảo vệ chi tiết && Vật liệu")
             opt_layout = QtWidgets.QVBoxLayout(opt_group)
 
             self.resize_protect_rigid_cb = QtWidgets.QCheckBox("Khóa cứng tay nắm / hoa văn nhỏ")
@@ -731,7 +1052,7 @@ if QtWidgets is not None and QtCore is not None:
             tab2_layout.addWidget(opt_group)
 
             slice_btn_row = QtWidgets.QHBoxLayout()
-            self.btn_resize_preview_slices = QtWidgets.QPushButton("Xem mặt cắt (Preview)")
+            self.btn_resize_preview_slices = QtWidgets.QPushButton("Xem trước mặt cắt")
             self.btn_resize_preview_slices.setMinimumHeight(34)
             self.btn_resize_preview_slices.clicked.connect(self._on_resize_preview_slices)
 
@@ -743,14 +1064,14 @@ if QtWidgets is not None and QtCore is not None:
             slice_btn_row.addWidget(self.btn_resize_clear_slices)
             tab2_layout.addLayout(slice_btn_row)
 
-            self.btn_smart_resize_apply = QtWidgets.QPushButton("Biến đổi thông minh (Smart Resize)")
+            self.btn_smart_resize_apply = QtWidgets.QPushButton("Thực hiện co giãn thông minh")
             self.btn_smart_resize_apply.setObjectName("primaryButton")
             self.btn_smart_resize_apply.setMinimumHeight(40)
             self.btn_smart_resize_apply.clicked.connect(self._on_smart_resize_apply)
             tab2_layout.addWidget(self.btn_smart_resize_apply)
             tab2_layout.addStretch(1)
 
-            self.main_tabs.addTab(tab_resize, "Smart Resize (Thư viện)")
+            self.main_tabs.addTab(tab_resize, "Co giãn thông minh (Thư viện)")
 
         def _base_url(self) -> str:
             return self.server_url_input.text().strip().rstrip("/") or DEFAULT_SERVER_URL
@@ -829,7 +1150,7 @@ if QtWidgets is not None and QtCore is not None:
                 "world_transform": box_data["world_transform"],
                 "room_name": self.room_name_input.text().strip() or "PN_MASTER",
                 "factory_profile": self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh",
-                "door_type": self.door_type_combo.currentText().strip() or "HINGED",
+                "door_type": str(self.door_type_combo.currentData() or self.door_type_combo.currentText() or "HINGED").strip(),
                 "left_wall_filler": float(self.left_filler_spin.value()),
                 "right_wall_filler": float(self.right_filler_spin.value()),
             }
@@ -939,7 +1260,7 @@ if QtWidgets is not None and QtCore is not None:
                 self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh"
             )
             overrides = dict(self._current_spec.get("overrides") or {})
-            overrides["door_type"] = self.door_type_combo.currentText().strip() or "HINGED"
+            overrides["door_type"] = str(self.door_type_combo.currentData() or self.door_type_combo.currentText() or "HINGED").strip()
             overrides["left_wall_filler"] = float(self.left_filler_spin.value())
             overrides["right_wall_filler"] = float(self.right_filler_spin.value())
             self._current_spec["overrides"] = overrides
@@ -955,17 +1276,32 @@ if QtWidgets is not None and QtCore is not None:
             if idx >= 0:
                 self.factory_profile_combo.setCurrentIndex(idx)
             overrides = spec.get("overrides") or {}
-            door_type = str(overrides.get("door_type", "HINGED"))
-            d_idx = self.door_type_combo.findText(door_type)
+            door_type = str(overrides.get("door_type", "HINGED")).upper()
+            d_idx = self.door_type_combo.findData(door_type)
+            if d_idx < 0:
+                d_idx = self.door_type_combo.findText(door_type)
             if d_idx >= 0:
                 self.door_type_combo.setCurrentIndex(d_idx)
-            self.left_filler_spin.setValue(float(overrides.get("left_wall_filler", 0.0)))
-            self.right_filler_spin.setValue(float(overrides.get("right_wall_filler", 0.0)))
+            self._syncing_table = True
+            try:
+                self.left_filler_spin.setValue(float(overrides.get("left_wall_filler", 0.0)))
+                self.right_filler_spin.setValue(float(overrides.get("right_wall_filler", 0.0)))
+                segs = (spec.get("placement") or {}).get("segments") or []
+                if isinstance(segs, list) and segs and isinstance(segs[0], dict):
+                    self.total_w_spin.setValue(float(segs[0].get("length", 2400.0)))
+                    self.total_d_spin.setValue(float(segs[0].get("base_depth", 600.0)))
+                th_val = overrides.get("total_height") or spec.get("ceiling_height")
+                if th_val is not None:
+                    self.total_h_spin.setValue(float(th_val))
+            finally:
+                self._syncing_table = False
 
             upper_h = overrides.get("upper_cabinet_height")
             self.upper_cabinet_cb.setChecked(upper_h is None or float(upper_h) > 0.0)
             u_style = str(overrides.get("upper_door_style", "BEVELED_45")).upper()
-            u_idx = self.upper_door_style_combo.findText(u_style)
+            u_idx = self.upper_door_style_combo.findData(u_style)
+            if u_idx < 0:
+                u_idx = self.upper_door_style_combo.findText(u_style)
             if u_idx >= 0:
                 self.upper_door_style_combo.setCurrentIndex(u_idx)
 
@@ -974,20 +1310,34 @@ if QtWidgets is not None and QtCore is not None:
                 self._populate_module_table(modules)
 
         def _populate_module_table(self, modules: List[Dict[str, Any]]) -> None:
-            self.module_table.setRowCount(0)
-            for idx, mod in enumerate(modules, start=1):
-                if not isinstance(mod, dict):
-                    continue
-                mod_ov = mod.get("module_overrides") or {}
-                self._append_module_table_row(
-                    mod_id=str(mod.get("id") or f"M{idx}"),
-                    width=float(mod.get("width", 800.0)),
-                    role=str(mod.get("role", "HANGING_LONG")).upper(),
-                    door_material=str(mod.get("door_material", "WOOD")).upper(),
-                    door_count=int(mod.get("door_count", 2) or 0),
-                    inner_drawers=int(mod.get("inner_drawers", 0) or 0),
-                    outer_drawers=int(mod_ov.get("outer_drawers", 0) or 0),
-                )
+            self._syncing_table = True
+            try:
+                self.module_table.setRowCount(0)
+                for idx, mod in enumerate(modules, start=1):
+                    if not isinstance(mod, dict):
+                        continue
+                    mod_ov = mod.get("module_overrides") or {}
+                    role_u = str(mod.get("role", "HANGING_LONG")).upper()
+                    locked_val = (
+                        bool(mod["locked"])
+                        if "locked" in mod
+                        else (role_u in ("OPEN_SHELF", "ROUNDED_END_SHELF"))
+                    )
+                    self._append_module_table_row(
+                        mod_id=str(mod.get("id") or f"M{idx}"),
+                        width=float(mod.get("width", 800.0)),
+                        role=role_u,
+                        door_material=str(mod.get("door_material", "WOOD")).upper(),
+                        door_count=int(mod.get("door_count", 2) or 0),
+                        inner_drawers=int(mod.get("inner_drawers", 0) or 0),
+                        outer_drawers=int(
+                            mod.get("outer_drawers", mod_ov.get("outer_drawers", 0)) or 0
+                        ),
+                        locked=locked_val,
+                    )
+            finally:
+                self._syncing_table = False
+            self._update_width_sum_label()
 
         def _append_module_table_row(
             self,
@@ -998,6 +1348,7 @@ if QtWidgets is not None and QtCore is not None:
             door_count: int,
             inner_drawers: int,
             outer_drawers: int,
+            locked: Optional[bool] = None,
         ) -> None:
             row = self.module_table.rowCount()
             self.module_table.insertRow(row)
@@ -1009,18 +1360,25 @@ if QtWidgets is not None and QtCore is not None:
             w_spin = QtWidgets.QDoubleSpinBox()
             w_spin.setRange(150.0, 2000.0)
             w_spin.setValue(float(width))
+            w_spin.valueChanged.connect(self._on_module_width_edited)
             self.module_table.setCellWidget(row, 1, w_spin)
 
             role_cb = QtWidgets.QComboBox()
-            role_cb.addItems(list(_MODULE_ROLES))
-            r_idx = role_cb.findText(role)
+            for code, vi_label in MODULE_ROLE_LABELS:
+                role_cb.addItem(vi_label, code)
+            r_idx = role_cb.findData(role)
+            if r_idx < 0:
+                r_idx = role_cb.findText(role)
             if r_idx >= 0:
                 role_cb.setCurrentIndex(r_idx)
             self.module_table.setCellWidget(row, 2, role_cb)
 
             mat_cb = QtWidgets.QComboBox()
-            mat_cb.addItems(list(_DOOR_MATERIALS))
-            m_idx = mat_cb.findText(door_material)
+            for code, vi_label in DOOR_MATERIAL_LABELS:
+                mat_cb.addItem(vi_label, code)
+            m_idx = mat_cb.findData(door_material)
+            if m_idx < 0:
+                m_idx = mat_cb.findText(door_material)
             if m_idx >= 0:
                 mat_cb.setCurrentIndex(m_idx)
             self.module_table.setCellWidget(row, 3, mat_cb)
@@ -1040,6 +1398,15 @@ if QtWidgets is not None and QtCore is not None:
             odrw_spin.setValue(int(outer_drawers))
             self.module_table.setCellWidget(row, 6, odrw_spin)
 
+            lock_cb = QtWidgets.QCheckBox()
+            is_locked = (
+                bool(locked)
+                if locked is not None
+                else (str(role).upper() in ("OPEN_SHELF", "ROUNDED_END_SHELF"))
+            )
+            lock_cb.setChecked(is_locked)
+            self.module_table.setCellWidget(row, 7, lock_cb)
+
         def _read_module_table_rows(self) -> List[Dict[str, Any]]:
             rows: List[Dict[str, Any]] = []
             for r in range(self.module_table.rowCount()):
@@ -1049,31 +1416,298 @@ if QtWidgets is not None and QtCore is not None:
                 dc_widget = self.module_table.cellWidget(r, 4)
                 idrw_widget = self.module_table.cellWidget(r, 5)
                 odrw_widget = self.module_table.cellWidget(r, 6)
+                lock_widget = self.module_table.cellWidget(r, 7)
                 rows.append(
                     {
+                        "id": f"M{r + 1}",
                         "width": float(w_widget.value()) if w_widget is not None else 800.0,
-                        "role": role_widget.currentText() if role_widget is not None else "HANGING_LONG",
-                        "door_material": mat_widget.currentText() if mat_widget is not None else "WOOD",
+                        "role": str(role_widget.currentData() or role_widget.currentText()) if role_widget is not None else "HANGING_LONG",
+                        "door_material": str(mat_widget.currentData() or mat_widget.currentText()) if mat_widget is not None else "WOOD",
                         "door_count": int(dc_widget.value()) if dc_widget is not None else 2,
                         "inner_drawers": int(idrw_widget.value()) if idrw_widget is not None else 0,
                         "outer_drawers": int(odrw_widget.value()) if odrw_widget is not None else 0,
+                        "locked": bool(lock_widget.isChecked()) if lock_widget is not None else False,
                     }
                 )
             return rows
 
+        def _update_width_sum_label(self) -> None:
+            rows = self._read_module_table_rows()
+            lf = float(self.left_filler_spin.value())
+            rf = float(self.right_filler_spin.value())
+            mod_sum = sum(float(r.get("width", 0.0)) for r in rows) + lf + rf
+            total_w = float(self.total_w_spin.value())
+            self.width_sum_label.setText(
+                f"Tổng khoang: {mod_sum:.0f} / W tổng: {total_w:.0f} mm"
+            )
+
+        def _on_total_width_changed(self) -> None:
+            if self._syncing_table:
+                return
+            rows = self._read_module_table_rows()
+            if rows:
+                balanced = rebalance_module_widths(
+                    rows,
+                    total_width=float(self.total_w_spin.value()),
+                    left_filler=float(self.left_filler_spin.value()),
+                    right_filler=float(self.right_filler_spin.value()),
+                )
+                self._populate_module_table(balanced)
+            else:
+                self._update_width_sum_label()
+
+        def _on_module_width_edited(self) -> None:
+            if self._syncing_table:
+                return
+            sender = self.sender()
+            edited_locked = False
+            for r in range(self.module_table.rowCount()):
+                if self.module_table.cellWidget(r, 1) is sender:
+                    lock_w = self.module_table.cellWidget(r, 7)
+                    edited_locked = bool(lock_w.isChecked()) if lock_w is not None else False
+                    break
+            if edited_locked:
+                rows = self._read_module_table_rows()
+                balanced = rebalance_module_widths(
+                    rows,
+                    total_width=float(self.total_w_spin.value()),
+                    left_filler=float(self.left_filler_spin.value()),
+                    right_filler=float(self.right_filler_spin.value()),
+                )
+                self._populate_module_table(balanced)
+            else:
+                self._update_width_sum_label()
+
+        def _read_valid_selected_box_if_any(self) -> Optional[Dict[str, Any]]:
+            try:
+                rt = _get_max_runtime()
+                selection = list(rt.selection)
+                if not selection:
+                    return None
+                node = selection[0]
+                node_name = str(getattr(node, "name", "") or "")
+                if node_name.startswith("MOC_ROOT_"):
+                    return None
+                return read_box_input(rt, node)
+            except Exception:
+                return None
+
+        def _on_read_box_dims(self) -> None:
+            try:
+                box_data = self._read_selected_box_on_main_thread()
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+                return
+            self._syncing_table = True
+            try:
+                self.total_w_spin.setValue(float(box_data["width"]))
+                self.total_d_spin.setValue(float(box_data["depth"]))
+                self.total_h_spin.setValue(float(box_data["height"]))
+            finally:
+                self._syncing_table = False
+            self._ensure_base_spec_for_dynamic_block(prefer_selected_box=True)
+            self._on_total_width_changed()
+            self._set_status(
+                f"Đã đọc Box: W={box_data['width']:.1f} × D={box_data['depth']:.1f} × H={box_data['height']:.1f} mm."
+            )
+
+        def _ensure_base_spec_for_dynamic_block(self, prefer_selected_box: bool = True) -> Dict[str, Any]:
+            box_data = self._read_valid_selected_box_if_any() if prefer_selected_box else None
+            if box_data is not None:
+                width = float(box_data.get("width", self.total_w_spin.value()))
+                depth = float(box_data.get("depth", self.total_d_spin.value()))
+                height = float(box_data.get("height", self.total_h_spin.value()))
+                base_z = float(box_data.get("base_z", 0.0))
+                wt = dict(
+                    box_data.get("world_transform")
+                    or {"x": 0.0, "y": 0.0, "z": base_z, "rotation_z": 0.0}
+                )
+                self._syncing_table = True
+                try:
+                    self.total_w_spin.setValue(width)
+                    self.total_d_spin.setValue(depth)
+                    self.total_h_spin.setValue(height)
+                finally:
+                    self._syncing_table = False
+
+                if isinstance(self._current_spec, dict):
+                    placement = dict(self._current_spec.get("placement") or {})
+                    placement["base_z"] = base_z
+                    placement["world_transform"] = wt
+                    placement["wall_polyline"] = [[0.0, 0.0], [width, 0.0]]
+                    segs = list(placement.get("segments") or [])
+                    if segs and isinstance(segs[0], dict):
+                        segs[0] = dict(segs[0])
+                        segs[0]["length"] = width
+                        segs[0]["base_depth"] = depth
+                        segs[0]["upper_depth"] = depth
+                    else:
+                        segs = [
+                            {
+                                "id": "SEG_A",
+                                "length": width,
+                                "base_depth": depth,
+                                "upper_depth": depth,
+                            }
+                        ]
+                    placement["segments"] = segs
+                    self._current_spec["placement"] = placement
+                    ov = dict(self._current_spec.get("overrides") or {})
+                    ov["total_height"] = height
+                    self._current_spec["overrides"] = ov
+                    self._current_spec["ceiling_height"] = max(2700.0, base_z + height)
+                    return self._current_spec
+            elif isinstance(self._current_spec, dict):
+                width = float(self.total_w_spin.value())
+                depth = float(self.total_d_spin.value())
+                height = float(self.total_h_spin.value())
+                placement = dict(self._current_spec.get("placement") or {})
+                base_z = float(placement.get("base_z", 0.0))
+                segs = list(placement.get("segments") or [])
+                if segs and isinstance(segs[0], dict):
+                    segs[0] = dict(segs[0])
+                    segs[0]["length"] = width
+                    segs[0]["base_depth"] = depth
+                    segs[0]["upper_depth"] = depth
+                    placement["segments"] = segs
+                placement["wall_polyline"] = [[0.0, 0.0], [width, 0.0]]
+                self._current_spec["placement"] = placement
+                ov = dict(self._current_spec.get("overrides") or {})
+                ov["total_height"] = height
+                self._current_spec["overrides"] = ov
+                self._current_spec["ceiling_height"] = max(2700.0, base_z + height)
+                return self._current_spec
+            else:
+                width = float(self.total_w_spin.value())
+                depth = float(self.total_d_spin.value())
+                height = float(self.total_h_spin.value())
+                base_z = 0.0
+                wt = {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0}
+
+            room_name = self.room_name_input.text().strip() or "PN_MASTER"
+            factory_profile = self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh"
+            door_type = str(self.door_type_combo.currentData() or "HINGED").strip()
+            lf = float(self.left_filler_spin.value())
+            rf = float(self.right_filler_spin.value())
+            u_style = str(self.upper_door_style_combo.currentData() or "BEVELED_45").strip()
+
+            base_spec: Dict[str, Any] = {
+                "schema_version": "5.5.1",
+                "moc_cabinet_id": f"TA01_{room_name}_DYN",
+                "cabinet_type": "wardrobe",
+                "room_name": room_name,
+                "factory_profile": factory_profile,
+                "ceiling_height": max(2700.0, base_z + height),
+                "placement": {
+                    "shape": "I_SHAPE",
+                    "base_z": base_z,
+                    "world_transform": wt,
+                    "wall_polyline": [[0.0, 0.0], [width, 0.0]],
+                    "flip_wall_side": False,
+                    "segments": [
+                        {
+                            "id": "SEG_A",
+                            "length": width,
+                            "base_depth": depth,
+                            "upper_depth": depth,
+                        }
+                    ],
+                },
+                "overrides": {
+                    "door_type": door_type,
+                    "total_height": height,
+                    "left_wall_filler": lf,
+                    "right_wall_filler": rf,
+                    "upper_door_style": u_style,
+                },
+                "modules": [
+                    {
+                        "id": "M1",
+                        "segment_id": "SEG_A",
+                        "tier": "FULL",
+                        "role": "HANGING_LONG",
+                        "width": max(400.0, width - lf - rf),
+                        "door_count": 2,
+                        "door_material": "WOOD",
+                        "inner_drawers": 0,
+                        "module_overrides": {"outer_drawers": 0, "door_type": door_type},
+                    }
+                ],
+                "confirmed_warnings": [],
+            }
+            self._current_spec = base_spec
+            return base_spec
+
+        def _on_build_combinatorial(self) -> None:
+            self._ensure_base_spec_for_dynamic_block(prefer_selected_box=True)
+            rows = build_combinatorial_wardrobe_rows(
+                total_width=float(self.total_w_spin.value()),
+                left_end=str(self.combo_left_end.currentData() or "NONE"),
+                left_end_w=float(self.combo_left_w_spin.value()),
+                mid_count=int(self.combo_mid_count.currentData() or 2),
+                mid_door_mode=str(self.combo_mid_door_mode.currentData() or "AUTO"),
+                glass_bays=int(self.combo_glass_bays.currentData() or 0),
+                right_end=str(self.combo_right_end.currentData() or "NONE"),
+                right_end_w=float(self.combo_right_w_spin.value()),
+                door_type=str(self.door_type_combo.currentData() or "HINGED"),
+                left_filler=float(self.left_filler_spin.value()),
+                right_filler=float(self.right_filler_spin.value()),
+            )
+            self._populate_module_table(rows)
+            self._on_apply_modules_to_2d()
+
+        def _on_rebalance_middle_bays(self) -> None:
+            rows = self._read_module_table_rows()
+            if not rows:
+                return
+            balanced = rebalance_module_widths(
+                rows,
+                total_width=float(self.total_w_spin.value()),
+                left_filler=float(self.left_filler_spin.value()),
+                right_filler=float(self.right_filler_spin.value()),
+            )
+            self._populate_module_table(balanced)
+
+        def _on_flip_left_right(self) -> None:
+            rows = self._read_module_table_rows()
+            if not rows:
+                return
+            flipped_rows, new_lf, new_rf = flip_wardrobe_left_right(
+                rows,
+                left_filler=float(self.left_filler_spin.value()),
+                right_filler=float(self.right_filler_spin.value()),
+            )
+            self._syncing_table = True
+            try:
+                old_left_idx = self.combo_left_end.currentIndex()
+                old_right_idx = self.combo_right_end.currentIndex()
+                old_left_w = float(self.combo_left_w_spin.value())
+                old_right_w = float(self.combo_right_w_spin.value())
+                self.combo_left_end.setCurrentIndex(old_right_idx)
+                self.combo_right_end.setCurrentIndex(old_left_idx)
+                self.combo_left_w_spin.setValue(old_right_w)
+                self.combo_right_w_spin.setValue(old_left_w)
+                self.left_filler_spin.setValue(new_lf)
+                self.right_filler_spin.setValue(new_rf)
+            finally:
+                self._syncing_table = False
+            self._populate_module_table(flipped_rows)
+            self._on_apply_modules_to_2d()
+
         def _on_apply_preset_template(self) -> None:
             tpl_key = str(self.preset_template_combo.currentData() or "STD_3BAY")
+            base_spec = self._ensure_base_spec_for_dynamic_block()
             total_w = 2400.0
             depth = 600.0
-            height = 2600.0
-            if isinstance(self._current_spec, dict):
-                segs = (self._current_spec.get("placement") or {}).get("segments") or []
-                if isinstance(segs, list) and segs and isinstance(segs[0], dict):
-                    total_w = float(segs[0].get("length", total_w))
-                    depth = float(segs[0].get("base_depth", depth))
-                ov = self._current_spec.get("overrides") or {}
-                height = float(ov.get("total_height") or self._current_spec.get("ceiling_height") or height)
+            height = 2700.0
+            segs = (base_spec.get("placement") or {}).get("segments") or []
+            if isinstance(segs, list) and segs and isinstance(segs[0], dict):
+                total_w = float(segs[0].get("length", total_w))
+                depth = float(segs[0].get("base_depth", depth))
+            ov = base_spec.get("overrides") or {}
+            height = float(ov.get("total_height") or base_spec.get("ceiling_height") or height)
 
+            u_style = str(self.upper_door_style_combo.currentData() or "BEVELED_45").strip()
             tpl = build_preset_template_spec(
                 template_key=tpl_key,
                 total_width=total_w,
@@ -1082,15 +1716,15 @@ if QtWidgets is not None and QtCore is not None:
                 left_filler=float(self.left_filler_spin.value()),
                 right_filler=float(self.right_filler_spin.value()),
                 has_upper=bool(self.upper_cabinet_cb.isChecked()),
-                upper_door_style=self.upper_door_style_combo.currentText().strip() or "BEVELED_45",
+                upper_door_style=u_style,
             )
-            dt_idx = self.door_type_combo.findText(tpl["door_type"])
+            dt_idx = self.door_type_combo.findData(tpl["door_type"])
+            if dt_idx < 0:
+                dt_idx = self.door_type_combo.findText(tpl["door_type"])
             if dt_idx >= 0:
                 self.door_type_combo.setCurrentIndex(dt_idx)
             self._populate_module_table(tpl["modules"])
-            self._set_status(
-                f"Đã nạp mẫu '{tpl_key}' ({len(tpl['modules'])} khoang). Bấm 'Áp dụng vào 2D (0-Token)' để cập nhật."
-            )
+            self._on_apply_modules_to_2d()
 
         def _on_add_module_row(self) -> None:
             next_idx = self.module_table.rowCount() + 1
@@ -1116,23 +1750,19 @@ if QtWidgets is not None and QtCore is not None:
                         item.setText(f"M{r + 1}")
 
         def _on_apply_modules_to_2d(self) -> None:
-            if not isinstance(self._current_spec, dict):
-                self._on_worker_failed(
-                    "Chưa có thiết kế hiện tại. Hãy bấm 'Tạo Preset', 'AI Thiết Kế' hoặc 'Sửa Tủ' trước."
-                )
-                return
+            base_spec = self._ensure_base_spec_for_dynamic_block()
             rows = self._read_module_table_rows()
             if not rows:
                 self._on_worker_failed("Bảng khoang đang trống. Hãy thêm ít nhất 1 khoang.")
                 return
             self._current_spec = apply_module_rows_to_spec(
-                spec=self._current_spec,
+                spec=base_spec,
                 rows=rows,
-                door_type=self.door_type_combo.currentText().strip() or "HINGED",
+                door_type=str(self.door_type_combo.currentData() or "HINGED").strip(),
                 left_filler=float(self.left_filler_spin.value()),
                 right_filler=float(self.right_filler_spin.value()),
                 has_upper=bool(self.upper_cabinet_cb.isChecked()),
-                upper_door_style=self.upper_door_style_combo.currentText().strip() or "BEVELED_45",
+                upper_door_style=str(self.upper_door_style_combo.currentData() or "BEVELED_45").strip(),
             )
             self._current_spec["room_name"] = self.room_name_input.text().strip() or "PN_MASTER"
             self._current_spec["factory_profile"] = (
@@ -1181,13 +1811,14 @@ if QtWidgets is not None and QtCore is not None:
             else:
                 for it in items:
                     level = str(it.get("level", "WARN")).upper()
+                    level_vi = _AUDIT_LEVEL_LABELS.get(level, level)
                     code = str(it.get("code", ""))
                     msg = str(it.get("message", ""))
-                    self.audit_list.addItem(f"[{level}] {code}: {msg}")
+                    self.audit_list.addItem(f"[{level_vi}] {code}: {msg}")
 
             pending = compiled.get("pending_confirmations") or []
             for code in pending:
-                cb = QtWidgets.QCheckBox(f"Xác nhận mục Cam (CONFIRM_REQUIRED): {code}")
+                cb = QtWidgets.QCheckBox(f"Xác nhận mục Cam (Cần xác nhận): {code}")
                 cb.stateChanged.connect(self._on_confirm_changed)
                 self.confirm_layout.addWidget(cb)
                 self._confirm_checkboxes[str(code)] = cb

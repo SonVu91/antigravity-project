@@ -131,8 +131,8 @@ def test_upper_beveled_door_25mm_gap_and_backing() -> None:
     assert backing.material_group == "MDF_CANH"
     assert backing.origin.z == pytest.approx(z_upper)
     assert backing.size.h == pytest.approx(25.0)
-    assert backing.size.d == pytest.approx(t)
-    assert backing.origin.y == pytest.approx(carcass_d - 35.0 - t)
+    assert backing.size.d == pytest.approx(70.0)
+    assert backing.origin.y + backing.size.d == pytest.approx(carcass_d)
 
 
 # ---------------------------------------------------------------------------
@@ -550,3 +550,273 @@ def test_smart_resize_closed_group_zero_delta_thin_wall_and_preview() -> None:
     assert mid_divider.max.x - mid_divider.min.x == pytest.approx(17.0)
     # Preview planes được tự động dọn sạch sau khi resize
     assert sum(1 for o in rt.objects if o.name.startswith(SLICE_PREVIEW_PREFIX)) == 0
+
+
+# ===========================================================================
+# Task 14: Kiểm thử 6 hạng mục thực chiến 3ds Max 2023
+# ===========================================================================
+class _T14FakeRT(_GroupFakeRT):
+    def __init__(self) -> None:
+        super().__init__()
+        self.splines_created: List[Any] = []
+
+    def name(self, val: str) -> str:
+        return f"#{val}"
+
+    def SplineShape(self, name: str = "") -> _GrpNode:
+        node = _GrpNode("SplineShape", name=name, splines=[], closed=[])
+        self.objects.append(node)
+        self.splines_created.append(node)
+        return node
+
+    def addNewSpline(self, shape: _GrpNode) -> int:
+        shape.splines.append([])
+        return len(shape.splines)
+
+    def addKnot(self, shape: _GrpNode, sp_idx: int, kt: str, st: str, pt: _GrpPoint3) -> None:
+        shape.splines[sp_idx - 1].append(pt)
+
+    def close(self, shape: _GrpNode, sp_idx: int) -> None:
+        shape.closed.append(sp_idx)
+
+    def updateShape(self, shape: _GrpNode) -> None:
+        pass
+
+    def Extrude(self, amount: float = 0.0, capStart: bool = True, capEnd: bool = True) -> Dict[str, Any]:
+        return {"mod": "Extrude", "amount": amount, "capStart": capStart, "capEnd": capEnd}
+
+
+def _make_t14_showroom_spec_dict(total_width: float = 2650.0) -> Dict[str, Any]:
+    from max_plugin import panel_ui
+
+    tpl = panel_ui.build_preset_template_spec(
+        template_key="SHOWROOM_4BAY",
+        total_width=total_width,
+        depth=600.0,
+        height=2700.0,
+    )
+    return {
+        "schema_version": "5.5.1",
+        "moc_cabinet_id": "TA14_SHOWROOM_TEST",
+        "cabinet_type": "wardrobe",
+        "room_name": "PN_MASTER",
+        "factory_profile": "xuong_mac_dinh",
+        "ceiling_height": 2700.0,
+        "placement": {
+            "shape": "I_SHAPE",
+            "base_z": 0.0,
+            "world_transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0},
+            "wall_polyline": [[0.0, 0.0], [total_width, 0.0]],
+            "segments": [
+                {"id": "SEG_A", "length": total_width, "base_depth": 600.0, "upper_depth": 600.0}
+            ],
+        },
+        "overrides": {
+            "door_type": "HINGED",
+            "total_height": 2700.0,
+            "plinth_height": 80.0,
+            "top_filler": 50.0,
+            "upper_cabinet_height": 500.0,
+            "left_wall_filler": 0.0,
+            "right_wall_filler": 0.0,
+        },
+        "modules": tpl["modules"],
+    }
+
+
+def test_t14_max_builder_mirrors_x_left_to_right() -> None:
+    from max_plugin.max_builder import _mirror_part_x_for_max
+
+    spec_dict = _make_t14_showroom_spec_dict(total_width=2650.0)
+    compiled_dict = compile_cabinet(CabinetSpec.model_validate(spec_dict)).model_dump()
+
+    rt = _T14FakeRT()
+    build_compiled_cabinet(
+        rt,
+        compiled_dict,
+        spec=spec_dict,
+        undo_ctx_factory=lambda _: contextlib.nullcontext(),
+    )
+
+    by_name = {o.name: o for o in rt.objects}
+    # Trong 3ds Max nhìn từ +Y vào -Y: +X là bên TRÁI, 0 là bên PHẢI -> M1 phải có X lớn hơn M4
+    m1_bot = by_name["P_M1_LOW_BOTTOM"]
+    m4_bot = by_name["P_M4_LOW_BOTTOM"]
+    assert m1_bot.pos.x > m4_bot.pos.x
+    # M4 (origin gốc x=2400, w=250, total_w=2650) sau mirror đặt tại x=0.0
+    assert m4_bot.pos.x == pytest.approx(0.0)
+
+    # Kiểm tra _mirror_part_x_for_max lật điểm outer_2d theo w
+    sample_poly = {
+        "id": "P_TEST_POLY",
+        "geom_type": "EXTRUDED_POLY",
+        "extrude_plane": "XY",
+        "origin": {"x": 2400.0, "y": 0.0, "z": 80.0},
+        "size": {"w": 250.0, "d": 600.0, "h": 17.0},
+        "outer_2d": [[0.0, 0.0], [250.0, 0.0], [200.0, 600.0], [0.0, 600.0]],
+    }
+    mirrored = _mirror_part_x_for_max(sample_poly, total_w=2650.0)
+    assert mirrored["origin"]["x"] == pytest.approx(0.0)
+    assert mirrored["outer_2d"][2] == [pytest.approx(50.0), pytest.approx(600.0)]
+
+
+def test_t14_hanging_short_has_mid_shelf_above_lower_rod() -> None:
+    spec_dict = _make_t14_showroom_spec_dict(total_width=2650.0)
+    compiled = compile_cabinet(CabinetSpec.model_validate(spec_dict))
+    by_id = {p.id: p for p in compiled.parts}
+
+    # M2 là HANGING_SHORT (n_drw=0) -> phải có ROD_1, ROD_2 và đợt giằng P_M2_MID_SHELF
+    assert "P_M2_ROD_1" in by_id
+    assert "P_M2_ROD_2" in by_id
+    assert "P_M2_MID_SHELF" in by_id
+
+    rod_1 = by_id["P_M2_ROD_1"]
+    rod_2 = by_id["P_M2_ROD_2"]
+    mid_shelf = by_id["P_M2_MID_SHELF"]
+    assert mid_shelf.role == "SHELF"
+    assert mid_shelf.origin.z == pytest.approx(rod_2.origin.z + 70.0)
+    assert mid_shelf.origin.z + mid_shelf.size.h < rod_1.origin.z - 50.0
+
+
+def test_t14_plinth_flush_and_separate_rounded_module_3_zones() -> None:
+    spec_dict = _make_t14_showroom_spec_dict(total_width=2650.0)
+    compiled = compile_cabinet(CabinetSpec.model_validate(spec_dict))
+    by_id = {p.id: p for p in compiled.parts}
+
+    # 1. Chân tủ chính bằng mặt thùng carcass_d = 600 - 17 - 2 = 581mm và chỉ chạy trên phần tủ thẳng [0..2400]
+    carcass_d = 600.0 - 17.0 - 2.0
+    plinth = by_id["P_PLINTH"]
+    top_filler = by_id["P_TOP_FILLER"]
+    assert plinth.size.d == pytest.approx(carcass_d)
+    assert plinth.origin.x == pytest.approx(0.0)
+    assert plinth.size.w == pytest.approx(2400.0)
+    assert top_filler.origin.x == pytest.approx(0.0)
+    assert top_filler.size.w == pytest.approx(2400.0)
+
+    # 2. Khối bo cong M4 có chân & phào bo cong riêng (EXTRUDED_POLY)
+    r_plinth = by_id["P_M4_ROUNDED_PLINTH"]
+    r_top_f = by_id["P_M4_ROUNDED_TOP_FILLER"]
+    assert r_plinth.geom_type == "EXTRUDED_POLY"
+    assert r_plinth.role == "PLINTH"
+    assert r_plinth.origin.x == pytest.approx(2400.0)
+    assert r_plinth.size.d == pytest.approx(carcass_d)
+    assert r_top_f.geom_type == "EXTRUDED_POLY"
+    assert r_top_f.role == "TOP_FILLER"
+    assert r_top_f.origin.x == pytest.approx(2400.0)
+
+    # 3. Đủ 3 phân khu đứng: đáy kín (~500mm) + giữa hở (3 đợt + trụ bo mặt trước) + tầng đỉnh kín
+    assert "P_M4_CLOSED_BOT_TOP" in by_id
+    assert "P_M4_ROUNDED_BOT_COVER" in by_id
+    assert by_id["P_M4_ROUNDED_BOT_COVER"].size.h == pytest.approx(500.0)
+    assert "P_M4_ROUNDED_FRONT_POST" in by_id
+    assert "P_M4_UPP_BOTTOM" in by_id
+    assert "P_M4_ROUNDED_TOP_COVER" in by_id
+    for idx in (1, 2, 3):
+        assert f"P_M4_SHELF_{idx}" in by_id
+
+
+def test_t14_open_shelf_closed_bottom_400mm_and_front_view_shows_shelves() -> None:
+    from max_plugin import elevation_view
+
+    spec_dict = _make_t14_showroom_spec_dict(total_width=2650.0)
+    compiled = compile_cabinet(CabinetSpec.model_validate(spec_dict))
+    by_id = {p.id: p for p in compiled.parts}
+
+    # M1 (OPEN_SHELF): làm kín từ sàn lên 400mm (z_lower=80 -> cover cao 320mm lên z=400mm)
+    bot_cover = by_id["P_M1_OPEN_BOT_COVER"]
+    bot_shelf = by_id["P_M1_OPEN_BOT_SHELF"]
+    assert bot_cover.role == "OPEN_SHELF_LOWER_COVER"
+    assert bot_cover.origin.z == pytest.approx(80.0)
+    assert bot_cover.origin.z + bot_cover.size.h == pytest.approx(400.0)
+    assert bot_shelf.origin.z + bot_shelf.size.h == pytest.approx(400.0)
+
+    # Mặt đứng cánh (FRONT) phải hiển thị đủ đợt của M1 (OPEN_SHELF), M4 (ROUNDED_END_SHELF) và nội thất sau cánh kính M3
+    front_rects = elevation_view.compute_elevation_rects(
+        compiled.model_dump(mode="json"), view_mode="FRONT"
+    )
+    m1_front_roles = {r["role"] for r in front_rects if r.get("module_id") == "M1"}
+    assert "SHELF" in m1_front_roles
+    assert "OPEN_SHELF_LOWER_COVER" in m1_front_roles
+
+    m4_front_roles = {r["role"] for r in front_rects if r.get("module_id") == "M4"}
+    assert "SHELF" in m4_front_roles
+    assert "ROUNDED_LOWER_COVER" in m4_front_roles
+    assert "ROUNDED_FRONT_POST" in m4_front_roles
+
+    m3_front_rects = [r for r in front_rects if r.get("module_id") == "M3"]
+    m3_glass_z = [r["z_order"] for r in m3_front_rects if r["role"] == "DOOR_GLASS_PANE"]
+    m3_inner_z = [
+        r["z_order"]
+        for r in m3_front_rects
+        if r["role"] in ("GLASS_INTERIOR_SHELF", "GLASS_INTERIOR_ROD", "INNER_DRAWER_BOX")
+    ]
+    assert m3_glass_z and m3_inner_z
+    assert max(m3_inner_z) < min(m3_glass_z)
+
+
+def test_t14_rebalance_widths_keeps_locked_ends_and_flip_left_right() -> None:
+    from max_plugin import panel_ui
+
+    rows = [
+        {"id": "M1", "width": 400.0, "role": "OPEN_SHELF", "door_material": "WOOD", "door_count": 0, "locked": True},
+        {"id": "M2", "width": 800.0, "role": "HANGING_SHORT", "door_material": "WOOD", "door_count": 2, "locked": False},
+        {"id": "M3", "width": 800.0, "role": "HANGING_LONG", "door_material": "GLASS", "door_count": 2, "locked": False},
+        {"id": "M4", "width": 250.0, "role": "ROUNDED_END_SHELF", "door_material": "WOOD", "door_count": 0, "locked": True},
+    ]
+
+    balanced = panel_ui.rebalance_module_widths(
+        rows, total_width=2850.0, left_filler=50.0, right_filler=0.0
+    )
+    assert balanced[0]["width"] == pytest.approx(400.0)
+    assert balanced[3]["width"] == pytest.approx(250.0)
+    assert balanced[1]["width"] == pytest.approx(1075.0)
+    assert balanced[2]["width"] == pytest.approx(1075.0)
+    assert sum(r["width"] for r in balanced) == pytest.approx(2800.0)
+
+    flipped, new_lf, new_rf = panel_ui.flip_wardrobe_left_right(balanced, 50.0, 20.0)
+    assert [r["id"] for r in flipped] == ["M1", "M2", "M3", "M4"]
+    assert [r["role"] for r in flipped] == [
+        "ROUNDED_END_SHELF",
+        "HANGING_LONG",
+        "HANGING_SHORT",
+        "OPEN_SHELF",
+    ]
+    assert flipped[0]["width"] == pytest.approx(250.0)
+    assert flipped[3]["width"] == pytest.approx(400.0)
+    assert new_lf == pytest.approx(20.0)
+    assert new_rf == pytest.approx(50.0)
+
+
+def test_t14_combinatorial_builder_all_cases() -> None:
+    from max_plugin import panel_ui
+
+    cases = [
+        ("OPEN_SHELF", 400.0, 2, "AUTO", 1, "ROUNDED_END_SHELF", 250.0, 2650.0),
+        ("NONE", 0.0, 3, "2_DOORS", 2, "NONE", 0.0, 2700.0),
+        ("ROUNDED_END_SHELF", 280.0, 4, "1_DOOR", 0, "OPEN_SHELF", 380.0, 2460.0),
+    ]
+    for le, lw, mc, dm, gb, re, rw, total_w in cases:
+        rows = panel_ui.build_combinatorial_wardrobe_rows(
+            total_width=total_w,
+            left_end=le,
+            left_end_w=lw,
+            mid_count=mc,
+            mid_door_mode=dm,
+            glass_bays=gb,
+            right_end=re,
+            right_end_w=rw,
+            left_filler=30.0,
+            right_filler=20.0,
+        )
+        assert sum(r["width"] for r in rows) == pytest.approx(total_w - 50.0)
+        assert sum(1 for r in rows if r["door_material"] == "GLASS") == gb
+        if le != "NONE":
+            assert rows[0]["role"] == le and rows[0]["locked"] is True and rows[0]["door_count"] == 0
+        if re != "NONE":
+            assert rows[-1]["role"] == re and rows[-1]["locked"] is True and rows[-1]["door_count"] == 0
+        mid_rows = [r for r in rows if not r["locked"]]
+        assert len(mid_rows) == mc
+        if dm == "1_DOOR":
+            assert all(r["door_count"] == 1 for r in mid_rows)
+        elif dm == "2_DOORS":
+            assert all(r["door_count"] == 2 for r in mid_rows)

@@ -56,15 +56,25 @@ def read_box_input(rt: Any, node: Any) -> Dict[str, Any]:
         except Exception:
             pass
 
+    pos_pt = getattr(node, "pos", None)
+    if pos_pt is not None and abs(rotation_z) > 1e-6:
+        rad = math.radians(rotation_z)
+        origin_x = float(pos_pt.x) - (width / 2.0) * math.cos(rad) + (depth / 2.0) * math.sin(rad)
+        origin_y = float(pos_pt.y) - (width / 2.0) * math.sin(rad) - (depth / 2.0) * math.cos(rad)
+    else:
+        origin_x = float(min_pt.x)
+        origin_y = float(min_pt.y)
+    origin_z = base_z
+
     return {
         "width": width,
         "depth": depth,
         "height": height,
         "base_z": base_z,
         "world_transform": {
-            "x": float(min_pt.x),
-            "y": float(min_pt.y),
-            "z": base_z,
+            "x": origin_x,
+            "y": origin_y,
+            "z": origin_z,
             "rotation_z": rotation_z,
         },
     }
@@ -222,6 +232,7 @@ _NGAN_KEO_GROUP_ROLES = {
     "DRAWER_SUBFRONT",
     "DRAWER_BOTTOM",
     "DRAWER_HINGE_SPACER",
+    "DRAWER_FACE_STOP",
     "INNER_DRAWERS",
 }
 
@@ -315,12 +326,39 @@ def _collect_subtree_nodes(root_node: Any) -> List[Any]:
     return result
 
 
+def _mirror_part_x_for_max(part: Dict[str, Any], total_w: float) -> Dict[str, Any]:
+    """Lật tọa độ X cục bộ để M1 nằm bên TRÁI (+X) và Mn nằm bên PHẢI (0) khi nhìn từ +Y."""
+    mirrored = dict(part)
+    origin = dict(part["origin"])
+    size = part["size"]
+    w = float(size["w"])
+    origin["x"] = total_w - float(origin["x"]) - w
+    mirrored["origin"] = origin
+
+    geom_type = str(part.get("geom_type", "BOX")).upper()
+    extrude_plane = str(part.get("extrude_plane", "XY")).upper()
+    if geom_type == "EXTRUDED_POLY" and extrude_plane == "XY":
+        outer_2d = part.get("outer_2d")
+        if outer_2d:
+            mirrored["outer_2d"] = [
+                [round(w - float(pt[0]), 4), float(pt[1])] for pt in outer_2d
+            ]
+        holes_2d = part.get("holes_2d")
+        if holes_2d:
+            mirrored["holes_2d"] = [
+                [[round(w - float(pt[0]), 4), float(pt[1])] for pt in hole]
+                for hole in holes_2d
+            ]
+    return mirrored
+
+
 def build_compiled_cabinet(
     rt: Any,
     compiled: Dict[str, Any],
     spec: Optional[Dict[str, Any]] = None,
     undo_ctx_factory: Optional[Callable[[str], Any]] = None,
     replace_root: Any = None,
+    mirror_x: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Dựng toàn bộ CompiledCabinet dưới Dummy MOC_ROOT trong undo block an toàn."""
     validate_system_units(rt)
@@ -328,7 +366,17 @@ def build_compiled_cabinet(
     moc_cabinet_id = str(compiled["moc_cabinet_id"])
     root_wt = compiled.get("world_transform") or {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0}
     raw_parts = compiled.get("parts") or []
+    has_max_only = any(p.get("max_only") is True for p in raw_parts)
+    should_mirror = has_max_only if mirror_x is None else bool(mirror_x)
     parts = _select_parts_for_max(raw_parts)
+    total_w = max(
+        (
+            float(p["origin"]["x"]) + float(p["size"]["w"])
+            for p in parts
+            if isinstance(p.get("origin"), dict) and isinstance(p.get("size"), dict)
+        ),
+        default=0.0,
+    )
     created_nodes: List[Any] = []
 
     undo_ctx = _resolve_undo_ctx(undo_ctx_factory)
@@ -353,14 +401,21 @@ def build_compiled_cabinet(
             ngan_keo_nodes: List[Any] = []
 
             for part in parts:
-                geom_type = str(part.get("geom_type", "BOX")).upper()
-                part_rot_z = float(part.get("rotation_z", 0.0))
+                build_part = (
+                    _mirror_part_x_for_max(part, total_w)
+                    if (should_mirror and total_w > 0.0)
+                    else part
+                )
+                geom_type = str(build_part.get("geom_type", "BOX")).upper()
+                part_rot_z = float(build_part.get("rotation_z", 0.0))
                 if geom_type == "BOX":
-                    node = _build_box(rt, part)
-                    local_xyz = _compute_box_max_position(part["origin"], part["size"], part_rot_z)
+                    node = _build_box(rt, build_part)
+                    local_xyz = _compute_box_max_position(
+                        build_part["origin"], build_part["size"], part_rot_z
+                    )
                 elif geom_type == "EXTRUDED_POLY":
-                    node = _build_extruded_poly(rt, part)
-                    origin = part["origin"]
+                    node = _build_extruded_poly(rt, build_part)
+                    origin = build_part["origin"]
                     local_xyz = (float(origin["x"]), float(origin["y"]), float(origin["z"]))
                 else:
                     raise ValueError(f"geom_type không được hỗ trợ: '{geom_type}'.")
@@ -368,13 +423,13 @@ def build_compiled_cabinet(
                 world_xyz = _transform_local_to_world(local_xyz, root_wt)
                 node.pos = rt.Point3(world_xyz[0], world_xyz[1], world_xyz[2])
 
-                mat = get_or_create_material(rt, str(part.get("material_group", "MDF_THUNG")))
+                mat = get_or_create_material(rt, str(build_part.get("material_group", "MDF_THUNG")))
                 node.material = mat
 
                 if hasattr(rt, "setUserProp"):
-                    rt.setUserProp(node, "moc_part_id", str(part["id"]))
+                    rt.setUserProp(node, "moc_part_id", str(build_part["id"]))
 
-                role = str(part.get("role", "")).upper()
+                role = str(build_part.get("role", "")).upper()
                 if role in _CANH_GROUP_ROLES:
                     canh_nodes.append(node)
                 elif role in _NGAN_KEO_GROUP_ROLES:

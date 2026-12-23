@@ -64,6 +64,11 @@ _FRONT_ROLES: Set[str] = {
     "DOOR_HANDLE",
     "OUTER_DRAWER",
     "OUTER_DRAWER_BOX",
+    "OPEN_SHELF_LOWER_COVER",
+    "ROUNDED_LOWER_COVER",
+    "ROUNDED_TOP_COVER",
+    "ROUNDED_FRONT_POST",
+    "UPPER_FINGER_BACKING",
     "PLINTH",
     "TOP_FILLER",
     "WALL_FILLER_LEFT",
@@ -127,6 +132,17 @@ def _front_z_order(role: str, part_id: str) -> int:
         return 30
     if role_u == "DOOR_GLASS_FRAME":
         return 20
+    if role_u in ("DOOR_GLASS_PANE", "DOOR_GLASS_PANEL", "DOOR_GLASS"):
+        return 19
+    if role_u in (
+        "OPEN_SHELF_LOWER_COVER",
+        "ROUNDED_LOWER_COVER",
+        "ROUNDED_TOP_COVER",
+        "ROUNDED_FRONT_POST",
+    ):
+        return 18
+    if role_u == "UPPER_FINGER_BACKING":
+        return 12
     if role_u in _STRUCTURAL_TRIM_ROLES or any(tok in pid_u for tok in ("_FILLER", "_PLINTH")):
         return 10
     return 15
@@ -271,6 +287,34 @@ def compute_elevation_rects(
     module_map, segment_module_ids = _extract_module_summaries(compiled, segment_id=segment_id)
     rects: List[Dict[str, Any]] = []
 
+    open_module_ids: Set[str] = set()
+    glass_module_ids: Set[str] = set()
+    if has_detail and mode == "FRONT":
+        all_module_ids: Set[str] = set()
+        low_door_module_ids: Set[str] = set()
+        for p in parts:
+            if not isinstance(p, dict):
+                continue
+            mid = p.get("module_id")
+            if not isinstance(mid, str) or not mid:
+                continue
+            all_module_ids.add(mid)
+            p_role = str(p.get("role", "")).upper()
+            p_id_u = str(p.get("id", "")).upper()
+            is_upper_part = "_UPP_" in p_id_u or "_UPPER" in p_id_u
+            if not is_upper_part:
+                if p_role in (
+                    "DOOR_WOOD",
+                    "DOOR_GLASS_PANE",
+                    "DOOR_GLASS_PANEL",
+                    "DOOR_GLASS",
+                    "SLIDING_DOOR",
+                ):
+                    low_door_module_ids.add(mid)
+                if p_role in ("DOOR_GLASS_PANE", "DOOR_GLASS_PANEL", "DOOR_GLASS"):
+                    glass_module_ids.add(mid)
+        open_module_ids = all_module_ids - low_door_module_ids
+
     for part in parts:
         if not isinstance(part, dict):
             continue
@@ -326,10 +370,44 @@ def compute_elevation_rects(
         max_only = bool(part.get("max_only", False))
 
         z_order = 0
+        display_role = role
+        role_u = role.upper()
+        pid_u = part_id.upper()
         if has_detail and mode == "FRONT":
-            if not _is_front_part(part_id, role, group):
-                continue
-            z_order = _front_z_order(role, part_id)
+            if role_u == "UPPER_FINGER_BACKING":
+                z_order = 12
+            elif isinstance(module_id, str) and module_id in open_module_ids:
+                if role_u == "BACK_PANEL":
+                    z_order = 6
+                elif role_u in ("SIDE_LEFT", "SIDE_RIGHT", "BOTTOM_PANEL", "TOP_PANEL", "SHELF"):
+                    z_order = 14
+                elif role_u in (
+                    "OPEN_SHELF_LOWER_COVER",
+                    "ROUNDED_LOWER_COVER",
+                    "ROUNDED_TOP_COVER",
+                    "ROUNDED_FRONT_POST",
+                ):
+                    z_order = 18
+                elif _is_front_part(part_id, role, group):
+                    z_order = _front_z_order(role, part_id)
+                else:
+                    continue
+            elif (
+                isinstance(module_id, str)
+                and module_id in glass_module_ids
+                and role_u in ("SHELF", "INNER_DRAWER_BOX", "HANGING_ROD")
+                and "_UPP_" not in pid_u
+                and "_UPPER" not in pid_u
+            ):
+                z_order = 12
+                if role_u == "SHELF":
+                    display_role = "GLASS_INTERIOR_SHELF"
+                elif role_u == "HANGING_ROD":
+                    display_role = "GLASS_INTERIOR_ROD"
+            else:
+                if not _is_front_part(part_id, role, group):
+                    continue
+                z_order = _front_z_order(role, part_id)
         elif has_detail and mode == "SECTION":
             if not _is_section_part(part_id, role, group, max_only):
                 continue
@@ -349,7 +427,7 @@ def compute_elevation_rects(
 
         title = module_id if isinstance(module_id, str) and module_id else part_id
         dim_text = f"{w:.0f} x {d_val:.0f} mm" if mode == "PLAN" and d_val is not None else f"{w:.0f} x {h:.0f} mm"
-        label_lines = [f"{title} ({role})" if role else title, dim_text]
+        label_lines = [f"{title} ({display_role})" if display_role else title, dim_text]
         if w_inner is not None:
             try:
                 label_lines.append(f"W_in: {float(w_inner):.0f} mm")
@@ -361,7 +439,7 @@ def compute_elevation_rects(
         rect_dict: Dict[str, Any] = {
             "id": part_id,
             "module_id": module_id,
-            "role": role,
+            "role": display_role,
             "group": group,
             "material_group": material_group,
             "x": x,
@@ -396,8 +474,14 @@ def _pick_rect_color_rgba(role: str, material_group: str, group: str) -> Tuple[i
         return (236, 190, 146, 220)  # Cam ấm — Cánh vát chéo 45°
     if role_u == "DRAWER_HINGE_SPACER":
         return (250, 215, 160, 225)  # Vàng cam nhạt — Nẹp chặn bản lề 60mm
-    if role_u == "HANGING_ROD":
+    if role_u in ("HANGING_ROD", "GLASS_INTERIOR_ROD"):
         return (158, 168, 178, 240)  # Xám inox — Suốt treo
+    if role_u == "UPPER_FINGER_BACKING":
+        return (180, 150, 120, 225)  # Nâu gỗ đậm — Khe móc ngang 25mm
+    if role_u in ("OPEN_SHELF_LOWER_COVER", "ROUNDED_LOWER_COVER", "ROUNDED_TOP_COVER"):
+        return (245, 203, 167, 225)  # Cam gỗ nhạt — Tấm che kín đáy / đầu hồi
+    if role_u == "ROUNDED_FRONT_POST":
+        return (222, 205, 180, 225)  # Trụ bo cong mặt trước
     if role_u == "DOOR_GLASS_FRAME":
         return (62, 66, 72, 235)  # Khung nhôm cánh kính
     if (

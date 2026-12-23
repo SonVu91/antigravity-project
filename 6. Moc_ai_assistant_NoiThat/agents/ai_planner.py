@@ -176,9 +176,15 @@ def _build_planner_prompt(req: AIPlanRequest, last_error: Optional[str], attempt
         "- Với cánh mở (HINGED), mỗi cánh nên <= 600mm để không bị lỗi BLOCK (ví dụ khoang 800mm dùng door_count=2).\n"
         "- Các giá trị CabinetOverrides & ModuleSpec hợp lệ:\n"
         "  * overrides: door_type ('HINGED' | 'SLIDING'), total_height, upper_cabinet_height, plinth_height, top_filler, left_wall_filler, right_wall_filler, left_exposed.\n"
-        "  * module: id ('M1', 'M2', ...), segment_id ('SEG_A'), role ('HANGING_LONG' | 'HANGING_SHORT' | 'SHELVES'), "
+        "  * Bắt buộc overrides.total_height = đúng chiều cao height của Box đầu vào (không tự giảm chiều cao).\n"
+        "  * module: id ('M1', 'M2', ...), segment_id ('SEG_A'), role ('HANGING_LONG' | 'HANGING_SHORT' | 'SHELVES' | 'OPEN_SHELF' | 'ROUNDED_END_SHELF'), "
         "tier ('FULL'), width, door_count, door_material ('WOOD' | 'GLASS'), inner_drawers (int >= 0), "
         "module_overrides (hỗ trợ {'outer_drawers': <số nguyên>} cho ngăn kéo ngoài ở đáy khoang).\n"
+        "  * Quy tắc phân biệt hộc hở, kệ bo cong và nẹp tường:\n"
+        "    - OPEN_SHELF: hộc tủ / kệ trang trí đợt hở không cánh (door_count = 0, vd: 'hộc tủ 400 bên trái').\n"
+        "    - ROUNDED_END_SHELF: hộc đợt bo cong đầu hồi không cánh (door_count = 0, vd: 'hộc đợt bo cong 250 bên phải').\n"
+        "    - TUYỆT ĐỐI KHÔNG đưa hộc tủ trang trí hay kệ bo cong vào left_wall_filler / right_wall_filler. "
+        "Nẹp tường (wall_filler) chỉ dùng cho khe bù tường hẹp (<= 120mm) khi người dùng yêu cầu rõ 'nẹp tường'.\n"
         "- Quy chuẩn kỹ thuật tủ áo mặc định:\n"
         "  * Khối tủ dưới ưu tiên 2200–2300mm (khi total_height >= 2600, đặt upper_cabinet_height = total_height - plinth_height - top_filler - 2200).\n"
         "  * Cánh trên ưu tiên vát chéo 45° (không tay nắm nổi); cánh dưới dùng tay nắm dọc.\n"
@@ -211,6 +217,17 @@ def plan_cabinet_with_ai(
             clean_json = _extract_json_text(raw_response)
             data = json.loads(clean_json)
             spec = CabinetSpec.model_validate(data)
+            spec.placement.base_z = float(req.box.base_z)
+            spec.placement.world_transform = req.box.world_transform.model_copy()
+            spec.placement.segments[0].length = float(req.box.width)
+            spec.placement.segments[0].base_depth = float(req.box.depth)
+            spec.placement.segments[0].upper_depth = float(req.box.depth)
+            spec.placement.wall_polyline = [(0.0, 0.0), (float(req.box.width), 0.0)]
+            spec.overrides.total_height = float(req.box.height)
+            spec.ceiling_height = max(
+                float(spec.ceiling_height),
+                float(req.box.base_z + req.box.height),
+            )
             compiled = compile_cabinet(spec, base_dir=base_dir)
         except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"

@@ -7,6 +7,7 @@ Main Thread chỉ chạy pymxs; mọi lời gọi HTTP chạy trên QThread (Api
 from __future__ import annotations
 
 import base64
+import copy
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -18,7 +19,12 @@ from max_plugin.appdata_codec import (
 )
 from max_plugin.elevation_view import ElevationView
 from max_plugin.max_builder import build_compiled_cabinet, read_box_input
-from max_plugin.smart_resize import measure_nodes_bbox, smart_resize_nodes
+from max_plugin.smart_resize import (
+    clear_slice_preview_planes,
+    create_slice_preview_planes,
+    measure_nodes_bbox,
+    smart_resize_nodes,
+)
 
 try:
     from PySide2 import QtCore, QtWidgets  # type: ignore
@@ -47,6 +53,297 @@ _EXT_TO_MIME: Dict[str, str] = {
     ".webp": "image/webp",
 }
 _MAX_REF_IMAGE_BYTES: int = 10 * 1024 * 1024
+
+PRESET_TEMPLATES: Tuple[Tuple[str, str], ...] = (
+    ("STD_3BAY", "3 khoang tiêu chuẩn (Treo dài + Treo ngắn + Đợt)"),
+    ("GLASS_3BAY", "3 khoang + 1 khoang cánh kính"),
+    ("MASTER_4BAY", "4 khoang Master (2 treo + 1 đợt + 1 cánh kính)"),
+    ("SLIDING_2BAY", "2 khoang cánh lùa hiện đại"),
+    ("OUTER_DRW_3BAY", "3 khoang + Ngăn kéo ngoài"),
+)
+
+_MODULE_ROLES: Tuple[str, ...] = ("HANGING_LONG", "HANGING_SHORT", "SHELVES")
+_DOOR_MATERIALS: Tuple[str, ...] = ("WOOD", "GLASS")
+
+DARK_PANEL_QSS: str = """
+QDialog, QWidget {
+    background-color: #2b2d30;
+    color: #e8eaed;
+    font-family: "Segoe UI", Arial, sans-serif;
+    font-size: 9pt;
+}
+QGroupBox {
+    border: 1px solid #45494e;
+    border-radius: 4px;
+    margin-top: 10px;
+    padding-top: 8px;
+    font-weight: bold;
+    color: #93c5fd;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+    color: #93c5fd;
+}
+QPushButton {
+    background-color: #3c4046;
+    color: #f3f4f6;
+    border: 1px solid #565b63;
+    border-radius: 4px;
+    padding: 6px 12px;
+}
+QPushButton:hover {
+    background-color: #4b5058;
+}
+QPushButton:pressed {
+    background-color: #2f3338;
+}
+QPushButton:disabled {
+    background-color: #323539;
+    color: #7b8088;
+}
+QPushButton#primaryButton {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: 1px solid #3b82f6;
+    font-weight: bold;
+}
+QPushButton#primaryButton:hover {
+    background-color: #1d4ed8;
+}
+QPushButton#accentButton {
+    background-color: #0f766e;
+    color: #ffffff;
+    border: 1px solid #14b8a6;
+}
+QPushButton#accentButton:hover {
+    background-color: #115e59;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QTableWidget {
+    background-color: #1e2022;
+    color: #f3f4f6;
+    border: 1px solid #4a4e54;
+    border-radius: 3px;
+    padding: 3px 6px;
+}
+QComboBox QAbstractItemView {
+    background-color: #1e2022;
+    color: #f3f4f6;
+    selection-background-color: #2563eb;
+    selection-color: #ffffff;
+}
+QHeaderView::section {
+    background-color: #35383d;
+    color: #e5e7eb;
+    border: 1px solid #4a4e54;
+    padding: 4px 6px;
+    font-weight: bold;
+}
+QTabWidget::pane {
+    border: 1px solid #45494e;
+    background-color: #2b2d30;
+}
+QTabBar::tab {
+    background-color: #35383d;
+    color: #cbd5e1;
+    border: 1px solid #4a4e54;
+    padding: 6px 12px;
+    margin-right: 2px;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+QTabBar::tab:selected {
+    background-color: #2563eb;
+    color: #ffffff;
+    font-weight: bold;
+}
+QCheckBox {
+    color: #e8eaed;
+    spacing: 6px;
+}
+"""
+
+
+def _split_exact_widths(usable_w: float, count: int) -> List[float]:
+    n = max(1, int(count))
+    base = round(usable_w / n, 1)
+    widths = [base for _ in range(n - 1)]
+    last = round(usable_w - sum(widths), 6)
+    widths.append(last)
+    return widths
+
+
+def build_preset_template_spec(
+    template_key: str,
+    total_width: float,
+    depth: float = 600.0,
+    height: float = 2600.0,
+    left_filler: float = 0.0,
+    right_filler: float = 0.0,
+    has_upper: bool = True,
+    upper_door_style: str = "BEVELED_45",
+) -> Dict[str, Any]:
+    """Tạo cấu hình mẫu nhanh kiểu Dynamic Block CAD khớp chính xác chiều rộng khả dụng."""
+    key = str(template_key or "STD_3BAY").strip().upper()
+    lf = max(0.0, float(left_filler))
+    rf = max(0.0, float(right_filler))
+    usable_w = max(400.0, float(total_width) - lf - rf)
+    style = str(upper_door_style or "BEVELED_45").strip().upper()
+
+    if key == "GLASS_3BAY":
+        door_type = "HINGED"
+        bay_defs = [
+            ("HANGING_LONG", "WOOD", 0, 0),
+            ("HANGING_SHORT", "GLASS", 2, 0),
+            ("SHELVES", "WOOD", 0, 0),
+        ]
+    elif key == "MASTER_4BAY":
+        door_type = "HINGED"
+        bay_defs = [
+            ("HANGING_LONG", "WOOD", 0, 0),
+            ("HANGING_SHORT", "WOOD", 2, 0),
+            ("SHELVES", "WOOD", 0, 0),
+            ("HANGING_LONG", "GLASS", 0, 0),
+        ]
+    elif key == "SLIDING_2BAY":
+        door_type = "SLIDING"
+        bay_defs = [
+            ("HANGING_LONG", "WOOD", 2, 0),
+            ("SHELVES", "WOOD", 2, 0),
+        ]
+    elif key == "OUTER_DRW_3BAY":
+        door_type = "HINGED"
+        bay_defs = [
+            ("HANGING_LONG", "WOOD", 0, 0),
+            ("HANGING_SHORT", "WOOD", 0, 2),
+            ("SHELVES", "WOOD", 0, 2),
+        ]
+    else:
+        door_type = "HINGED"
+        bay_defs = [
+            ("HANGING_LONG", "WOOD", 0, 0),
+            ("HANGING_SHORT", "WOOD", 2, 0),
+            ("SHELVES", "WOOD", 0, 0),
+        ]
+
+    widths = _split_exact_widths(usable_w, len(bay_defs))
+    modules: List[Dict[str, Any]] = []
+    for idx, ((role, mat, inner_drw, outer_drw), bw) in enumerate(zip(bay_defs, widths), start=1):
+        if door_type == "SLIDING":
+            door_count = 1
+        else:
+            door_count = 1 if bw <= 550.0 else 2
+        modules.append(
+            {
+                "id": f"M{idx}",
+                "segment_id": "SEG_A",
+                "tier": "FULL",
+                "role": role,
+                "width": bw,
+                "door_count": door_count,
+                "door_material": mat,
+                "inner_drawers": inner_drw,
+                "module_overrides": {
+                    "outer_drawers": outer_drw,
+                    "door_type": door_type,
+                },
+            }
+        )
+
+    return {
+        "template_key": key,
+        "door_type": door_type,
+        "upper_cabinet_enabled": bool(has_upper),
+        "upper_door_style": style,
+        "left_wall_filler": lf,
+        "right_wall_filler": rf,
+        "total_width": float(total_width),
+        "depth": float(depth),
+        "height": float(height),
+        "modules": modules,
+    }
+
+
+def apply_module_rows_to_spec(
+    spec: Dict[str, Any],
+    rows: List[Dict[str, Any]],
+    door_type: str,
+    left_filler: float,
+    right_filler: float,
+    has_upper: bool,
+    upper_door_style: str,
+) -> Dict[str, Any]:
+    """Cập nhật bản sao CabinetSpec từ bảng khoang Dynamic Block."""
+    updated = copy.deepcopy(spec) if isinstance(spec, dict) else {}
+    placement = updated.get("placement") or {}
+    segments = placement.get("segments") or []
+    seg_id = "SEG_A"
+    if isinstance(segments, list) and segments and isinstance(segments[0], dict):
+        seg_id = str(segments[0].get("id") or "SEG_A")
+
+    dt = str(door_type or "HINGED").strip().upper()
+    style = str(upper_door_style or "BEVELED_45").strip().upper()
+
+    new_modules: List[Dict[str, Any]] = []
+    for idx, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            continue
+        width = max(100.0, float(row.get("width", 800.0)))
+        role = str(row.get("role", "HANGING_LONG")).strip().upper() or "HANGING_LONG"
+        door_mat = str(row.get("door_material", "WOOD")).strip().upper() or "WOOD"
+        door_count = max(0, int(row.get("door_count", 2)))
+        inner_drw = max(0, int(row.get("inner_drawers", 0)))
+        outer_drw = max(0, int(row.get("outer_drawers", 0)))
+        row_dt = str(row.get("door_type") or dt).strip().upper()
+        new_modules.append(
+            {
+                "id": f"M{idx}",
+                "segment_id": seg_id,
+                "tier": "FULL",
+                "role": role,
+                "width": width,
+                "door_count": door_count,
+                "door_material": door_mat,
+                "inner_drawers": inner_drw,
+                "module_overrides": {
+                    "outer_drawers": outer_drw,
+                    "door_type": row_dt,
+                },
+            }
+        )
+
+    if new_modules:
+        updated["modules"] = new_modules
+
+    overrides = dict(updated.get("overrides") or {})
+    overrides["door_type"] = dt
+    overrides["left_wall_filler"] = max(0.0, float(left_filler))
+    overrides["right_wall_filler"] = max(0.0, float(right_filler))
+    overrides["upper_door_style"] = style
+    if not has_upper:
+        overrides["upper_cabinet_height"] = 0.0
+        overrides["top_filler"] = 0.0
+    else:
+        if overrides.get("upper_cabinet_height") == 0.0:
+            overrides.pop("upper_cabinet_height", None)
+        if overrides.get("top_filler") == 0.0:
+            overrides.pop("top_filler", None)
+    updated["overrides"] = overrides
+    return updated
+
+
+def format_resize_delta_text(
+    old_size: Optional[Tuple[float, float, float]],
+    target_size: Tuple[float, float, float],
+) -> str:
+    """Định dạng chuỗi hiển thị chênh lệch ΔW / ΔD / ΔH cho Smart Resize."""
+    if old_size is None:
+        return "Chênh lệch: chưa đọc mẫu gốc"
+    dw = float(target_size[0]) - float(old_size[0])
+    dd = float(target_size[1]) - float(old_size[1])
+    dh = float(target_size[2]) - float(old_size[2])
+    return f"Chênh lệch: ΔW = {dw:+.1f} mm | ΔD = {dd:+.1f} mm | ΔH = {dh:+.1f} mm"
 
 
 def encode_reference_image(file_path: str) -> Tuple[str, str]:
@@ -136,7 +433,9 @@ if QtWidgets is not None and QtCore is not None:
             self._ref_image_base64: Optional[str] = None
             self._ref_image_mime: str = "image/jpeg"
             self._resize_source_nodes: List[Any] = []
+            self._resize_origin_size: Optional[Tuple[float, float, float]] = None
 
+            self.setStyleSheet(DARK_PANEL_QSS)
             self._build_ui(server_url)
 
         def _build_ui(self, server_url: str) -> None:
@@ -210,12 +509,10 @@ if QtWidgets is not None and QtCore is not None:
             img_row = QtWidgets.QHBoxLayout()
             self.btn_choose_image = QtWidgets.QPushButton("Chọn ảnh mẫu")
             self.btn_choose_image.setMinimumHeight(28)
-            self.btn_choose_image.setStyleSheet("padding: 4px 10px;")
             self.btn_choose_image.clicked.connect(self._on_choose_reference_image)
 
             self.btn_clear_image = QtWidgets.QPushButton("Xóa ảnh")
             self.btn_clear_image.setMinimumHeight(28)
-            self.btn_clear_image.setStyleSheet("padding: 4px 10px;")
             self.btn_clear_image.clicked.connect(self._on_clear_reference_image)
 
             self.ref_image_label = QtWidgets.QLabel("Chưa đính kèm ảnh mẫu")
@@ -227,13 +524,68 @@ if QtWidgets is not None and QtCore is not None:
             param_grid.addLayout(img_row, 3, 1, 1, 3)
             tab1_layout.addWidget(param_group)
 
+            # 2b. Cấu hình nhanh kiểu Dynamic Block CAD (0-Token)
+            dyn_group = QtWidgets.QGroupBox("Cấu hình nhanh kiểu Dynamic Block (0-Token)")
+            dyn_layout = QtWidgets.QVBoxLayout(dyn_group)
+
+            tpl_row = QtWidgets.QHBoxLayout()
+            self.preset_template_combo = QtWidgets.QComboBox()
+            for tpl_key, tpl_label in PRESET_TEMPLATES:
+                self.preset_template_combo.addItem(tpl_label, tpl_key)
+
+            self.btn_apply_template = QtWidgets.QPushButton("Nạp mẫu")
+            self.btn_apply_template.clicked.connect(self._on_apply_preset_template)
+
+            self.upper_cabinet_cb = QtWidgets.QCheckBox("Tủ kịch trần")
+            self.upper_cabinet_cb.setChecked(True)
+
+            self.upper_door_style_combo = QtWidgets.QComboBox()
+            self.upper_door_style_combo.addItems(["BEVELED_45", "HANDLE"])
+
+            tpl_row.addWidget(QtWidgets.QLabel("Mẫu nhanh:"))
+            tpl_row.addWidget(self.preset_template_combo, 2)
+            tpl_row.addWidget(self.btn_apply_template)
+            tpl_row.addWidget(self.upper_cabinet_cb)
+            tpl_row.addWidget(QtWidgets.QLabel("Cánh trên:"))
+            tpl_row.addWidget(self.upper_door_style_combo)
+            dyn_layout.addLayout(tpl_row)
+
+            self.module_table = QtWidgets.QTableWidget(0, 7)
+            self.module_table.setHorizontalHeaderLabels(
+                ["Khoang", "Rộng (mm)", "Công năng", "Cánh", "Số cánh", "NK trong", "NK ngoài"]
+            )
+            self.module_table.setMaximumHeight(140)
+            self.module_table.verticalHeader().setVisible(False)
+            self.module_table.horizontalHeader().setStretchLastSection(True)
+            dyn_layout.addWidget(self.module_table)
+
+            mod_btn_row = QtWidgets.QHBoxLayout()
+            self.btn_add_module = QtWidgets.QPushButton("+ Thêm khoang")
+            self.btn_add_module.clicked.connect(self._on_add_module_row)
+
+            self.btn_remove_module = QtWidgets.QPushButton("- Xóa khoang")
+            self.btn_remove_module.clicked.connect(self._on_remove_module_row)
+
+            self.btn_apply_modules_2d = QtWidgets.QPushButton("Áp dụng vào 2D (0-Token)")
+            self.btn_apply_modules_2d.setObjectName("accentButton")
+            self.btn_apply_modules_2d.clicked.connect(self._on_apply_modules_to_2d)
+
+            mod_btn_row.addWidget(self.btn_add_module)
+            mod_btn_row.addWidget(self.btn_remove_module)
+            mod_btn_row.addStretch(1)
+            mod_btn_row.addWidget(self.btn_apply_modules_2d)
+            dyn_layout.addLayout(mod_btn_row)
+            tab1_layout.addWidget(dyn_group)
+
             # 3. Cụm nút hành động chính
             btn_layout = QtWidgets.QHBoxLayout()
             self.btn_preset = QtWidgets.QPushButton("Tạo Preset")
             self.btn_ai_plan = QtWidgets.QPushButton("AI Thiết Kế")
+            self.btn_ai_plan.setObjectName("accentButton")
             self.btn_edit_cabinet = QtWidgets.QPushButton("Sửa Tủ")
             self.btn_update_audit = QtWidgets.QPushButton("Cập Nhật")
             self.btn_build_max = QtWidgets.QPushButton("Dựng 3ds Max")
+            self.btn_build_max.setObjectName("primaryButton")
 
             for btn in (
                 self.btn_preset,
@@ -243,7 +595,6 @@ if QtWidgets is not None and QtCore is not None:
                 self.btn_build_max,
             ):
                 btn.setMinimumHeight(34)
-                btn.setStyleSheet("padding: 6px 12px;")
 
             self.btn_preset.clicked.connect(self._on_preset_compile)
             self.btn_ai_plan.clicked.connect(self._on_ai_plan)
@@ -258,15 +609,17 @@ if QtWidgets is not None and QtCore is not None:
             btn_layout.addWidget(self.btn_build_max)
             tab1_layout.addLayout(btn_layout)
 
-            # 4. Xem trước 2D (2 Tab: Mặt đứng cánh / Mặt cắt trong)
-            elev_group = QtWidgets.QGroupBox("Xem trước 2D (Mặt đứng cánh / Mặt cắt trong)")
+            # 4. Xem trước 2D (3 Tab: Mặt đứng cánh / Mặt cắt trong / Mặt bằng)
+            elev_group = QtWidgets.QGroupBox("Xem trước 2D (Mặt đứng / Mặt cắt trong / Mặt bằng)")
             elev_layout = QtWidgets.QVBoxLayout(elev_group)
             self.preview_tabs = QtWidgets.QTabWidget(self)
             self.elevation_front_view = ElevationView(self)
             self.elevation_section_view = ElevationView(self)
+            self.elevation_plan_view = ElevationView(self)
             self.elevation_view = self.elevation_front_view
             self.preview_tabs.addTab(self.elevation_front_view, "Mặt đứng cánh")
             self.preview_tabs.addTab(self.elevation_section_view, "Mặt cắt trong")
+            self.preview_tabs.addTab(self.elevation_plan_view, "Mặt bằng (Cắt ngang)")
             elev_layout.addWidget(self.preview_tabs)
             tab1_layout.addWidget(elev_group, 2)
 
@@ -295,12 +648,10 @@ if QtWidgets is not None and QtCore is not None:
             src_btn_row = QtWidgets.QHBoxLayout()
             self.btn_resize_read_source = QtWidgets.QPushButton("Đọc mẫu đang chọn")
             self.btn_resize_read_source.setMinimumHeight(34)
-            self.btn_resize_read_source.setStyleSheet("padding: 6px 12px;")
             self.btn_resize_read_source.clicked.connect(self._on_resize_read_source)
 
             self.btn_resize_read_target_box = QtWidgets.QPushButton("Lấy W×D×H từ Box đích")
             self.btn_resize_read_target_box.setMinimumHeight(34)
-            self.btn_resize_read_target_box.setStyleSheet("padding: 6px 12px;")
             self.btn_resize_read_target_box.clicked.connect(self._on_resize_read_target_box)
 
             src_btn_row.addWidget(self.btn_resize_read_source)
@@ -308,7 +659,7 @@ if QtWidgets is not None and QtCore is not None:
             src_layout.addLayout(src_btn_row)
 
             self.resize_origin_label = QtWidgets.QLabel(
-                "Chưa đọc mẫu gốc. Hãy chọn cụm đối tượng thư viện và bấm 'Đọc mẫu đang chọn'."
+                "Chưa đọc mẫu gốc. Chọn Group đóng, MOC_ROOT, hoặc quét chọn các mesh rồi bấm 'Đọc mẫu đang chọn'."
             )
             src_layout.addWidget(self.resize_origin_label)
             tab2_layout.addWidget(src_group)
@@ -330,6 +681,10 @@ if QtWidgets is not None and QtCore is not None:
             self.resize_h_spin.setRange(50.0, 20000.0)
             self.resize_h_spin.setSuffix(" mm")
             self.resize_h_spin.setValue(2600.0)
+
+            self.resize_w_spin.valueChanged.connect(self._update_resize_delta_label)
+            self.resize_d_spin.valueChanged.connect(self._update_resize_delta_label)
+            self.resize_h_spin.valueChanged.connect(self._update_resize_delta_label)
 
             self.resize_slices_x_spin = QtWidgets.QSpinBox()
             self.resize_slices_x_spin.setRange(1, 6)
@@ -359,6 +714,9 @@ if QtWidgets is not None and QtCore is not None:
             dim_grid.addWidget(self.resize_slices_z_spin, 2, 3)
             tab2_layout.addWidget(dim_group)
 
+            self.resize_delta_label = QtWidgets.QLabel("Chênh lệch: chưa đọc mẫu gốc")
+            tab2_layout.addWidget(self.resize_delta_label)
+
             opt_group = QtWidgets.QGroupBox("3. Bảo vệ chi tiết & Vật liệu")
             opt_layout = QtWidgets.QVBoxLayout(opt_group)
 
@@ -372,9 +730,22 @@ if QtWidgets is not None and QtCore is not None:
             opt_layout.addWidget(self.resize_auto_uvw_cb)
             tab2_layout.addWidget(opt_group)
 
+            slice_btn_row = QtWidgets.QHBoxLayout()
+            self.btn_resize_preview_slices = QtWidgets.QPushButton("Xem mặt cắt (Preview)")
+            self.btn_resize_preview_slices.setMinimumHeight(34)
+            self.btn_resize_preview_slices.clicked.connect(self._on_resize_preview_slices)
+
+            self.btn_resize_clear_slices = QtWidgets.QPushButton("Ẩn mặt cắt")
+            self.btn_resize_clear_slices.setMinimumHeight(34)
+            self.btn_resize_clear_slices.clicked.connect(self._on_resize_clear_slices)
+
+            slice_btn_row.addWidget(self.btn_resize_preview_slices)
+            slice_btn_row.addWidget(self.btn_resize_clear_slices)
+            tab2_layout.addLayout(slice_btn_row)
+
             self.btn_smart_resize_apply = QtWidgets.QPushButton("Biến đổi thông minh (Smart Resize)")
+            self.btn_smart_resize_apply.setObjectName("primaryButton")
             self.btn_smart_resize_apply.setMinimumHeight(40)
-            self.btn_smart_resize_apply.setStyleSheet("padding: 8px 16px; font-weight: bold;")
             self.btn_smart_resize_apply.clicked.connect(self._on_smart_resize_apply)
             tab2_layout.addWidget(self.btn_smart_resize_apply)
             tab2_layout.addStretch(1)
@@ -409,7 +780,7 @@ if QtWidgets is not None and QtCore is not None:
             worker.deleteLater()
 
         def _set_status(self, message: str, is_error: bool = False) -> None:
-            color = "#b71c1c" if is_error else "#1b5e20"
+            color = "#f87171" if is_error else "#6ee7b7"
             self.status_label.setStyleSheet(f"color: {color}; font-weight: bold;")
             self.status_label.setText(message)
 
@@ -591,9 +962,190 @@ if QtWidgets is not None and QtCore is not None:
             self.left_filler_spin.setValue(float(overrides.get("left_wall_filler", 0.0)))
             self.right_filler_spin.setValue(float(overrides.get("right_wall_filler", 0.0)))
 
+            upper_h = overrides.get("upper_cabinet_height")
+            self.upper_cabinet_cb.setChecked(upper_h is None or float(upper_h) > 0.0)
+            u_style = str(overrides.get("upper_door_style", "BEVELED_45")).upper()
+            u_idx = self.upper_door_style_combo.findText(u_style)
+            if u_idx >= 0:
+                self.upper_door_style_combo.setCurrentIndex(u_idx)
+
+            modules = spec.get("modules") or []
+            if isinstance(modules, list):
+                self._populate_module_table(modules)
+
+        def _populate_module_table(self, modules: List[Dict[str, Any]]) -> None:
+            self.module_table.setRowCount(0)
+            for idx, mod in enumerate(modules, start=1):
+                if not isinstance(mod, dict):
+                    continue
+                mod_ov = mod.get("module_overrides") or {}
+                self._append_module_table_row(
+                    mod_id=str(mod.get("id") or f"M{idx}"),
+                    width=float(mod.get("width", 800.0)),
+                    role=str(mod.get("role", "HANGING_LONG")).upper(),
+                    door_material=str(mod.get("door_material", "WOOD")).upper(),
+                    door_count=int(mod.get("door_count", 2) or 0),
+                    inner_drawers=int(mod.get("inner_drawers", 0) or 0),
+                    outer_drawers=int(mod_ov.get("outer_drawers", 0) or 0),
+                )
+
+        def _append_module_table_row(
+            self,
+            mod_id: str,
+            width: float,
+            role: str,
+            door_material: str,
+            door_count: int,
+            inner_drawers: int,
+            outer_drawers: int,
+        ) -> None:
+            row = self.module_table.rowCount()
+            self.module_table.insertRow(row)
+
+            id_item = QtWidgets.QTableWidgetItem(mod_id)
+            id_item.setFlags(id_item.flags() & ~QtCore.Qt.ItemIsEditable)
+            self.module_table.setItem(row, 0, id_item)
+
+            w_spin = QtWidgets.QDoubleSpinBox()
+            w_spin.setRange(150.0, 2000.0)
+            w_spin.setValue(float(width))
+            self.module_table.setCellWidget(row, 1, w_spin)
+
+            role_cb = QtWidgets.QComboBox()
+            role_cb.addItems(list(_MODULE_ROLES))
+            r_idx = role_cb.findText(role)
+            if r_idx >= 0:
+                role_cb.setCurrentIndex(r_idx)
+            self.module_table.setCellWidget(row, 2, role_cb)
+
+            mat_cb = QtWidgets.QComboBox()
+            mat_cb.addItems(list(_DOOR_MATERIALS))
+            m_idx = mat_cb.findText(door_material)
+            if m_idx >= 0:
+                mat_cb.setCurrentIndex(m_idx)
+            self.module_table.setCellWidget(row, 3, mat_cb)
+
+            dc_spin = QtWidgets.QSpinBox()
+            dc_spin.setRange(0, 4)
+            dc_spin.setValue(int(door_count))
+            self.module_table.setCellWidget(row, 4, dc_spin)
+
+            idrw_spin = QtWidgets.QSpinBox()
+            idrw_spin.setRange(0, 6)
+            idrw_spin.setValue(int(inner_drawers))
+            self.module_table.setCellWidget(row, 5, idrw_spin)
+
+            odrw_spin = QtWidgets.QSpinBox()
+            odrw_spin.setRange(0, 6)
+            odrw_spin.setValue(int(outer_drawers))
+            self.module_table.setCellWidget(row, 6, odrw_spin)
+
+        def _read_module_table_rows(self) -> List[Dict[str, Any]]:
+            rows: List[Dict[str, Any]] = []
+            for r in range(self.module_table.rowCount()):
+                w_widget = self.module_table.cellWidget(r, 1)
+                role_widget = self.module_table.cellWidget(r, 2)
+                mat_widget = self.module_table.cellWidget(r, 3)
+                dc_widget = self.module_table.cellWidget(r, 4)
+                idrw_widget = self.module_table.cellWidget(r, 5)
+                odrw_widget = self.module_table.cellWidget(r, 6)
+                rows.append(
+                    {
+                        "width": float(w_widget.value()) if w_widget is not None else 800.0,
+                        "role": role_widget.currentText() if role_widget is not None else "HANGING_LONG",
+                        "door_material": mat_widget.currentText() if mat_widget is not None else "WOOD",
+                        "door_count": int(dc_widget.value()) if dc_widget is not None else 2,
+                        "inner_drawers": int(idrw_widget.value()) if idrw_widget is not None else 0,
+                        "outer_drawers": int(odrw_widget.value()) if odrw_widget is not None else 0,
+                    }
+                )
+            return rows
+
+        def _on_apply_preset_template(self) -> None:
+            tpl_key = str(self.preset_template_combo.currentData() or "STD_3BAY")
+            total_w = 2400.0
+            depth = 600.0
+            height = 2600.0
+            if isinstance(self._current_spec, dict):
+                segs = (self._current_spec.get("placement") or {}).get("segments") or []
+                if isinstance(segs, list) and segs and isinstance(segs[0], dict):
+                    total_w = float(segs[0].get("length", total_w))
+                    depth = float(segs[0].get("base_depth", depth))
+                ov = self._current_spec.get("overrides") or {}
+                height = float(ov.get("total_height") or self._current_spec.get("ceiling_height") or height)
+
+            tpl = build_preset_template_spec(
+                template_key=tpl_key,
+                total_width=total_w,
+                depth=depth,
+                height=height,
+                left_filler=float(self.left_filler_spin.value()),
+                right_filler=float(self.right_filler_spin.value()),
+                has_upper=bool(self.upper_cabinet_cb.isChecked()),
+                upper_door_style=self.upper_door_style_combo.currentText().strip() or "BEVELED_45",
+            )
+            dt_idx = self.door_type_combo.findText(tpl["door_type"])
+            if dt_idx >= 0:
+                self.door_type_combo.setCurrentIndex(dt_idx)
+            self._populate_module_table(tpl["modules"])
+            self._set_status(
+                f"Đã nạp mẫu '{tpl_key}' ({len(tpl['modules'])} khoang). Bấm 'Áp dụng vào 2D (0-Token)' để cập nhật."
+            )
+
+        def _on_add_module_row(self) -> None:
+            next_idx = self.module_table.rowCount() + 1
+            self._append_module_table_row(
+                mod_id=f"M{next_idx}",
+                width=600.0,
+                role="SHELVES",
+                door_material="WOOD",
+                door_count=2,
+                inner_drawers=0,
+                outer_drawers=0,
+            )
+
+        def _on_remove_module_row(self) -> None:
+            row = self.module_table.currentRow()
+            if row < 0:
+                row = self.module_table.rowCount() - 1
+            if row >= 0 and self.module_table.rowCount() > 1:
+                self.module_table.removeRow(row)
+                for r in range(self.module_table.rowCount()):
+                    item = self.module_table.item(r, 0)
+                    if item is not None:
+                        item.setText(f"M{r + 1}")
+
+        def _on_apply_modules_to_2d(self) -> None:
+            if not isinstance(self._current_spec, dict):
+                self._on_worker_failed(
+                    "Chưa có thiết kế hiện tại. Hãy bấm 'Tạo Preset', 'AI Thiết Kế' hoặc 'Sửa Tủ' trước."
+                )
+                return
+            rows = self._read_module_table_rows()
+            if not rows:
+                self._on_worker_failed("Bảng khoang đang trống. Hãy thêm ít nhất 1 khoang.")
+                return
+            self._current_spec = apply_module_rows_to_spec(
+                spec=self._current_spec,
+                rows=rows,
+                door_type=self.door_type_combo.currentText().strip() or "HINGED",
+                left_filler=float(self.left_filler_spin.value()),
+                right_filler=float(self.right_filler_spin.value()),
+                has_upper=bool(self.upper_cabinet_cb.isChecked()),
+                upper_door_style=self.upper_door_style_combo.currentText().strip() or "BEVELED_45",
+            )
+            self._current_spec["room_name"] = self.room_name_input.text().strip() or "PN_MASTER"
+            self._current_spec["factory_profile"] = (
+                self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh"
+            )
+            url = f"{self._base_url()}/audit/compile"
+            self._start_worker("POST", url, self._current_spec, self._handle_audit_only_response, timeout=30.0)
+
         def _handle_compile_response(self, data: Dict[str, Any]) -> None:
             self._current_spec = data.get("spec")
             self._current_compiled = data.get("compiled")
+            if isinstance(self._current_spec, dict):
+                self._populate_fields_from_spec(self._current_spec)
             self._refresh_preview_and_audit()
 
         def _handle_audit_only_response(self, compiled_data: Dict[str, Any]) -> None:
@@ -605,6 +1157,7 @@ if QtWidgets is not None and QtCore is not None:
                 return
             self.elevation_front_view.render_compiled(self._current_compiled, view_mode="FRONT")
             self.elevation_section_view.render_compiled(self._current_compiled, view_mode="SECTION")
+            self.elevation_plan_view.render_compiled(self._current_compiled, view_mode="PLAN")
             self._render_audit_report(self._current_compiled)
             ok, msg = can_build_compiled(self._current_compiled, self._get_confirmed_codes())
             self._set_status(msg, is_error=not ok)
@@ -672,6 +1225,16 @@ if QtWidgets is not None and QtCore is not None:
             except Exception as exc:
                 self._on_worker_failed(str(exc))
 
+        def _update_resize_delta_label(self) -> None:
+            target = (
+                float(self.resize_w_spin.value()),
+                float(self.resize_d_spin.value()),
+                float(self.resize_h_spin.value()),
+            )
+            self.resize_delta_label.setText(
+                format_resize_delta_text(self._resize_origin_size, target)
+            )
+
         def _on_resize_read_source(self) -> None:
             try:
                 rt = _get_max_runtime()
@@ -683,9 +1246,11 @@ if QtWidgets is not None and QtCore is not None:
                 w0 = float(bbox["width"])
                 d0 = float(bbox["depth"])
                 h0 = float(bbox["height"])
+                self._resize_origin_size = (w0, d0, h0)
                 self.resize_w_spin.setValue(w0)
                 self.resize_d_spin.setValue(d0)
                 self.resize_h_spin.setValue(h0)
+                self._update_resize_delta_label()
                 self.resize_origin_label.setText(
                     f"Mẫu gốc ({len(selection)} node): W={w0:.1f} × D={d0:.1f} × H={h0:.1f} mm"
                 )
@@ -704,9 +1269,39 @@ if QtWidgets is not None and QtCore is not None:
                 self.resize_w_spin.setValue(w_dst)
                 self.resize_d_spin.setValue(d_dst)
                 self.resize_h_spin.setValue(h_dst)
+                self._update_resize_delta_label()
                 self._set_status(
                     f"Đã lấy kích thước đích từ Box: W={w_dst:.1f} × D={d_dst:.1f} × H={h_dst:.1f} mm."
                 )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _on_resize_preview_slices(self) -> None:
+            try:
+                rt = _get_max_runtime()
+                nodes = list(self._resize_source_nodes) if self._resize_source_nodes else list(rt.selection)
+                if not nodes:
+                    raise ValueError(
+                        "Chưa có mẫu gốc. Hãy chọn cụm đối tượng và bấm 'Đọc mẫu đang chọn' trước."
+                    )
+                created = create_slice_preview_planes(
+                    rt=rt,
+                    nodes=nodes,
+                    slices_x=int(self.resize_slices_x_spin.value()),
+                    slices_y=int(self.resize_slices_y_spin.value()),
+                    slices_z=int(self.resize_slices_z_spin.value()),
+                )
+                self._set_status(
+                    f"Đã dựng {len(created)} mặt cắt xem trước trên Viewport 3ds Max."
+                )
+            except Exception as exc:
+                self._on_worker_failed(str(exc))
+
+        def _on_resize_clear_slices(self) -> None:
+            try:
+                rt = _get_max_runtime()
+                deleted = clear_slice_preview_planes(rt)
+                self._set_status(f"Đã ẩn {deleted} mặt cắt xem trước.")
             except Exception as exc:
                 self._on_worker_failed(str(exc))
 
@@ -731,7 +1326,15 @@ if QtWidgets is not None and QtCore is not None:
                     auto_uvw=bool(self.resize_auto_uvw_cb.isChecked()),
                     uvw_tile_mm=1000.0,
                 )
+                if result.get("skipped_no_change"):
+                    self._set_status(
+                        "Kích thước đích chưa thay đổi (Δ = 0). Hãy sửa W/D/H đích hoặc bấm 'Lấy W×D×H từ Box đích' trước.",
+                        is_error=True,
+                    )
+                    return
                 nw, nd, nh = result["new_size"]
+                self._resize_origin_size = (float(nw), float(nd), float(nh))
+                self._update_resize_delta_label()
                 self.resize_origin_label.setText(
                     f"Mẫu hiện tại ({len(nodes)} node): W={nw:.1f} × D={nd:.1f} × H={nh:.1f} mm"
                 )

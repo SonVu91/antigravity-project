@@ -159,17 +159,104 @@ def _section_z_order(role: str) -> int:
     return 15
 
 
+_PLAN_EXCLUDED_ROLES: Set[str] = {
+    "UPPER_CABINET",
+    "TOP_PANEL",
+    "BOTTOM_PANEL",
+    "SHELF",
+    "PLINTH",
+    "TOP_FILLER",
+    "UPPER_FINGER_BACKING",
+}
+
+_PLAN_ALLOWED_ROLES: Set[str] = {
+    "BACK_PANEL",
+    "WALL_FILLER_LEFT",
+    "WALL_FILLER_RIGHT",
+    "CLAD_PANEL_LEFT",
+    "CLAD_PANEL_RIGHT",
+    "AUTO_FILLER",
+    "SIDE_LEFT",
+    "SIDE_RIGHT",
+    "DRAWER_HINGE_SPACER",
+    "INNER_DRAWER_BOX",
+    "OUTER_DRAWER_BOX",
+    "DRAWER_SIDE_L",
+    "DRAWER_SIDE_R",
+    "DRAWER_BACK",
+    "HANGING_ROD",
+    "DOOR_WOOD",
+    "DOOR_BEVELED_45",
+    "DOOR_GLASS_FRAME",
+    "DOOR_GLASS_PANE",
+    "DOOR_GLASS_PANEL",
+    "DOOR_GLASS",
+    "SLIDING_DOOR",
+    "DOOR_HANDLE",
+}
+
+
+def _is_plan_part(part_id: str, role: str, group: str, max_only: bool) -> bool:
+    pid_u = part_id.upper()
+    role_u = role.upper()
+    if "_UPP_" in pid_u or "_UPPER" in pid_u or role_u in _PLAN_EXCLUDED_ROLES:
+        return False
+    if role_u in _PLAN_ALLOWED_ROLES:
+        return True
+    return False
+
+
+def _plan_z_order(role: str) -> int:
+    role_u = role.upper()
+    if role_u == "BACK_PANEL":
+        return 5
+    if role_u in {
+        "WALL_FILLER_LEFT",
+        "WALL_FILLER_RIGHT",
+        "CLAD_PANEL_LEFT",
+        "CLAD_PANEL_RIGHT",
+        "AUTO_FILLER",
+    }:
+        return 10
+    if role_u in {"SIDE_LEFT", "SIDE_RIGHT", "DRAWER_HINGE_SPACER"}:
+        return 15
+    if role_u in {
+        "INNER_DRAWER_BOX",
+        "OUTER_DRAWER_BOX",
+        "DRAWER_SIDE_L",
+        "DRAWER_SIDE_R",
+        "DRAWER_BACK",
+    }:
+        return 20
+    if role_u == "HANGING_ROD":
+        return 25
+    if role_u in {
+        "DOOR_WOOD",
+        "DOOR_BEVELED_45",
+        "DOOR_GLASS_FRAME",
+        "DOOR_GLASS_PANE",
+        "DOOR_GLASS_PANEL",
+        "DOOR_GLASS",
+        "SLIDING_DOOR",
+    }:
+        return 30
+    if role_u == "DOOR_HANDLE":
+        return 35
+    return 15
+
+
 def compute_elevation_rects(
     compiled: Dict[str, Any],
     segment_id: Optional[str] = None,
     view_mode: str = "ALL",
 ) -> List[Dict[str, Any]]:
-    """Chuyển danh sách parts của CompiledCabinet thành các hình chữ nhật mặt đứng 2D (X-Z).
+    """Chuyển danh sách parts của CompiledCabinet thành các hình chữ nhật 2D.
 
     view_mode:
-    - "ALL" (mặc định): giữ toàn bộ parts như cũ (tương thích ngược 100%).
+    - "ALL" (mặc định): giữ toàn bộ parts mặt đứng (X-Z) như cũ (tương thích ngược 100%).
     - "FRONT": chỉ hiển thị mặt đứng cánh, tay nắm, ngăn kéo ngoài, chân/phào/nẹp.
     - "SECTION": ẩn cánh/tay nắm, chỉ hiển thị mặt cắt kết cấu & bố trí nội thất bên trong.
+    - "PLAN": chiếu mặt bằng cắt ngang (X-Y) từ trên xuống cho tầng dưới.
     """
     if not isinstance(compiled, dict):
         return []
@@ -192,16 +279,32 @@ def compute_elevation_rects(
         if not isinstance(origin, dict) or not isinstance(size, dict):
             continue
 
-        try:
-            x = float(origin["x"])
-            z = float(origin["z"])
-            w = float(size["w"])
-            h = float(size["h"])
-        except (KeyError, TypeError, ValueError):
-            continue
+        if mode == "PLAN":
+            try:
+                x = float(origin["x"])
+                y_val = float(origin["y"])
+                w = float(size["w"])
+                d_val = float(size["d"])
+            except (KeyError, TypeError, ValueError):
+                continue
 
-        if w <= 0.0 or h <= 0.0:
-            continue
+            if w <= 0.0 or d_val <= 0.0:
+                continue
+            z = y_val
+            h = d_val
+        else:
+            try:
+                x = float(origin["x"])
+                z = float(origin["z"])
+                w = float(size["w"])
+                h = float(size["h"])
+            except (KeyError, TypeError, ValueError):
+                continue
+
+            if w <= 0.0 or h <= 0.0:
+                continue
+            y_val = None
+            d_val = None
 
         part_seg_id = part.get("segment_id")
         if segment_id is not None and part_seg_id is not None and part_seg_id != segment_id:
@@ -231,6 +334,10 @@ def compute_elevation_rects(
             if not _is_section_part(part_id, role, group, max_only):
                 continue
             z_order = _section_z_order(role)
+        elif has_detail and mode == "PLAN":
+            if not _is_plan_part(part_id, role, group, max_only):
+                continue
+            z_order = _plan_z_order(role)
 
         mod_info = module_map.get(module_id) if isinstance(module_id, str) else None
         w_inner = mod_info.get("w_inner") if isinstance(mod_info, dict) else None
@@ -241,7 +348,8 @@ def compute_elevation_rects(
         )
 
         title = module_id if isinstance(module_id, str) and module_id else part_id
-        label_lines = [f"{title} ({role})" if role else title, f"{w:.0f} x {h:.0f} mm"]
+        dim_text = f"{w:.0f} x {d_val:.0f} mm" if mode == "PLAN" and d_val is not None else f"{w:.0f} x {h:.0f} mm"
+        label_lines = [f"{title} ({role})" if role else title, dim_text]
         if w_inner is not None:
             try:
                 label_lines.append(f"W_in: {float(w_inner):.0f} mm")
@@ -250,25 +358,27 @@ def compute_elevation_rects(
         if anti_warp_required:
             label_lines.append("[Chong cong]")
 
-        rects.append(
-            {
-                "id": part_id,
-                "module_id": module_id,
-                "role": role,
-                "group": group,
-                "material_group": material_group,
-                "x": x,
-                "z": z,
-                "w": w,
-                "h": h,
-                "w_inner": w_inner,
-                "anti_warp_required": anti_warp_required,
-                "z_order": z_order,
-                "label": "\n".join(label_lines),
-            }
-        )
+        rect_dict: Dict[str, Any] = {
+            "id": part_id,
+            "module_id": module_id,
+            "role": role,
+            "group": group,
+            "material_group": material_group,
+            "x": x,
+            "z": z,
+            "w": w,
+            "h": h,
+            "w_inner": w_inner,
+            "anti_warp_required": anti_warp_required,
+            "z_order": z_order,
+            "label": "\n".join(label_lines),
+        }
+        if mode == "PLAN" and y_val is not None and d_val is not None:
+            rect_dict["y"] = y_val
+            rect_dict["d"] = d_val
+        rects.append(rect_dict)
 
-    if has_detail and mode in ("FRONT", "SECTION"):
+    if has_detail and mode in ("FRONT", "SECTION", "PLAN"):
         rects.sort(key=lambda item: int(item.get("z_order", 0)))
 
     return rects
@@ -333,11 +443,12 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
             segment_id: Optional[str] = None,
             view_mode: str = "ALL",
         ) -> None:
-            """Xóa scene cũ và vẽ lại toàn bộ mặt đứng / mặt cắt 2D từ CompiledCabinet."""
+            """Xóa scene cũ và vẽ lại toàn bộ mặt đứng / mặt cắt / mặt bằng 2D từ CompiledCabinet."""
             self._scene.clear()
-            rects = compute_elevation_rects(compiled, segment_id=segment_id, view_mode=view_mode)
+            mode = str(view_mode or "ALL").strip().upper()
+            rects = compute_elevation_rects(compiled, segment_id=segment_id, view_mode=mode)
             if not rects:
-                empty_item = self._scene.addText("Chưa có dữ liệu mặt đứng 2D.")
+                empty_item = self._scene.addText("Chưa có dữ liệu 2D.")
                 empty_item.setDefaultTextColor(QtGui.QColor(120, 120, 120))
                 return
 
@@ -350,7 +461,7 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
                 z = float(item["z"])
                 w = float(item["w"])
                 h = float(item["h"])
-                scene_y = -(z + h)
+                scene_y = z if mode == "PLAN" else -(z + h)
 
                 r, g, b, alpha = _pick_rect_color_rgba(
                     str(item.get("role", "")),
@@ -377,6 +488,25 @@ if QtWidgets is not None and QtGui is not None and QtCore is not None:
                         text_item.setPos(tx, ty)
                     else:
                         self._scene.removeItem(text_item)
+
+            if mode == "PLAN":
+                content_rect = self._scene.itemsBoundingRect()
+                guide_font = QtGui.QFont("Segoe UI", 28)
+                guide_font.setBold(True)
+                top_label = self._scene.addText("TƯỜNG (HẬU TỦ)", guide_font)
+                top_label.setDefaultTextColor(QtGui.QColor(70, 90, 110))
+                top_b = top_label.boundingRect()
+                top_label.setPos(
+                    content_rect.center().x() - top_b.width() / 2.0,
+                    content_rect.top() - top_b.height() - 24.0,
+                )
+                bot_label = self._scene.addText("MẶT TRƯỚC (CÁNH TỦ)", guide_font)
+                bot_label.setDefaultTextColor(QtGui.QColor(70, 90, 110))
+                bot_b = bot_label.boundingRect()
+                bot_label.setPos(
+                    content_rect.center().x() - bot_b.width() / 2.0,
+                    content_rect.bottom() + 24.0,
+                )
 
             scene_rect = self._scene.itemsBoundingRect().adjusted(-120.0, -120.0, 120.0, 120.0)
             self._scene.setSceneRect(scene_rect)

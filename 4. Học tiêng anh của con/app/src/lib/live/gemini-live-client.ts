@@ -3,15 +3,15 @@ import { PcmAudioPlayer, ZERO_AUDIO_METRICS } from "./audio-player";
 import {
   buildSilenceHintCue,
   ECHO_GATE_SPEECH_RMS_THRESHOLD,
-  MAX_SILENCE_HINTS,
+  getMaxSilenceHints,
+  getSilenceHintDelayMs,
   MIC_SPEECH_LEVEL_THRESHOLD,
   MIC_SPEECH_SUSTAINED_FRAMES,
   POST_SPEECH_ECHO_COOLDOWN_MS,
-  SILENCE_HINT_DELAY_MS,
   THINKING_UI_DELAY_MS,
 } from "./live-latency-config";
 import type { VoiceFormantProfile } from "./pcm-viseme-analyzer";
-import type { AudioVisemeMetrics } from "../types";
+import type { AgeGroup, AudioVisemeMetrics } from "../types";
 
 export type LiveConnectionState =
   | "idle"
@@ -61,6 +61,7 @@ export class GeminiLiveClient {
   private aiStoppedSpeakingAtMs = 0;
   private consecutiveSpeechFrames = 0;
   private silenceHintCount = 0;
+  private ageGroup: AgeGroup | undefined = undefined;
   private thinkingTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private silenceHintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,8 +75,10 @@ export class GeminiLiveClient {
     model: string;
     initialCue?: string;
     voiceProfile?: VoiceFormantProfile;
+    ageGroup?: AgeGroup;
   }): Promise<void> {
     this.manualDisconnect = false;
+    this.ageGroup = params.ageGroup;
     this.callbacks.onStateChange("connecting");
 
     this.player = new PcmAudioPlayer((speaking) => {
@@ -317,11 +320,13 @@ export class GeminiLiveClient {
 
   private scheduleSilenceHint(): void {
     this.clearSilenceHintTimer();
+    const maxHints = getMaxSilenceHints(this.ageGroup);
+    const delayMs = getSilenceHintDelayMs(this.ageGroup);
     if (
       !this.isConnected ||
       this.isMuted ||
       this.player?.isSpeaking() ||
-      this.silenceHintCount >= MAX_SILENCE_HINTS
+      this.silenceHintCount >= maxHints
     ) {
       return;
     }
@@ -336,9 +341,11 @@ export class GeminiLiveClient {
         return;
       }
       this.silenceHintCount += 1;
-      const stage = Math.min(3, this.silenceHintCount) as 1 | 2 | 3;
-      this.sendTextCue(buildSilenceHintCue(stage), { isSilenceHint: true });
-    }, SILENCE_HINT_DELAY_MS);
+      const stage = Math.min(maxHints, this.silenceHintCount);
+      this.sendTextCue(buildSilenceHintCue(stage, this.ageGroup), {
+        isSilenceHint: true,
+      });
+    }, delayMs);
   }
 
   private scheduleThinkingState(): void {

@@ -24,6 +24,7 @@ import {
   Clock,
   BookOpen,
 } from "lucide-react";
+import { AdminQuotaPanel } from "@/components/AdminQuotaPanel";
 import { AdminVocabPanel } from "@/components/AdminVocabPanel";
 import {
   AGE_GROUPS,
@@ -32,6 +33,7 @@ import {
 } from "@/lib/avatars";
 import type {
   Account,
+  AccountQuotaUsageSnapshot,
   AccountStatus,
   AgeGroup,
   AvatarId,
@@ -63,7 +65,11 @@ export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [storageMode, setStorageMode] = useState<string>("local");
   const [hasGeminiKey, setHasGeminiKey] = useState<boolean>(false);
+  const [hasPaidGeminiKey, setHasPaidGeminiKey] = useState<boolean>(false);
   const [hasEmailConfig, setHasEmailConfig] = useState<boolean>(false);
+  const [usageByAccount, setUsageByAccount] = useState<
+    Record<string, AccountQuotaUsageSnapshot>
+  >({});
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -109,9 +115,15 @@ export default function AdminPage() {
     if (res.ok) {
       const data = (await res.json()) as {
         accounts: Account[];
+        usageByAccount?: Record<string, AccountQuotaUsageSnapshot>;
+        paidTierAvailable?: boolean;
         storageMode: string;
       };
       setAccounts(data.accounts);
+      setUsageByAccount(data.usageByAccount ?? {});
+      if (typeof data.paidTierAvailable === "boolean") {
+        setHasPaidGeminiKey(data.paidTierAvailable);
+      }
       setStorageMode(data.storageMode);
       const drafts: Record<string, string> = {};
       for (const acc of data.accounts) {
@@ -135,11 +147,13 @@ export default function AdminPage() {
           authenticated: boolean;
           storageMode: string;
           hasGeminiKey: boolean;
+          hasPaidGeminiKey?: boolean;
           hasEmailConfig?: boolean;
         };
         setAuthenticated(data.authenticated);
         setStorageMode(data.storageMode);
         setHasGeminiKey(data.hasGeminiKey);
+        setHasPaidGeminiKey(Boolean(data.hasPaidGeminiKey));
         setHasEmailConfig(Boolean(data.hasEmailConfig));
         if (data.authenticated) {
           await loadAccounts();
@@ -817,12 +831,13 @@ export default function AdminPage() {
                   return (
                     <div
                       key={acc.id}
-                      className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 shadow-xs sm:flex-row sm:items-center ${
+                      className={`rounded-2xl border p-5 shadow-xs ${
                         status === "disabled"
                           ? "border-slate-200 bg-slate-50/80 opacity-85"
                           : "border-slate-200 bg-white"
                       }`}
                     >
+                      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-base font-bold text-slate-900">
@@ -923,6 +938,15 @@ export default function AdminPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
+                      </div>
+
+                      <AdminQuotaPanel
+                        account={acc}
+                        usage={usageByAccount[acc.id]}
+                        paidTierAvailable={hasPaidGeminiKey}
+                        onUpdated={loadAccounts}
+                        onFeedback={showFeedback}
+                      />
                     </div>
                   );
                 })

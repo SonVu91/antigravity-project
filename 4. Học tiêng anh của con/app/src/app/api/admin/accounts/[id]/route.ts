@@ -5,9 +5,12 @@ import {
   getAdminSession,
 } from "@/lib/auth";
 import { getAppBaseUrl, sendLearnerAccessCodeEmail } from "@/lib/email";
+import { getAccountBillingMode, normalizeQuotaConfig } from "@/lib/quota";
 import { getStorage } from "@/lib/storage";
 import { resolveAvatarForAccount } from "@/lib/avatars";
 import type {
+  AccountBillingMode,
+  AccountQuotaConfig,
   AccountStatus,
   AgeGroup,
   AvatarId,
@@ -35,6 +38,8 @@ export async function PATCH(
       active?: boolean;
       interests?: string[];
       todayHint?: string;
+      billingMode?: AccountBillingMode;
+      quota?: Partial<AccountQuotaConfig>;
       regenerateCode?: boolean;
       accessCode?: string;
       sendEmail?: boolean;
@@ -180,6 +185,17 @@ export async function PATCH(
         typeof body.todayHint === "string"
           ? body.todayHint.trim()
           : current.todayHint,
+      billingMode:
+        body.billingMode !== undefined
+          ? getAccountBillingMode({ billingMode: body.billingMode })
+          : getAccountBillingMode(current),
+      quota:
+        body.quota !== undefined
+          ? normalizeQuotaConfig({
+              ...normalizeQuotaConfig(current.quota),
+              ...body.quota,
+            })
+          : normalizeQuotaConfig(current.quota),
       accessCode: nextCode,
       updatedAt: now,
     };

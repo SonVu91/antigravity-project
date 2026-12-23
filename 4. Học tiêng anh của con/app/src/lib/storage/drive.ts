@@ -14,11 +14,14 @@ import {
 } from "@/lib/vocab/engine";
 import type { StorageAdapter } from "./types";
 
+const ACCOUNTS_CACHE_TTL_MS = 45_000;
+
 export class GoogleDriveStorage implements StorageAdapter {
   readonly mode = "google-drive" as const;
   private drive: drive_v3.Drive;
   private rootFolderId: string;
   private sessionsFolderId: string | null = null;
+  private accountsCache: { data: Account[]; expiresAt: number } | null = null;
 
   constructor(config: {
     clientId: string;
@@ -115,16 +118,28 @@ export class GoogleDriveStorage implements StorageAdapter {
   }
 
   async getAccounts(): Promise<Account[]> {
+    const now = Date.now();
+    if (this.accountsCache && now < this.accountsCache.expiresAt) {
+      return this.accountsCache.data.map((a) => ({ ...a }));
+    }
     const store = await this.readJson<AccountsStore>(
       this.rootFolderId,
       "accounts.json",
       { accounts: [] }
     );
-    return store.accounts;
+    this.accountsCache = {
+      data: store.accounts.map((a) => ({ ...a })),
+      expiresAt: now + ACCOUNTS_CACHE_TTL_MS,
+    };
+    return store.accounts.map((a) => ({ ...a }));
   }
 
   async saveAccounts(store: AccountsStore): Promise<void> {
     await this.writeJson(this.rootFolderId, "accounts.json", store);
+    this.accountsCache = {
+      data: store.accounts.map((a) => ({ ...a })),
+      expiresAt: Date.now() + ACCOUNTS_CACHE_TTL_MS,
+    };
   }
 
   async getMemory(accountId: string): Promise<MemorySnapshot> {

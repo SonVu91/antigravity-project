@@ -31,7 +31,10 @@ import {
 import { ZERO_AUDIO_METRICS } from "@/lib/live/audio-player";
 import type {
   Account,
+  AccountQuotaConfig,
+  AccountQuotaUsageSnapshot,
   AvatarId,
+  BillingTier,
   QuickTopic,
   SessionSummary,
   SessionVocabEvaluation,
@@ -98,10 +101,20 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   const [sessionSavedToast, setSessionSavedToast] = useState(false);
   const [translatingIdx, setTranslatingIdx] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [paidTierAvailable, setPaidTierAvailable] = useState(false);
+  const [selectedTier, setSelectedTier] = useState<BillingTier>(
+    account.billingMode === "paid_preferred" ? "paid" : "free"
+  );
+  const [activeTier, setActiveTier] = useState<BillingTier>("free");
+  const [tierNotice, setTierNotice] = useState<string | null>(null);
+  const [quotaUsage, setQuotaUsage] = useState<AccountQuotaUsageSnapshot | null>(null);
+  const [quotaConfig, setQuotaConfig] = useState<AccountQuotaConfig | null>(null);
 
   const clientRef = useRef<GeminiLiveClient | null>(null);
   const startingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const activeTierRef = useRef<BillingTier>("free");
   const sessionSavedRef = useRef(false);
   const vocabPlanRef = useRef<SessionVocabPlan | null>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
@@ -122,6 +135,68 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
   useEffect(() => {
     activeTopicRef.current = activeTopic;
   }, [activeTopic]);
+
+  // Fetch billing availability & current quota usage on mount
+  useEffect(() => {
+    let mounted = true;
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            paidTierAvailable?: boolean;
+            usage?: AccountQuotaUsageSnapshot;
+            account?: { billingMode?: Account["billingMode"]; quota?: AccountQuotaConfig };
+          } | null
+        ) => {
+          if (!mounted || !data) return;
+          setPaidTierAvailable(Boolean(data.paidTierAvailable));
+          if (data.usage) setQuotaUsage(data.usage);
+          if (data.account?.quota) setQuotaConfig(data.account.quota);
+          if (data.account?.billingMode === "paid_preferred" && data.paidTierAvailable) {
+            setSelectedTier("paid");
+          }
+        }
+      )
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Periodic 60s heartbeat for active calls so abrupt tab closes still account for usage
+  useEffect(() => {
+    const inCall =
+      liveState === "listening" ||
+      liveState === "thinking" ||
+      liveState === "speaking";
+    if (!inCall || !sessionIdRef.current || !startedAtRef.current) return;
+    const timer = setInterval(() => {
+      const id = sessionIdRef.current;
+      const startedAt = startedAtRef.current;
+      if (!id || !startedAt) return;
+      const durationSec = Math.max(
+        1,
+        Math.round((Date.now() - new Date(startedAt).getTime()) / 1000)
+      );
+      void fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          avatarId: currentAvatarIdRef.current,
+          startedAt,
+          endedAt: new Date().toISOString(),
+          durationSec,
+          billingTier: activeTierRef.current,
+          sessionStatus: "active",
+          topicSelected: activeTopicRef.current,
+          transcript: transcriptRef.current,
+        }),
+      }).catch(() => {});
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [liveState]);
 
   const isInCall =
     liveState === "connecting" ||
@@ -234,12 +309,14 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
     if (startingRef.current || isInCall) return;
     startingRef.current = true;
     setErrorMsg(null);
+    setTierNotice(null);
     setSummary(null);
     setSessionSavedToast(false);
     setTranscript([]);
     transcriptRef.current = [];
     liveDraftRef.current = null;
     sessionSavedRef.current = false;
+    sessionIdRef.current = null;
     setLiveDraft(null);
     setMuted(false);
     setSlowMode(false);
@@ -250,12 +327,21 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
       const tokenRes = await fetch("/api/live-token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ avatarId: currentAvatar.id }),
+        body: JSON.stringify({
+          avatarId: currentAvatar.id,
+          requestedTier: selectedTier,
+        }),
       });
 
       const tokenData = (await tokenRes.json()) as {
         token?: string;
+        sessionId?: string;
         model?: string;
+        billingTier?: BillingTier;
+        fallbackUsed?: boolean;
+        fallbackReason?: string;
+        usage?: AccountQuotaUsageSnapshot;
+        quota?: AccountQuotaConfig;
         vocabPlan?: SessionVocabPlan;
         error?: string;
       };
@@ -266,6 +352,17 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           tokenData.error || "Unable to connect to Gemini Live right now."
         );
         return;
+      }
+
+      sessionIdRef.current = tokenData.sessionId ?? null;
+      const effectiveTier: BillingTier =
+        tokenData.billingTier === "paid" ? "paid" : "free";
+      activeTierRef.current = effectiveTier;
+      setActiveTier(effectiveTier);
+      if (tokenData.usage) setQuotaUsage(tokenData.usage);
+      if (tokenData.quota) setQuotaConfig(tokenData.quota);
+      if (tokenData.fallbackUsed && tokenData.fallbackReason) {
+        setTierNotice(tokenData.fallbackReason);
       }
 
       vocabPlanRef.current = tokenData.vocabPlan ?? null;
@@ -333,6 +430,7 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         model: tokenData.model,
         initialCue,
         voiceProfile: isFemaleVoice ? "female" : "male",
+        ageGroup: account.ageGroup,
       });
     } catch (err) {
       console.error(err);
@@ -411,10 +509,13 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: sessionIdRef.current ?? undefined,
           avatarId: currentAvatar.id,
           startedAt,
           endedAt,
           durationSec,
+          billingTier: activeTierRef.current,
+          sessionStatus: "completed",
           topicSelected: activeTopic,
           transcript: finalTranscript,
           summary: generatedSummary,
@@ -755,15 +856,88 @@ export function LiveRoom({ account, onLogout }: LiveRoomProps) {
           </div>
         )}
 
+        {/* Fallback / tier notice banner */}
+        {tierNotice && (
+          <div className="mt-3 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-800 shadow-xs">
+            {tierNotice}
+          </div>
+        )}
+
+        {/* Free / Paid mode selector (only visible when Paid key is configured & account allows) */}
+        {!isInCall &&
+          paidTierAvailable &&
+          (account.billingMode === "user_choice" ||
+            account.billingMode === "paid_preferred") && (
+            <div className="mt-4 flex flex-col items-center gap-1.5">
+              <div className="inline-flex items-center rounded-full border border-slate-200 bg-white/90 p-1 shadow-xs backdrop-blur">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTier("free")}
+                  className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${
+                    selectedTier === "free"
+                      ? "bg-emerald-500 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Miễn phí
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTier("paid")}
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1 text-xs font-bold transition ${
+                    selectedTier === "paid"
+                      ? "bg-amber-500 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Nâng cao (Paid)
+                </button>
+              </div>
+              {quotaUsage && quotaConfig && selectedTier === "paid" && (
+                <p className="text-[11px] font-medium text-slate-500">
+                  Còn{" "}
+                  {Math.max(
+                    0,
+                    Math.floor(
+                      Math.min(
+                        quotaConfig.paidDailyMinutes * 60 -
+                          quotaUsage.paidSecondsToday,
+                        quotaConfig.paidMonthlyMinutes * 60 -
+                          quotaUsage.paidSecondsMonth
+                      ) / 60
+                    )
+                  )}{" "}
+                  phút Paid (tối đa {quotaConfig.maxSessionMinutes} phút/buổi)
+                </p>
+              )}
+            </div>
+          )}
+
         {/* Live call duration indicator + compact Slower / Repeat controls */}
         {isInCall && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-xs font-bold tabular-nums text-slate-600 shadow-xs backdrop-blur">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+              <span
+                className={`h-2 w-2 animate-pulse rounded-full ${
+                  activeTier === "paid" ? "bg-amber-500" : "bg-emerald-500"
+                }`}
+              />
               <span>
                 {String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:
                 {String(elapsedSec % 60).padStart(2, "0")}
               </span>
+              {paidTierAvailable && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    activeTier === "paid"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-700"
+                  }`}
+                >
+                  {activeTier === "paid" ? "PAID" : "FREE"}
+                </span>
+              )}
             </div>
 
             {!isToddler && (

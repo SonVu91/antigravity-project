@@ -5,6 +5,7 @@ import {
   isLearnerSessionValidForAccount,
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
+import { getFastTextModel } from "@/lib/models";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-2.5-flash";
+    const model = getFastTextModel();
     const result = await ai.models.generateContent({
       model,
       contents: `Translate this friendly spoken English sentence into natural, simple Vietnamese for a student/parent. Output ONLY the Vietnamese translation, nothing else:\n\n${text}`,

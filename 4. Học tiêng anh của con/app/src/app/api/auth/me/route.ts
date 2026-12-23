@@ -4,6 +4,12 @@ import {
   isLearnerSessionValidForAccount,
   LEARNER_COOKIE,
 } from "@/lib/auth";
+import { isPaidTierConfigured } from "@/lib/models";
+import {
+  computeUsageFromSessions,
+  getAccountBillingMode,
+  normalizeQuotaConfig,
+} from "@/lib/quota";
 import { getStorage } from "@/lib/storage";
 
 export async function GET() {
@@ -30,8 +36,15 @@ export async function GET() {
     return response;
   }
 
+  const recentSessions = await storage.listSessions(account.id, 200);
+  const usage = computeUsageFromSessions(recentSessions);
+  const quota = normalizeQuotaConfig(account.quota);
+  const billingMode = getAccountBillingMode(account);
+
   return NextResponse.json({
     storageMode: storage.mode,
+    paidTierAvailable: isPaidTierConfigured(),
+    usage,
     account: {
       id: account.id,
       name: account.name,
@@ -40,6 +53,8 @@ export async function GET() {
       voiceOverride: account.voiceOverride,
       interests: account.interests,
       todayHint: account.todayHint,
+      billingMode,
+      quota,
     },
   });
 }

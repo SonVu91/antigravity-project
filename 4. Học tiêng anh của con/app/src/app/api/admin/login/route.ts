@@ -7,6 +7,7 @@ import {
   verifySecretString,
 } from "@/lib/auth";
 import { isEmailConfigured } from "@/lib/email";
+import { isPaidTierConfigured } from "@/lib/models";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getStorage } from "@/lib/storage";
 
@@ -20,6 +21,7 @@ export async function GET() {
     authenticated: true,
     storageMode: storage.mode,
     hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    hasPaidGeminiKey: isPaidTierConfigured(),
     hasEmailConfig: isEmailConfigured(),
   });
 }

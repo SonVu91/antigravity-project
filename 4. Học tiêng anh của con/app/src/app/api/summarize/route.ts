@@ -5,6 +5,7 @@ import {
   isLearnerSessionValidForAccount,
 } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
+import { getTextModel } from "@/lib/models";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getUnitsForAgeGroup } from "@/lib/vocab/curriculum";
 import {
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-2.5-flash";
+    const model = getTextModel();
     const formatted = transcript
       .map((t) => `${t.role === "user" ? account?.name || "Learner" : "Teacher"}: ${t.text}`)
       .join("\n");

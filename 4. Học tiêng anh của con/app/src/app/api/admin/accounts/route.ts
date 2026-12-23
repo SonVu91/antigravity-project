@@ -6,9 +6,23 @@ import {
   getAdminSession,
 } from "@/lib/auth";
 import { getAppBaseUrl, sendLearnerAccessCodeEmail } from "@/lib/email";
+import { isPaidTierConfigured } from "@/lib/models";
+import {
+  computeUsageFromSessions,
+  getAccountBillingMode,
+  normalizeQuotaConfig,
+} from "@/lib/quota";
 import { getStorage } from "@/lib/storage";
 import { resolveAvatarForAccount } from "@/lib/avatars";
-import type { Account, AgeGroup, AvatarId, GeminiVoiceName } from "@/lib/types";
+import type {
+  Account,
+  AccountBillingMode,
+  AccountQuotaConfig,
+  AccountQuotaUsageSnapshot,
+  AgeGroup,
+  AvatarId,
+  GeminiVoiceName,
+} from "@/lib/types";
 
 export async function GET() {
   const admin = await getAdminSession();
@@ -17,12 +31,29 @@ export async function GET() {
   }
   const storage = getStorage();
   const rawAccounts = await storage.getAccounts();
+
+  const usageByAccount: Record<string, AccountQuotaUsageSnapshot> = {};
+  await Promise.all(
+    rawAccounts.map(async (acc) => {
+      const sessions = await storage.listSessions(acc.id, 200);
+      usageByAccount[acc.id] = computeUsageFromSessions(sessions);
+    })
+  );
+
   const accounts = rawAccounts.map((acc) => ({
     ...acc,
     status: getAccountStatus(acc),
     sessionVersion: acc.sessionVersion ?? 1,
+    billingMode: getAccountBillingMode(acc),
+    quota: normalizeQuotaConfig(acc.quota),
   }));
-  return NextResponse.json({ accounts, storageMode: storage.mode });
+
+  return NextResponse.json({
+    accounts,
+    usageByAccount,
+    paidTierAvailable: isPaidTierConfigured(),
+    storageMode: storage.mode,
+  });
 }
 
 export async function POST(request: Request) {
@@ -41,6 +72,8 @@ export async function POST(request: Request) {
       accessCode?: string;
       interests?: string[];
       todayHint?: string;
+      billingMode?: AccountBillingMode;
+      quota?: Partial<AccountQuotaConfig>;
       sendEmail?: boolean;
     };
 
@@ -88,6 +121,8 @@ export async function POST(request: Request) {
         ? body.interests.map((s) => s.trim()).filter(Boolean)
         : [],
       todayHint: body.todayHint?.trim() ?? "",
+      billingMode: getAccountBillingMode({ billingMode: body.billingMode }),
+      quota: normalizeQuotaConfig(body.quota),
       createdAt: now,
       updatedAt: now,
     };

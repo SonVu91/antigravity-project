@@ -15,6 +15,7 @@ import {
 } from "@/lib/vocab/engine";
 import type {
   AvatarId,
+  BillingTier,
   SessionRecord,
   SessionSummary,
   SessionVocabEvaluation,
@@ -83,6 +84,8 @@ export async function POST(request: Request) {
       startedAt?: string;
       endedAt?: string;
       durationSec?: number;
+      billingTier?: BillingTier;
+      sessionStatus?: "active" | "completed";
       topicSelected?: string;
       transcript?: TranscriptTurn[];
       summary?: SessionSummary;
@@ -90,6 +93,10 @@ export async function POST(request: Request) {
     };
 
     const now = new Date().toISOString();
+    const billingTier: BillingTier =
+      body.billingTier === "paid" ? "paid" : "free";
+    const sessionStatus =
+      body.sessionStatus === "active" ? "active" : "completed";
     const record: SessionRecord = {
       id: body.id || `sess_${crypto.randomBytes(6).toString("hex")}`,
       accountId: validAccount.id,
@@ -97,6 +104,8 @@ export async function POST(request: Request) {
       startedAt: body.startedAt || now,
       endedAt: body.endedAt || now,
       durationSec: Math.max(0, Math.round(body.durationSec ?? 0)),
+      billingTier,
+      sessionStatus,
       topicSelected:
         typeof body.topicSelected === "string"
           ? body.topicSelected.slice(0, 120)
@@ -115,6 +124,10 @@ export async function POST(request: Request) {
     };
 
     await storage.appendSession(record);
+
+    if (sessionStatus === "active") {
+      return NextResponse.json({ ok: true, id: record.id });
+    }
 
     if (record.summary?.shortMemoryNote) {
       const memory = await storage.getMemory(validAccount.id);

@@ -4,6 +4,8 @@ import {
   AUDIO_TURN_JITTER_BUFFER_SEC,
   buildLowLatencyLiveConfig,
   buildSilenceHintCue,
+  getMaxSilenceHints,
+  getSilenceHintDelayMs,
   getVadSilenceDurationMs,
   LIVE_MIC_CHUNK_SAMPLES_16K,
   MAX_SILENCE_HINTS,
@@ -12,17 +14,17 @@ import {
   UNIFIED_VAD_SILENCE_DURATION_MS,
 } from "./live-latency-config";
 
-describe("Gemini Live low-latency configuration", () => {
-  it("uses snappy 300ms unified VAD silence duration for all age groups", () => {
-    expect(getVadSilenceDurationMs("2-3")).toBe(UNIFIED_VAD_SILENCE_DURATION_MS);
-    expect(getVadSilenceDurationMs("4-5")).toBe(UNIFIED_VAD_SILENCE_DURATION_MS);
-    expect(getVadSilenceDurationMs("6-8")).toBe(UNIFIED_VAD_SILENCE_DURATION_MS);
-    expect(getVadSilenceDurationMs("9-12")).toBe(UNIFIED_VAD_SILENCE_DURATION_MS);
-    expect(getVadSilenceDurationMs("13+")).toBe(UNIFIED_VAD_SILENCE_DURATION_MS);
+describe("Gemini Live low-latency & toddler-friendly configuration", () => {
+  it("calibrates VAD silence duration by age group", () => {
+    expect(getVadSilenceDurationMs("2-3")).toBe(500);
+    expect(getVadSilenceDurationMs("4-5")).toBe(500);
+    expect(getVadSilenceDurationMs("6-8")).toBe(450);
+    expect(getVadSilenceDurationMs("9-12")).toBe(300);
+    expect(getVadSilenceDurationMs("13+")).toBe(300);
     expect(UNIFIED_VAD_SILENCE_DURATION_MS).toBe(300);
   });
 
-  it("disables internal thinking budget and enables high-sensitivity snappy VAD", () => {
+  it("disables internal thinking budget and enables high-sensitivity VAD", () => {
     const adultCfg = buildLowLatencyLiveConfig("13+");
     expect(adultCfg.thinkingConfig.thinkingBudget).toBe(0);
     expect(adultCfg.realtimeInputConfig.automaticActivityDetection).toEqual({
@@ -33,11 +35,11 @@ describe("Gemini Live low-latency configuration", () => {
       silenceDurationMs: 300,
     });
 
-    const kidCfg = buildLowLatencyLiveConfig("4-5");
-    expect(kidCfg.thinkingConfig.thinkingBudget).toBe(0);
+    const toddlerCfg = buildLowLatencyLiveConfig("2-3");
+    expect(toddlerCfg.thinkingConfig.thinkingBudget).toBe(0);
     expect(
-      kidCfg.realtimeInputConfig.automaticActivityDetection.silenceDurationMs
-    ).toBe(300);
+      toddlerCfg.realtimeInputConfig.automaticActivityDetection.silenceDurationMs
+    ).toBe(500);
   });
 
   it("uses 20ms mic chunking, throttled RMS updates, and crisp 25ms audio buffer", () => {
@@ -46,9 +48,16 @@ describe("Gemini Live low-latency configuration", () => {
     expect(AUDIO_TURN_JITTER_BUFFER_SEC).toBe(0.025);
   });
 
-  it("configures 4-second proactive silence hints with 3 escalating stages", () => {
-    expect(SILENCE_HINT_DELAY_MS).toBe(4000);
-    expect(MAX_SILENCE_HINTS).toBe(3);
+  it("gives 2-3yo toddlers a fast 2.3s proactive hint loop with 5 playful stages", () => {
+    expect(getSilenceHintDelayMs("2-3")).toBe(2300);
+    expect(getMaxSilenceHints("2-3")).toBe(5);
+    expect(getSilenceHintDelayMs("4-5")).toBe(3200);
+    expect(getMaxSilenceHints("4-5")).toBe(4);
+    expect(getSilenceHintDelayMs("6-8")).toBe(SILENCE_HINT_DELAY_MS);
+    expect(getMaxSilenceHints("6-8")).toBe(MAX_SILENCE_HINTS);
+
+    expect(buildSilenceHintCue(1, "2-3")).toContain("2-year-old");
+    expect(buildSilenceHintCue(3, "2-3")).toContain("Mom or Dad");
     expect(buildSilenceHintCue(1)).toContain("2-choice hint");
     expect(buildSilenceHintCue(2)).toContain("repeat after you");
     expect(buildSilenceHintCue(3)).toContain("brand-new, super-easy everyday topic");

@@ -85,6 +85,28 @@ export interface AgeGroupProfile {
 
 export type AccountStatus = "pending" | "active" | "disabled";
 
+export type BillingTier = "free" | "paid";
+export type AccountBillingMode = "free_only" | "user_choice" | "paid_preferred";
+export type PaidExhaustedAction = "fallback_free" | "block";
+
+export interface AccountQuotaConfig {
+  paidDailyMinutes: number;
+  paidMonthlyMinutes: number;
+  maxSessionMinutes: number;
+  freeDailySessionsLimit: number;
+  whenPaidExhausted: PaidExhaustedAction;
+}
+
+export interface AccountQuotaUsageSnapshot {
+  dayKey: string;
+  monthKey: string;
+  paidSecondsToday: number;
+  paidSecondsMonth: number;
+  freeSessionsToday: number;
+  paidSessionsToday: number;
+  estimatedCostUsdMonth: number;
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -100,6 +122,8 @@ export interface Account {
   approvedAt?: string;
   interests: string[];
   todayHint: string;
+  billingMode?: AccountBillingMode;
+  quota?: Partial<AccountQuotaConfig>;
   createdAt: string;
   updatedAt: string;
 }
@@ -241,6 +265,8 @@ export interface SessionRecord {
   startedAt: string;
   endedAt: string;
   durationSec: number;
+  billingTier?: BillingTier;
+  sessionStatus?: "active" | "completed";
   topicSelected?: string;
   transcript: TranscriptTurn[];
   summary?: SessionSummary;

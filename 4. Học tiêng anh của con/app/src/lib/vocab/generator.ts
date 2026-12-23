@@ -7,6 +7,7 @@ import type {
   CurriculumWord,
   VocabProgress,
 } from "@/lib/types";
+import { getTextModel } from "@/lib/models";
 import { getUnitsForAgeGroup } from "./curriculum";
 
 function getProgressiveDifficultyNote(ageGroup: AgeGroup, existingCount: number): string {
@@ -64,7 +65,7 @@ export async function generateAiExpansionUnit(
   const avoidWordsSample = Array.from(existingWordsSet).slice(-120).join(", ");
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-2.5-flash";
+  const model = getTextModel();
 
   const prompt = `You are an expert American English curriculum designer creating the next vocabulary unit for ${account.name} (age group: ${account.ageGroup}).
 Learner's interests: ${account.interests.join(", ") || "everyday topics"}.

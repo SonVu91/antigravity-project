@@ -70,7 +70,7 @@ def _make_rounded_rect_2d(
     segments: int = 8,
 ) -> List[Tuple[float, float]]:
     """Tạo đa giác 2D hình chữ nhật (0..w, 0..d) bo cung tròn ở góc trước-ngoài."""
-    r = max(1.0, min(float(radius), w * 0.49, d * 0.49))
+    r = max(1.0, min(float(radius), w * 0.85, d * 0.49))
     seg = max(4, int(segments))
     pts: List[Tuple[float, float]] = [(0.0, 0.0), (w, 0.0)]
     if round_right:
@@ -88,6 +88,96 @@ def _make_rounded_rect_2d(
             ang = (math.pi / 2.0) + (math.pi / 2.0) * (k / seg)
             pts.append((round(cx + r * math.cos(ang), 3), round(cy + r * math.sin(ang), 3)))
     return pts
+
+
+def _make_curved_l_shell_2d(
+    w: float,
+    d: float,
+    radius: float,
+    thickness: float,
+    round_right: bool = True,
+    segments: int = 10,
+) -> List[Tuple[float, float]]:
+    """Tạo đa giác vỏ bo đặc dày thickness chạy kín mặt trước vòng qua cung tròn bán kính radius."""
+    max_r = max(10.0, min(w * 0.85, d * 0.45))
+    r = max(10.0, min(float(radius), max_r))
+    t_eff = max(2.0, min(float(thickness), max(2.0, r - 4.0)))
+    r_in = max(4.0, r - t_eff)
+    seg = max(6, int(segments))
+
+    pts_right: List[Tuple[float, float]] = []
+    cx = w - r
+    cy = d - r
+    # Biên ngoài: từ mép hông (w, d - r) vòng cung tròn sang (w - r, d) rồi chạy kín sang (0, d)
+    for k in range(seg + 1):
+        ang = (math.pi / 2.0) * (k / seg)
+        pts_right.append((round(cx + r * math.cos(ang), 3), round(cy + r * math.sin(ang), 3)))
+    if cx > 1e-3:
+        pts_right.append((0.0, round(d, 3)))
+        pts_right.append((0.0, round(d - t_eff, 3)))
+    # Biên trong: chạy ngược cung đồng tâm bán kính r_in về (w - t_eff, d - r)
+    for k in range(seg, -1, -1):
+        ang = (math.pi / 2.0) * (k / seg)
+        pts_right.append((round(cx + r_in * math.cos(ang), 3), round(cy + r_in * math.sin(ang), 3)))
+
+    if round_right:
+        return pts_right
+    # Lật gương theo X cho đầu hồi bên trái (giữ hướng CCW)
+    return [(round(w - px, 3), py) for px, py in reversed(pts_right)]
+
+
+def _make_cutout_mid_front_2d(
+    w: float,
+    total_h: float,
+    lower_h_solid: float,
+    upper_h_solid: float,
+    radius: float,
+    round_right: bool = True,
+    segments: int = 8,
+) -> List[Tuple[float, float]]:
+    """Tạo đa giác 2D trên mặt XZ cho vách bo cong hở ở giữa khoét chữ C có 2 góc bo cung tròn."""
+    z_bot = max(50.0, min(float(lower_h_solid), total_h * 0.65))
+    z_top = min(total_h - 50.0, max(z_bot + 40.0, total_h - float(upper_h_solid)))
+    cut_h = z_top - z_bot
+    if cut_h <= 20.0 or w <= 40.0:
+        return [(0.0, 0.0), (round(w, 3), 0.0), (round(w, 3), round(total_h, 3)), (0.0, round(total_h, 3))]
+
+    cut_w = min(w * 0.65, max(40.0, w - 80.0))
+    cut_w = max(20.0, min(cut_w, w - 20.0))
+    r_cut = max(4.0, min(float(radius), cut_w * 0.6, (cut_h / 2.0) * 0.45))
+    seg = max(4, int(segments))
+    x_in = w - cut_w
+
+    pts_right: List[Tuple[float, float]] = [
+        (0.0, 0.0),
+        (round(w, 3), 0.0),
+        (round(w, 3), round(z_bot, 3)),
+    ]
+    # Cung bo góc dưới-trong (tâm tại (x_in + r_cut, z_bot + r_cut), góc -pi/2 -> -pi)
+    cx_b = x_in + r_cut
+    cz_b = z_bot + r_cut
+    for k in range(seg + 1):
+        ang = -(math.pi / 2.0) - (math.pi / 2.0) * (k / seg)
+        pts_right.append((round(cx_b + r_cut * math.cos(ang), 3), round(cz_b + r_cut * math.sin(ang), 3)))
+
+    # Cung bo góc trên-trong (tâm tại (x_in + r_cut, z_top - r_cut), góc pi -> pi/2)
+    cx_t = x_in + r_cut
+    cz_t = z_top - r_cut
+    for k in range(seg + 1):
+        ang = math.pi - (math.pi / 2.0) * (k / seg)
+        pts_right.append((round(cx_t + r_cut * math.cos(ang), 3), round(cz_t + r_cut * math.sin(ang), 3)))
+
+    pts_right.extend(
+        [
+            (round(w, 3), round(z_top, 3)),
+            (round(w, 3), round(total_h, 3)),
+            (0.0, round(total_h, 3)),
+        ]
+    )
+
+    if round_right:
+        return pts_right
+    return [(round(w - px, 3), pz) for px, pz in reversed(pts_right)]
 
 
 def _build_wardrobe_detail_parts(
@@ -174,7 +264,37 @@ def _build_wardrobe_detail_parts(
                 if mod_door_type == "SLIDING"
                 else max(50.0, d_outer - t - gap)
             )
-            radius = min(80.0, w * 0.45, d_outer * 0.35)
+            has_rounded_v2 = any(
+                k in mod.module_overrides
+                for k in (
+                    "rounded_radius",
+                    "rounded_style",
+                    "rounded_lower_height",
+                    "rounded_lower_mode",
+                )
+            )
+            if has_rounded_v2:
+                max_r_allowed = max(30.0, min(w * 0.85, d_outer * 0.45))
+                default_r = min(120.0, w * 0.45, d_outer * 0.35)
+                raw_r = mod.module_overrides.get("rounded_radius")
+                radius = max(30.0, min(float(raw_r if raw_r is not None else default_r), max_r_allowed))
+                rounded_style = str(mod.module_overrides.get("rounded_style") or "SOLID_FULL").strip().upper()
+                if rounded_style not in ("SOLID_FULL", "CUTOUT_MID"):
+                    rounded_style = "SOLID_FULL"
+                raw_lh = mod.module_overrides.get("rounded_lower_height")
+                max_lh = max(400.0, lower_h - 350.0)
+                closed_bot_h = max(400.0, min(float(raw_lh if raw_lh is not None else 850.0), max_lh))
+                rounded_lower_mode = str(
+                    mod.module_overrides.get("rounded_lower_mode") or "HINGED_BEVELED"
+                ).strip().upper()
+                if rounded_lower_mode not in ("HINGED_BEVELED", "DRAWERS_3"):
+                    rounded_lower_mode = "HINGED_BEVELED"
+            else:
+                radius = min(80.0, w * 0.45, d_outer * 0.35)
+                rounded_style = "LEGACY"
+                closed_bot_h = min(500.0, max(200.0, lower_h * 0.25))
+                rounded_lower_mode = "LEGACY"
+
             outer_2d = _make_rounded_rect_2d(w, d_outer, radius, round_right=round_right, segments=8)
             outer_2d_plinth = _make_rounded_rect_2d(
                 w, carcass_d_r, radius, round_right=round_right, segments=8
@@ -190,9 +310,13 @@ def _build_wardrobe_detail_parts(
                 depth_val: float = d_outer,
                 mod_id_val: Optional[str] = mod.id,
                 mat_group: str = "MDF_THUNG",
+                extrude_plane: str = "XY",
+                y_pos: float = 0.0,
+                height_val: Optional[float] = None,
             ) -> None:
                 if thickness_val <= 0.0:
                     return
+                h_box = height_val if height_val is not None else thickness_val
                 detail_parts.append(
                     PartIR(
                         id=part_id,
@@ -201,10 +325,10 @@ def _build_wardrobe_detail_parts(
                         role=role_name,
                         material_group=mat_group,
                         geom_type="EXTRUDED_POLY",
-                        origin=Point3D(x=x0, y=0.0, z=z_pos),
-                        size=Size3D(w=w, d=depth_val, h=thickness_val),
+                        origin=Point3D(x=x0, y=y_pos, z=z_pos),
+                        size=Size3D(w=w, d=depth_val, h=h_box),
                         pivot_mode="MIN_CORNER",
-                        extrude_plane="XY",
+                        extrude_plane=extrude_plane,
                         outer_2d=poly_2d if poly_2d is not None else outer_2d,
                         thickness=thickness_val,
                         skp_export=False,
@@ -254,68 +378,216 @@ def _build_wardrobe_detail_parts(
             if back_h > 0.0:
                 _add_part(f"P_{mod.id}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", back_x, back_recess, z_lower + t, back_w, t_back, back_h)
 
-            # Phân khu 1: Đáy kín cao ~500mm
-            closed_bot_h = min(500.0, max(200.0, lower_h * 0.25))
+            # Phân khu 1: Đáy kín
             _add_rounded_poly(f"P_{mod.id}_LOW_BOTTOM", "BOTTOM_PANEL", z_lower)
             _add_rounded_poly(f"P_{mod.id}_CLOSED_BOT_TOP", "SHELF", z_lower + closed_bot_h - t)
-            cover_d = max(10.0, d_outer - y_in_r - radius)
-            _add_part(
-                f"P_{mod.id}_ROUNDED_BOT_COVER",
-                mod.id,
-                group_canh_go,
-                "ROUNDED_LOWER_COVER",
-                "MDF_CANH",
-                cover_x,
-                y_in_r,
-                z_lower,
-                t,
-                cover_d,
-                closed_bot_h,
-            )
 
-            # Phân khu 2: Tầng giữa hở trang trí (3 đợt ngang bo cong + trụ bo mặt trước)
-            mid_start_z = z_lower + closed_bot_h
-            mid_end_z = z_upper if upper_h > 0.0 else (z_lower + lower_h - t)
-            mid_span = mid_end_z - mid_start_z
-            if mid_span > 3.0 * t + 30.0:
-                step_r = mid_span / 4.0
-                for s_idx in range(1, 4):
-                    z_sh = mid_start_z + s_idx * step_r - t / 2.0
-                    _add_rounded_poly(f"P_{mod.id}_SHELF_{s_idx}", "SHELF", z_sh)
+            if has_rounded_v2:
+                side_y0 = y_in_r
+                side_d = max(40.0, d_outer - side_y0 - radius - gap)
+                x_stop = (
+                    max(x0 + t, cover_x - 25.0 - t)
+                    if round_right
+                    else min(x0 + w - 2.0 * t, cover_x + t + 25.0)
+                )
+                if rounded_lower_mode == "DRAWERS_3":
+                    finger_gap = 25.0
+                    drw_h = max(60.0, (closed_bot_h - 3.0 * finger_gap) / 3.0)
+                    for i_drw in range(3):
+                        z_drw = z_lower + i_drw * (drw_h + finger_gap)
+                        _add_part(
+                            f"P_{mod.id}_ROUNDED_DRW_{i_drw + 1}",
+                            mod.id,
+                            group_canh_go,
+                            "OUTER_DRAWER_BOX",
+                            "MDF_CANH",
+                            cover_x,
+                            side_y0,
+                            z_drw,
+                            t,
+                            side_d,
+                            drw_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_ROUNDED_DRW_{i_drw + 1}_STOP",
+                            mod.id,
+                            group_thung,
+                            "DRAWER_FACE_STOP",
+                            "MDF_THUNG",
+                            x_stop,
+                            side_y0,
+                            z_drw + drw_h - 5.0,
+                            t,
+                            side_d,
+                            35.0,
+                        )
+                else:
+                    door_h = max(50.0, closed_bot_h - 25.0 - gap)
+                    door_z = z_lower + gap / 2.0
+                    _add_part(
+                        f"P_{mod.id}_ROUNDED_BOT_COVER",
+                        mod.id,
+                        group_canh_go,
+                        "ROUNDED_LOWER_COVER",
+                        "MDF_CANH",
+                        cover_x,
+                        side_y0,
+                        door_z,
+                        t,
+                        side_d,
+                        door_h,
+                    )
+                    _add_part(
+                        f"P_{mod.id}_ROUNDED_BOT_STOP",
+                        mod.id,
+                        group_thung,
+                        "DRAWER_FACE_STOP",
+                        "MDF_THUNG",
+                        x_stop,
+                        side_y0,
+                        door_z + door_h - 5.0,
+                        t,
+                        side_d,
+                        35.0,
+                    )
 
-            _add_part(
-                f"P_{mod.id}_ROUNDED_FRONT_POST",
-                mod.id,
-                group_thung,
-                "ROUNDED_FRONT_POST",
-                "MDF_THUNG",
-                post_x,
-                d_outer - t,
-                z_lower,
-                post_w,
-                t,
-                full_h,
-            )
+                # Phân khu 2: Tầng giữa hở trang trí (3 đợt ngang bo cong)
+                mid_start_z = z_lower + closed_bot_h
+                mid_end_z = z_upper if upper_h > 0.0 else (z_lower + lower_h - t)
+                mid_span = mid_end_z - mid_start_z
+                if mid_span > 3.0 * t + 30.0:
+                    step_r = mid_span / 4.0
+                    for s_idx in range(1, 4):
+                        z_sh = mid_start_z + s_idx * step_r - t / 2.0
+                        _add_rounded_poly(f"P_{mod.id}_SHELF_{s_idx}", "SHELF", z_sh)
 
-            # Phân khu 3: Tầng đỉnh trên cùng (hộc kín đồng bộ khối trên)
-            if upper_h > 0.0:
-                _add_rounded_poly(f"P_{mod.id}_UPP_BOTTOM", "BOTTOM_PANEL", z_upper)
-                _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + full_h - t)
+                # Vách mặt trước theo rounded_style (SOLID_FULL hoặc CUTOUT_MID)
+                if rounded_style == "CUTOUT_MID":
+                    upper_h_solid = upper_h if upper_h > 0.0 else min(300.0, max(120.0, full_h * 0.12))
+                    cutout_poly = _make_cutout_mid_front_2d(
+                        w,
+                        full_h,
+                        closed_bot_h,
+                        upper_h_solid,
+                        radius,
+                        round_right=round_right,
+                        segments=8,
+                    )
+                    _add_rounded_poly(
+                        f"P_{mod.id}_ROUNDED_FRONT_POST",
+                        "ROUNDED_FRONT_POST",
+                        z_lower,
+                        thickness_val=t,
+                        poly_2d=cutout_poly,
+                        depth_val=t,
+                        mod_id_val=mod.id,
+                        mat_group="MDF_CANH",
+                        extrude_plane="XZ",
+                        y_pos=d_outer - t,
+                        height_val=full_h,
+                    )
+                else:
+                    shell_poly = _make_curved_l_shell_2d(
+                        w,
+                        d_outer,
+                        radius,
+                        t,
+                        round_right=round_right,
+                        segments=10,
+                    )
+                    _add_rounded_poly(
+                        f"P_{mod.id}_ROUNDED_FRONT_POST",
+                        "ROUNDED_FRONT_POST",
+                        z_lower,
+                        thickness_val=full_h,
+                        poly_2d=shell_poly,
+                        depth_val=d_outer,
+                        mod_id_val=mod.id,
+                        mat_group="MDF_CANH",
+                        extrude_plane="XY",
+                        y_pos=0.0,
+                        height_val=full_h,
+                    )
+
+                # Phân khu 3: Tầng đỉnh trên cùng
+                if upper_h > 0.0:
+                    _add_rounded_poly(f"P_{mod.id}_UPP_BOTTOM", "BOTTOM_PANEL", z_upper)
+                    _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + full_h - t)
+                    if rounded_style == "SOLID_FULL":
+                        _add_part(
+                            f"P_{mod.id}_ROUNDED_TOP_COVER",
+                            mod.id,
+                            group_canh_go,
+                            "ROUNDED_TOP_COVER",
+                            "MDF_CANH",
+                            cover_x,
+                            side_y0,
+                            z_upper,
+                            t,
+                            side_d,
+                            upper_h,
+                        )
+                else:
+                    _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + lower_h - t)
+            else:
+                cover_d = max(10.0, d_outer - y_in_r - radius)
                 _add_part(
-                    f"P_{mod.id}_ROUNDED_TOP_COVER",
+                    f"P_{mod.id}_ROUNDED_BOT_COVER",
                     mod.id,
                     group_canh_go,
-                    "ROUNDED_TOP_COVER",
+                    "ROUNDED_LOWER_COVER",
                     "MDF_CANH",
                     cover_x,
                     y_in_r,
-                    z_upper,
+                    z_lower,
                     t,
                     cover_d,
-                    upper_h,
+                    closed_bot_h,
                 )
-            else:
-                _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + lower_h - t)
+
+                # Phân khu 2: Tầng giữa hở trang trí (3 đợt ngang bo cong + trụ bo mặt trước)
+                mid_start_z = z_lower + closed_bot_h
+                mid_end_z = z_upper if upper_h > 0.0 else (z_lower + lower_h - t)
+                mid_span = mid_end_z - mid_start_z
+                if mid_span > 3.0 * t + 30.0:
+                    step_r = mid_span / 4.0
+                    for s_idx in range(1, 4):
+                        z_sh = mid_start_z + s_idx * step_r - t / 2.0
+                        _add_rounded_poly(f"P_{mod.id}_SHELF_{s_idx}", "SHELF", z_sh)
+
+                _add_part(
+                    f"P_{mod.id}_ROUNDED_FRONT_POST",
+                    mod.id,
+                    group_thung,
+                    "ROUNDED_FRONT_POST",
+                    "MDF_THUNG",
+                    post_x,
+                    d_outer - t,
+                    z_lower,
+                    post_w,
+                    t,
+                    full_h,
+                )
+
+                # Phân khu 3: Tầng đỉnh trên cùng (hộc kín đồng bộ khối trên)
+                if upper_h > 0.0:
+                    _add_rounded_poly(f"P_{mod.id}_UPP_BOTTOM", "BOTTOM_PANEL", z_upper)
+                    _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + full_h - t)
+                    _add_part(
+                        f"P_{mod.id}_ROUNDED_TOP_COVER",
+                        mod.id,
+                        group_canh_go,
+                        "ROUNDED_TOP_COVER",
+                        "MDF_CANH",
+                        cover_x,
+                        y_in_r,
+                        z_upper,
+                        t,
+                        cover_d,
+                        upper_h,
+                    )
+                else:
+                    _add_rounded_poly(f"P_{mod.id}_TOP", "TOP_PANEL", z_lower + lower_h - t)
             continue
 
         if mod_door_type == "SLIDING":

@@ -11,6 +11,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from max_plugin.max_builder import validate_system_units
 
+SLICE_PREVIEW_PREFIX = "MOC_SLICE_PREVIEW_"
+
 _RIGID_DETAIL_KEYWORDS: Tuple[str, ...] = (
     "handle",
     "tay_nam",
@@ -90,10 +92,129 @@ def is_rigid_detail_node(
     return False
 
 
-def measure_nodes_bbox(nodes: List[Any]) -> Dict[str, Any]:
-    """Đo bounding box tổng hợp (min, max, width, depth, height) của cụm node."""
+def nudge_planes_away_from_thin_walls(
+    planes: List[float],
+    wall_intervals: List[Tuple[float, float]],
+    min_bound: float,
+    max_bound: float,
+    thin_threshold: float = 30.0,
+) -> List[float]:
+    """Dịch các mặt cắt rơi vào bên trong vách mỏng (<= thin_threshold mm) ra ngay ngoài mép gần nhất."""
+    if not planes:
+        return []
+
+    thin_walls: List[Tuple[float, float]] = []
+    for a_raw, b_raw in wall_intervals:
+        a = min(float(a_raw), float(b_raw))
+        b = max(float(a_raw), float(b_raw))
+        thickness = b - a
+        if 1e-6 < thickness <= float(thin_threshold):
+            thin_walls.append((a, b))
+
+    if not thin_walls:
+        return [float(p) for p in planes]
+
+    lo = float(min_bound) + 1.0
+    hi = float(max_bound) - 1.0
+
+    def _clamp(val: float) -> float:
+        if hi > lo:
+            return max(lo, min(hi, val))
+        return val
+
+    def _inside_any(val: float) -> Optional[Tuple[float, float]]:
+        for a, b in thin_walls:
+            if a - 1e-6 <= val <= b + 1e-6:
+                return (a, b)
+        return None
+
+    nudged: List[float] = []
+    for raw_p in planes:
+        p = float(raw_p)
+        hit = _inside_any(p)
+        if hit is None:
+            nudged.append(p)
+            continue
+        a, b = hit
+        if (p - a) <= (b - p):
+            primary = _clamp(a - 5.0)
+            alternate = _clamp(b + 5.0)
+        else:
+            primary = _clamp(b + 5.0)
+            alternate = _clamp(a - 5.0)
+        if _inside_any(primary) is None:
+            nudged.append(primary)
+        elif _inside_any(alternate) is None:
+            nudged.append(alternate)
+        else:
+            nudged.append(primary)
+
+    return nudged
+
+
+def _is_preview_node(node: Any) -> bool:
+    return str(getattr(node, "name", "") or "").startswith(SLICE_PREVIEW_PREFIX)
+
+
+def expand_target_nodes(rt: Any, nodes: List[Any]) -> List[Any]:
+    """Duyệt đệ quy Group đóng, Dummy và MOC_ROOT để thu thập toàn bộ node hình học thực."""
+    result: List[Any] = []
+    seen_ids: Dict[int, bool] = {}
+    queue: List[Any] = list(nodes or [])
+
+    while queue:
+        node = queue.pop(0)
+        if node is None:
+            continue
+        nid = id(node)
+        if nid in seen_ids:
+            continue
+        seen_ids[nid] = True
+
+        if _is_preview_node(node):
+            continue
+
+        children = getattr(node, "children", None)
+        if children:
+            try:
+                for child in list(children):
+                    if child is not None and id(child) not in seen_ids:
+                        queue.append(child)
+            except Exception:
+                pass
+
+        if _is_dummy_or_group_head(rt, node):
+            continue
+
+        result.append(node)
+
+    return result
+
+
+def _extract_axis_intervals(
+    nodes: List[Any],
+) -> Tuple[List[Tuple[float, float]], List[Tuple[float, float]], List[Tuple[float, float]]]:
+    xs: List[Tuple[float, float]] = []
+    ys: List[Tuple[float, float]] = []
+    zs: List[Tuple[float, float]] = []
+    for node in nodes:
+        n_min = getattr(node, "min", None)
+        n_max = getattr(node, "max", None)
+        if n_min is None or n_max is None:
+            continue
+        xs.append((float(n_min.x), float(n_max.x)))
+        ys.append((float(n_min.y), float(n_max.y)))
+        zs.append((float(n_min.z), float(n_max.z)))
+    return xs, ys, zs
+
+
+def measure_nodes_bbox(nodes: List[Any], rt: Any = None) -> Dict[str, Any]:
+    """Đo bounding box tổng hợp (min, max, width, depth, height) của cụm node (hỗ trợ Group đóng/MOC_ROOT)."""
     if not nodes:
         raise ValueError("Danh sách node rỗng, không thể đo kích thước cụm đối tượng.")
+
+    expanded = expand_target_nodes(rt, nodes)
+    measure_targets = expanded if expanded else [n for n in nodes if not _is_preview_node(n)]
 
     min_x: Optional[float] = None
     min_y: Optional[float] = None
@@ -102,7 +223,7 @@ def measure_nodes_bbox(nodes: List[Any]) -> Dict[str, Any]:
     max_y: Optional[float] = None
     max_z: Optional[float] = None
 
-    for node in nodes:
+    for node in measure_targets:
         n_min = getattr(node, "min", None)
         n_max = getattr(node, "max", None)
         if n_min is None or n_max is None:
@@ -159,14 +280,14 @@ def _is_dummy_or_group_head(rt: Any, node: Any) -> bool:
     if bool(getattr(node, "is_group_head", False)) or bool(getattr(node, "is_dummy", False)):
         return True
 
-    if hasattr(rt, "isGroupHead"):
+    if rt is not None and hasattr(rt, "isGroupHead"):
         try:
             if bool(rt.isGroupHead(node)):
                 return True
         except Exception:
             pass
 
-    if hasattr(rt, "classOf"):
+    if rt is not None and hasattr(rt, "classOf"):
         try:
             cls_name = str(rt.classOf(node)).strip().lower()
             if cls_name in ("dummy", "grouphead", "helper"):
@@ -179,6 +300,146 @@ def _is_dummy_or_group_head(rt: Any, node: Any) -> bool:
         return True
 
     return False
+
+
+def clear_slice_preview_planes(rt: Any) -> int:
+    """Xóa toàn bộ mặt cắt xem trước mang tiền tố MOC_SLICE_PREVIEW_ khỏi scene."""
+    if rt is None or not hasattr(rt, "objects"):
+        return 0
+    try:
+        scene_objects = list(rt.objects)
+    except Exception:
+        return 0
+
+    is_valid = getattr(rt, "isValidNode", None)
+    deleted_count = 0
+    for node in scene_objects:
+        if not _is_preview_node(node):
+            continue
+        try:
+            if is_valid is not None and not is_valid(node):
+                continue
+            if hasattr(rt, "delete"):
+                rt.delete(node)
+                deleted_count += 1
+        except Exception:
+            continue
+    return deleted_count
+
+
+def create_slice_preview_planes(
+    rt: Any,
+    nodes: List[Any],
+    slices_x: int = 1,
+    slices_y: int = 1,
+    slices_z: int = 1,
+    margin_ratio: float = 0.15,
+) -> List[str]:
+    """Dựng các mặt phẳng xem trước vị trí cắt 9-Slice/Multi-Slice trên Viewport 3ds Max."""
+    clear_slice_preview_planes(rt)
+    geom_nodes = expand_target_nodes(rt, nodes)
+    if not geom_nodes:
+        return []
+
+    bbox = measure_nodes_bbox(geom_nodes, rt=rt)
+    xs, ys, zs = _extract_axis_intervals(geom_nodes)
+
+    planes_x = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_x"], bbox["max_x"], slices_x, margin_ratio),
+        xs,
+        bbox["min_x"],
+        bbox["max_x"],
+    )
+    planes_y = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_y"], bbox["max_y"], slices_y, margin_ratio),
+        ys,
+        bbox["min_y"],
+        bbox["max_y"],
+    )
+    planes_z = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_z"], bbox["max_z"], slices_z, margin_ratio),
+        zs,
+        bbox["min_z"],
+        bbox["max_z"],
+    )
+
+    if not hasattr(rt, "Plane"):
+        return []
+
+    cx = (bbox["min_x"] + bbox["max_x"]) / 2.0
+    cy = (bbox["min_y"] + bbox["max_y"]) / 2.0
+    cz = (bbox["min_z"] + bbox["max_z"]) / 2.0
+    w_pad = float(bbox["width"]) + 40.0
+    d_pad = float(bbox["depth"]) + 40.0
+    h_pad = float(bbox["height"]) + 40.0
+
+    created_names: List[str] = []
+
+    def _spawn_plane(
+        plane_name: str,
+        width: float,
+        length: float,
+        pos_xyz: Tuple[float, float, float],
+        rot_xyz: Tuple[float, float, float],
+        color_rgb: Tuple[int, int, int],
+    ) -> None:
+        plane = rt.Plane(
+            name=plane_name,
+            width=max(10.0, float(width)),
+            length=max(10.0, float(length)),
+            widthsegs=1,
+            lengthsegs=1,
+        )
+        if hasattr(rt, "EulerAngles") and hasattr(plane, "rotation"):
+            try:
+                plane.rotation = rt.EulerAngles(rot_xyz[0], rot_xyz[1], rot_xyz[2])
+            except Exception:
+                pass
+        if hasattr(rt, "Point3"):
+            try:
+                plane.pos = rt.Point3(pos_xyz[0], pos_xyz[1], pos_xyz[2])
+            except Exception:
+                pass
+        try:
+            setattr(plane, "xray", True)
+        except Exception:
+            pass
+        if hasattr(rt, "Color"):
+            try:
+                setattr(plane, "wirecolor", rt.Color(color_rgb[0], color_rgb[1], color_rgb[2]))
+            except Exception:
+                pass
+        created_names.append(getattr(plane, "name", plane_name))
+
+    for idx, px in enumerate(planes_x, start=1):
+        _spawn_plane(
+            f"{SLICE_PREVIEW_PREFIX}X_{idx}",
+            h_pad,
+            d_pad,
+            (px, cy, cz),
+            (0.0, 90.0, 0.0),
+            (255, 80, 80),
+        )
+    for idx, py in enumerate(planes_y, start=1):
+        _spawn_plane(
+            f"{SLICE_PREVIEW_PREFIX}Y_{idx}",
+            w_pad,
+            h_pad,
+            (cx, py, cz),
+            (90.0, 0.0, 0.0),
+            (80, 220, 120),
+        )
+    for idx, pz in enumerate(planes_z, start=1):
+        _spawn_plane(
+            f"{SLICE_PREVIEW_PREFIX}Z_{idx}",
+            w_pad,
+            d_pad,
+            (cx, cy, pz),
+            (0.0, 0.0, 0.0),
+            (80, 160, 255),
+        )
+
+    return created_names
 
 
 def _is_editable_poly(rt: Any, node: Any) -> bool:
@@ -212,7 +473,8 @@ def smart_resize_nodes(
     """Co giãn thông minh cụm đối tượng 3ds Max bằng dời vertex theo mặt cắt (9-Slice / Multi-Slice)."""
     validate_system_units(rt)
 
-    bbox = measure_nodes_bbox(nodes)
+    geom_nodes = expand_target_nodes(rt, nodes)
+    bbox = measure_nodes_bbox(geom_nodes if geom_nodes else nodes, rt=rt)
     cur_w = float(bbox["width"])
     cur_d = float(bbox["depth"])
     cur_h = float(bbox["height"])
@@ -228,9 +490,36 @@ def smart_resize_nodes(
     dy = (float(target_d) - cur_d) if target_d is not None else 0.0
     dz = (float(target_h) - cur_h) if target_h is not None else 0.0
 
-    planes_x = compute_slice_planes(bbox["min_x"], bbox["max_x"], slices_x, margin_ratio)
-    planes_y = compute_slice_planes(bbox["min_y"], bbox["max_y"], slices_y, margin_ratio)
-    planes_z = compute_slice_planes(bbox["min_z"], bbox["max_z"], slices_z, margin_ratio)
+    if abs(dx) <= 1e-6 and abs(dy) <= 1e-6 and abs(dz) <= 1e-6:
+        clear_slice_preview_planes(rt)
+        return {
+            "old_size": (cur_w, cur_d, cur_h),
+            "new_size": (cur_w, cur_d, cur_h),
+            "meshes_processed": 0,
+            "rigid_nodes_moved": 0,
+            "vertices_moved": 0,
+            "skipped_no_change": True,
+        }
+
+    xs, ys, zs = _extract_axis_intervals(geom_nodes)
+    planes_x = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_x"], bbox["max_x"], slices_x, margin_ratio),
+        xs,
+        bbox["min_x"],
+        bbox["max_x"],
+    )
+    planes_y = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_y"], bbox["max_y"], slices_y, margin_ratio),
+        ys,
+        bbox["min_y"],
+        bbox["max_y"],
+    )
+    planes_z = nudge_planes_away_from_thin_walls(
+        compute_slice_planes(bbox["min_z"], bbox["max_z"], slices_z, margin_ratio),
+        zs,
+        bbox["min_z"],
+        bbox["max_z"],
+    )
 
     group_size = (cur_w, cur_d, cur_h)
     meshes_processed = 0
@@ -243,10 +532,10 @@ def smart_resize_nodes(
 
     try:
         with undo_ctx:
-            for node in nodes:
-                if _is_dummy_or_group_head(rt, node):
-                    continue
+            rigid_targets: List[Tuple[Any, float, float, float]] = []
+            mesh_targets: List[Any] = []
 
+            for node in geom_nodes:
                 n_min = getattr(node, "min", None)
                 n_max = getattr(node, "max", None)
                 if n_min is None or n_max is None:
@@ -261,18 +550,34 @@ def smart_resize_nodes(
                     cx = (n_min_x + n_max_x) / 2.0
                     cy = (n_min_y + n_max_y) / 2.0
                     cz = (n_min_z + n_max_z) / 2.0
-                    nx = shift_coord_by_slices(cx, dx, planes_x)
-                    ny = shift_coord_by_slices(cy, dy, planes_y)
-                    nz = shift_coord_by_slices(cz, dz, planes_z)
-                    pos = node.pos
-                    node.pos = rt.Point3(
-                        float(pos.x) + (nx - cx),
-                        float(pos.y) + (ny - cy),
-                        float(pos.z) + (nz - cz),
-                    )
-                    rigid_nodes_moved += 1
-                    continue
+                    rigid_targets.append((node, cx, cy, cz))
+                else:
+                    mesh_targets.append(node)
 
+            if (
+                mesh_targets
+                and hasattr(rt, "InstanceMgr")
+                and hasattr(rt.InstanceMgr, "MakeObjectsUnique")
+            ):
+                try:
+                    unique_mode = rt.name("individual") if hasattr(rt, "name") else "individual"
+                    rt.InstanceMgr.MakeObjectsUnique(list(mesh_targets), unique_mode)
+                except Exception:
+                    pass
+
+            for node, cx, cy, cz in rigid_targets:
+                nx = shift_coord_by_slices(cx, dx, planes_x)
+                ny = shift_coord_by_slices(cy, dy, planes_y)
+                nz = shift_coord_by_slices(cz, dz, planes_z)
+                pos = node.pos
+                node.pos = rt.Point3(
+                    float(pos.x) + (nx - cx),
+                    float(pos.y) + (ny - cy),
+                    float(pos.z) + (nz - cz),
+                )
+                rigid_nodes_moved += 1
+
+            for node in mesh_targets:
                 if not _is_editable_poly(rt, node) and hasattr(rt, "convertToPoly"):
                     rt.convertToPoly(node)
 
@@ -305,6 +610,7 @@ def smart_resize_nodes(
                     )
                     rt.addModifier(node, uvw_mod)
     finally:
+        clear_slice_preview_planes(rt)
         if hasattr(rt, "enableSceneRedraw"):
             rt.enableSceneRedraw()
         if hasattr(rt, "completeRedraw"):
@@ -316,4 +622,5 @@ def smart_resize_nodes(
         "meshes_processed": meshes_processed,
         "rigid_nodes_moved": rigid_nodes_moved,
         "vertices_moved": vertices_moved,
+        "skipped_no_change": False,
     }

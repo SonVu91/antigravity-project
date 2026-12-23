@@ -204,6 +204,51 @@ _SHARED_STRUCTURAL_ROLES = {
     "TOP_FILLER",
 }
 
+_CANH_GROUP_ROLES = {
+    "DOOR_WOOD",
+    "DOOR_BEVELED_45",
+    "DOOR_GLASS_FRAME",
+    "DOOR_GLASS_PANE",
+    "SLIDING_DOOR",
+    "DOOR_HANDLE",
+}
+
+_NGAN_KEO_GROUP_ROLES = {
+    "INNER_DRAWER_BOX",
+    "OUTER_DRAWER_BOX",
+    "DRAWER_SIDE_L",
+    "DRAWER_SIDE_R",
+    "DRAWER_BACK",
+    "DRAWER_SUBFRONT",
+    "DRAWER_BOTTOM",
+    "DRAWER_HINGE_SPACER",
+    "INNER_DRAWERS",
+}
+
+
+def _create_sub_group(
+    rt: Any,
+    nodes: List[Any],
+    group_name: str,
+    parent_root: Any,
+) -> Optional[Any]:
+    """Gom nhóm các node con theo ngữ nghĩa 3ds Max (fallback gắn trực tiếp vào parent_root nếu mock không có rt.group)."""
+    if not nodes:
+        return None
+    if hasattr(rt, "group"):
+        try:
+            grp = rt.group(list(nodes), name=group_name)
+        except TypeError:
+            if hasattr(rt, "Array"):
+                grp = rt.group(rt.Array(*nodes), name=group_name)
+            else:
+                raise
+        grp.parent = parent_root
+        return grp
+    for node in nodes:
+        node.parent = parent_root
+    return None
+
 
 def _select_parts_for_max(parts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Nếu có part max_only=True thì dựng kết cấu chi tiết + nẹp/chân/phào; ngược lại dựng toàn bộ."""
@@ -303,6 +348,10 @@ def build_compiled_cabinet(
             )
             created_nodes.append(moc_root)
 
+            thung_nodes: List[Any] = []
+            canh_nodes: List[Any] = []
+            ngan_keo_nodes: List[Any] = []
+
             for part in parts:
                 geom_type = str(part.get("geom_type", "BOX")).upper()
                 part_rot_z = float(part.get("rotation_z", 0.0))
@@ -318,7 +367,6 @@ def build_compiled_cabinet(
 
                 world_xyz = _transform_local_to_world(local_xyz, root_wt)
                 node.pos = rt.Point3(world_xyz[0], world_xyz[1], world_xyz[2])
-                node.parent = moc_root
 
                 mat = get_or_create_material(rt, str(part.get("material_group", "MDF_THUNG")))
                 node.material = mat
@@ -326,7 +374,27 @@ def build_compiled_cabinet(
                 if hasattr(rt, "setUserProp"):
                     rt.setUserProp(node, "moc_part_id", str(part["id"]))
 
+                role = str(part.get("role", "")).upper()
+                if role in _CANH_GROUP_ROLES:
+                    canh_nodes.append(node)
+                elif role in _NGAN_KEO_GROUP_ROLES:
+                    ngan_keo_nodes.append(node)
+                else:
+                    thung_nodes.append(node)
+
                 created_nodes.append(node)
+
+            group_names: List[str] = []
+            for suffix, bucket in (
+                ("THUNG", thung_nodes),
+                ("CANH", canh_nodes),
+                ("NGAN_KEO", ngan_keo_nodes),
+            ):
+                grp_name = f"GRP_{moc_cabinet_id}_{suffix}"
+                grp = _create_sub_group(rt, bucket, grp_name, moc_root)
+                if grp is not None:
+                    created_nodes.append(grp)
+                    group_names.append(getattr(grp, "name", grp_name))
 
             _assign_to_cabinet_layer(rt, moc_cabinet_id, spec, created_nodes)
             save_node_appdata(rt, moc_root, {"spec": spec, "compiled": compiled})
@@ -340,6 +408,7 @@ def build_compiled_cabinet(
             "root_name": moc_root.name,
             "part_count": len(parts),
             "created_names": [n.name for n in created_nodes],
+            "groups": group_names,
         }
     except Exception:
         _safe_delete_nodes(rt, created_nodes)

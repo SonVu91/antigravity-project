@@ -138,6 +138,14 @@ def _build_wardrobe_detail_parts(
             carcass_d = max(50.0, d_outer - t - gap)
 
         w_in = w - 2.0 * t
+        y_in = back_recess + t_back
+        use_upper_beveled_gap = (
+            upper_h > 0.0
+            and upper_door_style == "BEVELED_45"
+            and mod_door_type != "SLIDING"
+            and upper_h > 25.0 + 2.0 * t + 40.0
+        )
+        upper_finger_gap = 25.0 if use_upper_beveled_gap else 0.0
 
         # 1. Thùng rỗng khoang dưới & khoang kịch trần
         tiers: List[tuple[str, float, float]] = [("LOW", z_lower, lower_h)]
@@ -148,14 +156,69 @@ def _build_wardrobe_detail_parts(
             _add_part(f"P_{mod.id}_{tier_tag}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, z0, t, carcass_d, h0)
             _add_part(f"P_{mod.id}_{tier_tag}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, z0, t, carcass_d, h0)
             if w_in > 0.0:
-                _add_part(f"P_{mod.id}_{tier_tag}_BOTTOM", mod.id, group_thung, "BOTTOM_PANEL", "MDF_THUNG", x0 + t, 0.0, z0, w_in, carcass_d, t)
-                _add_part(f"P_{mod.id}_{tier_tag}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x0 + t, 0.0, z0 + h0 - t, w_in, carcass_d, t)
-                back_h = h0 - 2.0 * t
-                if back_h > 0.0:
-                    _add_part(f"P_{mod.id}_{tier_tag}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", x0 + t, back_recess, z0 + t, w_in, t_back, back_h)
+                if tier_tag == "UPP" and use_upper_beveled_gap:
+                    _add_part(
+                        f"P_{mod.id}_UPP_BOTTOM",
+                        mod.id,
+                        group_thung,
+                        "BOTTOM_PANEL",
+                        "MDF_THUNG",
+                        x0 + t,
+                        0.0,
+                        z0 + upper_finger_gap,
+                        w_in,
+                        carcass_d,
+                        t,
+                    )
+                    _add_part(
+                        f"P_{mod.id}_UPP_TOP",
+                        mod.id,
+                        group_thung,
+                        "TOP_PANEL",
+                        "MDF_THUNG",
+                        x0 + t,
+                        0.0,
+                        z0 + h0 - t,
+                        w_in,
+                        carcass_d,
+                        t,
+                    )
+                    back_h = h0 - upper_finger_gap - 2.0 * t
+                    if back_h > 0.0:
+                        _add_part(
+                            f"P_{mod.id}_UPP_BACK",
+                            mod.id,
+                            group_thung,
+                            "BACK_PANEL",
+                            "MDF_THUNG",
+                            x0 + t,
+                            back_recess,
+                            z0 + upper_finger_gap + t,
+                            w_in,
+                            t_back,
+                            back_h,
+                        )
+                    _add_part(
+                        f"P_{mod.id}_UPP_FINGER_BACKING",
+                        mod.id,
+                        group_thung,
+                        "UPPER_FINGER_BACKING",
+                        "MDF_CANH",
+                        x0 + t,
+                        max(y_in, carcass_d - 35.0 - t),
+                        z0,
+                        w_in,
+                        t,
+                        upper_finger_gap,
+                    )
+                else:
+                    _add_part(f"P_{mod.id}_{tier_tag}_BOTTOM", mod.id, group_thung, "BOTTOM_PANEL", "MDF_THUNG", x0 + t, 0.0, z0, w_in, carcass_d, t)
+                    _add_part(f"P_{mod.id}_{tier_tag}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x0 + t, 0.0, z0 + h0 - t, w_in, carcass_d, t)
+                    back_h = h0 - 2.0 * t
+                    if back_h > 0.0:
+                        _add_part(f"P_{mod.id}_{tier_tag}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", x0 + t, back_recess, z0 + t, w_in, t_back, back_h)
 
         # 2. Nội thất bên trong khoang dưới
-        y_in = back_recess + t_back
         d_in = max(50.0, carcass_d - y_in - 15.0)
         inner_bottom_z = z_lower + t
         inner_top_z = z_lower + lower_h - t
@@ -165,9 +228,14 @@ def _build_wardrobe_detail_parts(
 
         if n_outer_drw > 0 and w_in > 0.0:
             drw_y = y_in + 10.0
-            outer_drw_d = max(50.0, d_outer - drw_y)
             outer_drw_w = max(10.0, w - gap)
             outer_drw_x = x0 + gap / 2.0
+            slide_clr = 13.0
+            outer_box_x = x0 + t + slide_clr
+            outer_box_w = w_in - 2.0 * slide_clr
+            outer_box_d = max(40.0, d_outer - t - drw_y)
+            outer_box_h = max(60.0, drawer_face_h - 25.0)
+            bottom_t = 9.0
             placed_outer = 0
             for i in range(n_outer_drw):
                 z_odrw = z_lower + gap / 2.0 + i * step_z
@@ -179,12 +247,78 @@ def _build_wardrobe_detail_parts(
                         "OUTER_DRAWER_BOX",
                         "MDF_CANH",
                         outer_drw_x,
-                        drw_y,
+                        d_outer - t,
                         z_odrw,
                         outer_drw_w,
-                        outer_drw_d,
+                        t,
                         drawer_face_h,
                     )
+                    if outer_box_w > 2.0 * t + 20.0:
+                        _add_part(
+                            f"P_{mod.id}_OUTER_DRW_{i + 1}_SIDE_L",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SIDE_L",
+                            "MDF_THUNG",
+                            outer_box_x,
+                            drw_y,
+                            z_odrw + 5.0,
+                            t,
+                            outer_box_d,
+                            outer_box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_OUTER_DRW_{i + 1}_SIDE_R",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SIDE_R",
+                            "MDF_THUNG",
+                            outer_box_x + outer_box_w - t,
+                            drw_y,
+                            z_odrw + 5.0,
+                            t,
+                            outer_box_d,
+                            outer_box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_OUTER_DRW_{i + 1}_BACK",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_BACK",
+                            "MDF_THUNG",
+                            outer_box_x + t,
+                            drw_y,
+                            z_odrw + 5.0,
+                            outer_box_w - 2.0 * t,
+                            t,
+                            outer_box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_OUTER_DRW_{i + 1}_SUBFRONT",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SUBFRONT",
+                            "MDF_THUNG",
+                            outer_box_x + t,
+                            drw_y + outer_box_d - t,
+                            z_odrw + 5.0,
+                            outer_box_w - 2.0 * t,
+                            t,
+                            outer_box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_OUTER_DRW_{i + 1}_BOTTOM",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_BOTTOM",
+                            "MDF_THUNG",
+                            outer_box_x + t,
+                            drw_y + t,
+                            z_odrw + 15.0,
+                            outer_box_w - 2.0 * t,
+                            max(10.0, outer_box_d - 2.0 * t),
+                            bottom_t,
+                        )
                     placed_outer += 1
             if placed_outer > 0:
                 outer_drawers_h = placed_outer * step_z
@@ -208,6 +342,7 @@ def _build_wardrobe_detail_parts(
         if n_drw > 0 and w_in > 0.0:
             drw_y = y_in + 10.0
             drw_d = max(50.0, carcass_d - drw_y - 15.0)
+            drw_front_y = drw_y + drw_d - t
             use_hinge_spacer = mod_door_type == "HINGED" and w_in > 2.0 * spacer_w + 150.0
             if use_hinge_spacer:
                 drw_x = x0 + t + spacer_w + gap
@@ -215,6 +350,11 @@ def _build_wardrobe_detail_parts(
             else:
                 drw_x = x0 + t + gap
                 drw_w = max(10.0, w_in - 2.0 * gap)
+            slide_clr = 13.0
+            box_w = drw_w - 2.0 * slide_clr
+            box_d = max(40.0, drw_d - t)
+            box_h = max(60.0, drawer_face_h - 25.0)
+            bottom_t = 9.0
             for i in range(n_drw):
                 z_drw = z_lower + t + gap + i * step_z
                 if z_drw + drawer_face_h <= inner_top_z:
@@ -225,12 +365,78 @@ def _build_wardrobe_detail_parts(
                         "INNER_DRAWER_BOX",
                         "MDF_CANH",
                         drw_x,
-                        drw_y,
+                        drw_front_y,
                         z_drw,
                         drw_w,
-                        drw_d,
+                        t,
                         drawer_face_h,
                     )
+                    if box_w > 2.0 * t + 20.0:
+                        _add_part(
+                            f"P_{mod.id}_DRW_{i + 1}_SIDE_L",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SIDE_L",
+                            "MDF_THUNG",
+                            drw_x + slide_clr,
+                            drw_y,
+                            z_drw + 5.0,
+                            t,
+                            box_d,
+                            box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_DRW_{i + 1}_SIDE_R",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SIDE_R",
+                            "MDF_THUNG",
+                            drw_x + slide_clr + box_w - t,
+                            drw_y,
+                            z_drw + 5.0,
+                            t,
+                            box_d,
+                            box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_DRW_{i + 1}_BACK",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_BACK",
+                            "MDF_THUNG",
+                            drw_x + slide_clr + t,
+                            drw_y,
+                            z_drw + 5.0,
+                            box_w - 2.0 * t,
+                            t,
+                            box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_DRW_{i + 1}_SUBFRONT",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_SUBFRONT",
+                            "MDF_THUNG",
+                            drw_x + slide_clr + t,
+                            drw_y + box_d - t,
+                            z_drw + 5.0,
+                            box_w - 2.0 * t,
+                            t,
+                            box_h,
+                        )
+                        _add_part(
+                            f"P_{mod.id}_DRW_{i + 1}_BOTTOM",
+                            mod.id,
+                            group_ngan_keo,
+                            "DRAWER_BOTTOM",
+                            "MDF_THUNG",
+                            drw_x + slide_clr + t,
+                            drw_y + t,
+                            z_drw + 15.0,
+                            box_w - 2.0 * t,
+                            max(10.0, box_d - 2.0 * t),
+                            bottom_t,
+                        )
             inner_drw_zone_h = gap + n_drw * step_z + t
             if use_hinge_spacer:
                 _add_part(
@@ -367,12 +573,16 @@ def _build_wardrobe_detail_parts(
                 for tier_tag, z0, h0 in tiers:
                     tier_z0 = z0 + outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else z0
                     tier_h0 = h0 - outer_drawers_h if tier_tag == "LOW" and outer_drawers_h > 0.0 else h0
-                    door_h = tier_h0 - gap
+                    is_upper_beveled = (tier_tag == "UPP") and (upper_door_style == "BEVELED_45")
+                    if tier_tag == "UPP" and use_upper_beveled_gap:
+                        z_door = z0 + upper_finger_gap
+                        door_h = h0 - upper_finger_gap - gap / 2.0
+                    else:
+                        z_door = tier_z0 + gap / 2.0
+                        door_h = tier_h0 - gap
                     if door_w <= 0.0 or door_h <= 0.0:
                         continue
-                    z_door = tier_z0 + gap / 2.0
                     is_glass_tier = (tier_tag == "LOW") and (door_material == "GLASS")
-                    is_upper_beveled = (tier_tag == "UPP") and (upper_door_style == "BEVELED_45")
                     for idx in range(n_doors):
                         x_door = x0 + gap / 2.0 + idx * (door_w + gap)
                         d_num = idx + 1
@@ -512,7 +722,8 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
         )
         cursor_x += board_thickness
 
-    # Nẹp tường trái
+    # Nẹp tường trái (kịch sàn - kịch đỉnh)
+    full_filler_h = plinth_height + lower_h + upper_h + top_filler
     if left_wall_filler > 0.0:
         parts.append(
             PartIR(
@@ -522,8 +733,8 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
                 role="WALL_FILLER_LEFT",
                 material_group="MDF_CANH",
                 geom_type="BOX",
-                origin=Point3D(x=cursor_x, y=0.0, z=z_lower),
-                size=Size3D(w=left_wall_filler, d=d_outer, h=lower_h + upper_h),
+                origin=Point3D(x=cursor_x, y=0.0, z=base_z),
+                size=Size3D(w=left_wall_filler, d=d_outer, h=full_filler_h),
                 pivot_mode="MIN_CORNER",
             )
         )
@@ -609,7 +820,7 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
         )
         cursor_x += remaining
 
-    # Nẹp tường phải
+    # Nẹp tường phải (kịch sàn - kịch đỉnh)
     if right_wall_filler > 0.0:
         parts.append(
             PartIR(
@@ -619,14 +830,18 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
                 role="WALL_FILLER_RIGHT",
                 material_group="MDF_CANH",
                 geom_type="BOX",
-                origin=Point3D(x=cursor_x, y=0.0, z=z_lower),
-                size=Size3D(w=right_wall_filler, d=d_outer, h=lower_h + upper_h),
+                origin=Point3D(x=cursor_x, y=0.0, z=base_z),
+                size=Size3D(w=right_wall_filler, d=d_outer, h=full_filler_h),
                 pivot_mode="MIN_CORNER",
             )
         )
         cursor_x += right_wall_filler
 
-    # Chân tủ
+    total_w = max(cursor_x, float(seg.length))
+    span_x = left_wall_filler
+    span_w = max(10.0, total_w - left_wall_filler - right_wall_filler)
+
+    # Chân tủ (lọt lòng giữa 2 nẹp tường tránh Z-fighting)
     if plinth_height > 0.0:
         parts.append(
             PartIR(
@@ -636,13 +851,13 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
                 role="PLINTH",
                 material_group="MDF_THUNG",
                 geom_type="BOX",
-                origin=Point3D(x=0.0, y=0.0, z=base_z),
-                size=Size3D(w=max(cursor_x, float(seg.length)), d=max(10.0, d_outer - 50.0), h=plinth_height),
+                origin=Point3D(x=span_x, y=0.0, z=base_z),
+                size=Size3D(w=span_w, d=max(10.0, d_outer - 50.0), h=plinth_height),
                 pivot_mode="MIN_CORNER",
             )
         )
 
-    # Phào trần
+    # Phào trần (lọt lòng giữa 2 nẹp tường tránh Z-fighting)
     if top_filler > 0.0:
         parts.append(
             PartIR(
@@ -652,8 +867,8 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
                 role="TOP_FILLER",
                 material_group="MDF_CANH",
                 geom_type="BOX",
-                origin=Point3D(x=0.0, y=0.0, z=z_top),
-                size=Size3D(w=max(cursor_x, float(seg.length)), d=d_outer, h=top_filler),
+                origin=Point3D(x=span_x, y=0.0, z=z_top),
+                size=Size3D(w=span_w, d=d_outer, h=top_filler),
                 pivot_mode="MIN_CORNER",
             )
         )

@@ -15,7 +15,12 @@ from pydantic import BaseModel, Field
 from agents.cabinet_compiler import compile_cabinet
 from agents.schemas import CabinetSpec, CompiledCabinet, WorldTransform
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_GEMINI_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -80,8 +85,14 @@ def _call_gemini_api(
     if not api_key:
         raise MissingAPIKeyError("Thiếu biến môi trường GEMINI_API_KEY để gọi AI Planner.")
 
-    model = os.getenv("GEMINI_PLANNER_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={api_key}"
+    primary_model = (
+        os.getenv("GEMINI_PLANNER_MODEL", DEFAULT_GEMINI_MODEL).strip()
+        or DEFAULT_GEMINI_MODEL
+    )
+    candidate_models = [primary_model]
+    for fallback_model in FALLBACK_GEMINI_MODELS:
+        if fallback_model not in candidate_models:
+            candidate_models.append(fallback_model)
 
     parts = [{"text": prompt_text}]
     if image_base64:
@@ -102,22 +113,29 @@ def _call_gemini_api(
         },
     }
 
-    try:
-        response = httpx.post(url, json=payload, timeout=30.0)
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        msg = exc.response.text.strip()
+    response: Optional[httpx.Response] = None
+    for idx, model in enumerate(candidate_models):
+        url = f"{GEMINI_API_BASE}/{model}:generateContent?key={api_key}"
         try:
-            err_body = exc.response.json()
-            if isinstance(err_body, dict) and isinstance(err_body.get("error"), dict):
-                msg = str(err_body["error"].get("message") or msg)
-        except Exception:
-            pass
-        raise AIProviderError(f"Gemini API lỗi HTTP {status}: {msg}") from exc
-    except httpx.RequestError as exc:
-        raise AIProviderError(f"Không kết nối được Gemini API: {exc}") from exc
+            response = httpx.post(url, json=payload, timeout=30.0)
+            response.raise_for_status()
+            break
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            msg = exc.response.text.strip()
+            try:
+                err_body = exc.response.json()
+                if isinstance(err_body, dict) and isinstance(err_body.get("error"), dict):
+                    msg = str(err_body["error"].get("message") or msg)
+            except Exception:
+                pass
+            if status == 404 and idx + 1 < len(candidate_models):
+                continue
+            raise AIProviderError(f"Gemini API lỗi HTTP {status}: {msg}") from exc
+        except httpx.RequestError as exc:
+            raise AIProviderError(f"Không kết nối được Gemini API: {exc}") from exc
 
+    assert response is not None
     body = response.json()
     try:
         return str(body["candidates"][0]["content"]["parts"][0]["text"])

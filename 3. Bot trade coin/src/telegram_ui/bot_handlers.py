@@ -43,8 +43,13 @@ def rss_mb() -> Optional[float]:
                         ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
         pmc = PMC()
         pmc.cb = ctypes.sizeof(PMC)
-        h = ctypes.windll.kernel32.GetCurrentProcess()
-        if ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        get_mem = getattr(ctypes.windll.psapi, "GetProcessMemoryInfo", None) or kernel32.K32GetProcessMemoryInfo
+        get_mem.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+        get_mem.restype = wintypes.BOOL
+        h = kernel32.GetCurrentProcess()
+        if get_mem(h, ctypes.byref(pmc), pmc.cb):
             return pmc.WorkingSetSize / 1048576
     except Exception:  # noqa: BLE001
         pass
@@ -153,19 +158,48 @@ class BotHandlers:
             return False
         log.info("CHO PHÉP lệnh '%s' từ user_id=%s", kind, u.id)
         return True
+
+    def _wrong_topic_hint(self, update: Update, kind: str) -> Optional[str]:
+        if not self._is_allowed_user(update):
+            return None
+        chat = update.effective_chat
+        if chat is None or chat.type == "private":
+            return None
+        msg = update.effective_message
+        thread = msg.message_thread_id if msg else None
+        if not thread:
+            return None
+        cfg_chat = self._to_int(self.s.telegram_chat_id)
+        if cfg_chat is not None and chat.id != cfg_chat:
+            return None
+        lookup_id, admin_id = self.s.telegram_topic_lookup_id, self.s.telegram_topic_admin_id
+        if kind == "lookup" and admin_id and thread == admin_id:
+            return "ℹ️ Lệnh tra cứu/radar chỉ dùng ở Topic 1 (Tra cứu & Radar)."
+        if kind == "admin" and lookup_id and thread == lookup_id:
+            return "ℹ️ Lệnh quản trị chỉ dùng ở Topic 2 (Quản trị & Lệnh)."
+        return None
+
+    async def _gate_or_hint(self, update: Update, kind: str) -> bool:
+        if self._gate(update, kind):
+            return True
+        hint = self._wrong_topic_hint(update, kind)
+        if hint and update.effective_message:
+            await update.effective_message.reply_text(hint)
+        return False
+
     # ------------------------------------------------------------ lệnh
     async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._gate(update, "any"):
+        if not await self._gate_or_hint(update, "any"):
             return
         await update.effective_message.reply_text(fm.help_text(), parse_mode=ParseMode.HTML)
 
     async def cmd_watchlist(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._gate(update, "lookup"):
+        if not await self._gate_or_hint(update, "lookup"):
             return
         await update.effective_message.reply_text(fm.watchlist_text(self.cfg), parse_mode=ParseMode.HTML)
 
     async def cmd_status(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._gate(update, "admin"):
+        if not await self._gate_or_hint(update, "admin"):
             return
         await update.effective_message.reply_text(fm.status_text(self.status_info()), parse_mode=ParseMode.HTML)
 
@@ -183,7 +217,7 @@ class BotHandlers:
         }
 
     async def cmd_plan(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._gate(update, "lookup"):
+        if not await self._gate_or_hint(update, "lookup"):
             return
         msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
         items = await self.scan_watchlist()
@@ -191,7 +225,7 @@ class BotHandlers:
 
     # ------------------------------------------------------------ tra cứu
     async def on_query(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        if not self._gate(update, "lookup"):
+        if not await self._gate_or_hint(update, "lookup"):
             return
         msg = update.effective_message
         try:
@@ -227,7 +261,10 @@ class BotHandlers:
         if q is None:
             return
         if not self._gate(update, "lookup"):
-            await q.answer()
+            if self._wrong_topic_hint(update, "lookup"):
+                await q.answer("Dùng ở Topic 1 (Tra cứu & Radar)", show_alert=False)
+            else:
+                await q.answer()
             return
         await q.answer("Đang dựng MTF…")
         try:

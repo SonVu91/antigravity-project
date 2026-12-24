@@ -171,3 +171,78 @@ def test_cex_feed_evict_cleans_locks():
         busy_lock.release()
 
     asyncio.run(go())
+
+
+def test_rss_mb_positive_float():
+    from src.telegram_ui.bot_handlers import rss_mb
+    ram = rss_mb()
+    assert isinstance(ram, float) and ram > 0
+
+
+def test_wrong_topic_hint_and_silent_blocks():
+    from types import SimpleNamespace
+    from src.telegram_ui.bot_handlers import BotHandlers
+
+    class FakeMsg:
+        def __init__(self, thread_id):
+            self.message_thread_id = thread_id
+            self.sender_chat = None
+            self.text = ""
+            self.caption = ""
+            self.replies = []
+
+        async def reply_text(self, text, **kw):
+            self.replies.append(text)
+
+    class FakeQuery:
+        def __init__(self):
+            self.answers = []
+            self.data = "mtf:BTC:USDT:"
+
+        async def answer(self, text=None, show_alert=False):
+            self.answers.append((text, show_alert))
+
+    def make_update(user_id, chat_id, thread_id, callback_query=None):
+        return SimpleNamespace(
+            effective_user=SimpleNamespace(id=user_id),
+            effective_chat=SimpleNamespace(id=chat_id, type="supergroup"),
+            effective_message=FakeMsg(thread_id),
+            callback_query=callback_query,
+        )
+
+    settings = SimpleNamespace(
+        allowed_user_id_list=[111],
+        telegram_chat_id="-100999",
+        telegram_topic_lookup_id=10,
+        telegram_topic_admin_id=20,
+    )
+    h = BotHandlers(settings, {}, None)
+
+    async def go():
+        # User hợp lệ gọi /status ở Topic 1 -> nhắc chuyển sang Topic 2
+        u1 = make_update(111, -100999, 10)
+        await h.cmd_status(u1, None)
+        assert u1.effective_message.replies == ["ℹ️ Lệnh quản trị chỉ dùng ở Topic 2 (Quản trị & Lệnh)."]
+
+        # User hợp lệ gọi /plan ở Topic 2 -> nhắc chuyển sang Topic 1
+        u2 = make_update(111, -100999, 20)
+        await h.cmd_plan(u2, None)
+        assert u2.effective_message.replies == ["ℹ️ Lệnh tra cứu/radar chỉ dùng ở Topic 1 (Tra cứu & Radar)."]
+
+        # Callback MTF ở Topic 2 -> q.answer nhắc ngắn
+        fq = FakeQuery()
+        u_cb = make_update(111, -100999, 20, callback_query=fq)
+        await h.on_mtf_callback(u_cb, None)
+        assert fq.answers == [("Dùng ở Topic 1 (Tra cứu & Radar)", False)]
+
+        # User ở Topic General -> chặn im lặng
+        u_gen = make_update(111, -100999, None)
+        await h.cmd_status(u_gen, None)
+        assert u_gen.effective_message.replies == []
+
+        # User không thuộc ALLOWED_USER_IDS -> chặn im lặng
+        u_bad = make_update(999, -100999, 10)
+        await h.cmd_status(u_bad, None)
+        assert u_bad.effective_message.replies == []
+
+    asyncio.run(go())

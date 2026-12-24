@@ -1,4 +1,4 @@
-# Project Rules — Daily AI English Teacher (`4. Học tiêng anh của con`)
+# Project Rules — Daily AI English Teacher (`4_hoc_tieng_anh_cua_con`)
 
 ## Quy tắc Phát hành & Đồng bộ Tự động (Auto-Release Protocol)
 

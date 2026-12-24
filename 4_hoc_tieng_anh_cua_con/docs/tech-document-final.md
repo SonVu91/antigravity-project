@@ -554,7 +554,7 @@ interface SessionRecord {
 ### 10.2. Cấu trúc Thư mục Dự án
 
 ```text
-4. Học tiêng anh của con/
+4_hoc_tieng_anh_cua_con/
 ├── AGENTS.md                         # Quy tắc Auto-Release & Thẩm mỹ Avatar của dự án
 ├── README.md                         # Giới thiệu tổng quan dự án
 ├── docs/

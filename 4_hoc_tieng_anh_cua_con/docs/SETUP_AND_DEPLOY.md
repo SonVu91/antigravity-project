@@ -8,7 +8,7 @@ Tài liệu này hướng dẫn bạn chạy thử ứng dụng **Daily AI Engli
 
 1. Mở terminal tại thư mục `app/`:
    ```powershell
-   cd "e:\Antigravity\4. Học tiêng anh của con\app"
+   cd "e:\Antigravity\4_hoc_tieng_anh_cua_con\app"
    ```
 2. Sao chép file mẫu cấu hình:
    ```powershell
@@ -54,7 +54,7 @@ Tài liệu này hướng dẫn bạn chạy thử ứng dụng **Daily AI Engli
 
 1. Push mã nguồn lên GitHub (lưu ý: `.env.local` đã nằm trong `.gitignore`, **không bao giờ đẩy key lên GitHub**).
 2. Đăng nhập [Vercel](https://vercel.com/) → **Add New Project** → chọn repository `antigravity-project`.
-3. Ở mục **Root Directory**, chọn `4. Học tiêng anh của con/app`.
+3. Ở mục **Root Directory**, chọn `4_hoc_tieng_anh_cua_con/app`.
 4. Ở mục **Environment Variables**, dán các biến từ `.env.local`:
    - `GEMINI_API_KEY`
    - `GEMINI_LIVE_MODEL` (`gemini-2.5-flash-native-audio-preview-12-2025`)

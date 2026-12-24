@@ -21,7 +21,7 @@ E:\Antigravity\  (hoặc thư mục gốc trên máy tính khác)
 │   └── docs/                         # Tài liệu kỹ thuật & kiểm định an ninh
 ├── 2. App trình bầy slide PDF từ các ảnh/ # Dự án 2: Trình bày slide PDF từ ảnh
 ├── 3. Bot trade coin/                # Dự án 3: Bot giao dịch crypto
-├── 4. Học tiêng anh của con/         # Dự án 4: Daily AI English Teacher (Next.js + Vercel)
+├── 4_hoc_tieng_anh_cua_con/          # Dự án 4: Daily AI English Teacher (Next.js + Vercel)
 ├── <N>. [Dự án tiếp theo]/           # Các dự án về sau nằm trong từng thư mục đánh số riêng
 ├── .agents/
 │   └── environment.json              # Cấu hình tự động cài môi trường cho Antigravity Remote Agents (Cloud)

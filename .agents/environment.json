@@ -1,3 +1,3 @@
 {
-  "install": "git config core.quotepath false && if [ -f \"4. Học tiêng anh của con/app/package.json\" ]; then (npm --prefix \"4. Học tiêng anh của con/app\" ci --no-audit --no-fund || npm --prefix \"4. Học tiêng anh của con/app\" install --no-audit --no-fund); fi"
+  "install": "git config core.quotepath false && if [ -f \"4_hoc_tieng_anh_cua_con/app/package.json\" ]; then (npm --prefix \"4_hoc_tieng_anh_cua_con/app\" ci --no-audit --no-fund || npm --prefix \"4_hoc_tieng_anh_cua_con/app\" install --no-audit --no-fund); fi"
 }

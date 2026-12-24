@@ -43,9 +43,9 @@ function Find-Executable {
 function Get-NumberedProjects {
     param([string]$Root)
     $dirs = Get-ChildItem -LiteralPath $Root -Directory | Where-Object {
-        $_.Name -match '^\d+\.\s+'
+        $_.Name -match '^\d+(?:\.\s+|_)'
     } | Sort-Object {
-        if ($_.Name -match '^(\d+)\.') { [int]$Matches[1] } else { 9999 }
+        if ($_.Name -match '^(\d+)(?:\.|_)') { [int]$Matches[1] } else { 9999 }
     }
     return @($dirs)
 }
@@ -131,7 +131,7 @@ Write-Host ""
 $selected = $null
 if (-not [string]::IsNullOrWhiteSpace($Project)) {
     foreach ($p in $projects) {
-        if ($p.Name -match "^$([regex]::Escape($Project))\.\s+" -or $p.Name -like "*$Project*") {
+        if ($p.Name -match "^$([regex]::Escape($Project))(?:\.\s+|_)" -or $p.Name -like "*$Project*") {
             $selected = $p
             break
         }
@@ -152,7 +152,7 @@ if (-not [string]::IsNullOrWhiteSpace($Project)) {
         exit 0
     }
     foreach ($p in $projects) {
-        if ($p.Name -match "^$([regex]::Escape($choice.Trim()))\.\s+") {
+        if ($p.Name -match "^$([regex]::Escape($choice.Trim()))(?:\.\s+|_)") {
             $selected = $p
             break
         }

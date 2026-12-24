@@ -8,6 +8,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from telegram import BotCommand
 from telegram.ext import Application
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,16 @@ def build_application() -> Application:
         jq.run_daily(handlers.radar_job, time=dtime(20, 0, tzinfo=VN_TZ), name="radar_2000")
         jq.run_repeating(handlers.new_zone_job, interval=600, first=90, name="new_zone_scan")
         try:
+            await app.bot.set_my_commands([
+                BotCommand("plan", "Quét tức thì Watchlist (Topic 1)"),
+                BotCommand("watchlist", "Danh sách cặp theo dõi (Topic 1)"),
+                BotCommand("status", "Kiểm tra sức khỏe bot (Topic 2)"),
+                BotCommand("help", "Xem bảng lệnh theo Topic"),
+            ])
+            log.info("Đã cập nhật Menu lệnh Telegram (/plan, /watchlist, /status, /help)")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Không cập nhật được Menu lệnh Telegram: %s", e)
+        try:
             await handlers.post_admin(app.bot, "✅ <b>Bot sẵn sàng</b> · chế độ SCANNER_ONLY\n"
                                                "Radar 07:30 &amp; 20:00 (VN) · gõ /help để xem lệnh.")
         except Exception as e:  # noqa: BLE001
@@ -72,14 +83,16 @@ def build_application() -> Application:
         log.info("Đang tắt: đóng kết nối CCXT…")
         await feed.close()
 
-    return (Application.builder().token(settings.telegram_bot_token)
-            .post_init(post_init).post_shutdown(post_shutdown).build())
+    app = (Application.builder().token(settings.telegram_bot_token)
+           .post_init(post_init).post_shutdown(post_shutdown).build())
+    handlers.register(app)
+    return app
 
 
 def main() -> None:
     app = build_application()
     log.info("Khởi động bot (polling)…")
-    app.run_polling(drop_pending_updates=True)
+    app.run_polling(drop_pending_updates=True, allowed_updates=["message", "edited_message", "callback_query"])
 
 
 if __name__ == "__main__":

@@ -12,7 +12,37 @@ CALLBACK_LIMIT = 64
 
 
 def fmt_price(p: float) -> str:
-    return f"{p:,.2f}" if abs(p) >= 100 else f"{p:.4f}" if abs(p) >= 1 else f"{p:.6g}"
+    ap = abs(p)
+    if ap >= 10_000:
+        return f"{p:,.1f}"
+    if ap >= 100:
+        return f"{p:,.2f}"
+    if ap >= 1:
+        return f"{p:.3f}"
+    if ap >= 0.1:
+        return f"{p:.4f}"
+    if ap >= 0.01:
+        return f"{p:.5f}"
+    if ap >= 0.0001:
+        return f"{p:.6f}"
+    return f"{p:.4g}"
+
+
+def _fmt_mult(m: float) -> str:
+    s = f"{m:.2f}".rstrip("0")
+    if s.endswith("."):
+        s += "0"
+    return f"{s}x"
+
+
+def _ratio_line(rm: dict) -> str:
+    z, rsi_, sma20 = rm["zscore"], rm["rsi14"], rm["sma20"]
+    note = ""
+    if z <= -1.5:
+        note = " · 🟢 Vùng tích lũy rẻ"
+    elif z >= 1.5:
+        note = " · 🔴 Vùng định giá cao"
+    return f"⚖️ Tỷ giá: Z={z:+.2f} | RSI={rsi_:.0f} | SMA20={fmt_price(sma20)}{note}"
 
 
 def fit_caption(lines: Iterable[str], limit: int = CAPTION_LIMIT) -> str:
@@ -42,6 +72,8 @@ def lookup_caption(an: Analysis, exchange: str, synthetic: bool = False) -> str:
     head = f"<b>{esc(an.symbol)}</b> · {an.timeframe} · {esc(exchange)}{' (chéo)' if synthetic else ''}"
     lines: List[str] = [head,
                         f"Giá: <b>{fmt_price(an.last_close)}</b> · Xu hướng: {_TREND_ICON.get(an.trend, an.trend)}"]
+    if an.ratio_metrics:
+        lines.append(_ratio_line(an.ratio_metrics))
     strong = an.strong_zones(3) or an.top_zones[:3]
     if strong:
         lines.append("<b>Top vùng S&amp;D:</b>")
@@ -60,20 +92,35 @@ def lookup_caption(an: Analysis, exchange: str, synthetic: bool = False) -> str:
 
 def signal_line(s: Signal) -> str:
     arrow = "🔼 LONG" if s.side == "long" else "🔽 SHORT"
-    tag = s.mode if s.engine == "RANGE" else f"S&amp;D {s.grade}"
-    return (f"{arrow} {tag}: E {fmt_price(s.entry)} · SL {fmt_price(s.sl)} · "
-            f"TP1 {fmt_price(s.tp1)} · TP2 {fmt_price(s.tp2)} · R:R {s.net_rr:.1f}")
+    tag = s.mode if s.engine == "RANGE" else "S&amp;D"
+    tp2_rr = s.tp2_rr or s.net_rr
+    pct = s.expected_profit_pct or (abs(s.tp2 - s.entry) / s.entry * 100.0 if s.entry else 0.0)
+    if s.tp_mode == "SINGLE_TP" or s.tp1 is None:
+        levels = f"E {fmt_price(s.entry)} · SL {fmt_price(s.sl)} · TP {fmt_price(s.tp2)}"
+        rr_txt = f"R:R {tp2_rr:.1f}"
+    else:
+        levels = (f"E {fmt_price(s.entry)} · SL {fmt_price(s.sl)} · "
+                  f"TP1 {fmt_price(s.tp1)} · TP2 {fmt_price(s.tp2)}")
+        rr_txt = f"Blended R:R {s.blended_rr:.1f} | TP2 R:R {tp2_rr:.1f}"
+    label = html.escape(s.grade_label or (f"Hạng {s.grade} ({s.score}đ)" if s.engine == "SD" else s.mode))
+    meta = [label, f"Chất lượng {_fmt_mult(s.quality_multiplier)}"]
+    if s.is_counter_trend:
+        meta.append("⚠️ Ngược HTF")
+    return f"{arrow} {tag}: {levels} · Lãi +{pct:.1f}% · {rr_txt} [{' · '.join(meta)}]"
 
 
 def mtf_caption(symbol: str, exchange: str, analyses: List[Analysis]) -> str:
+    ref_price = analyses[-1].last_close
     lines = [f"<b>{html.escape(symbol)}</b> · MTF ({'+'.join(a.timeframe for a in analyses)}) · {html.escape(exchange)}",
-             f"Giá: <b>{fmt_price(analyses[-1].last_close)}</b>"]
+             f"Giá ({analyses[-1].timeframe}): <b>{fmt_price(ref_price)}</b>"]
+    if analyses[-1].ratio_metrics:
+        lines.append(_ratio_line(analyses[-1].ratio_metrics))
     for a in analyses:
         lines.append(f"<b>{a.timeframe}</b> {_TREND_ICON.get(a.trend, a.trend)}")
     top = sorted((z for a in analyses for z in a.strong_zones(3)), key=lambda z: z.score, reverse=True)[:3]
     if top:
         lines.append("<b>Top 3 vùng S/A:</b>")
-        lines += [f"{z.timeframe} " + _zone_line(z, analyses[-1].last_close) for z in top]
+        lines += [f"{z.timeframe} " + _zone_line(z, ref_price) for z in top]
     else:
         lines.append("Chưa có vùng hạng S/A.")
     return fit_caption(lines)
@@ -101,20 +148,21 @@ def watchlist_text(pairs_cfg: dict) -> str:
 
 def help_text() -> str:
     return (
-        "<b>📖 BẢNG LỆNH</b>\n"
-        "<b>Tra cứu (Topic 1)</b>\n"
-        "<code>?btc,d1</code> · <code>?ada,4h</code> — S&amp;D + Range Box\n"
-        "<code>?night,ada,d1</code> — cặp chéo\n"
-        "<code>?kas,usdt,d1,mexc</code> — ép sàn (binance/okx/bybit/mexc)\n"
-        "<code>?ada,mtf</code> · <code>?night,ada,mtf</code> — ảnh ghép 1w+1d+4h\n"
-        "Khung: 15m, 1h, 4h/h4, 1d/d1, 1w/w1\n"
-        "<b>Radar</b>\n"
-        "/plan — quét tức thì Watchlist\n"
-        "/watchlist — danh sách theo dõi\n"
-        "<b>Hệ thống (Topic 2)</b>\n"
-        "/status — sức khỏe bot\n"
-        "/help — bảng lệnh này\n"
-        "<i>Chế độ SCANNER_ONLY: chưa đặt lệnh. Radar tự động 07:30 &amp; 20:00 (giờ VN).</i>"
+        "<b>📖 BẢNG LỆNH (Bước 1 · SCANNER_ONLY)</b>\n\n"
+        "<b>1️⃣ Topic 1 — Tra cứu &amp; Radar</b>\n"
+        "• <code>?btc,d1</code> · <code>?ada,4h</code> — Biểu đồ S&amp;D + Range Box\n"
+        "• <code>?night,ada,d1</code> — Cặp chéo + tỷ giá (Z-score, RSI, SMA20)\n"
+        "• <code>?kas,usdt,d1,mexc</code> — Ép sàn (binance/okx/bybit/mexc)\n"
+        "• <code>?ada,mtf</code> · <code>?night,ada,mtf</code> — Ảnh ghép 1w+1d+4h\n"
+        "• /plan — Quét tức thì Watchlist\n"
+        "• /watchlist — Danh sách cặp &amp; khung theo dõi\n"
+        "• /help — Bảng lệnh này\n"
+        "<i>Khung hỗ trợ: 15m, 1h, 4h/h4, 1d/d1, 1w/w1 · Radar tự động 07:30 &amp; 20:00 (VN)</i>\n"
+        "🔒 <i>Mở ở Bước 3:</i> Nút duyệt kèo &amp; đặt lệnh tự động\n\n"
+        "<b>2️⃣ Topic 2 — Quản trị &amp; Hệ thống</b>\n"
+        "• /status — Sức khỏe bot, RAM, cache, radar gần nhất\n"
+        "• /help — Bảng lệnh này\n"
+        "🔒 <i>Mở ở Bước 3:</i> /pause, /resume, /kill, /positions, /pnl"
     )
 
 

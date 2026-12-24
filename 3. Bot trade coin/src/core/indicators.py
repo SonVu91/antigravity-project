@@ -89,3 +89,32 @@ def confirmed_pivots(df: pd.DataFrame, left: int, right: int) -> pd.DataFrame:
 def pivots_for_timeframe(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
     left, right = PIVOT_PARAMS[timeframe]
     return pivots(df, left, right)
+
+
+def rsi(series: pd.Series, period: int = 14) -> pd.Series:
+    """Wilder's RSI dùng RMA."""
+    delta = series.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = rma(gain, period)
+    avg_loss = rma(loss, period)
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    out = 100.0 - (100.0 / (1.0 + rs))
+    out = out.where(avg_loss != 0.0, 100.0)
+    out = out.where(~((avg_gain == 0.0) & (avg_loss == 0.0)), 50.0)
+    return out
+
+
+def compute_ratio_metrics(close_series: pd.Series, window: int = 20, rsi_period: int = 14) -> dict | None:
+    """Tính SMA_20, Z-score(20) và RSI_14 cho chuỗi tỷ giá (thuần toán học, không I/O)."""
+    s = pd.Series(close_series, dtype=float).dropna()
+    if len(s) < max(window, rsi_period + 1):
+        return None
+    sma20 = float(sma(s, window).iloc[-1])
+    std20 = float(s.rolling(window).std(ddof=0).iloc[-1])
+    val = float(s.iloc[-1])
+    zscore = (val - sma20) / std20 if std20 > 0 else 0.0
+    rsi14 = float(rsi(s, rsi_period).iloc[-1])
+    if any(np.isnan(x) for x in (sma20, zscore, rsi14)):
+        return None
+    return {"value": val, "sma20": sma20, "zscore": zscore, "rsi14": rsi14}

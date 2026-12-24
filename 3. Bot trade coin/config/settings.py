@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from typing import List
 
 import yaml
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     @property
     def allowed_user_id_list(self) -> List[int]:
-        return [int(x) for x in self.allowed_user_ids.replace(";", ",").split(",") if x.strip()]
+        return [int(x.strip().strip("\"'")) for x in self.allowed_user_ids.replace(";", ",").split(",") if x.strip().strip("\"'")]
 
 
 def get_settings() -> Settings:

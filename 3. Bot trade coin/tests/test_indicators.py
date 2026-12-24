@@ -81,3 +81,15 @@ def test_pivot_params():
         assert ind.PIVOT_PARAMS[tf] == (3, 3)
     assert ind.RANGE_PIVOT_PARAMS == (2, 2)
 
+
+def test_compute_ratio_metrics():
+    assert ind.compute_ratio_metrics(pd.Series([1.0] * 5)) is None
+    # Chuỗi đi ngang rồi giảm mạnh -> Z-score < -1.5 và RSI thấp
+    vals = [1.0] * 25 + [0.6]
+    m = ind.compute_ratio_metrics(pd.Series(vals))
+    assert m is not None
+    assert m["value"] == pytest.approx(0.6)
+    assert m["sma20"] == pytest.approx((19 * 1.0 + 0.6) / 20.0)
+    assert m["zscore"] < -1.5
+    assert 0.0 <= m["rsi14"] < 40.0
+

@@ -31,7 +31,20 @@ def _lock() -> asyncio.Lock:
 
 
 def fmt_price(p: float) -> str:
-    return f"{p:,.2f}" if abs(p) >= 100 else f"{p:.4f}" if abs(p) >= 1 else f"{p:.6g}"
+    ap = abs(p)
+    if ap >= 10_000:
+        return f"{p:,.1f}"
+    if ap >= 100:
+        return f"{p:,.2f}"
+    if ap >= 1:
+        return f"{p:.3f}"
+    if ap >= 0.1:
+        return f"{p:.4f}"
+    if ap >= 0.01:
+        return f"{p:.5f}"
+    if ap >= 0.0001:
+        return f"{p:.6f}"
+    return f"{p:.4g}"
 
 
 def _style_ax(ax) -> None:
@@ -44,7 +57,7 @@ def _style_ax(ax) -> None:
 
 
 def _draw_panel(ax, df: pd.DataFrame, an: Analysis, signal: Optional[Signal] = None,
-                n_bars: int = N_BARS) -> None:
+                n_bars: int = N_BARS, ref_price: Optional[float] = None) -> None:
     """Vẽ nến + vùng S&D (tối đa 6) + Range Box nét đứt (+ Entry/SL/TP nếu có signal)."""
     offset = max(0, len(df) - n_bars)
     view = df.iloc[offset:]
@@ -81,23 +94,29 @@ def _draw_panel(ax, df: pd.DataFrame, an: Analysis, signal: Optional[Signal] = N
         ax.text(x0, b.high, f"RANGE {b.width_pct:.1f}%", color=BOX_C, fontsize=7, va="bottom", zorder=6)
 
     if signal is not None:
-        lines = [("Entry", signal.entry, "#4fc3f7"), ("SL", signal.sl, "#ff5252"),
-                 ("TP1", signal.tp1, "#a5d6a7"), ("TP2", signal.tp2, "#00e676")]
+        lines = [("E", signal.entry, "#4fc3f7"), ("SL", signal.sl, "#ff5252")]
+        if signal.tp_mode == "SINGLE_TP" or signal.tp1 is None:
+            lines.append(("TP", signal.tp2, "#00e676"))
+        else:
+            lines.append(("TP1", signal.tp1, "#a5d6a7"))
+            lines.append(("TP2", signal.tp2, "#00e676"))
         for name, price, col in lines:
-            ax.axhline(price, color=col, linewidth=1.1, linestyle="-.", zorder=5)
-            ax.text(0, price, f" {name} {fmt_price(price)}", color=col, fontsize=8, va="bottom", zorder=7)
+            ax.axhline(price, color=col, linewidth=0.9, linestyle="--", alpha=0.85, zorder=5)
+            ax.text(0, price, f" {name} {fmt_price(price)}", color=col, fontsize=7.5,
+                    va="bottom", ha="left", zorder=7, clip_on=True)
             lo_p, hi_p = min(lo_p, price), max(hi_p, price)
         pad = (hi_p - lo_p) * 0.06
 
+    display_price = ref_price if ref_price is not None else an.last_close
     ax.set_xlim(-1, n + ext)
     ax.set_ylim(lo_p - pad, hi_p + pad)
-    ax.axhline(float(c[-1]), color="#9e9e9e", linewidth=0.7, linestyle=":", zorder=2)
+    ax.axhline(display_price, color="#9e9e9e", linewidth=0.7, linestyle=":", zorder=2)
     step = max(1, n // 8)
     ticks = list(range(0, n, step))
     fmt = "%d/%m" if an.timeframe in ("1d", "1w") else "%d/%m %H:%M"
     ax.set_xticks(ticks)
     ax.set_xticklabels([view.index[i].strftime(fmt) for i in ticks], rotation=0)
-    ax.set_title(f"{an.symbol} · {an.timeframe} · {fmt_price(an.last_close)} · {an.trend}",
+    ax.set_title(f"{an.symbol} · {an.timeframe} · {fmt_price(display_price)} · {an.trend}",
                  color=FG, fontsize=10, loc="left")
 
 
@@ -123,8 +142,9 @@ def _render_mtf(panels: Sequence[Tuple[pd.DataFrame, Analysis]]) -> bytes:
     try:
         fig, axes = plt.subplots(len(panels), 1, figsize=(11, 4.6 * len(panels)), facecolor=BG)
         axes = [axes] if len(panels) == 1 else list(axes)
+        ref_price = panels[-1][1].last_close if panels else None
         for ax, (df, an) in zip(axes, panels):
-            _draw_panel(ax, df, an, None, n_bars=90)
+            _draw_panel(ax, df, an, None, n_bars=90, ref_price=ref_price)
         fig.tight_layout()
         return _to_png(fig)
     finally:
@@ -134,9 +154,10 @@ def _render_mtf(panels: Sequence[Tuple[pd.DataFrame, Analysis]]) -> bytes:
 
 # ------------------------------------------------------------------ API bất đồng bộ
 async def render_lookup_chart(df: pd.DataFrame, an: Analysis) -> bytes:
-    """Ảnh tra cứu: nến + tối đa 6 vùng S&D mạnh nhất + Range Box nét đứt."""
+    """Ảnh tra cứu: nến + tối đa 6 vùng S&D mạnh nhất + Range Box nét đứt + E/SL/TP nếu có tín hiệu."""
+    best_sig = max(an.signals, key=lambda s: s.net_rr) if an.signals else None
     async with _lock():
-        return await asyncio.to_thread(_render_single, df, an, None)
+        return await asyncio.to_thread(_render_single, df, an, best_sig)
 
 
 async def render_signal_chart(df: pd.DataFrame, an: Analysis, signal: Signal) -> bytes:

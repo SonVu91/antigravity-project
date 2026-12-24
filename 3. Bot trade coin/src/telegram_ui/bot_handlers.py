@@ -11,7 +11,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
-                          MessageHandler, filters)
+                          MessageHandler, TypeHandler, filters)
 
 from config.settings import Settings
 from src.core.analysis import radar_signals
@@ -83,6 +83,7 @@ class BotHandlers:
 
     # ------------------------------------------------------------ đăng ký
     def register(self, app: Application) -> None:
+        app.add_handler(TypeHandler(Update, self.log_update), group=-1)
         app.add_handler(CommandHandler("help", self.cmd_help))
         app.add_handler(CommandHandler("start", self.cmd_help))
         app.add_handler(CommandHandler("plan", self.cmd_plan))
@@ -97,30 +98,61 @@ class BotHandlers:
         u = update.effective_user
         return bool(u and u.id in self.allowed)  # danh sách rỗng = khóa tất cả
 
-    def _topic_ok(self, update: Update, kind: str) -> bool:
-        """kind: 'lookup' | 'admin' | 'any'. Chat riêng không có topic -> luôn cho phép."""
+    @staticmethod
+    def _to_int(v) -> Optional[int]:
+        try:
+            return int(str(v).strip())
+        except (TypeError, ValueError):
+            return None
+
+    def _topic_block_reason(self, update: Update, kind: str) -> Optional[str]:
+        """Trả về lý do bị chặn theo chat/topic, hoặc None nếu hợp lệ."""
         chat = update.effective_chat
         if chat is None or chat.type == "private":
-            return True
-        thread = update.effective_message.message_thread_id if update.effective_message else None
+            return None
+        msg = update.effective_message
+        thread = msg.message_thread_id if msg else None
         lookup_id, admin_id = self.s.telegram_topic_lookup_id, self.s.telegram_topic_admin_id
-        if self.s.telegram_chat_id and str(chat.id) != str(self.s.telegram_chat_id):
-            return False
-        if not thread:  # Topic General: không dùng
-            return False
-        if kind == "lookup":
-            return thread == lookup_id if lookup_id else True
-        if kind == "admin":
-            return thread == admin_id if admin_id else True
-        return thread in {t for t in (lookup_id, admin_id) if t} or not (lookup_id or admin_id)
+        cfg_chat = self._to_int(self.s.telegram_chat_id)
+        if cfg_chat is not None and chat.id != cfg_chat:
+            return f"sai chat_id (cấu hình {cfg_chat}, nhận {chat.id})"
+        if not thread:
+            return "tin ở Topic General (không có thread_id)"
+        if kind == "lookup" and lookup_id and thread != lookup_id:
+            return f"lệnh tra cứu chỉ dùng ở Topic {lookup_id}, nhận thread {thread}"
+        if kind == "admin" and admin_id and thread != admin_id:
+            return f"lệnh quản trị chỉ dùng ở Topic {admin_id}, nhận thread {thread}"
+        if kind == "any" and (lookup_id or admin_id) and thread not in {lookup_id, admin_id}:
+            return f"thread {thread} không thuộc Topic {lookup_id}/{admin_id}"
+        return None
+
+    def _topic_ok(self, update: Update, kind: str) -> bool:
+        return self._topic_block_reason(update, kind) is None
+
+    async def log_update(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        """Log INFO mọi update tới bot (không chặn, handler khác vẫn chạy)."""
+        m, u, c = update.effective_message, update.effective_user, update.effective_chat
+        text = ((m.text or m.caption or "") if m else "")[:60].replace("\n", " ")
+        extra = ""
+        if m and m.sender_chat:
+            extra = f" sender_chat={m.sender_chat.id} (gửi ẩn danh?)"
+        log.info("Nhận update: user_id=%s chat_id=%s thread_id=%s text=%r%s",
+                 u.id if u else None, c.id if c else None,
+                 m.message_thread_id if m else None, text, extra)
 
     def _gate(self, update: Update, kind: str) -> bool:
+        u = update.effective_user
         if not self._is_allowed_user(update):
-            u = update.effective_user
-            log.warning("Chặn user không được phép: %s", u.id if u else None)
+            log.info("BỊ CHẶN: user_id=%s không nằm trong ALLOWED_USER_IDS%s", u.id if u else None,
+                     " (có thể đang bật Remain Anonymous)" if update.effective_message
+                     and update.effective_message.sender_chat else "")
             return False
-        return self._topic_ok(update, kind)
-
+        reason = self._topic_block_reason(update, kind)
+        if reason:
+            log.info("BỊ CHẶN: %s", reason)
+            return False
+        log.info("CHO PHÉP lệnh '%s' từ user_id=%s", kind, u.id)
+        return True
     # ------------------------------------------------------------ lệnh
     async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._gate(update, "any"):
@@ -194,7 +226,7 @@ class BotHandlers:
         q = update.callback_query
         if q is None:
             return
-        if not self._is_allowed_user(update):
+        if not self._gate(update, "lookup"):
             await q.answer()
             return
         await q.answer("Đang dựng MTF…")
@@ -256,26 +288,30 @@ class BotHandlers:
         self.last_radar = datetime.now().strftime("%d/%m %H:%M")
         await self._post_lookup_topic(ctx.bot, fm.radar_text("🎯 Radar định kỳ", items))
 
+    async def _check_new_zone(self, bot, base: str, quote: str, tf: str) -> None:
+        key = (f"{base}/{quote}", tf)
+        async with self._sem:
+            try:
+                res = await self.service.lookup(base, quote, tf)
+            except Exception as e:  # noqa: BLE001
+                log.warning("new_zone_job %s %s: %s", key[0], tf, e)
+                return
+        an = res.analysis
+        if self._last_candle.get(key) == an.last_ts:
+            return
+        self._last_candle[key] = an.last_ts
+        cur = {(z.kind, round(z.proximal, 8)) for z in an.zones if z.grade in ("S", "A")}
+        prev = self._seen_zones.get(key)
+        self._seen_zones[key] = cur
+        if prev is None or not (cur - prev):  # lần đầu chỉ ghi nhận nền
+            return
+        sigs = radar_signals(an, self.service.proximal_max(base, quote, tf))
+        if sigs:
+            await self._post_lookup_topic(
+                bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", [(an.symbol, tf, s) for s in sigs]))
+
     async def new_zone_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         """Sau khi đóng nến 4h/1d: nếu xuất hiện vùng S/A mới thì đẩy kèo vào Topic 1."""
-        for base, quote in self._pairs():
-            for tf in RADAR_TIMEFRAMES:
-                key = (f"{base}/{quote}", tf)
-                try:
-                    res = await self.service.lookup(base, quote, tf)
-                except Exception as e:  # noqa: BLE001
-                    log.warning("new_zone_job %s %s: %s", key[0], tf, e)
-                    continue
-                an = res.analysis
-                if self._last_candle.get(key) == an.last_ts:
-                    continue
-                self._last_candle[key] = an.last_ts
-                cur = {(z.kind, round(z.proximal, 8)) for z in an.zones if z.grade in ("S", "A")}
-                prev = self._seen_zones.get(key)
-                self._seen_zones[key] = cur
-                if prev is None or not (cur - prev):  # lần đầu chỉ ghi nhận nền
-                    continue
-                sigs = radar_signals(an, self.service.proximal_max(base, quote, tf))
-                if sigs:
-                    await self._post_lookup_topic(
-                        ctx.bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", [(an.symbol, tf, s) for s in sigs]))
+        tasks = [self._check_new_zone(ctx.bot, b, q, tf)
+                 for b, q in self._pairs() for tf in RADAR_TIMEFRAMES]
+        await asyncio.gather(*tasks)

@@ -90,3 +90,84 @@ def test_caption_limit_and_callback():
     assert len(fm.mtf_callback("NIGHT", "ADA", "mexc").encode()) <= 64
     for cmd in ("?btc,d1", "?night,ada,mtf", "/plan", "/watchlist", "/status"):
         assert cmd.replace("&", "&amp;") in fm.help_text() or cmd in fm.help_text()
+
+
+def test_zone_distance_sign_and_smart_price_format():
+    from src.core.analysis import zone_distance_pct
+    d_below = Zone("demand", "1d", 90.0, 85.0, 0, 0, 1, score=80, grade="S")
+    s_above = Zone("supply", "1d", 110.0, 115.0, 0, 0, 1, score=80, grade="S")
+    assert zone_distance_pct(d_below, 100.0) == pytest.approx(-10.0)
+    assert zone_distance_pct(s_above, 100.0) == pytest.approx(10.0)
+    assert "(-10.0%)" in fm._zone_line(d_below, 100.0)
+    assert "(+10.0%)" in fm._zone_line(s_above, 100.0)
+    assert fm.fmt_price(68420.55) == "68,420.6"
+    assert fm.fmt_price(0.38451) == "0.3845"
+    assert fm.fmt_price(0.045123) == "0.04512"
+
+
+def test_format_plan_help_and_ratio_caption():
+    from src.core.models import Signal
+    sd_sig = Signal("BTC/USDT", "4h", "SD", "long", 100.0, 95.0, 110.0, 120.0,
+                    net_rr=3.5, blended_rr=2.5, tp2_rr=3.5, grade="S", score=88,
+                    grade_label="Hạng S (88đ)", mode="ZONE", tp_mode="SPLIT_TP",
+                    quality_multiplier=0.75, is_counter_trend=True, expected_profit_pct=20.0)
+    box_sig = Signal("ADA/USDT", "4h", "RANGE", "long", 0.4, 0.36, None, 0.5,
+                     net_rr=2.4, blended_rr=2.4, tp2_rr=2.4,
+                     grade_label="Box Vòng 1/3", mode="BOX_LIMIT", tp_mode="SINGLE_TP",
+                     quality_multiplier=1.0, is_counter_trend=False, expected_profit_pct=25.0)
+    plan = fm.radar_text("🎯 /plan", [("BTC/USDT", "4h", sd_sig), ("ADA/USDT", "4h", box_sig)])
+    assert "Blended R:R 2.5 | TP2 R:R 3.5" in plan
+    assert "Chất lượng 0.75x" in plan and "Ngược HTF" in plan
+    assert "TP1" not in fm.signal_line(box_sig) and "TP 0.5000" in fm.signal_line(box_sig)
+    assert "Box Vòng 1/3" in plan and "Chất lượng 1.0x" in plan
+
+    ht = fm.help_text()
+    assert "Topic 1" in ht and "Topic 2" in ht and "Bước 3" in ht
+
+    an_cross = Analysis("NIGHT/ADA", "1d", 0.12, "sideway", [],
+                        ratio_metrics={"value": 0.12, "sma20": 0.15, "zscore": -1.8, "rsi14": 31.0})
+    cap = fm.lookup_caption(an_cross, "mexc", synthetic=True)
+    assert "Tỷ giá:" in cap and "Z=-1.80" in cap and "Vùng tích lũy rẻ" in cap and len(cap) <= 950
+
+
+def test_resample_ohlcv_1w_monday_utc():
+    # Bắt đầu từ Thứ Tư 2025-01-01 00:00 UTC -> trải qua các tuần mở cửa 2024-12-30, 2025-01-06, 2025-01-13, 2025-01-20
+    df = _df(24 * 20, start="2025-01-01 00:00", freq="1h")
+    now_ms = pd.Timestamp("2025-01-20 12:00", tz="UTC").timestamp() * 1000
+    out = cf.resample_ohlcv(df, "1w", now_ms=now_ms)
+    assert len(out) == 3
+    assert list(out.index) == [
+        pd.Timestamp("2024-12-30 00:00", tz="UTC"),
+        pd.Timestamp("2025-01-06 00:00", tz="UTC"),
+        pd.Timestamp("2025-01-13 00:00", tz="UTC"),
+    ]
+    assert (out.index.weekday == 0).all()
+    assert (out.index.hour == 0).all() and (out.index.minute == 0).all()
+
+
+def test_cex_feed_evict_cleans_locks():
+    now = [1000.0]
+    feed = cf.CexFeed(resolver=SymbolResolver(), clock=lambda: now[0])
+    dummy = cf.FeedResult(_df(2), "binance", "BTC/USDT", "1h")
+    k_free = ("BTC", "USDT", "1h", "", None, False)
+    k_busy = ("ETH", "USDT", "1h", "", None, False)
+    k_fresh = ("ADA", "USDT", "1h", "", None, False)
+
+    async def go():
+        feed._cache[k_free] = (0.0, dummy)
+        feed._locks[k_free] = asyncio.Lock()
+        feed._cache[k_busy] = (0.0, dummy)
+        busy_lock = asyncio.Lock()
+        await busy_lock.acquire()
+        feed._locks[k_busy] = busy_lock
+        feed._cache[k_fresh] = (950.0, dummy)
+        feed._locks[k_fresh] = asyncio.Lock()
+
+        feed._evict()
+
+        assert k_free not in feed._cache and k_free not in feed._locks
+        assert k_busy not in feed._cache and k_busy in feed._locks
+        assert k_fresh in feed._cache and k_fresh in feed._locks
+        busy_lock.release()
+
+    asyncio.run(go())

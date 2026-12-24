@@ -20,7 +20,7 @@ CACHE_TTL = {"5m": 30, "15m": 60, "1h": 120, "4h": 300, "1d": 600, "1w": 1800}
 RESAMPLE_FROM = {"1h": "5m", "4h": "15m", "1d": "1h", "1w": "1h"}
 NATIVE_LIMIT = 500
 SYNTH_LIMIT = {"1h": 300, "4h": 300, "1d": 250, "1w": 60}
-_RULE = {"1h": "1h", "4h": "4h", "1d": "1D", "1w": "W-MON"}
+_RULE = {"1h": "1h", "4h": "4h", "1d": "1D", "1w": "7D"}
 OHLCV_COLS = ["open", "high", "low", "close", "volume"]
 
 
@@ -57,6 +57,9 @@ def resample_ohlcv(df: pd.DataFrame, tf: str, now_ms: Optional[float] = None) ->
     """Gộp nến nhỏ -> nến `tf`; bỏ nến cuối chưa đủ chu kỳ."""
     rule = _RULE[tf]
     kw = {"label": "left", "closed": "left"}
+    if tf == "1w":
+        # 1970-01-05 là Thứ Hai 00:00 UTC (chuẩn nến tuần CEX/TradingView)
+        kw["origin"] = pd.Timestamp("1970-01-05", tz="UTC")
     agg = df.resample(rule, **kw).agg({"open": "first", "high": "max", "low": "min",
                                        "close": "last", "volume": "sum"}).dropna(subset=["open", "close"])
     return drop_unclosed(agg, tf, now_ms)
@@ -141,6 +144,9 @@ class CexFeed:
         now = self._clock()
         for k in [k for k, (t, r) in self._cache.items() if now - t > CACHE_TTL[k[2]] * 3]:
             self._cache.pop(k, None)
+            lock = self._locks.get(k)
+            if lock is not None and not lock.locked():
+                self._locks.pop(k, None)
 
     async def _fetch_uncached(self, base, quote, tf, exchange, limit, force_synthetic) -> FeedResult:
         now_ms = self._clock() * 1000

@@ -150,3 +150,39 @@ def test_build_signal_default_project_none_and_filter():
     assert sd.passes_radar_filter(sig)
     z.grade = "B"
     assert not sd.passes_radar_filter(sd.build_signal(z, "BTC/USDT", tp2=120))
+
+
+def test_find_tp2_opposing_zone_and_atr_pad_fallback():
+    rows = [(100.0, 102.0, 98.0, 100.0, 100.0)] * 25
+    rows.append((100.0, 140.0, 99.0, 110.0, 100.0))  # cực trị high = 140
+    df = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"])
+    z = Zone("demand", "4h", 100.0, 95.0, 0, 0, 1, atr=2.0, score=85, grade="S")
+    # Vùng cản gần không đủ R:R >= 1.8 -> bỏ qua, chọn vùng cản tiếp theo đạt R:R >= 1.8
+    too_close = Zone("supply", "4h", 104.0, 106.0, 0, 0, 1, grade="C")
+    valid_opp = Zone("supply", "4h", 118.0, 120.0, 0, 0, 1, grade="C")
+    far_opp = Zone("supply", "4h", 130.0, 132.0, 0, 0, 1, grade="A")
+    assert sd.find_tp2(z, [z, too_close, valid_opp, far_opp], df) == pytest.approx(118.0)
+    # Không có vùng cản đạt R:R -> fallback extreme - 0.3 * ATR_14 (thấp hơn hẳn mũi râu 140)
+    fb = sd.find_tp2(z, [z, too_close], df)
+    assert fb is not None and 130.0 < fb < 140.0
+
+
+def test_sd_signal_metadata_and_counter_trend():
+    z = Zone("demand", "4h", 100.0, 95.0, 0, 0, 1, atr=2.0, score=85, grade="S")
+    s_with = sd.build_signal(z, "BTC/USDT", tp2=120.0, htf_trend="bullish")
+    assert s_with.tp_mode == "SPLIT_TP" and s_with.tp1 is not None
+    assert s_with.grade_label == "Hạng S (85đ)"
+    assert s_with.quality_multiplier == 1.0 and not s_with.is_counter_trend
+    assert s_with.expected_profit_pct == pytest.approx(20.0)
+    assert s_with.tp2_rr == pytest.approx(s_with.net_rr) and s_with.blended_rr > 0
+
+    s_ct = sd.build_signal(z, "BTC/USDT", tp2=120.0, htf_trend="bearish")
+    assert s_ct.is_counter_trend and s_ct.quality_multiplier == 0.5
+
+
+def test_build_signal_single_tp_mode():
+    z = Zone("demand", "4h", 100.0, 95.0, 0, 0, 1, atr=2.0, score=85, grade="S")
+    s = sd.build_signal(z, "BTC/USDT", tp2=120.0, htf_trend="bullish", tp_mode="SINGLE_TP")
+    assert s.tp_mode == "SINGLE_TP"
+    assert s.tp1 is None
+    assert s.blended_rr == pytest.approx(s.tp2_rr)

@@ -264,22 +264,78 @@ def find_tp1_zone(zones: List[Zone], side: str, entry: float, tp2: float) -> Opt
     return best
 
 
-def build_signal(zone: Zone, symbol: str, tp2: float, sl_buffer_atr: float = DEFAULT_SL_BUFFER_ATR,
-                 tp1: Optional[float] = None, b_zones: Optional[List[Zone]] = None, **fees) -> Signal:
-    """sl_buffer_atr lấy từ config/pairs.yaml (sd.sl_buffer_atr) do tầng gọi truyền vào.
-    TP1: ưu tiên vùng cản Hạng B gần nhất (b_zones); fallback điểm giữa Entry–TP2."""
+def find_tp2(zone: Zone, zones: List[Zone], df: pd.DataFrame,
+             sl_buffer_atr: float = DEFAULT_SL_BUFFER_ATR, min_rr: float = MIN_NET_RR,
+             swing_lookback: int = 100, **fees) -> Optional[float]:
+    """TP2: ưu tiên proximal vùng cản đối diện gần nhất nằm giữa Entry và cực trị miễn Net R:R >= min_rr.
+    Nếu không có vùng cản đạt R:R: dùng đỉnh/đáy cực trị trừ đệm an toàn 0.3 * ATR_14."""
     long = zone.kind == "demand"
     entry = zone.proximal
     sl = zone.distal - sl_buffer_atr * zone.atr if long else zone.distal + sl_buffer_atr * zone.atr
-    if tp1 is None and b_zones:
-        tp1 = find_tp1_zone(b_zones, "long" if long else "short", entry, tp2)
-    if tp1 is None:
-        tp1 = entry + (tp2 - entry) / 2.0
-    return Signal(symbol=symbol, timeframe=zone.timeframe, engine="SD", side="long" if long else "short",
+    seg = df.iloc[-swing_lookback:]
+    atr_s = ind.atr(df, 14)
+    atr14 = float(atr_s.iloc[-1]) if len(atr_s) and not np.isnan(atr_s.iloc[-1]) else zone.atr
+    pad = 0.3 * max(atr14, 0.0)
+
+    if long:
+        extreme = float(seg["high"].max())
+        candidates = sorted(
+            z.proximal for z in zones
+            if z.kind == "supply" and entry < z.proximal <= extreme
+        )
+        for cand in candidates:
+            if net_rr(entry, sl, cand, **fees) >= min_rr:
+                return cand
+        fallback = extreme - pad
+        return fallback if fallback > entry else None
+
+    extreme = float(seg["low"].min())
+    candidates = sorted(
+        (z.proximal for z in zones if z.kind == "demand" and extreme <= z.proximal < entry),
+        reverse=True,
+    )
+    for cand in candidates:
+        if net_rr(entry, sl, cand, **fees) >= min_rr:
+            return cand
+    fallback = extreme + pad
+    return fallback if fallback < entry else None
+
+
+def _sd_quality_multiplier(grade: str, is_counter_trend: bool) -> float:
+    if is_counter_trend:
+        return 0.5
+    return 1.0 if grade == "S" else 0.75 if grade == "A" else 0.5
+
+
+def build_signal(zone: Zone, symbol: str, tp2: float, sl_buffer_atr: float = DEFAULT_SL_BUFFER_ATR,
+                 tp1: Optional[float] = None, b_zones: Optional[List[Zone]] = None,
+                 htf_trend: str = "sideway", tp_mode: str = "SPLIT_TP", **fees) -> Signal:
+    """sl_buffer_atr lấy từ config/pairs.yaml (sd.sl_buffer_atr) do tầng gọi truyền vào.
+    TP1: ưu tiên vùng cản Hạng B gần nhất (b_zones); fallback điểm giữa Entry–TP2."""
+    long = zone.kind == "demand"
+    side = "long" if long else "short"
+    entry = zone.proximal
+    sl = zone.distal - sl_buffer_atr * zone.atr if long else zone.distal + sl_buffer_atr * zone.atr
+    tp2_rr = net_rr(entry, sl, tp2, **fees)
+    if tp_mode == "SINGLE_TP":
+        tp1 = None
+        b_rr = tp2_rr
+    else:
+        if tp1 is None and b_zones:
+            tp1 = find_tp1_zone(b_zones, side, entry, tp2)
+        if tp1 is None:
+            tp1 = entry + (tp2 - entry) / 2.0
+        b_rr = blended_rr(entry, sl, tp1, tp2, **fees)
+    is_counter = (side == "long" and htf_trend == "bearish") or (side == "short" and htf_trend == "bullish")
+    profit_pct = abs(tp2 - entry) / entry * 100.0 if entry > 0 else 0.0
+    return Signal(symbol=symbol, timeframe=zone.timeframe, engine="SD", side=side,
                   entry=entry, sl=sl, tp1=tp1, tp2=tp2,
-                  net_rr=net_rr(entry, sl, tp2, **fees),
-                  blended_rr=blended_rr(entry, sl, tp1, tp2, **fees),
-                  grade=zone.grade, score=zone.score, mode="ZONE")
+                  net_rr=tp2_rr, blended_rr=b_rr, tp2_rr=tp2_rr,
+                  grade=zone.grade, score=zone.score,
+                  grade_label=f"Hạng {zone.grade} ({zone.score}đ)",
+                  mode="ZONE", tp_mode=tp_mode,
+                  quality_multiplier=_sd_quality_multiplier(zone.grade, is_counter),
+                  is_counter_trend=is_counter, expected_profit_pct=profit_pct)
 
 
 def passes_radar_filter(sig: Signal, min_rr: float = MIN_NET_RR) -> bool:

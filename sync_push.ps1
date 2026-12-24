@@ -64,12 +64,12 @@ if (-not $status) {
 }
 
 # Kiểm tra xem có thay đổi trong dự án web tiếng Anh (deploy Vercel) không
-$englishAppRel = "4. Học tiêng anh của con/app"
+$englishAppRel = "4_hoc_tieng_anh_cua_con/app"
 $englishAppDir = Join-Path $repoRoot $englishAppRel
 $shouldDeployVercel = $DeployVercel.IsPresent
 if (-not $shouldDeployVercel -and $status) {
     foreach ($line in ($status -split "`n")) {
-        if ($line -match "4\. Học tiêng anh của con/app") {
+        if ($line -match "4_hoc_tieng_anh_cua_con/app") {
             $shouldDeployVercel = $true
             break
         }

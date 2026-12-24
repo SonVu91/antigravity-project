@@ -71,3 +71,6 @@ Thumbs.db
 # Gemini Web (Brain) <-> Antigravity (Hands) ephemeral handoff files
 **/docs/specs/
 **/docs/reports/
+
+# Local backup folder
+Backup_BotTradeCoin_Cu/

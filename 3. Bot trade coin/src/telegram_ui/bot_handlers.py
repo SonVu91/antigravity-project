@@ -5,7 +5,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime
-from typing import Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
@@ -22,6 +22,9 @@ from src.telegram_ui import formatters as fm
 from src.telegram_ui.command_parser import ParseError, parse_lookup
 from src.telegram_ui.lookup_service import LookupService
 from src.visualizer import chart_renderer as cr
+
+if TYPE_CHECKING:
+    from src.telegram_ui.topic2_handlers import Topic2Handlers
 
 log = logging.getLogger(__name__)
 
@@ -75,10 +78,17 @@ def scanner_keyboard(base: str, quote: str, exchange: Optional[str]) -> InlineKe
 
 
 class BotHandlers:
-    def __init__(self, settings: Settings, pairs_cfg: dict, service: LookupService):
+    def __init__(
+        self,
+        settings: Settings,
+        pairs_cfg: dict,
+        service: LookupService,
+        topic2: Optional[Topic2Handlers] = None,
+    ):
         self.s = settings
         self.cfg = pairs_cfg
         self.service = service
+        self.topic2 = topic2
         self.allowed: Set[int] = set(settings.allowed_user_id_list)
         self.started = time.time()
         self.last_radar: Optional[str] = None
@@ -96,6 +106,8 @@ class BotHandlers:
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(MessageHandler(filters.TEXT & filters.Regex(r"^\s*\?"), self.on_query))
         app.add_handler(CallbackQueryHandler(self.on_mtf_callback, pattern=r"^mtf:"))
+        if self.topic2 is not None:
+            self.topic2.register(app)
         app.add_error_handler(self.on_error)
 
     # ------------------------------------------------------------ kiểm soát truy cập
@@ -207,7 +219,7 @@ class BotHandlers:
         res = self.service.feed.resolver
         ram = rss_mb()
         up = int(time.time() - self.started)
-        return {
+        info = {
             "Chế độ": self.s.run_mode,
             "Uptime": f"{up // 3600}h{up % 3600 // 60:02d}m",
             "Sàn đã nạp markets": ", ".join(res.loaded_exchanges()) or "chưa",
@@ -215,6 +227,14 @@ class BotHandlers:
             "Radar gần nhất": self.last_radar or "chưa chạy",
             "RAM": f"{ram:.0f} MB" if ram else "n/a",
         }
+        if self.topic2 is not None:
+            if self.topic2.watchdog is not None:
+                ws_st = self.topic2.watchdog.status()
+                info["Watchdog"] = f"{ws_st.mode} (reconnect={ws_st.reconnect_count})"
+            if self.topic2.news_guard is not None:
+                ng = self.topic2.news_guard.check_calendar()
+                info["NewsGuard"] = f"BLOCKED ({ng.reason})" if ng.blocked else "OK"
+        return info
 
     async def cmd_plan(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._gate_or_hint(update, "lookup"):

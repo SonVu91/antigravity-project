@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import math
 from typing import List, Optional, Sequence, Tuple
 
 import matplotlib
@@ -13,6 +14,7 @@ import pandas as pd  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
 from src.core.analysis import Analysis  # noqa: E402
+from src.core.analytics import EquityPoint, ProjectMetrics  # noqa: E402
 from src.core.models import Signal, Zone  # noqa: E402
 
 BG, FG, GRID = "#0e1117", "#d0d4dc", "#1f2430"
@@ -152,6 +154,97 @@ def _render_mtf(panels: Sequence[Tuple[pd.DataFrame, Analysis]]) -> bytes:
             plt.close(fig)
 
 
+def _render_equity_curve(
+    project_id: str,
+    points: Sequence[EquityPoint],
+    metrics: ProjectMetrics,
+) -> bytes:
+    """Vẽ biểu đồ Equity Curve (trên) và Drawdown % (dưới) theo phong cách Dark Mode."""
+    fig = None
+    try:
+        fig, (ax_eq, ax_dd) = plt.subplots(
+            2,
+            1,
+            figsize=(11, 6.4),
+            facecolor=BG,
+            sharex=True,
+            gridspec_kw={"height_ratios": [3, 1]},
+        )
+        _style_ax(ax_eq)
+        _style_ax(ax_dd)
+
+        if not points:
+            xs = [0]
+            equities = [float(metrics.current_equity_usdt)]
+            dds = [0.0]
+            labels = ["Start"]
+            ax_eq.scatter(xs, equities, color=UP, s=42, zorder=5)
+            ax_eq.axhline(equities[0], color="#9e9e9e", linewidth=0.8, linestyle="--", alpha=0.7)
+            ax_eq.text(
+                0.5,
+                0.5,
+                "Chưa có dữ liệu giao dịch đóng",
+                transform=ax_eq.transAxes,
+                color="#9e9e9e",
+                fontsize=10,
+                ha="center",
+                va="center",
+            )
+            ax_dd.scatter(xs, dds, color=DOWN, s=28, zorder=5)
+        elif len(points) == 1:
+            pt = points[0]
+            xs = [0]
+            equities = [float(pt.equity_usdt)]
+            dds = [-abs(float(pt.drawdown_pct))]
+            labels = [pt.ts.strftime("%d/%m %H:%M")]
+            ax_eq.scatter(xs, equities, color=UP, s=48, zorder=5)
+            ax_eq.axhline(equities[0], color=UP, linewidth=1.0, linestyle="--", alpha=0.75)
+            ax_dd.scatter(xs, dds, color=DOWN, s=30, zorder=5)
+        else:
+            xs = list(range(len(points)))
+            equities = [float(p.equity_usdt) for p in points]
+            dds = [-abs(float(p.drawdown_pct)) for p in points]
+            labels = [p.ts.strftime("%d/%m %H:%M") for p in points]
+            ax_eq.plot(xs, equities, color=UP, linewidth=1.8, zorder=4)
+            ax_eq.fill_between(xs, equities, min(equities), color=UP, alpha=0.10, zorder=2)
+            ax_eq.axhline(equities[0], color="#9e9e9e", linewidth=0.8, linestyle=":", alpha=0.7)
+            ax_dd.plot(xs, dds, color=DOWN, linewidth=1.2, zorder=4)
+            ax_dd.fill_between(xs, dds, 0.0, color=DOWN, alpha=0.25, zorder=2)
+
+        lo_e, hi_e = min(equities), max(equities)
+        pad_e = (hi_e - lo_e) * 0.12 if hi_e > lo_e else max(abs(hi_e) * 0.05, 1.0)
+        ax_eq.set_ylim(lo_e - pad_e, hi_e + pad_e)
+        ax_eq.set_ylabel("Equity (USDT)", color=FG, fontsize=8.5)
+
+        min_dd = min(dds) if dds else 0.0
+        ax_dd.axhline(0.0, color=GRID, linewidth=0.8)
+        ax_dd.set_ylim(min(min_dd * 1.15, -1.0), 0.5)
+        ax_dd.set_ylabel("DD (%)", color=FG, fontsize=8.5)
+
+        n = len(xs)
+        ax_dd.set_xlim(-0.5, max(n - 0.5, 0.5))
+        step = max(1, n // 8)
+        ticks = list(range(0, n, step))
+        if (n - 1) not in ticks:
+            ticks.append(n - 1)
+        ax_dd.set_xticks(ticks)
+        ax_dd.set_xticklabels([labels[i] for i in ticks], rotation=0)
+
+        pf_txt = "∞" if math.isinf(metrics.profit_factor) else f"{metrics.profit_factor:.2f}"
+        ax_eq.set_title(
+            f"{project_id} · Equity ${metrics.current_equity_usdt:,.2f} · "
+            f"TWR {metrics.twr_roi_pct:+.2f}% · MaxDD {metrics.max_drawdown_pct:.2f}% · PF {pf_txt}",
+            color=FG,
+            fontsize=10,
+            loc="left",
+        )
+        fig.tight_layout()
+        return _to_png(fig)
+    finally:
+        if fig is not None:
+            plt.close(fig)
+
+
 # ------------------------------------------------------------------ API bất đồng bộ
 async def render_lookup_chart(df: pd.DataFrame, an: Analysis) -> bytes:
     """Ảnh tra cứu: nến + tối đa 6 vùng S&D mạnh nhất + Range Box nét đứt + E/SL/TP nếu có tín hiệu."""
@@ -170,3 +263,13 @@ async def render_mtf_chart(panels: Sequence[Tuple[pd.DataFrame, Analysis]]) -> b
     """Ảnh ghép đa khung (1w + 1d + 4h), mỗi phần tử là (df, Analysis) theo thứ tự từ trên xuống."""
     async with _lock():
         return await asyncio.to_thread(_render_mtf, list(panels))
+
+
+async def render_equity_curve_chart(
+    project_id: str,
+    points: Sequence[EquityPoint],
+    metrics: ProjectMetrics,
+) -> bytes:
+    """Ảnh đường cong vốn Equity Curve & Drawdown % cho báo cáo /report."""
+    async with _lock():
+        return await asyncio.to_thread(_render_equity_curve, project_id, list(points), metrics)

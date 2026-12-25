@@ -30,6 +30,12 @@ MAX_MC_P95_DD_PCT: float = 20.0
 
 DEFAULT_CLI_SYMBOLS: tuple[str, ...] = ("BTC/USDT", "ADA/USDT", "NIGHT/USDT")
 
+SD_TUNE_SL_BUFFERS: tuple[float, ...] = (0.15, 0.25, 0.35, 0.50)
+SD_TUNE_MIN_RRS: tuple[float, ...] = (1.8, 2.0, 2.5)
+SD_TUNE_TP_MODES: tuple[str, ...] = ("SPLIT_TP", "SINGLE_TP")
+SD_TUNE_MIN_TRADES_PRIORITY: int = 30
+SD_TUNE_TOP_N: int = 10
+
 
 @dataclass
 class MonteCarloResult:
@@ -179,7 +185,7 @@ def monte_carlo_simulation(
     )
 
 
-def walk_forward_validate(
+def _collect_walk_forward_oos(
     df: pd.DataFrame,
     symbol: str,
     timeframe: str,
@@ -189,8 +195,8 @@ def walk_forward_validate(
     n_folds: int = 4,
     train_ratio: float = 0.6,
     config: Optional[BacktestConfig] = None,
-) -> WalkForwardResult:
-    """Kiểm định Walk-Forward (rolling windows), tách OOS và cấp thêm `warmup_bars` trước mỗi fold."""
+) -> tuple[List[WalkForwardFold], List[BacktestTrade]]:
+    """Thu thập danh sách fold và toàn bộ lệnh OOS của 1 cặp để dùng chung cho Walk-Forward."""
     cfg = config or BacktestConfig()
     n_total = len(df)
     k = max(1, int(n_folds))
@@ -201,13 +207,7 @@ def walk_forward_validate(
     oos_len = oos_span // k
 
     if n_total < 2 or oos_len < 1:
-        return WalkForwardResult(
-            folds=[],
-            total_oos_trades=0,
-            oos_profit_factor=0.0,
-            oos_return_pct=0.0,
-            passed=False,
-        )
+        return [], []
 
     folds: List[WalkForwardFold] = []
     all_oos_trades: List[BacktestTrade] = []
@@ -265,11 +265,102 @@ def walk_forward_validate(
         )
         all_oos_trades.extend(oos_trades)
 
+    return folds, all_oos_trades
+
+
+def walk_forward_validate(
+    df: pd.DataFrame,
+    symbol: str,
+    timeframe: str,
+    *,
+    ltf_df: Optional[pd.DataFrame] = None,
+    htf_df: Optional[pd.DataFrame] = None,
+    n_folds: int = 4,
+    train_ratio: float = 0.6,
+    config: Optional[BacktestConfig] = None,
+) -> WalkForwardResult:
+    """Kiểm định Walk-Forward (rolling windows), tách OOS và cấp thêm `warmup_bars` trước mỗi fold."""
+    cfg = config or BacktestConfig()
+    folds, all_oos_trades = _collect_walk_forward_oos(
+        df,
+        symbol,
+        timeframe,
+        ltf_df=ltf_df,
+        htf_df=htf_df,
+        n_folds=n_folds,
+        train_ratio=train_ratio,
+        config=cfg,
+    )
+    if not folds:
+        return WalkForwardResult(
+            folds=[],
+            total_oos_trades=0,
+            oos_profit_factor=0.0,
+            oos_return_pct=0.0,
+            passed=False,
+        )
+
     oos_pf, oos_ret_pct, _ = _calc_trade_metrics(all_oos_trades, cfg.initial_capital)
     passed = (oos_ret_pct > 0.0) and (oos_pf >= 1.0)
 
     return WalkForwardResult(
         folds=folds,
+        total_oos_trades=len(all_oos_trades),
+        oos_profit_factor=oos_pf,
+        oos_return_pct=oos_ret_pct,
+        passed=passed,
+    )
+
+
+def walk_forward_portfolio_summary(
+    pair_dfs: Dict[str, pd.DataFrame],
+    timeframe: str,
+    *,
+    ltf_dfs: Optional[Dict[str, pd.DataFrame]] = None,
+    htf_dfs: Optional[Dict[str, pd.DataFrame]] = None,
+    n_folds: int = 4,
+    train_ratio: float = 0.6,
+    config: Optional[BacktestConfig] = None,
+) -> WalkForwardResult:
+    """Gộp kết quả Walk-Forward OOS từ tất cả các cặp có đủ dữ liệu trong danh mục."""
+    cfg = config or BacktestConfig()
+    all_folds: List[WalkForwardFold] = []
+    all_oos_trades: List[BacktestTrade] = []
+
+    for sym, df in pair_dfs.items():
+        if df is None or df.empty:
+            continue
+        folds, oos_trades = _collect_walk_forward_oos(
+            df,
+            sym,
+            timeframe,
+            ltf_df=ltf_dfs.get(sym) if ltf_dfs else None,
+            htf_df=htf_dfs.get(sym) if htf_dfs else None,
+            n_folds=n_folds,
+            train_ratio=train_ratio,
+            config=cfg,
+        )
+        if folds:
+            all_folds.extend(folds)
+            all_oos_trades.extend(oos_trades)
+
+    if not all_folds:
+        return WalkForwardResult(
+            folds=[],
+            total_oos_trades=0,
+            oos_profit_factor=0.0,
+            oos_return_pct=0.0,
+            passed=False,
+        )
+
+    epoch_utc = pd.Timestamp(0, tz="UTC")
+    all_oos_trades.sort(key=lambda t: _to_utc_ts(t.entry_ts) or epoch_utc)
+
+    oos_pf, oos_ret_pct, _ = _calc_trade_metrics(all_oos_trades, cfg.initial_capital)
+    passed = (oos_ret_pct > 0.0) and (oos_pf >= 1.0)
+
+    return WalkForwardResult(
+        folds=all_folds,
         total_oos_trades=len(all_oos_trades),
         oos_profit_factor=oos_pf,
         oos_return_pct=oos_ret_pct,
@@ -431,6 +522,32 @@ def format_breakdown(breakdown: Dict[str, List[Dict[str, object]]]) -> str:
     return "\n".join(lines)
 
 
+def _resolve_allowed_engines(engine_choice: str) -> Optional[tuple[str, ...]]:
+    choice = engine_choice.strip().lower()
+    if choice == "sd":
+        return ("SD",)
+    if choice == "range":
+        return ("RANGE",)
+    return None
+
+
+def _build_compare_scenarios(cfg: BacktestConfig) -> List[tuple[str, BacktestConfig]]:
+    return [
+        ("baseline", cfg),
+        ("sd_only", replace(cfg, allowed_engines=("SD",))),
+        ("no_counter_htf", replace(cfg, allow_counter_trend=False)),
+        ("no_box_limit", replace(cfg, allow_box_limit=False)),
+        (
+            "trend_only_no_box_limit",
+            replace(cfg, allow_counter_trend=False, allow_box_limit=False),
+        ),
+        (
+            "sd_only_trend",
+            replace(cfg, allowed_engines=("SD",), allow_counter_trend=False),
+        ),
+    ]
+
+
 def _format_compare_table(rows: Sequence[tuple[str, BacktestReport]]) -> str:
     lines: List[str] = [
         "=== SO SANH ABLATION (--compare) ===",
@@ -440,6 +557,73 @@ def _format_compare_table(rows: Sequence[tuple[str, BacktestReport]]) -> str:
         pf_str = "inf" if np.isinf(rep.profit_factor) else f"{rep.profit_factor:.2f}"
         lines.append(
             f"  {name:<26} "
+            f"{rep.total_trades:>6} "
+            f"{rep.win_rate_pct:>8.2f}% "
+            f"{pf_str:>7} "
+            f"{rep.total_return_pct:>+8.2f}% "
+            f"{rep.max_drawdown_pct:>7.2f}%"
+        )
+    return "\n".join(lines)
+
+
+def _run_sd_tune_grid(
+    pair_dfs: Dict[str, pd.DataFrame],
+    timeframe: str,
+    *,
+    ltf_dfs: Optional[Dict[str, pd.DataFrame]] = None,
+    htf_dfs: Optional[Dict[str, pd.DataFrame]] = None,
+    pair_risk_cfg: Optional[Dict[str, object]] = None,
+    base_config: Optional[BacktestConfig] = None,
+) -> List[tuple[float, float, str, BacktestReport]]:
+    """Chạy lưới tối ưu Portfolio Backtest riêng cho Engine SD (`allowed_engines=('SD',)`)."""
+    cfg = base_config or BacktestConfig()
+    results: List[tuple[float, float, str, BacktestReport]] = []
+
+    for sl_buf in SD_TUNE_SL_BUFFERS:
+        for min_rr in SD_TUNE_MIN_RRS:
+            for tp_mode in SD_TUNE_TP_MODES:
+                tune_cfg = replace(
+                    cfg,
+                    allowed_engines=("SD",),
+                    sl_buffer_atr=float(sl_buf),
+                    min_net_rr=float(min_rr),
+                    default_tp_mode=tp_mode,
+                )
+                rep = run_portfolio_backtest(
+                    pair_dfs,
+                    timeframe,
+                    ltf_dfs=ltf_dfs,
+                    htf_dfs=htf_dfs,
+                    pair_risk_cfg=pair_risk_cfg,
+                    config=tune_cfg,
+                )
+                results.append((sl_buf, min_rr, tp_mode, rep))
+
+    results.sort(
+        key=lambda item: (
+            item[3].total_trades >= SD_TUNE_MIN_TRADES_PRIORITY,
+            item[3].profit_factor,
+            item[3].total_return_pct,
+        ),
+        reverse=True,
+    )
+    return results
+
+
+def _format_sd_tune_table(
+    rows: Sequence[tuple[float, float, str, BacktestReport]],
+    top_n: int = SD_TUNE_TOP_N,
+) -> str:
+    lines: List[str] = [
+        f"=== TOI UU ENGINE SD (--sd-tune, TOP {min(top_n, len(rows))}) ===",
+        f"  {'sl_buf':>6} {'min_rr':>6} {'tp_mode':<10} {'Trades':>6} {'WinRate%':>9} {'PF':>7} {'Return%':>9} {'MaxDD%':>8}",
+    ]
+    for sl_buf, min_rr, tp_mode, rep in rows[:top_n]:
+        pf_str = "inf" if np.isinf(rep.profit_factor) else f"{rep.profit_factor:.2f}"
+        lines.append(
+            f"  {sl_buf:>6.2f} "
+            f"{min_rr:>6.2f} "
+            f"{tp_mode:<10} "
             f"{rep.total_trades:>6} "
             f"{rep.win_rate_pct:>8.2f}% "
             f"{pf_str:>7} "
@@ -478,6 +662,48 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         help="Số lần chạy Monte Carlo (mặc định: 1000)",
     )
     parser.add_argument(
+        "--engine",
+        choices=["all", "sd", "range"],
+        default="all",
+        help="Chọn engine chạy backtest: all, sd hoặc range (mặc định: all)",
+    )
+    parser.add_argument(
+        "--sl-buffer",
+        type=float,
+        default=0.15,
+        help="Biên đệm SL theo ATR (sl_buffer_atr, mặc định: 0.15)",
+    )
+    parser.add_argument(
+        "--min-rr",
+        type=float,
+        default=1.8,
+        help="Tỷ lệ R:R ròng tối thiểu (min_net_rr, mặc định: 1.8)",
+    )
+    parser.add_argument(
+        "--tp-mode",
+        choices=["SPLIT_TP", "SINGLE_TP"],
+        default="SPLIT_TP",
+        help="Chế độ chốt lời mặc định (SPLIT_TP hoặc SINGLE_TP, mặc định: SPLIT_TP)",
+    )
+    parser.add_argument(
+        "--no-counter-htf",
+        action="store_true",
+        default=False,
+        help="Tắt lệnh ngược xu hướng HTF (allow_counter_trend=False)",
+    )
+    parser.add_argument(
+        "--no-box-limit",
+        action="store_true",
+        default=False,
+        help="Tắt lệnh BOX_LIMIT của Engine Range (allow_box_limit=False)",
+    )
+    parser.add_argument(
+        "--sd-tune",
+        action="store_true",
+        default=False,
+        help="Chạy lưới tối ưu tham số riêng cho Engine SD (allowed_engines=('SD',))",
+    )
+    parser.add_argument(
         "--breakdown",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -487,7 +713,7 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         "--compare",
         action="store_true",
         default=False,
-        help="Chạy so sánh ablation 5 cấu hình trên cùng tập dữ liệu",
+        help="Chạy so sánh ablation 6 cấu hình trên cùng tập dữ liệu",
     )
     return parser
 
@@ -523,7 +749,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"Khong tim thay du lieu Parquet ({tf}) trong {data_dir} cho {list(DEFAULT_CLI_SYMBOLS)}")
         return 1
 
-    cfg = BacktestConfig(initial_capital=float(args.capital))
+    cfg = BacktestConfig(
+        initial_capital=float(args.capital),
+        allowed_engines=_resolve_allowed_engines(args.engine),
+        sl_buffer_atr=float(args.sl_buffer),
+        min_net_rr=float(args.min_rr),
+        default_tp_mode=str(args.tp_mode),
+        allow_counter_trend=not bool(args.no_counter_htf),
+        allow_box_limit=not bool(args.no_box_limit),
+    )
     report = run_portfolio_backtest(
         pair_dfs,
         tf,
@@ -538,13 +772,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         n_runs=int(args.mc_runs),
     )
 
-    first_sym = next(iter(pair_dfs.keys()))
-    wf = walk_forward_validate(
-        pair_dfs[first_sym],
-        first_sym,
+    wf = walk_forward_portfolio_summary(
+        pair_dfs,
         tf,
-        ltf_df=ltf_dfs.get(first_sym),
-        htf_df=htf_dfs.get(first_sym),
+        ltf_dfs=ltf_dfs or None,
+        htf_dfs=htf_dfs or None,
         config=cfg,
     )
     verdict = evaluate_acceptance(report, mc, wf=wf)
@@ -560,26 +792,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"P95DD={mc.p95_dd_pct:.2f}% | P99DD={mc.p99_dd_pct:.2f}% | "
         f"MedianRet={mc.median_return_pct:+.2f}% | Profitable={mc.profitable_runs_pct:.1f}%"
     )
-    print(f"Walk-Forward ({first_sym}): {len(wf.folds)} folds | OOS Trades={wf.total_oos_trades}")
+    print(
+        f"Walk-Forward ({', '.join(pair_dfs.keys())}): "
+        f"{len(wf.folds)} folds | OOS Trades={wf.total_oos_trades}"
+    )
     print(verdict.summary)
 
     if args.breakdown:
         print(format_breakdown(breakdown_trades(report.trades)))
 
     if args.compare:
-        scenarios: List[tuple[str, BacktestConfig]] = [
-            ("baseline", cfg),
-            ("no_counter_htf", replace(cfg, allow_counter_trend=False)),
-            ("no_box_limit", replace(cfg, allow_box_limit=False)),
-            (
-                "trend_only_no_box_limit",
-                replace(cfg, allow_counter_trend=False, allow_box_limit=False),
-            ),
-            (
-                "sd_only_trend",
-                replace(cfg, allowed_engines=("SD",), allow_counter_trend=False),
-            ),
-        ]
+        scenarios = _build_compare_scenarios(cfg)
         compare_rows: List[tuple[str, BacktestReport]] = []
         for name, sc_cfg in scenarios:
             if name == "baseline":
@@ -595,6 +818,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
                 compare_rows.append((name, sc_rep))
         print(_format_compare_table(compare_rows))
+
+    if args.sd_tune:
+        tune_rows = _run_sd_tune_grid(
+            pair_dfs,
+            tf,
+            ltf_dfs=ltf_dfs or None,
+            htf_dfs=htf_dfs or None,
+            pair_risk_cfg=pair_risk_cfg or None,
+            base_config=cfg,
+        )
+        print(_format_sd_tune_table(tune_rows, top_n=SD_TUNE_TOP_N))
 
     return 0
 

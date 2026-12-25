@@ -14,11 +14,16 @@ from src.backtest.validator import (
     MIN_TRADES,
     MonteCarloResult,
     WalkForwardResult,
+    _build_cli_parser,
+    _build_compare_scenarios,
+    _format_compare_table,
+    _resolve_allowed_engines,
     breakdown_trades,
     evaluate_acceptance,
     format_breakdown,
     monte_carlo_simulation,
     sensitivity_analysis,
+    walk_forward_portfolio_summary,
     walk_forward_validate,
 )
 
@@ -296,3 +301,80 @@ def test_breakdown_trades_and_format():
     assert "Thuận HTF" in text
     assert "Ngược HTF" in text
     assert "BOX_LIMIT" in text
+
+
+def test_cli_parser_sd_tuning_flags_and_defaults():
+    parser = _build_cli_parser()
+
+    defaults = parser.parse_args([])
+    assert defaults.engine == "all"
+    assert _resolve_allowed_engines(defaults.engine) is None
+    assert math.isclose(defaults.sl_buffer, 0.15)
+    assert math.isclose(defaults.min_rr, 1.8)
+    assert defaults.tp_mode == "SPLIT_TP"
+    assert defaults.no_counter_htf is False
+    assert defaults.no_box_limit is False
+    assert defaults.sd_tune is False
+
+    parsed = parser.parse_args(
+        [
+            "--engine",
+            "sd",
+            "--sl-buffer",
+            "0.35",
+            "--min-rr",
+            "2.0",
+            "--tp-mode",
+            "SINGLE_TP",
+            "--no-counter-htf",
+            "--no-box-limit",
+            "--sd-tune",
+        ]
+    )
+    assert parsed.engine == "sd"
+    assert _resolve_allowed_engines(parsed.engine) == ("SD",)
+    assert _resolve_allowed_engines("range") == ("RANGE",)
+    assert math.isclose(parsed.sl_buffer, 0.35)
+    assert math.isclose(parsed.min_rr, 2.0)
+    assert parsed.tp_mode == "SINGLE_TP"
+    assert parsed.no_counter_htf is True
+    assert parsed.no_box_limit is True
+    assert parsed.sd_tune is True
+
+
+def test_walk_forward_portfolio_summary_aggregates_multi_pair():
+    df_btc = _make_synthetic_ohlcv(n_bars=160, seed=7)
+    df_ada = _make_synthetic_ohlcv(n_bars=160, seed=19)
+    cfg = BacktestConfig(warmup_bars=25)
+
+    wf_btc = walk_forward_validate(df_btc, "BTC/USDT", "4h", n_folds=4, train_ratio=0.6, config=cfg)
+    wf_ada = walk_forward_validate(df_ada, "ADA/USDT", "4h", n_folds=4, train_ratio=0.6, config=cfg)
+
+    wf_port = walk_forward_portfolio_summary(
+        {"BTC/USDT": df_btc, "ADA/USDT": df_ada},
+        "4h",
+        n_folds=4,
+        train_ratio=0.6,
+        config=cfg,
+    )
+
+    assert len(wf_port.folds) == len(wf_btc.folds) + len(wf_ada.folds) == 8
+    assert wf_port.total_oos_trades == wf_btc.total_oos_trades + wf_ada.total_oos_trades
+    assert isinstance(wf_port.passed, bool)
+
+
+def test_compare_scenarios_include_sd_only():
+    base_cfg = BacktestConfig()
+    scenarios = _build_compare_scenarios(base_cfg)
+    names = [name for name, _ in scenarios]
+
+    assert len(scenarios) == 6
+    assert "baseline" in names
+    assert "sd_only" in names
+
+    cfg_map = dict(scenarios)
+    assert cfg_map["sd_only"].allowed_engines == ("SD",)
+
+    table = _format_compare_table([(name, _make_report()) for name, _ in scenarios])
+    assert "sd_only" in table
+    assert "baseline" in table

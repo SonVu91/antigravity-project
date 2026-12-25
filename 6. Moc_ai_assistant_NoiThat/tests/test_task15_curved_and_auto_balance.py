@@ -11,7 +11,8 @@ from shapely.geometry import Polygon
 from agents.cabinet_compiler import compile_cabinet
 from agents.schemas import CabinetSpec
 from max_plugin import panel_ui
-from max_plugin.max_builder import _mirror_part_x_for_max
+from max_plugin.max_builder import _mirror_part_x_for_max, build_compiled_cabinet
+from tests.test_max_plugin_core import FakeRT
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PANEL_UI_PATH = ROOT_DIR / "max_plugin" / "panel_ui.py"
@@ -212,11 +213,31 @@ def test_rounded_solid_full_curved_shell_and_hinged_beveled_850() -> None:
     assert clamp.size.w == pytest.approx(17.0)
     assert clamp.size.d == pytest.approx(70.0)
 
-    # Tất cả đợt & đáy/đỉnh của SOLID_FULL là BOX vuông dừng ở d_outer - radius (600 - 120 = 480)
+    # Tấm kẹp hông đứng chắn sau cung bo cong lao xuống đất tại y = d_outer - radius - t
+    curve_backing = by_id["P_M2_ROUNDED_CURVE_BACKING"]
+    assert curve_backing.role == "ROUNDED_CURVE_BACKING"
+    assert curve_backing.geom_type == "BOX"
+    assert curve_backing.origin.z == pytest.approx(0.0)
+    assert curve_backing.origin.y == pytest.approx(600.0 - 120.0 - 17.0)
+    assert curve_backing.size.d == pytest.approx(17.0)
+    assert curve_backing.size.h == pytest.approx(80.0 + 2070.0 + 500.0)
+
+    # Tất cả đợt & đáy/đỉnh của SOLID_FULL là BOX vuông dừng gọn sát mặt sau tấm kẹp hông (600 - 120 - 17 = 463)
     for pid in ("P_M2_LOW_BOTTOM", "P_M2_CLOSED_BOT_TOP", "P_M2_SHELF_1", "P_M2_SHELF_2", "P_M2_SHELF_3", "P_M2_UPP_BOTTOM", "P_M2_TOP"):
         p = by_id[pid]
         assert p.geom_type == "BOX", f"{pid} phải là BOX vuông trong SOLID_FULL"
-        assert p.origin.y + p.size.d == pytest.approx(600.0 - 120.0)
+        assert p.origin.y + p.size.d == pytest.approx(600.0 - 120.0 - 17.0)
+
+    # Cánh kín tầng trên của SOLID_FULL có khe móc 25mm + thanh chặn kín
+    z_upper = 80.0 + 2070.0
+    top_cover = by_id["P_M2_ROUNDED_TOP_COVER"]
+    assert top_cover.role == "ROUNDED_TOP_COVER"
+    assert top_cover.origin.z == pytest.approx(z_upper + 25.0)
+    assert top_cover.size.h == pytest.approx(500.0 - 25.0 - 1.0)
+    top_stop = by_id["P_M2_ROUNDED_TOP_STOP"]
+    assert top_stop.role == "DRAWER_FACE_STOP"
+    assert top_stop.origin.z == pytest.approx(z_upper)
+    assert top_stop.size.h == pytest.approx(35.0)
 
     # Đáy đặc 850mm dùng cánh mở vát khe móc 25mm + thanh chặn kín khe móc
     bot_cover = by_id["P_M2_ROUNDED_BOT_COVER"]
@@ -271,9 +292,37 @@ def test_rounded_cutout_mid_and_three_drawers_900() -> None:
     assert front_post.geom_type == "EXTRUDED_POLY"
     assert front_post.extrude_plane == "XZ"
     assert front_post.origin.z == pytest.approx(0.0)
-    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 40
+    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 80
     poly = Polygon(front_post.outer_2d)
     assert poly.is_valid and poly.area > 0.0
+
+    # Kiểm tra đường cong 4 cung có điểm ăn xuống dưới z_bot (80 + 900 = 980) và ăn lên trên z_top (2650 - 500 = 2150)
+    z_bot_expected = 80.0 + 900.0
+    z_top_expected = (80.0 + 2070.0 + 500.0) - 500.0
+    pts_curved = [pt for pt in front_post.outer_2d if 0.0 < pt[0] < 280.0]
+    assert any(pt[1] < z_bot_expected for pt in pts_curved), "Thiếu cung bo ngoài ăn vào hộc dưới"
+    assert any(pt[1] > z_top_expected for pt in pts_curved), "Thiếu cung bo ngoài ăn vào hộc trên"
+
+    # Chân đế CUTOUT_MID sâu bằng d_outer - t (583mm)
+    assert by_id["P_M2_ROUNDED_PLINTH"].size.d == pytest.approx(600.0 - 17.0)
+
+    # Cánh kín tầng trên của CUTOUT_MID có khe móc 25mm + thanh chặn kín
+    z_upper = 80.0 + 2070.0
+    top_cover = by_id["P_M2_ROUNDED_TOP_COVER"]
+    assert top_cover.role == "ROUNDED_TOP_COVER"
+    assert top_cover.origin.z == pytest.approx(z_upper + 25.0)
+    assert top_cover.size.h == pytest.approx(500.0 - 25.0 - 1.0)
+    top_stop = by_id["P_M2_ROUNDED_TOP_STOP"]
+    assert top_stop.role == "DRAWER_FACE_STOP"
+    assert top_stop.origin.z == pytest.approx(z_upper)
+    assert top_stop.size.h == pytest.approx(35.0)
+
+    # build_compiled_cabinet bù +thickness trục Y cho EXTRUDED_POLY mặt XZ -> mặt trước phẳng 600mm
+    rt = FakeRT()
+    build_compiled_cabinet(rt, compiled.model_dump(), spec=spec.model_dump())
+    fp_nodes = [n for n in rt.objects if n.name == "P_M2_ROUNDED_FRONT_POST"]
+    assert len(fp_nodes) == 1
+    assert fp_nodes[0].pos.y == pytest.approx(600.0)
 
     # Đầu trên & đáy dưới CUTOUT_MID là BOX vuông 90°
     for pid in ("P_M2_ROUNDED_PLINTH", "P_M2_ROUNDED_TOP_FILLER", "P_M2_LOW_BOTTOM", "P_M2_CLOSED_BOT_TOP", "P_M2_UPP_BOTTOM", "P_M2_TOP"):
@@ -292,11 +341,11 @@ def test_rounded_cutout_mid_and_three_drawers_900() -> None:
     assert clamp.size.w == pytest.approx(17.0)
     assert clamp.size.d == pytest.approx(70.0)
 
-    # Đủ 3 ngăn kéo ngoài + 3 thanh chặn khe móc 25mm
+    # Đủ 3 ngăn kéo ngoài + 3 thanh chặn khe móc 25mm ngăn kéo + 1 thanh chặn khe móc tầng trên
     drw_boxes = [p for p in compiled.parts if p.module_id == "M2" and p.role == "OUTER_DRAWER_BOX"]
     drw_stops = [p for p in compiled.parts if p.module_id == "M2" and p.role == "DRAWER_FACE_STOP"]
     assert len(drw_boxes) == 3
-    assert len(drw_stops) == 3
+    assert len(drw_stops) == 4
     for i in (1, 2, 3):
         assert f"P_M2_ROUNDED_DRW_{i}" in by_id
         assert f"P_M2_ROUNDED_DRW_{i}_STOP" in by_id
@@ -347,25 +396,31 @@ def test_task16_open_shelf_sides_to_floor_and_inset_covers() -> None:
 
     t = 17.0
     gap = 2.0
+    d_outer = 600.0
     w_in = 400.0 - 2.0 * t
-    carcass_d = 600.0 - t - gap
+    z_upper = 80.0 + 2070.0
 
-    # Hồi chính của OPEN_SHELF lao thẳng xuống đất
+    # Hồi chính của OPEN_SHELF lao thẳng xuống đất và sâu bằng phẳng mặt tủ chính (d_outer = 600mm)
     assert by_id["P_M1_LOW_SIDE_L"].origin.z == pytest.approx(0.0)
     assert by_id["P_M1_LOW_SIDE_R"].origin.z == pytest.approx(0.0)
     assert by_id["P_M1_LOW_SIDE_L"].size.h == pytest.approx(80.0 + 2070.0)
+    assert by_id["P_M1_LOW_SIDE_L"].size.d == pytest.approx(d_outer)
+    assert by_id["P_M1_UPP_SIDE_L"].size.d == pytest.approx(d_outer)
 
-    # Mặt bịt kín đáy của OPEN_SHELF lọt lòng giữa 2 hồi
+    # Mặt bịt kín đáy của OPEN_SHELF lọt lòng giữa 2 hồi, phẳng mặt tủ (y = d_outer - t)
     open_bot = by_id["P_M1_OPEN_BOT_COVER"]
     assert open_bot.role == "OPEN_SHELF_LOWER_COVER"
     assert open_bot.origin.x == pytest.approx(0.0 + t + gap / 2.0)
     assert open_bot.size.w == pytest.approx(w_in - gap)
-    assert open_bot.origin.y == pytest.approx(carcass_d - t)
+    assert open_bot.origin.y == pytest.approx(d_outer - t)
 
-    # Cánh tầng trên của OPEN_SHELF cũng lọt lòng giữa 2 hồi
+    # Cánh tầng trên của OPEN_SHELF lọt lòng giữa 2 hồi, phẳng mặt tủ (y = d_outer - t) và có khe móc 25mm
     open_upp = by_id["P_M1_UPP_DOOR_1"]
     assert open_upp.origin.x == pytest.approx(0.0 + t + gap / 2.0)
     assert open_upp.size.w == pytest.approx(w_in - gap)
+    assert open_upp.origin.y == pytest.approx(d_outer - t)
+    assert open_upp.origin.z == pytest.approx(z_upper + 25.0)
+    assert by_id["P_M1_UPP_FINGER_BACKING"].origin.y == pytest.approx(d_outer - 70.0)
 
 
 # ---------------------------------------------------------------------------

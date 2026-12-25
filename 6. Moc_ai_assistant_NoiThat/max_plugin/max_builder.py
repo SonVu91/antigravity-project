@@ -423,7 +423,11 @@ def build_compiled_cabinet(
                 elif geom_type == "EXTRUDED_POLY":
                     node = _build_extruded_poly(rt, build_part)
                     origin = build_part["origin"]
-                    local_xyz = (float(origin["x"]), float(origin["y"]), float(origin["z"]))
+                    extrude_plane = str(build_part.get("extrude_plane", "XY")).upper()
+                    y_pos = float(origin["y"])
+                    if extrude_plane == "XZ":
+                        y_pos += float(build_part.get("thickness", 0.0))
+                    local_xyz = (float(origin["x"]), y_pos, float(origin["z"]))
                 else:
                     raise ValueError(f"geom_type không được hỗ trợ: '{geom_type}'.")
 

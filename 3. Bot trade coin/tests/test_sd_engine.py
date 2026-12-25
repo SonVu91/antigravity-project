@@ -186,3 +186,42 @@ def test_build_signal_single_tp_mode():
     assert s.tp_mode == "SINGLE_TP"
     assert s.tp1 is None
     assert s.blended_rr == pytest.approx(s.tp2_rr)
+
+
+def test_pairs_yaml_locked_sd_config():
+    from pathlib import Path
+    import yaml
+
+    cfg_path = Path(__file__).resolve().parents[1] / "config" / "pairs.yaml"
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    assert cfg["default_tp_mode"] == "SINGLE_TP"
+    assert cfg["sd"]["sl_buffer_atr"] == pytest.approx(0.35)
+    assert cfg["sd"]["min_net_rr"] == pytest.approx(2.5)
+    assert cfg["auto_trading"]["enabled_engines"] == ["SD"]
+    assert cfg["auto_trading"]["timeframes"] == ["4h"]
+
+
+def test_radar_signals_filters_range_and_min_rr():
+    from src.core.analysis import Analysis, radar_signals
+
+    sig_range = Signal(
+        symbol="BTC/USDT", timeframe="4h", engine="RANGE", side="long",
+        entry=97.0, sl=94.0, tp1=103.0, tp2=106.0, net_rr=2.8,
+        grade="A", score=70,
+    )
+    sig_sd_low_rr = Signal(
+        symbol="BTC/USDT", timeframe="4h", engine="SD", side="long",
+        entry=97.0, sl=94.0, tp1=None, tp2=104.0, net_rr=2.2,
+        grade="S", score=85,
+    )
+    sig_sd_valid = Signal(
+        symbol="BTC/USDT", timeframe="4h", engine="SD", side="long",
+        entry=97.0, sl=94.0, tp1=None, tp2=106.0, net_rr=2.6,
+        grade="A", score=75,
+    )
+    an = Analysis(
+        symbol="BTC/USDT", timeframe="4h", last_close=100.0, trend="bullish",
+        signals=[sig_range, sig_sd_low_rr, sig_sd_valid],
+    )
+    filtered = radar_signals(an, min_rr=2.5, allowed_engines=("SD",))
+    assert filtered == [sig_sd_valid]

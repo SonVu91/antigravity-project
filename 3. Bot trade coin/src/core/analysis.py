@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -54,7 +54,7 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
             htf_zones: Optional[List[Zone]] = None, sl_buffer_atr: float = sd.DEFAULT_SL_BUFFER_ATR,
             with_range: Optional[bool] = None, htf_trend: Optional[str] = None,
             is_cross: bool = False, ltf_df: Optional[pd.DataFrame] = None,
-            default_tp_mode: str = "SPLIT_TP") -> Analysis:
+            default_tp_mode: str = "SPLIT_TP", min_rr: float = sd.MIN_NET_RR) -> Analysis:
     coin = symbol.split("/")[0]
     last = float(df["close"].iloc[-1])
     ts = df.index[-1] if len(df) else None
@@ -71,7 +71,7 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
     for z in zones:
         if z.grade not in ("S", "A") or not _is_valid_side(z, last):
             continue
-        tp2 = sd.find_tp2(z, zones, df, sl_buffer_atr=sl_buffer_atr, swing_lookback=SWING_LOOKBACK)
+        tp2 = sd.find_tp2(z, zones, df, sl_buffer_atr=sl_buffer_atr, min_rr=min_rr, swing_lookback=SWING_LOOKBACK)
         if tp2 is None:
             continue
         sig = sd.build_signal(
@@ -103,16 +103,20 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
     return an
 
 
-def radar_signals(an: Analysis, proximal_max_pct: Optional[float] = None) -> List[Signal]:
-    """Bộ lọc Radar: S/A, Net R:R >= 1.8, Proximal cách giá trong [1.5%, max] (1h: 1–4%);
+def radar_signals(an: Analysis, proximal_max_pct: Optional[float] = None,
+                  min_rr: float = sd.MIN_NET_RR,
+                  allowed_engines: Optional[Sequence[str]] = None) -> List[Signal]:
+    """Bộ lọc Radar: S/A, Net R:R >= min_rr, Proximal cách giá trong [1.5%, max] (1h: 1–4%);
     Range Box: đã qua bộ lọc % lãi + Net R:R trong range_engine."""
     lo, hi = RADAR_DIST_PCT.get(an.timeframe, (DEFAULT_RADAR_RANGE[0], proximal_max_pct or DEFAULT_RADAR_RANGE[1]))
     out: List[Signal] = []
     for s in an.signals:
+        if allowed_engines is not None and s.engine not in allowed_engines:
+            continue
         if s.engine == "RANGE":
             out.append(s)
             continue
-        if not sd.passes_radar_filter(s):
+        if not sd.passes_radar_filter(s, min_rr=min_rr):
             continue
         dist = abs(s.entry - an.last_close) / an.last_close * 100.0
         if lo <= dist <= hi:

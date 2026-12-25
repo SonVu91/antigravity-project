@@ -295,7 +295,12 @@ class BotHandlers:
             except Exception as e:  # noqa: BLE001 - 1 cặp lỗi không làm hỏng cả vòng quét
                 log.warning("Radar bỏ qua %s/%s %s: %s", base, quote, tf, e)
                 return []
-        sigs = radar_signals(res.analysis, self.service.proximal_max(base, quote, tf))
+        sigs = radar_signals(
+            res.analysis,
+            self.service.proximal_max(base, quote, tf),
+            min_rr=self.service.min_net_rr,
+            allowed_engines=self.service.enabled_engines,
+        )
         return [(res.analysis.symbol, tf, s) for s in sigs]
 
     async def scan_watchlist(self, timeframes: Tuple[str, ...] = RADAR_TIMEFRAMES) -> List[Tuple[str, str, Signal]]:
@@ -342,7 +347,12 @@ class BotHandlers:
         self._seen_zones[key] = cur
         if prev is None or not (cur - prev):  # lần đầu chỉ ghi nhận nền
             return
-        sigs = radar_signals(an, self.service.proximal_max(base, quote, tf))
+        sigs = radar_signals(
+            an,
+            self.service.proximal_max(base, quote, tf),
+            min_rr=self.service.min_net_rr,
+            allowed_engines=self.service.enabled_engines,
+        )
         if sigs:
             await self._post_lookup_topic(
                 bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", [(an.symbol, tf, s) for s in sigs]))

@@ -1,6 +1,10 @@
 ﻿default_tp_mode: SINGLE_TP
 sd:
-  sl_buffer_atr: 0.15   # Đệm SL ngoài distal của vùng S&D (x ATR)
+  sl_buffer_atr: 0.35   # Đệm SL ngoài distal của vùng S&D (x ATR) — đã chốt qua WF 4h
+  min_net_rr: 2.5       # Ngưỡng Net R:R tối thiểu cho Engine S&D
+auto_trading:
+  enabled_engines: [SD] # Tắt RANGE ở chế độ tự động & Radar; chỉ giữ vẽ tham khảo khi tra cứu tay
+  timeframes: [4h]      # Khung giao dịch tự động (1h chỉ làm LTF & tra cứu tay)
 watchlist:
   BTC/USDT:
     risk_pct: 1.0

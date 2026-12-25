@@ -34,6 +34,12 @@ class LookupService:
         self.watchlist: Dict[str, dict] = self.cfg.get("watchlist", {})
         self.sl_buffer = float(self.cfg.get("sd", {}).get("sl_buffer_atr", sd.DEFAULT_SL_BUFFER_ATR))
         self.default_tp_mode = str(self.cfg.get("default_tp_mode", "SPLIT_TP"))
+        self.min_net_rr = float(self.cfg.get("sd", {}).get("min_net_rr", sd.MIN_NET_RR))
+        auto_cfg = self.cfg.get("auto_trading", {})
+        raw_engines = auto_cfg.get("enabled_engines")
+        self.enabled_engines: Optional[Tuple[str, ...]] = tuple(str(e).upper() for e in raw_engines) if raw_engines else None
+        raw_tfs = auto_cfg.get("timeframes")
+        self.auto_timeframes: Tuple[str, ...] = tuple(str(tf) for tf in raw_tfs) if raw_tfs else ("4h",)
 
     def pair_cfg(self, base: str, quote: str) -> dict:
         return self.watchlist.get(f"{base.upper()}/{quote.upper()}", {})
@@ -75,7 +81,7 @@ class LookupService:
         an = await asyncio.to_thread(
             analyze, feed_res.df, tf, feed_res.symbol, htf_zones, self.sl_buffer,
             htf_trend=htf_trend, is_cross=is_cross, ltf_df=ltf_df,
-            default_tp_mode=self.default_tp_mode,
+            default_tp_mode=self.default_tp_mode, min_rr=self.min_net_rr,
         )
         return LookupResult(feed_res, an)
 
@@ -92,7 +98,7 @@ class LookupService:
             an = await asyncio.to_thread(
                 analyze, fr.df, tf, fr.symbol, htf_zones, self.sl_buffer,
                 htf_trend=htf_trend, is_cross=is_cross, ltf_df=ltf_df,
-                default_tp_mode=self.default_tp_mode,
+                default_tp_mode=self.default_tp_mode, min_rr=self.min_net_rr,
             )
             results.append(LookupResult(fr, an))
             htf_zones = an.zones

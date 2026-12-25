@@ -1069,6 +1069,8 @@ if QtWidgets is not None and QtCore is not None:
             self.btn_update_audit = QtWidgets.QPushButton("Cập Nhật")
             self.btn_build_max = QtWidgets.QPushButton("Dựng 3ds Max")
             self.btn_build_max.setObjectName("primaryButton")
+            self.btn_export_skp = QtWidgets.QPushButton("Xuất SketchUp ABF")
+            self.btn_export_skp.setObjectName("accentButton")
 
             for btn in (
                 self.btn_preset,
@@ -1076,6 +1078,7 @@ if QtWidgets is not None and QtCore is not None:
                 self.btn_edit_cabinet,
                 self.btn_update_audit,
                 self.btn_build_max,
+                self.btn_export_skp,
             ):
                 btn.setMinimumHeight(34)
 
@@ -1084,12 +1087,14 @@ if QtWidgets is not None and QtCore is not None:
             self.btn_edit_cabinet.clicked.connect(self._on_edit_selected_cabinet)
             self.btn_update_audit.clicked.connect(self._on_update_audit)
             self.btn_build_max.clicked.connect(self._on_build_in_max)
+            self.btn_export_skp.clicked.connect(self._on_export_skp_abf)
 
             btn_layout.addWidget(self.btn_preset)
             btn_layout.addWidget(self.btn_ai_plan)
             btn_layout.addWidget(self.btn_edit_cabinet)
             btn_layout.addWidget(self.btn_update_audit)
             btn_layout.addWidget(self.btn_build_max)
+            btn_layout.addWidget(self.btn_export_skp)
             tab1_layout.addLayout(btn_layout)
 
             # 4. Cột phải: Xem trước 2D (3 Tab: Mặt đứng cánh / Mặt cắt trong / Mặt bằng)
@@ -2103,6 +2108,63 @@ if QtWidgets is not None and QtCore is not None:
                 )
             except Exception as exc:
                 self._on_worker_failed(str(exc))
+
+        def _on_export_skp_abf(self) -> None:
+            if not isinstance(self._current_spec, dict):
+                base_spec = self._ensure_base_spec_for_dynamic_block()
+                rows = self._read_module_table_rows()
+                if not rows:
+                    self._on_worker_failed("Bảng khoang đang trống. Hãy tạo mẫu hoặc thêm khoang trước khi xuất.")
+                    return
+                self._current_spec = apply_module_rows_to_spec(
+                    spec=base_spec,
+                    rows=rows,
+                    door_type=str(self.door_type_combo.currentData() or "HINGED").strip(),
+                    left_filler=float(self.left_filler_spin.value()),
+                    right_filler=float(self.right_filler_spin.value()),
+                    has_upper=bool(self.upper_cabinet_cb.isChecked()),
+                    upper_door_style=str(self.upper_door_style_combo.currentData() or "BEVELED_45").strip(),
+                    rounded_radius=float(self.rounded_radius_spin.value()),
+                    rounded_style=str(self.rounded_style_combo.currentData() or "SOLID_FULL").strip(),
+                    rounded_lower_height=float(self.rounded_lower_h_spin.value()),
+                    rounded_lower_mode=str(self.rounded_lower_mode_combo.currentData() or "HINGED_BEVELED").strip(),
+                )
+                self._current_spec["room_name"] = self.room_name_input.text().strip() or "PN_MASTER"
+                self._current_spec["factory_profile"] = (
+                    self.factory_profile_combo.currentText().strip() or "xuong_mac_dinh"
+                )
+
+            payload: Dict[str, Any] = {
+                "spec": self._current_spec,
+                "back_thickness_mm": 8.0,
+            }
+            url = f"{self._base_url()}/export/skp"
+            self._start_worker(
+                "POST",
+                url,
+                payload,
+                self._handle_export_skp_response,
+                timeout=120.0,
+            )
+
+        def _handle_export_skp_response(self, data: Dict[str, Any]) -> None:
+            skp_path = str(data.get("skp_path", ""))
+            board_count = int(data.get("board_count", 0))
+            back_t = float(data.get("back_thickness_mm", 8.0))
+            elapsed = data.get("elapsed_sec", "?")
+            self._set_status(
+                f"Đã xuất SketchUp ABF ({board_count} tấm, hậu {back_t:.1f}mm, {elapsed}s): {skp_path}"
+            )
+            QtWidgets.QMessageBox.information(
+                self,
+                "MỘC — Xuất SketchUp ABF thành công",
+                (
+                    f"File SketchUp (v2020 chuẩn ABF) đã được xuất:\n{skp_path}\n\n"
+                    f"- Số tấm ván ABF: {board_count}\n"
+                    f"- Độ dày hậu/đáy NK: {back_t:.1f} mm\n"
+                    f"- Thời gian xử lý: {elapsed}s"
+                ),
+            )
 
         def _update_resize_delta_label(self) -> None:
             target = (

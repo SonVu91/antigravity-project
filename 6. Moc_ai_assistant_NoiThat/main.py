@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -19,6 +19,7 @@ from agents.ai_planner import (
 from agents.cabinet_compiler import compile_cabinet
 from agents.preset_builder import PresetCompileRequest, build_wardrobe_preset
 from agents.schemas import CabinetSpec, CompiledCabinet, FactoryProfile
+from agents.skp_exporter import export_skp_abf
 
 APP_NAME = "moc_builder"
 APP_VERSION = "5.5.1"
@@ -35,6 +36,12 @@ class CompileResponse(BaseModel):
 
 class AIPlanResponse(CompileResponse):
     retries_used: int
+
+
+class ExportSkpRequest(BaseModel):
+    spec: CabinetSpec
+    back_thickness_mm: float = 8.0
+    output_dir: Optional[str] = None
 
 
 def load_factory_profile_ids() -> List[str]:
@@ -89,3 +96,23 @@ def ai_plan(req: AIPlanRequest) -> AIPlanResponse:
     except AIPlanValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return AIPlanResponse(spec=spec, compiled=compiled, retries_used=retries_used)
+
+
+@app.post("/export/skp")
+def export_skp(req: ExportSkpRequest) -> Dict[str, Any]:
+    try:
+        compiled = compile_cabinet(req.spec, base_dir=BASE_DIR)
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        return export_skp_abf(
+            compiled=compiled,
+            spec=req.spec,
+            out_dir=req.output_dir,
+            back_thickness_mm=req.back_thickness_mm,
+        )
+    except (FileNotFoundError, RuntimeError, TimeoutError) as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc

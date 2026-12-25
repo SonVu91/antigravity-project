@@ -135,8 +135,10 @@ def prepare_inspection_job(
     )
 
     rb_template = TEMPLATE_RB.read_text(encoding="utf-8")
-    rb_rendered = rb_template.replace("__JOB_DIR__", job_dir.as_posix()).replace(
-        "__INSPECT_MODE__", mode
+    rb_rendered = rb_template.replace(
+        'JOB_DIR = "__JOB_DIR__"', f'JOB_DIR = "{job_dir.as_posix()}"', 1
+    ).replace(
+        'INSPECT_MODE = "__INSPECT_MODE__"', f'INSPECT_MODE = "{mode}"', 1
     )
     job_rb_path = job_dir / "inspect_run.rb"
     job_rb_path.write_text(rb_rendered, encoding="utf-8")

@@ -446,7 +446,8 @@ module MocAbfInspector
         end
       end
 
-      mode_sym = (INSPECT_MODE == "__INSPECT_MODE__" || INSPECT_MODE.to_s.strip.empty?) ? :abf_only : INSPECT_MODE.to_sym
+      mode_placeholder = "__" + "INSPECT_MODE__"
+      mode_sym = (INSPECT_MODE == mode_placeholder || INSPECT_MODE.to_s.strip.empty?) ? :abf_only : INSPECT_MODE.to_sym
       manifest_path = File.join(JOB_DIR, "manifest.json")
       raise "Khong tim thay manifest.json tai #{manifest_path}" unless File.exist?(manifest_path)
 
@@ -517,7 +518,7 @@ module MocAbfInspector
   end
 end
 
-if MocAbfInspector::JOB_DIR != "__JOB_DIR__"
+if !MocAbfInspector::JOB_DIR.to_s.strip.empty? && MocAbfInspector::JOB_DIR != ("__" + "JOB_DIR__")
   File.open(File.join(MocAbfInspector::JOB_DIR, "STARTED.log"), "w") { |f| f.write("STARTED pid=#{Process.pid} time=#{Time.now}\n") } rescue nil
   UI.start_timer(1.0, false) { MocAbfInspector.run_headless(0) }
 end

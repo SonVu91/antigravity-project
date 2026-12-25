@@ -363,6 +363,8 @@ def test_prepare_inspection_job_single_file_and_directory(tmp_path: Path) -> Non
     assert Path(dir_manifest[1]["input_skp"]).read_bytes() == b"SKP_CONTENT_B"
 
     rendered_rb = dir_job["job_rb_path"].read_text(encoding="utf-8")
-    assert "__JOB_DIR__" not in rendered_rb
-    assert "__INSPECT_MODE__" not in rendered_rb
+    assert f'JOB_DIR = "{dir_job["job_dir"].as_posix()}"' in rendered_rb
     assert 'INSPECT_MODE = "all"' in rendered_rb
+    # Đảm bảo điều kiện guard headless KHÔNG bị thay nhầm thành so sánh với chính job_dir
+    assert f'MocAbfInspector::JOB_DIR != "{dir_job["job_dir"].as_posix()}"' not in rendered_rb
+    assert 'INSPECT_MODE == "all"' not in rendered_rb

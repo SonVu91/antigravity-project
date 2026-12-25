@@ -94,8 +94,8 @@ def test_wall_fillers_full_height_floor_to_top() -> None:
 
     plinth = by_id["P_PLINTH"]
     top_f = by_id["P_TOP_FILLER"]
-    assert plinth.origin.x == pytest.approx(30.0)
-    assert plinth.size.w == pytest.approx(2400.0 - 60.0)
+    assert plinth.origin.x == pytest.approx(30.0 + 17.0)
+    assert plinth.size.w == pytest.approx(2400.0 - 60.0 - 34.0)
     assert top_f.origin.x == pytest.approx(30.0)
     assert top_f.size.w == pytest.approx(2400.0 - 60.0)
 
@@ -688,8 +688,8 @@ def test_t14_plinth_flush_and_separate_rounded_module_3_zones() -> None:
     plinth = by_id["P_PLINTH"]
     top_filler = by_id["P_TOP_FILLER"]
     assert plinth.size.d == pytest.approx(carcass_d)
-    assert plinth.origin.x == pytest.approx(0.0)
-    assert plinth.size.w == pytest.approx(2400.0)
+    assert plinth.origin.x == pytest.approx(17.0)
+    assert plinth.size.w == pytest.approx(2400.0 - 34.0)
     assert top_filler.origin.x == pytest.approx(0.0)
     assert top_filler.size.w == pytest.approx(2400.0)
 

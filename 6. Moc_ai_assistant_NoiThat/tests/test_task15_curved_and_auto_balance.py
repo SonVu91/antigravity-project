@@ -11,6 +11,7 @@ from shapely.geometry import Polygon
 from agents.cabinet_compiler import compile_cabinet
 from agents.schemas import CabinetSpec
 from max_plugin import panel_ui
+from max_plugin.max_builder import _mirror_part_x_for_max
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PANEL_UI_PATH = ROOT_DIR / "max_plugin" / "panel_ui.py"
@@ -196,9 +197,26 @@ def test_rounded_solid_full_curved_shell_and_hinged_beveled_850() -> None:
     front_post = by_id["P_M2_ROUNDED_FRONT_POST"]
     assert front_post.geom_type == "EXTRUDED_POLY"
     assert front_post.extrude_plane == "XY"
-    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 12
+    assert front_post.origin.z == pytest.approx(0.0)
+    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 40
     poly = Polygon(front_post.outer_2d)
     assert poly.is_valid and poly.area > 0.0
+
+    # Hồi chính tủ thẳng & khối bo cong lao xuống đất + thanh kẹp đôi 70mm
+    assert by_id["P_M1_LOW_SIDE_L"].origin.z == pytest.approx(0.0)
+    assert by_id["P_M1_LOW_SIDE_R"].origin.z == pytest.approx(0.0)
+    assert by_id["P_M2_SIDE_L"].origin.z == pytest.approx(0.0)
+    clamp = by_id["P_M2_ROUNDED_SIDE_CLAMP"]
+    assert clamp.role == "ROUNDED_SIDE_CLAMP"
+    assert clamp.origin.z == pytest.approx(0.0)
+    assert clamp.size.w == pytest.approx(17.0)
+    assert clamp.size.d == pytest.approx(70.0)
+
+    # Tất cả đợt & đáy/đỉnh của SOLID_FULL là BOX vuông dừng ở d_outer - radius (600 - 120 = 480)
+    for pid in ("P_M2_LOW_BOTTOM", "P_M2_CLOSED_BOT_TOP", "P_M2_SHELF_1", "P_M2_SHELF_2", "P_M2_SHELF_3", "P_M2_UPP_BOTTOM", "P_M2_TOP"):
+        p = by_id[pid]
+        assert p.geom_type == "BOX", f"{pid} phải là BOX vuông trong SOLID_FULL"
+        assert p.origin.y + p.size.d == pytest.approx(600.0 - 120.0)
 
     # Đáy đặc 850mm dùng cánh mở vát khe móc 25mm + thanh chặn kín khe móc
     bot_cover = by_id["P_M2_ROUNDED_BOT_COVER"]
@@ -252,9 +270,27 @@ def test_rounded_cutout_mid_and_three_drawers_900() -> None:
     front_post = by_id["P_M2_ROUNDED_FRONT_POST"]
     assert front_post.geom_type == "EXTRUDED_POLY"
     assert front_post.extrude_plane == "XZ"
-    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 10
+    assert front_post.origin.z == pytest.approx(0.0)
+    assert front_post.outer_2d is not None and len(front_post.outer_2d) > 40
     poly = Polygon(front_post.outer_2d)
     assert poly.is_valid and poly.area > 0.0
+
+    # Đầu trên & đáy dưới CUTOUT_MID là BOX vuông 90°
+    for pid in ("P_M2_ROUNDED_PLINTH", "P_M2_ROUNDED_TOP_FILLER", "P_M2_LOW_BOTTOM", "P_M2_CLOSED_BOT_TOP", "P_M2_UPP_BOTTOM", "P_M2_TOP"):
+        assert by_id[pid].geom_type == "BOX", f"{pid} phải là BOX vuông trong CUTOUT_MID"
+
+    # 3 đợt giữa bo cong nhẹ nằm gọn sau vách mặt trước (y + d <= d_outer - t = 583)
+    for idx in (1, 2, 3):
+        sh = by_id[f"P_M2_SHELF_{idx}"]
+        assert sh.geom_type == "EXTRUDED_POLY"
+        assert sh.extrude_plane == "XY"
+        assert sh.origin.y + sh.size.d == pytest.approx(600.0 - 17.0)
+
+    # Thanh kẹp đôi 70mm lao xuống đất
+    clamp = by_id["P_M2_ROUNDED_SIDE_CLAMP"]
+    assert clamp.origin.z == pytest.approx(0.0)
+    assert clamp.size.w == pytest.approx(17.0)
+    assert clamp.size.d == pytest.approx(70.0)
 
     # Đủ 3 ngăn kéo ngoài + 3 thanh chặn khe móc 25mm
     drw_boxes = [p for p in compiled.parts if p.module_id == "M2" and p.role == "OUTER_DRAWER_BOX"]
@@ -264,6 +300,72 @@ def test_rounded_cutout_mid_and_three_drawers_900() -> None:
     for i in (1, 2, 3):
         assert f"P_M2_ROUNDED_DRW_{i}" in by_id
         assert f"P_M2_ROUNDED_DRW_{i}_STOP" in by_id
+
+    # _mirror_part_x_for_max phải lật đúng outer_2d cho extrude_plane == "XZ"
+    fp_dict = front_post.model_dump()
+    mirrored = _mirror_part_x_for_max(fp_dict, total_w=1280.0)
+    w_fp = float(fp_dict["size"]["w"])
+    orig_pts = fp_dict["outer_2d"]
+    mir_pts = mirrored["outer_2d"]
+    assert len(mir_pts) == len(orig_pts)
+    for (ox, oz), (mx, mz) in zip(orig_pts, mir_pts):
+        assert mx == pytest.approx(w_fp - ox, abs=1e-3)
+        assert mz == pytest.approx(oz, abs=1e-3)
+
+
+# ---------------------------------------------------------------------------
+# 4b. Task 16: Hộc hở OPEN_SHELF hồi lao xuống đất & mặt bịt/cánh lọt lòng
+# ---------------------------------------------------------------------------
+def test_task16_open_shelf_sides_to_floor_and_inset_covers() -> None:
+    modules = [
+        {
+            "id": "M1",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "OPEN_SHELF",
+            "width": 400.0,
+            "door_count": 0,
+            "door_material": "WOOD",
+            "inner_drawers": 0,
+            "module_overrides": {"door_type": "HINGED"},
+        },
+        {
+            "id": "M2",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "HANGING_LONG",
+            "width": 1000.0,
+            "door_count": 2,
+            "door_material": "WOOD",
+            "inner_drawers": 0,
+            "module_overrides": {"door_type": "HINGED"},
+        },
+    ]
+    spec = _make_wardrobe_spec(total_width=1400.0, modules=modules)
+    compiled = compile_cabinet(spec)
+    by_id = {p.id: p for p in compiled.parts}
+
+    t = 17.0
+    gap = 2.0
+    w_in = 400.0 - 2.0 * t
+    carcass_d = 600.0 - t - gap
+
+    # Hồi chính của OPEN_SHELF lao thẳng xuống đất
+    assert by_id["P_M1_LOW_SIDE_L"].origin.z == pytest.approx(0.0)
+    assert by_id["P_M1_LOW_SIDE_R"].origin.z == pytest.approx(0.0)
+    assert by_id["P_M1_LOW_SIDE_L"].size.h == pytest.approx(80.0 + 2070.0)
+
+    # Mặt bịt kín đáy của OPEN_SHELF lọt lòng giữa 2 hồi
+    open_bot = by_id["P_M1_OPEN_BOT_COVER"]
+    assert open_bot.role == "OPEN_SHELF_LOWER_COVER"
+    assert open_bot.origin.x == pytest.approx(0.0 + t + gap / 2.0)
+    assert open_bot.size.w == pytest.approx(w_in - gap)
+    assert open_bot.origin.y == pytest.approx(carcass_d - t)
+
+    # Cánh tầng trên của OPEN_SHELF cũng lọt lòng giữa 2 hồi
+    open_upp = by_id["P_M1_UPP_DOOR_1"]
+    assert open_upp.origin.x == pytest.approx(0.0 + t + gap / 2.0)
+    assert open_upp.size.w == pytest.approx(w_in - gap)
 
 
 # ---------------------------------------------------------------------------

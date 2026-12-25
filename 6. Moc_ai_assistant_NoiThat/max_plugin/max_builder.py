@@ -155,6 +155,13 @@ def _build_extruded_poly(rt: Any, part: Dict[str, Any]) -> Any:
         setattr(extrude_mod, "capEnd", True)
     rt.addModifier(shape, extrude_mod)
 
+    if hasattr(rt, "Smooth"):
+        try:
+            smooth_mod = rt.Smooth(autosmooth=True, threshold=35.0)
+            rt.addModifier(shape, smooth_mod)
+        except Exception:
+            pass
+
     rot_z = float(part.get("rotation_z", 0.0))
     if extrude_plane == "XZ":
         _set_node_euler_angles(rt, shape, -90.0, 0.0, rot_z)
@@ -337,7 +344,7 @@ def _mirror_part_x_for_max(part: Dict[str, Any], total_w: float) -> Dict[str, An
 
     geom_type = str(part.get("geom_type", "BOX")).upper()
     extrude_plane = str(part.get("extrude_plane", "XY")).upper()
-    if geom_type == "EXTRUDED_POLY" and extrude_plane == "XY":
+    if geom_type == "EXTRUDED_POLY" and extrude_plane in ("XY", "XZ"):
         outer_2d = part.get("outer_2d")
         if outer_2d:
             mirrored["outer_2d"] = [

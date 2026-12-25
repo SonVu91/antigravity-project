@@ -29,7 +29,7 @@ from src.database.project_repo import (
     set_project_status,
 )
 from src.execution.armed_manager import ArmedManager
-from src.execution.execution_router import ExecutionRouter
+from src.execution.execution_router import ExecutionRouter, RoutingDecision
 from src.execution.news_guard import NewsGuard
 from src.execution.paper_cex import PaperCex
 from src.telegram_ui import formatters as fm
@@ -73,6 +73,52 @@ def format_signal_card(signal_id: int, symbol: str, timeframe: str, sig: Signal)
         f"• TP2: <code>{fm.fmt_price(sig.tp2)}</code> · Net R:R: <b>{sig.net_rr:.2f}</b>",
     ]
     return fm.fit_caption(lines, limit=fm.CAPTION_LIMIT)
+
+
+def format_paper_tick_notifications(
+    project_id: str,
+    closed_trades: Sequence[Trade],
+    decisions: Sequence[RoutingDecision],
+) -> List[str]:
+    """Tạo danh sách thông báo HTML gửi Topic 2 sau khi đóng DB session của paper_tick_job."""
+    notes: List[str] = []
+    pid_esc = html.escape(str(project_id))
+
+    for t in closed_trades:
+        pnl_usdt = float(t.net_pnl_usdt or 0.0)
+        pnl_r = float(t.net_pnl_r or 0.0)
+        header = "🟢 <b>CHỐT TP</b>" if pnl_usdt >= 0.0 else "🔴 <b>ĐÓNG SL/LỆNH</b>"
+        reason = html.escape(str(t.exit_reason or "CLOSED"))
+        notes.append(
+            f"{header} — <b>{pid_esc}</b> · <b>{html.escape(t.symbol)}</b> ({html.escape(t.side.upper())})\n"
+            f"• Lý do: <code>{reason}</code>\n"
+            f"• Net PnL: <b>{pnl_usdt:+.2f} USDT</b> (<code>{pnl_r:+.2f}R</code>)"
+        )
+
+    for d in decisions:
+        sym_esc = html.escape(str(d.symbol))
+        if d.executed and d.trade is not None:
+            t = d.trade
+            notes.append(
+                f"⚡ <b>KHỚP LỆNH PAPER</b> — <b>{pid_esc}</b> · <b>{html.escape(t.symbol)}</b> "
+                f"({html.escape(t.side.upper())} {html.escape(t.market_type.upper())})\n"
+                f"• Entry: <code>{fm.fmt_price(t.entry_price)}</code> · "
+                f"SL: <code>{fm.fmt_price(t.sl_price)}</code> · "
+                f"TP2: <code>{fm.fmt_price(t.tp2_price)}</code>\n"
+                f"• Khối lượng: <code>{t.filled_qty:.6f}</code> · Đòn bẩy: <code>{t.leverage}x</code>"
+            )
+        elif not d.executed:
+            sig_tag = f" #{d.signal_id}" if d.signal_id is not None else ""
+            reason_esc = html.escape(str(d.reason or "BLOCKED"))
+            msg = (
+                f"⛔ <b>BỎ QUA KÈO{sig_tag}</b> — <b>{pid_esc}</b> · <b>{sym_esc}</b>\n"
+                f"• Lý do: <code>{reason_esc}</code>"
+            )
+            if d.warning:
+                msg += f"\n• Cảnh báo: {html.escape(str(d.warning))}"
+            notes.append(msg)
+
+    return notes
 
 
 class Topic2Handlers:
@@ -611,14 +657,30 @@ class Topic2Handlers:
                             f"vào dự án <b>{html.escape(target_pid)}</b>."
                         )
                 else:
-                    sig = await self.armed_manager.cancel_armed(
-                        session=session,
-                        signal_id=signal_id,
-                    )
-                    result_text = (
-                        f"🗑️ Đã hủy kèo #{sig.id} "
-                        f"(<b>{html.escape(sig.symbol)}</b> {sig.side.upper()}) → <code>CANCELLED</code>."
-                    )
+                    rec = await session.get(SignalRecord, signal_id)
+                    if rec is None:
+                        raise ValueError(f"Signal not found: {signal_id}")
+                    if rec.status == "NEW":
+                        rec.status = "CANCELLED"
+                        await session.flush()
+                        result_text = (
+                            f"🗑️ Đã bỏ qua kèo #{rec.id} "
+                            f"(<b>{html.escape(rec.symbol)}</b> {rec.side.upper()}) → <code>CANCELLED</code>."
+                        )
+                    elif rec.status == "ARMED":
+                        sig = await self.armed_manager.cancel_armed(
+                            session=session,
+                            signal_id=signal_id,
+                        )
+                        result_text = (
+                            f"🗑️ Đã hủy kèo #{sig.id} "
+                            f"(<b>{html.escape(sig.symbol)}</b> {sig.side.upper()}) → <code>CANCELLED</code>."
+                        )
+                    else:
+                        result_text = (
+                            f"ℹ️ Kèo #{rec.id} (<b>{html.escape(rec.symbol)}</b> {rec.side.upper()}) "
+                            f"đang ở trạng thái <code>{html.escape(rec.status)}</code>."
+                        )
             except ValueError as exc:
                 result_text = f"❌ {html.escape(str(exc))}"
 

@@ -35,7 +35,10 @@ from src.execution.news_guard import NewsGuard  # noqa: E402
 from src.execution.paper_cex import PaperCex  # noqa: E402
 from src.telegram_ui.bot_handlers import BotHandlers  # noqa: E402
 from src.telegram_ui.lookup_service import LookupService  # noqa: E402
-from src.telegram_ui.topic2_handlers import Topic2Handlers  # noqa: E402
+from src.telegram_ui.topic2_handlers import (  # noqa: E402
+    Topic2Handlers,
+    format_paper_tick_notifications,
+)
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 log = logging.getLogger("bot")
@@ -148,13 +151,14 @@ def build_application() -> Application:
             return
 
         # 4. Mở session ngắn hạn xử lý tick cho từng cặp (project_id, symbol)
+        notifications: list[str] = []
         async with session_scope(session_factory) as session:
             for pid, sym in sorted(targets):
                 if sym not in prices:
                     continue
                 close_p, high_p, low_p = prices[sym]
                 try:
-                    await router.process_tick(
+                    closed_trades, decisions = await router.process_tick(
                         session=session,
                         project_id=pid,
                         symbol=sym,
@@ -163,8 +167,18 @@ def build_application() -> Application:
                         low=low_p,
                         news_result=news_res,
                     )
+                    notifications.extend(
+                        format_paper_tick_notifications(pid, closed_trades, decisions)
+                    )
                 except Exception as exc:  # noqa: BLE001
                     log.warning("paper_tick_job lỗi xử lý %s/%s: %s", pid, sym, exc)
+
+        # 5. Gửi thông báo vào Topic 2 sau khi đã đóng DB session
+        for note in notifications:
+            try:
+                await handlers.post_admin(ctx.bot, note)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("paper_tick_job không gửi được thông báo Topic 2: %s", exc)
 
     async def post_init(app: Application) -> None:
         if is_paper and db_engine is not None:

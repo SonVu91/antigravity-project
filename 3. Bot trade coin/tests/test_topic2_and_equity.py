@@ -23,11 +23,15 @@ from src.database.db_session import (
 from src.database.orm_models import LedgerEvent, Project, SignalRecord, Trade
 from src.database.project_repo import get_project
 from src.execution.armed_manager import ArmedManager
-from src.execution.execution_router import ExecutionRouter
+from src.execution.execution_router import ExecutionRouter, RoutingDecision
 from src.execution.news_guard import NewsGuard
 from src.execution.paper_cex import PaperCex
+from src.telegram_ui import formatters as fm
 from src.telegram_ui.bot_handlers import BotHandlers
-from src.telegram_ui.topic2_handlers import Topic2Handlers
+from src.telegram_ui.topic2_handlers import (
+    Topic2Handlers,
+    format_paper_tick_notifications,
+)
 from src.visualizer.chart_renderer import render_equity_curve_chart
 
 
@@ -569,3 +573,138 @@ async def test_scanner_only_skips_paper_signal_cards(topic2_env):
     )
     await no_topic2_handlers._maybe_publish_paper_cards(fake_bot, items)
     fake_bot.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_dismiss_new_signal_card_without_error(topic2_env):
+    handlers, factory, *_ = topic2_env
+
+    sig_btc_4h = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="SD",
+        side="long",
+        entry=60000.0,
+        sl=58000.0,
+        tp1=None,
+        tp2=66000.0,
+        net_rr=3.0,
+        blended_rr=3.0,
+        grade="A",
+        score=88,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+    )
+    fake_bot = SimpleNamespace(send_message=AsyncMock())
+    created_ids = await handlers.publish_signal_cards(
+        fake_bot,
+        [("BTC/USDT", "4h", sig_btc_4h)],
+        allowed_timeframes=("4h",),
+    )
+    assert len(created_ids) == 1
+    sig_id = created_ids[0]
+
+    # Bấm callback arm:<id>:c trên kèo NEW -> chuyển thẳng sang CANCELLED, không báo lỗi is not ARMED
+    upd, ctx, msg, cq = _make_update_and_ctx(cb_data=f"arm:{sig_id}:c")
+    await handlers.on_arm_callback(upd, ctx)
+    cq.answer.assert_awaited_once()
+
+    edited_text = msg.edit_text.await_args.args[0]
+    assert "CANCELLED" in edited_text
+    assert "is not ARMED" not in edited_text
+
+    async with session_scope(factory) as session:
+        rec = await session.get(SignalRecord, sig_id)
+        assert rec is not None
+        assert rec.status == "CANCELLED"
+
+
+def test_format_paper_tick_notifications_open_close_and_blocked():
+    tp_trade = Trade(
+        project_id="PRJ_TEST",
+        symbol="BTC/USDT",
+        side="long",
+        market_type="SPOT",
+        status="CLOSED",
+        entry_price=60000.0,
+        sl_price=58000.0,
+        tp2_price=66000.0,
+        target_qty=0.01,
+        filled_qty=0.01,
+        leverage=1,
+        net_pnl_usdt=58.5,
+        net_pnl_r=2.92,
+        exit_reason="TP2_HIT",
+    )
+    sl_trade = Trade(
+        project_id="PRJ_TEST",
+        symbol="ETH/USDT",
+        side="short",
+        market_type="FUTURES",
+        status="CLOSED",
+        entry_price=3000.0,
+        sl_price=3100.0,
+        tp2_price=2700.0,
+        target_qty=0.2,
+        filled_qty=0.2,
+        leverage=3,
+        net_pnl_usdt=-21.0,
+        net_pnl_r=-1.05,
+        exit_reason="SL_HIT",
+    )
+    opened_trade = Trade(
+        project_id="PRJ_TEST",
+        symbol="ADA/USDT",
+        side="long",
+        market_type="SPOT",
+        status="OPEN",
+        entry_price=0.5,
+        sl_price=0.45,
+        tp2_price=0.65,
+        target_qty=100.0,
+        filled_qty=100.0,
+        leverage=1,
+    )
+    decisions = [
+        RoutingDecision(
+            executed=True,
+            signal_id=10,
+            symbol="ADA/USDT",
+            trade=opened_trade,
+            reason="EXECUTED",
+        ),
+        RoutingDecision(
+            executed=False,
+            signal_id=11,
+            symbol="SOL/USDT",
+            trade=None,
+            reason="CIRCUIT_BREAKER_ACTIVE",
+            warning="Daily loss limit reached",
+        ),
+    ]
+
+    notes = format_paper_tick_notifications("PRJ_TEST", [tp_trade, sl_trade], decisions)
+    assert len(notes) == 4
+    assert "CHỐT TP" in notes[0] and "BTC/USDT" in notes[0] and "+58.50 USDT" in notes[0]
+    assert "ĐÓNG SL/LỆNH" in notes[1] and "ETH/USDT" in notes[1] and "-21.00 USDT" in notes[1]
+    assert "KHỚP LỆNH PAPER" in notes[2] and "ADA/USDT" in notes[2] and "SPOT" in notes[2]
+    assert (
+        "BỎ QUA KÈO #11" in notes[3]
+        and "SOL/USDT" in notes[3]
+        and "CIRCUIT_BREAKER_ACTIVE" in notes[3]
+        and "Daily loss limit reached" in notes[3]
+    )
+
+
+def test_help_and_radar_text_paper_mode():
+    ht = fm.help_text("PAPER")
+    assert "/new_project" in ht
+    assert "/report" in ht
+    assert "/stop_all" in ht
+    assert "PAPER" in ht
+
+    rt = fm.radar_text("🎯 /plan — Radar tức thì", [], run_mode="PAPER", min_rr=2.5)
+    assert "PAPER" in rt
+    assert "2.5" in rt
+    assert "SCANNER_ONLY" not in rt

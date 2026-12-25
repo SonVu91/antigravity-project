@@ -126,14 +126,21 @@ def mtf_caption(symbol: str, exchange: str, analyses: List[Analysis]) -> str:
     return fit_caption(lines)
 
 
-def radar_text(title: str, items: List[tuple]) -> str:
+def radar_text(
+    title: str,
+    items: List[tuple],
+    *,
+    run_mode: str = "SCANNER_ONLY",
+    min_rr: Optional[float] = None,
+) -> str:
     """items: (symbol, timeframe, Signal)."""
     lines = [f"<b>{html.escape(title)}</b>"]
     if not items:
-        lines.append("Không có kèo đạt bộ lọc (hạng S/A, Net R:R ≥ 1.8).")
+        rr_val = 1.8 if min_rr is None else float(min_rr)
+        lines.append(f"Không có kèo đạt bộ lọc (hạng S/A, Net R:R ≥ {rr_val:.1f}).")
     for sym, tf, s in items:
         lines.append(f"• <b>{html.escape(sym)}</b> {tf} — {signal_line(s)}")
-    lines.append("<i>SCANNER_ONLY</i>")
+    lines.append(f"<i>{html.escape(run_mode)}</i>")
     return "\n".join(lines)[:4000]
 
 
@@ -146,7 +153,32 @@ def watchlist_text(pairs_cfg: dict) -> str:
     return "\n".join(lines)
 
 
-def help_text() -> str:
+def help_text(run_mode: str = "SCANNER_ONLY") -> str:
+    if run_mode.strip().upper() == "PAPER":
+        return (
+            "<b>📖 BẢNG LỆNH (PAPER TRADING)</b>\n\n"
+            "<b>1️⃣ Topic 1 — Tra cứu &amp; Radar</b>\n"
+            "• <code>?btc,d1</code> · <code>?ada,4h</code> — Biểu đồ S&amp;D + Range Box\n"
+            "• <code>?night,ada,d1</code> — Cặp chéo + tỷ giá (Z-score, RSI, SMA20)\n"
+            "• <code>?kas,usdt,d1,mexc</code> — Ép sàn (binance/okx/bybit/mexc)\n"
+            "• <code>?ada,mtf</code> · <code>?night,ada,mtf</code> — Ảnh ghép 1w+1d+4h\n"
+            "• /plan — Quét tức thì Watchlist (đẩy thẻ kèo 4h SD sang Topic 2)\n"
+            "• /watchlist — Danh sách cặp &amp; khung theo dõi\n"
+            "• /help — Bảng lệnh này\n"
+            "<i>Khung hỗ trợ: 15m, 1h, 4h/h4, 1d/d1, 1w/w1 · Radar tự động 07:30 &amp; 20:00 (VN)</i>\n\n"
+            "<b>2️⃣ Topic 2 — Quản trị &amp; Paper Trading</b>\n"
+            "• /projects — Danh sách dự án &amp; số dư từng ngăn\n"
+            "• /new_project — Tạo dự án Paper mới\n"
+            "• /report — Báo cáo hiệu suất + biểu đồ Equity Curve\n"
+            "• /adjust_project — Nạp/rút vốn dự án\n"
+            "• /pause_project · /resume_project · /close_project — Đổi trạng thái dự án\n"
+            "• /armed — Danh sách kèo đang gài <code>ARMED</code>\n"
+            "• /positions — Các vị thế đang mở\n"
+            "• /pnl — Tổng hợp Net PnL đã chốt\n"
+            "• /status — Sức khỏe bot, RAM, Watchdog, NewsGuard\n"
+            "• /stop_all — Dừng khẩn cấp (xác nhận 2 bước)\n"
+            "• /help — Bảng lệnh này"
+        )
     return (
         "<b>📖 BẢNG LỆNH (Bước 1 · SCANNER_ONLY)</b>\n\n"
         "<b>1️⃣ Topic 1 — Tra cứu &amp; Radar</b>\n"

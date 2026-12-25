@@ -203,7 +203,10 @@ class BotHandlers:
     async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._gate_or_hint(update, "any"):
             return
-        await update.effective_message.reply_text(fm.help_text(), parse_mode=ParseMode.HTML)
+        await update.effective_message.reply_text(
+            fm.help_text(run_mode=self.s.run_mode),
+            parse_mode=ParseMode.HTML,
+        )
 
     async def cmd_watchlist(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._gate_or_hint(update, "lookup"):
@@ -241,7 +244,16 @@ class BotHandlers:
             return
         msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
         items = await self.scan_watchlist()
-        await safe_edit_text(msg, fm.radar_text("🎯 /plan — Radar tức thì", items), parse_mode=ParseMode.HTML)
+        await safe_edit_text(
+            msg,
+            fm.radar_text(
+                "🎯 /plan — Radar tức thì",
+                items,
+                run_mode=self.s.run_mode,
+                min_rr=self.service.min_net_rr,
+            ),
+            parse_mode=ParseMode.HTML,
+        )
         await self._maybe_publish_paper_cards(ctx.bot, items)
 
     # ------------------------------------------------------------ tra cứu
@@ -365,7 +377,15 @@ class BotHandlers:
         """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1."""
         items = await self.scan_watchlist()
         self.last_radar = datetime.now().strftime("%d/%m %H:%M")
-        await self._post_lookup_topic(ctx.bot, fm.radar_text("🎯 Radar định kỳ", items))
+        await self._post_lookup_topic(
+            ctx.bot,
+            fm.radar_text(
+                "🎯 Radar định kỳ",
+                items,
+                run_mode=self.s.run_mode,
+                min_rr=self.service.min_net_rr,
+            ),
+        )
         await self._maybe_publish_paper_cards(ctx.bot, items)
 
     async def _check_new_zone(self, bot, base: str, quote: str, tf: str) -> None:
@@ -394,7 +414,14 @@ class BotHandlers:
         if sigs:
             zone_items = [(an.symbol, tf, s) for s in sigs]
             await self._post_lookup_topic(
-                bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", zone_items))
+                bot,
+                fm.radar_text(
+                    f"🆕 Vùng mới sau đóng nến {tf}",
+                    zone_items,
+                    run_mode=self.s.run_mode,
+                    min_rr=self.service.min_net_rr,
+                ),
+            )
             await self._maybe_publish_paper_cards(bot, zone_items)
 
     async def new_zone_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:

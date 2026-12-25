@@ -54,6 +54,10 @@ class BacktestConfig:
     correlation_cap_pct: float = rm.DEFAULT_CORRELATION_CAP_PCT
     daily_loss_limit_pct: float = rm.DEFAULT_DAILY_LOSS_LIMIT_PCT
     loss_streak_limit: int = rm.DEFAULT_LOSS_STREAK_LIMIT
+    window_bars: int = 400
+    allow_counter_trend: bool = True
+    allow_box_limit: bool = True
+    allowed_engines: Optional[Tuple[str, ...]] = None
 
 
 @dataclass
@@ -82,6 +86,8 @@ class BacktestTrade:
     net_pnl_usdt: float
     net_pnl_r: float
     exit_reason: str          # "SL" | "TP" | "TP2" | "TP1_BE" | "END_OF_DATA"
+    is_counter_trend: bool = False
+    grade: str = ""
 
 
 @dataclass
@@ -136,6 +142,8 @@ class _OpenPosition:
     realized_gross_pnl: float = 0.0
     realized_exit_fees: float = 0.0
     tp1_closed_size: float = 0.0
+    is_counter_trend: bool = False
+    grade: str = ""
 
 
 def summarize_report(
@@ -284,8 +292,23 @@ def _signal_priority_key(sig: Signal) -> Tuple[int, int, float]:
     return (tier, int(sig.score), float(sig.net_rr))
 
 
-def _select_best_signal(signals: Sequence[Signal], min_net_rr: float) -> Optional[Signal]:
-    valid = [s for s in signals if _is_valid_signal(s, min_net_rr)]
+def _select_best_signal(
+    signals: Sequence[Signal],
+    min_net_rr: float,
+    cfg: Optional[BacktestConfig] = None,
+) -> Optional[Signal]:
+    valid: List[Signal] = []
+    for s in signals:
+        if not _is_valid_signal(s, min_net_rr):
+            continue
+        if cfg is not None:
+            if not cfg.allow_counter_trend and s.is_counter_trend:
+                continue
+            if not cfg.allow_box_limit and s.mode == "BOX_LIMIT":
+                continue
+            if cfg.allowed_engines is not None and s.engine not in cfg.allowed_engines:
+                continue
+        valid.append(s)
     if not valid:
         return None
     return max(valid, key=_signal_priority_key)
@@ -361,6 +384,8 @@ def _finalize_trade(
         net_pnl_usdt=net_pnl,
         net_pnl_r=net_pnl_r,
         exit_reason=exit_reason,
+        is_counter_trend=pos.is_counter_trend,
+        grade=pos.grade,
     )
 
 
@@ -456,9 +481,53 @@ def _get_ltf_window(
 ) -> Optional[pd.DataFrame]:
     if ltf_df is None or len(ltf_df) == 0:
         return None
+    lo = int(ltf_df.index.searchsorted(bar_ts, side="left"))
     if bar_end is not None:
-        return ltf_df.loc[(ltf_df.index >= bar_ts) & (ltf_df.index < bar_end)]
-    return ltf_df.loc[ltf_df.index >= bar_ts]
+        hi = int(ltf_df.index.searchsorted(bar_end, side="left"))
+        return ltf_df.iloc[lo:hi]
+    return ltf_df.iloc[lo:]
+
+
+def _slice_df_window(df: pd.DataFrame, end_idx: int, window_bars: int) -> pd.DataFrame:
+    if window_bars > 0:
+        start_w = max(0, end_idx + 1 - window_bars)
+        return df.iloc[start_w : end_idx + 1]
+    return df.iloc[: end_idx + 1]
+
+
+def _slice_ltf_tail(
+    ltf_df: Optional[pd.DataFrame],
+    bar_ts: object,
+    max_bars: int = 20,
+) -> Optional[pd.DataFrame]:
+    if ltf_df is None or len(ltf_df) == 0:
+        return None
+    pos = int(ltf_df.index.searchsorted(bar_ts, side="right"))
+    if pos <= 0:
+        return ltf_df.iloc[0:0]
+    start = max(0, pos - max_bars)
+    return ltf_df.iloc[start:pos]
+
+
+def _precompute_htf_trend(htf_df: Optional[pd.DataFrame]) -> Optional[pd.Series]:
+    if htf_df is None or len(htf_df) == 0:
+        return None
+    try:
+        return sd.htf_trend_series(htf_df)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _lookup_htf_trend(
+    trend_series: Optional[pd.Series],
+    bar_ts: object,
+) -> Optional[str]:
+    if trend_series is None or len(trend_series) == 0:
+        return None
+    pos = int(trend_series.index.searchsorted(bar_ts, side="right")) - 1
+    if pos < 0:
+        return None
+    return str(trend_series.iloc[pos])
 
 
 def _mark_to_market_pnl(pos: _OpenPosition, mark_price: float) -> float:
@@ -472,13 +541,24 @@ def _mark_to_market_pnl(pos: _OpenPosition, mark_price: float) -> float:
 def _build_htf_zones(
     htf_df: Optional[pd.DataFrame],
     bar_ts: object,
+    cache: Optional[Dict[str, Tuple[object, Optional[List[Zone]]]]] = None,
+    cache_key: str = "_default",
 ) -> Optional[List[Zone]]:
     if htf_df is None or len(htf_df) == 0:
         return None
-    hist = htf_df.loc[htf_df.index <= bar_ts]
-    if len(hist) < 20:
+    pos = int(htf_df.index.searchsorted(bar_ts, side="right"))
+    if pos < 20:
         return None
-    return sd.build_zones(hist, "1d")
+    last_htf_ts = htf_df.index[pos - 1]
+    if cache is not None:
+        cached = cache.get(cache_key)
+        if cached is not None and cached[0] == last_htf_ts:
+            return cached[1]
+    hist = htf_df.iloc[:pos]
+    zones = sd.build_zones(hist, "1d")
+    if cache is not None:
+        cache[cache_key] = (last_htf_ts, zones)
+    return zones
 
 
 def _open_position_from_signal(
@@ -518,6 +598,8 @@ def _open_position_from_signal(
         risk_pct=sizing.effective_risk_pct,
         fee_in_rate=fee_in_rate,
         entry_fee_usdt=entry_fee,
+        is_counter_trend=bool(sig.is_counter_trend),
+        grade=str(sig.grade),
     )
 
 
@@ -545,6 +627,8 @@ def run_single_pair_backtest(
     pending: Optional[_PendingOrder] = None
     tf_delta = _timeframe_delta(timeframe)
     n = len(df)
+    htf_trend_ser = _precompute_htf_trend(htf_df)
+    htf_zones_cache: Dict[str, Tuple[object, Optional[List[Zone]]]] = {}
 
     def _current_equity(mark_price: float) -> float:
         eq = spot_avail + futures_avail
@@ -642,19 +726,21 @@ def run_single_pair_backtest(
 
         # 3. Khi không có vị thế mở & không có lệnh chờ -> gọi analyze không lookahead
         if open_pos is None and pending is None:
-            df_hist = df.iloc[: i + 1]
-            ltf_hist = ltf_df.loc[ltf_df.index <= bar_ts] if ltf_df is not None else None
-            htf_zones = _build_htf_zones(htf_df, bar_ts)
+            df_hist = _slice_df_window(df, i, cfg.window_bars)
+            ltf_hist = _slice_ltf_tail(ltf_df, bar_ts)
+            htf_zones = _build_htf_zones(htf_df, bar_ts, cache=htf_zones_cache, cache_key=symbol)
+            cur_htf_trend = _lookup_htf_trend(htf_trend_ser, bar_ts)
             an = core_analysis.analyze(
                 df_hist,
                 timeframe,
                 symbol,
                 htf_zones=htf_zones,
                 sl_buffer_atr=cfg.sl_buffer_atr,
+                htf_trend=cur_htf_trend,
                 ltf_df=ltf_hist,
                 default_tp_mode=cfg.default_tp_mode,
             )
-            best = _select_best_signal(an.signals, cfg.min_net_rr)
+            best = _select_best_signal(an.signals, cfg.min_net_rr, cfg=cfg)
             if best is not None:
                 if best.mode == "BOX_DEVIATION":
                     opened = _try_open(best, bar_close, bar_ts, cfg.fee_taker, bar_close)
@@ -727,6 +813,10 @@ def run_portfolio_backtest(
 
     timeline = sorted(all_ts_set)
     tf_delta = _timeframe_delta(timeframe)
+    htf_trend_by_sym: Dict[str, Optional[pd.Series]] = {
+        sym: _precompute_htf_trend(htf_map.get(sym)) for sym in pair_dfs
+    }
+    htf_zones_cache: Dict[str, Tuple[object, Optional[List[Zone]]]] = {}
 
     daily_loss_pct = 0.0
     current_utc_date = None
@@ -929,20 +1019,21 @@ def run_portfolio_backtest(
                         continue
 
             if sym not in open_positions and sym not in pending_orders:
-                df_hist = df.iloc[: idx + 1]
-                ltf_full = ltf_map.get(sym)
-                ltf_hist = ltf_full.loc[ltf_full.index <= ts] if ltf_full is not None else None
-                htf_zones = _build_htf_zones(htf_map.get(sym), ts)
+                df_hist = _slice_df_window(df, idx, cfg.window_bars)
+                ltf_hist = _slice_ltf_tail(ltf_map.get(sym), ts)
+                htf_zones = _build_htf_zones(htf_map.get(sym), ts, cache=htf_zones_cache, cache_key=sym)
+                cur_htf_trend = _lookup_htf_trend(htf_trend_by_sym.get(sym), ts)
                 an = core_analysis.analyze(
                     df_hist,
                     timeframe,
                     sym,
                     htf_zones=htf_zones,
                     sl_buffer_atr=cfg.sl_buffer_atr,
+                    htf_trend=cur_htf_trend,
                     ltf_df=ltf_hist,
                     default_tp_mode=cfg.default_tp_mode,
                 )
-                best = _select_best_signal(an.signals, cfg.min_net_rr)
+                best = _select_best_signal(an.signals, cfg.min_net_rr, cfg=cfg)
                 if best is not None:
                     if best.mode == "BOX_DEVIATION":
                         opened = _try_open_portfolio(sym, best, bar_close, ts, cfg.fee_taker)

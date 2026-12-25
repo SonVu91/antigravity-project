@@ -14,7 +14,9 @@ from src.backtest.validator import (
     MIN_TRADES,
     MonteCarloResult,
     WalkForwardResult,
+    breakdown_trades,
     evaluate_acceptance,
+    format_breakdown,
     monte_carlo_simulation,
     sensitivity_analysis,
     walk_forward_validate,
@@ -213,3 +215,84 @@ def test_sensitivity_analysis_returns_expected_rows():
         "min_net_rr",
     ]
     assert [r.param_value for r in rows] == [0.1, 0.2, 1.6, 2.0, 2.4]
+
+
+def test_breakdown_trades_and_format():
+    def _tr(
+        net_pnl: float,
+        *,
+        symbol: str,
+        engine: str,
+        mode: str,
+        side: str,
+        is_counter_trend: bool,
+        exit_reason: str,
+        idx: int,
+    ) -> BacktestTrade:
+        t = _make_trade(net_pnl, idx=idx)
+        return BacktestTrade(
+            symbol=symbol,
+            timeframe=t.timeframe,
+            engine=engine,
+            side=side,
+            market_type="SPOT" if side == "long" else "FUTURES",
+            mode=mode,
+            tp_mode=t.tp_mode,
+            entry_ts=t.entry_ts,
+            exit_ts=t.exit_ts,
+            entry_price=t.entry_price,
+            exit_price=t.exit_price,
+            sl=t.sl,
+            tp1=t.tp1,
+            tp2=t.tp2,
+            coin_size=t.coin_size,
+            notional=t.notional,
+            effective_leverage=t.effective_leverage,
+            risk_usdt=10.0,
+            gross_pnl_usdt=net_pnl,
+            fees_usdt=0.0,
+            funding_usdt=0.0,
+            net_pnl_usdt=net_pnl,
+            net_pnl_r=net_pnl / 10.0,
+            exit_reason=exit_reason,
+            is_counter_trend=is_counter_trend,
+            grade="S",
+        )
+
+    trades = [
+        _tr(30.0, symbol="BTC/USDT", engine="SD", mode="ZONE", side="long", is_counter_trend=False, exit_reason="TP2", idx=0),
+        _tr(-10.0, symbol="BTC/USDT", engine="SD", mode="ZONE", side="long", is_counter_trend=False, exit_reason="SL", idx=1),
+        _tr(-20.0, symbol="ADA/USDT", engine="RANGE", mode="BOX_LIMIT", side="short", is_counter_trend=True, exit_reason="SL", idx=2),
+        _tr(40.0, symbol="ADA/USDT", engine="RANGE", mode="BOX_DEVIATION", side="short", is_counter_trend=True, exit_reason="TP", idx=3),
+    ]
+
+    bd = breakdown_trades(trades)
+    assert list(bd.keys()) == ["symbol", "engine", "mode", "side", "htf_align", "exit_reason"]
+
+    by_sym = {r["key"]: r for r in bd["symbol"]}
+    assert by_sym["BTC/USDT"]["trades"] == 2
+    assert math.isclose(float(by_sym["BTC/USDT"]["win_rate_pct"]), 50.0)
+    assert math.isclose(float(by_sym["BTC/USDT"]["profit_factor"]), 3.0)
+    assert math.isclose(float(by_sym["BTC/USDT"]["net_pnl_usdt"]), 20.0)
+    assert math.isclose(float(by_sym["BTC/USDT"]["avg_r"]), 1.0)
+
+    assert by_sym["ADA/USDT"]["trades"] == 2
+    assert math.isclose(float(by_sym["ADA/USDT"]["win_rate_pct"]), 50.0)
+    assert math.isclose(float(by_sym["ADA/USDT"]["profit_factor"]), 2.0)
+    assert math.isclose(float(by_sym["ADA/USDT"]["net_pnl_usdt"]), 20.0)
+
+    by_htf = {r["key"]: r for r in bd["htf_align"]}
+    assert set(by_htf.keys()) == {"Thuận HTF", "Ngược HTF"}
+    assert by_htf["Thuận HTF"]["trades"] == 2
+    assert by_htf["Ngược HTF"]["trades"] == 2
+
+    by_eng = {r["key"]: r for r in bd["engine"]}
+    assert by_eng["SD"]["trades"] == 2
+    assert by_eng["RANGE"]["trades"] == 2
+
+    text = format_breakdown(bd)
+    assert "PHAN RA HIEU SUAT" in text
+    assert "BTC/USDT" in text
+    assert "Thuận HTF" in text
+    assert "Ngược HTF" in text
+    assert "BOX_LIMIT" in text

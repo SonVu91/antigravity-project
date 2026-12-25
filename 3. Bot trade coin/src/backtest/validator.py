@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
+from config.settings import load_pairs
 from src.backtest.sd_backtester import (
     BacktestConfig,
     BacktestReport,
@@ -354,6 +355,100 @@ def evaluate_acceptance(
     return AcceptanceVerdict(passed=passed, checks=checks, summary="\n".join(lines))
 
 
+def _summarize_trade_group(key: str, group_trades: Sequence[BacktestTrade]) -> Dict[str, object]:
+    n = len(group_trades)
+    wins = [float(t.net_pnl_usdt) for t in group_trades if t.net_pnl_usdt > 0.0]
+    losses = [float(t.net_pnl_usdt) for t in group_trades if t.net_pnl_usdt < 0.0]
+    win_rate_pct = (len(wins) / n) * 100.0 if n > 0 else 0.0
+    sum_win = sum(wins)
+    sum_loss = abs(sum(losses))
+    if n == 0:
+        pf = 0.0
+    elif sum_loss == 0.0:
+        pf = float("inf") if sum_win > 0.0 else 0.0
+    else:
+        pf = sum_win / sum_loss
+    net_pnl = sum(float(t.net_pnl_usdt) for t in group_trades)
+    avg_r = sum(float(t.net_pnl_r) for t in group_trades) / n if n > 0 else 0.0
+    return {
+        "key": key,
+        "trades": n,
+        "win_rate_pct": win_rate_pct,
+        "profit_factor": pf,
+        "net_pnl_usdt": net_pnl,
+        "avg_r": avg_r,
+    }
+
+
+def breakdown_trades(
+    trades: Sequence[BacktestTrade],
+) -> Dict[str, List[Dict[str, object]]]:
+    """Phân rã danh sách lệnh theo 6 nhóm: symbol, engine, mode, side, htf_align, exit_reason."""
+    extractors = {
+        "symbol": lambda t: str(t.symbol),
+        "engine": lambda t: str(t.engine),
+        "mode": lambda t: str(t.mode),
+        "side": lambda t: str(t.side),
+        "htf_align": lambda t: "Ngược HTF" if t.is_counter_trend else "Thuận HTF",
+        "exit_reason": lambda t: str(t.exit_reason),
+    }
+    result: Dict[str, List[Dict[str, object]]] = {}
+    for group_name, getter in extractors.items():
+        buckets: Dict[str, List[BacktestTrade]] = {}
+        for tr in trades:
+            k = getter(tr)
+            buckets.setdefault(k, []).append(tr)
+        rows = [
+            _summarize_trade_group(k, buckets[k])
+            for k in sorted(buckets.keys())
+        ]
+        result[group_name] = rows
+    return result
+
+
+def format_breakdown(breakdown: Dict[str, List[Dict[str, object]]]) -> str:
+    """Định dạng bảng phân rã hiệu suất ngắn gọn, dễ đọc."""
+    lines: List[str] = ["=== PHAN RA HIEU SUAT (BREAKDOWN) ==="]
+    for group_name, rows in breakdown.items():
+        lines.append(f"[{group_name}]")
+        if not rows:
+            lines.append("  (khong co lenh)")
+            continue
+        lines.append(
+            f"  {'Key':<16} {'Trades':>6} {'WinRate%':>9} {'PF':>7} {'NetPnL':>10} {'AvgR':>7}"
+        )
+        for row in rows:
+            pf_val = float(row["profit_factor"])
+            pf_str = "inf" if np.isinf(pf_val) else f"{pf_val:.2f}"
+            lines.append(
+                f"  {str(row['key']):<16} "
+                f"{int(row['trades']):>6} "
+                f"{float(row['win_rate_pct']):>8.2f}% "
+                f"{pf_str:>7} "
+                f"{float(row['net_pnl_usdt']):>+10.2f} "
+                f"{float(row['avg_r']):>+7.2f}"
+            )
+    return "\n".join(lines)
+
+
+def _format_compare_table(rows: Sequence[tuple[str, BacktestReport]]) -> str:
+    lines: List[str] = [
+        "=== SO SANH ABLATION (--compare) ===",
+        f"  {'Config':<26} {'Trades':>6} {'WinRate%':>9} {'PF':>7} {'Return%':>9} {'MaxDD%':>8}",
+    ]
+    for name, rep in rows:
+        pf_str = "inf" if np.isinf(rep.profit_factor) else f"{rep.profit_factor:.2f}"
+        lines.append(
+            f"  {name:<26} "
+            f"{rep.total_trades:>6} "
+            f"{rep.win_rate_pct:>8.2f}% "
+            f"{pf_str:>7} "
+            f"{rep.total_return_pct:>+8.2f}% "
+            f"{rep.max_drawdown_pct:>7.2f}%"
+        )
+    return "\n".join(lines)
+
+
 def _build_cli_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Chạy kiểm định Tầng 2 Portfolio Backtest + Monte Carlo + Walk-Forward (chuẩn v4.4)"
@@ -382,6 +477,18 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         default=1000,
         help="Số lần chạy Monte Carlo (mặc định: 1000)",
     )
+    parser.add_argument(
+        "--breakdown",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="In bảng phân rã hiệu suất theo 6 nhóm (mặc định: bật; tắt bằng --no-breakdown)",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        default=False,
+        help="Chạy so sánh ablation 5 cấu hình trên cùng tập dữ liệu",
+    )
     return parser
 
 
@@ -389,7 +496,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_cli_parser().parse_args(argv)
     data_dir = Path(args.data_dir)
     tf = args.timeframe.strip().lower()
-    ltf_tf = "1h" if tf == "4h" else ("15m" if tf == "1h" else None)
+    ltf_tf = {"1d": "4h", "4h": "1h", "1h": "15m"}.get(tf)
+    htf_tf = {"1d": "1w", "4h": "1d", "1h": "4h"}.get(tf)
+
+    pairs_cfg = load_pairs()
+    pair_risk_cfg = pairs_cfg.get("watchlist", {}) if isinstance(pairs_cfg, dict) else {}
 
     pair_dfs: Dict[str, pd.DataFrame] = {}
     ltf_dfs: Dict[str, pd.DataFrame] = {}
@@ -403,8 +514,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ltf = load_historical(data_dir, sym, ltf_tf)
                 if ltf is not None and not ltf.empty:
                     ltf_dfs[sym] = ltf
-            if tf != "1d":
-                htf = load_historical(data_dir, sym, "1d")
+            if htf_tf is not None:
+                htf = load_historical(data_dir, sym, htf_tf)
                 if htf is not None and not htf.empty:
                     htf_dfs[sym] = htf
 
@@ -418,6 +529,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         tf,
         ltf_dfs=ltf_dfs or None,
         htf_dfs=htf_dfs or None,
+        pair_risk_cfg=pair_risk_cfg or None,
         config=cfg,
     )
     mc = monte_carlo_simulation(
@@ -450,6 +562,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     print(f"Walk-Forward ({first_sym}): {len(wf.folds)} folds | OOS Trades={wf.total_oos_trades}")
     print(verdict.summary)
+
+    if args.breakdown:
+        print(format_breakdown(breakdown_trades(report.trades)))
+
+    if args.compare:
+        scenarios: List[tuple[str, BacktestConfig]] = [
+            ("baseline", cfg),
+            ("no_counter_htf", replace(cfg, allow_counter_trend=False)),
+            ("no_box_limit", replace(cfg, allow_box_limit=False)),
+            (
+                "trend_only_no_box_limit",
+                replace(cfg, allow_counter_trend=False, allow_box_limit=False),
+            ),
+            (
+                "sd_only_trend",
+                replace(cfg, allowed_engines=("SD",), allow_counter_trend=False),
+            ),
+        ]
+        compare_rows: List[tuple[str, BacktestReport]] = []
+        for name, sc_cfg in scenarios:
+            if name == "baseline":
+                compare_rows.append((name, report))
+            else:
+                sc_rep = run_portfolio_backtest(
+                    pair_dfs,
+                    tf,
+                    ltf_dfs=ltf_dfs or None,
+                    htf_dfs=htf_dfs or None,
+                    pair_risk_cfg=pair_risk_cfg or None,
+                    config=sc_cfg,
+                )
+                compare_rows.append((name, sc_rep))
+        print(_format_compare_table(compare_rows))
+
     return 0
 
 

@@ -513,3 +513,168 @@ def test_portfolio_circuit_breaker_24h_lock(monkeypatch: pytest.MonkeyPatch) -> 
     assert [t.exit_reason for t in rep.trades] == ["SL", "SL", "SL", "TP"]
     assert all(t.net_pnl_r <= -0.3 for t in rep.trades[:3])
     assert rep.trades[3].net_pnl_usdt > 0.0
+
+
+def test_signal_filters_and_trade_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    sig_counter_box_dev = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="RANGE",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        tp1=105.0,
+        tp2=110.0,
+        net_rr=2.5,
+        grade="S",
+        score=95,
+        mode="BOX_DEVIATION",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+        is_counter_trend=True,
+    )
+    sig_box_limit = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="RANGE",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        tp1=105.0,
+        tp2=110.0,
+        net_rr=2.2,
+        grade="A",
+        score=85,
+        mode="BOX_LIMIT",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+        is_counter_trend=False,
+    )
+    sig_sd_trend = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="SD",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        tp1=105.0,
+        tp2=110.0,
+        net_rr=2.1,
+        grade="A",
+        score=80,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+        is_counter_trend=False,
+    )
+    all_sigs = [sig_counter_box_dev, sig_box_limit, sig_sd_trend]
+
+    # Mặc định: ưu tiên BOX_DEVIATION
+    assert bt._select_best_signal(all_sigs, 1.8, BacktestConfig()) is sig_counter_box_dev
+    # Tắt counter_trend -> loại BOX_DEVIATION ngược xu hướng, chọn SD hạng A (ưu tiên hơn BOX_LIMIT)
+    assert bt._select_best_signal(all_sigs, 1.8, BacktestConfig(allow_counter_trend=False)) is sig_sd_trend
+    # Chỉ có BOX_LIMIT + tắt allow_box_limit -> None
+    assert bt._select_best_signal([sig_box_limit], 1.8, BacktestConfig(allow_box_limit=False)) is None
+    # Chỉ cho phép engine SD -> chọn sig_sd_trend
+    assert bt._select_best_signal(all_sigs, 1.8, BacktestConfig(allowed_engines=("SD",))) is sig_sd_trend
+    # Chỉ cho phép engine RANGE + tắt counter_trend + tắt box_limit -> None
+    assert (
+        bt._select_best_signal(
+            all_sigs,
+            1.8,
+            BacktestConfig(
+                allowed_engines=("RANGE",),
+                allow_counter_trend=False,
+                allow_box_limit=False,
+            ),
+        )
+        is None
+    )
+
+    # Kiểm chứng metadata is_counter_trend & grade truyền từ Signal -> BacktestTrade
+    bars = [(100.0, 101.0, 99.0, 100.0) for _ in range(12)]
+    bars[8] = (100.0, 112.0, 99.5, 111.0)
+    df = _make_ohlcv(bars, freq="4h")
+
+    def _stub_meta(df_hist, timeframe, symbol, **kwargs):
+        if len(df_hist) != 6:
+            return Analysis(symbol, timeframe, 100.0, "bearish", signals=[])
+        return Analysis(symbol, timeframe, 100.0, "bearish", signals=[sig_counter_box_dev])
+
+    monkeypatch.setattr(bt.core_analysis, "analyze", _stub_meta)
+    rep_allow = run_single_pair_backtest(
+        df,
+        "BTC/USDT",
+        "4h",
+        config=BacktestConfig(warmup_bars=5, allow_counter_trend=True),
+    )
+    assert rep_allow.total_trades == 1
+    assert rep_allow.trades[0].is_counter_trend is True
+    assert rep_allow.trades[0].grade == "S"
+
+    rep_block = run_single_pair_backtest(
+        df,
+        "BTC/USDT",
+        "4h",
+        config=BacktestConfig(warmup_bars=5, allow_counter_trend=False),
+    )
+    assert rep_block.total_trades == 0
+
+
+def test_htf_trend_passed_no_lookahead_and_window_bars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 12 nến 4h (2 ngày: 2026-01-01 và 2026-01-02)
+    bars_4h = [(100.0, 101.0, 99.0, 100.0) for _ in range(12)]
+    df_4h = _make_ohlcv(bars_4h, start="2026-01-01 00:00:00+00:00", freq="4h")
+
+    # 3 nến 1d: 2026-01-01, 2026-01-02, 2026-01-03
+    htf_df = _make_ohlcv(
+        [(100.0, 102.0, 98.0, 101.0)] * 3,
+        start="2026-01-01 00:00:00+00:00",
+        freq="1d",
+    )
+    fake_trend = pd.Series(
+        ["sideway", "bullish", "bearish"],
+        index=htf_df.index,
+        dtype=object,
+    )
+    monkeypatch.setattr(bt.sd, "htf_trend_series", lambda _df: fake_trend)
+
+    seen_single: List[tuple[pd.Timestamp, object, int]] = []
+
+    def _spy_analyze(df_hist, timeframe, symbol, **kwargs):
+        seen_single.append((df_hist.index[-1], kwargs.get("htf_trend"), len(df_hist)))
+        return Analysis(symbol, timeframe, 100.0, "sideway", signals=[])
+
+    monkeypatch.setattr(bt.core_analysis, "analyze", _spy_analyze)
+    cfg = BacktestConfig(warmup_bars=2, window_bars=4)
+    run_single_pair_backtest(df_4h, "BTC/USDT", "4h", htf_df=htf_df, config=cfg)
+
+    assert len(seen_single) == 10
+    for ts, htf_tr, hist_len in seen_single:
+        # Cửa sổ trượt không vượt quá window_bars=4
+        assert hist_len <= 4
+        # Ngày 2026-01-01 chỉ thấy trend của 2026-01-01 ("sideway"), KHÔNG lookahead sang 2026-01-02 ("bullish")
+        if ts < pd.Timestamp("2026-01-02 00:00:00+00:00"):
+            assert htf_tr == "sideway"
+        else:
+            assert htf_tr == "bullish"
+
+    # Kiểm chứng tương tự cho run_portfolio_backtest
+    seen_port: List[tuple[pd.Timestamp, object, int]] = []
+
+    def _spy_analyze_port(df_hist, timeframe, symbol, **kwargs):
+        seen_port.append((df_hist.index[-1], kwargs.get("htf_trend"), len(df_hist)))
+        return Analysis(symbol, timeframe, 100.0, "sideway", signals=[])
+
+    monkeypatch.setattr(bt.core_analysis, "analyze", _spy_analyze_port)
+    run_portfolio_backtest(
+        {"BTC/USDT": df_4h},
+        "4h",
+        htf_dfs={"BTC/USDT": htf_df},
+        config=cfg,
+    )
+    assert len(seen_port) == 10
+    for ts, htf_tr, hist_len in seen_port:
+        assert hist_len <= 4
+        expected = "sideway" if ts < pd.Timestamp("2026-01-02 00:00:00+00:00") else "bullish"
+        assert htf_tr == expected

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 from agents.abf_profile_extractor import (
@@ -258,23 +259,37 @@ def test_group_multi_room_cabinets_from_parent_path() -> None:
     }
 
 
-def test_ruby_script_and_cli_templates_valid() -> None:
-    rb_path = PROJECT_ROOT / "scripts" / "inspect_skp_abf.rb"
-    assert rb_path.exists(), "scripts/inspect_skp_abf.rb phải tồn tại"
-    rb_text = rb_path.read_text(encoding="utf-8")
-    assert "module MocAbfInspector" in rb_text
-    assert ":abf_only" in rb_text
-    assert ":selection" in rb_text
-    assert "SUCCESS.flag.tmp" in rb_text
-    assert "__JOB_DIR__" in rb_text
-    assert "__INSPECT_MODE__" in rb_text
-
+def _load_cli_module():
     cli_path = PROJECT_ROOT / "scripts" / "run_skp_abf_inspect.py"
     assert cli_path.exists(), "scripts/run_skp_abf_inspect.py phải tồn tại"
     spec = importlib.util.spec_from_file_location("run_skp_abf_inspect", cli_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+def test_ruby_script_and_cli_templates_valid() -> None:
+    rb_path = PROJECT_ROOT / "scripts" / "inspect_skp_abf.rb"
+    assert rb_path.exists(), "scripts/inspect_skp_abf.rb phải tồn tại"
+    rb_text = rb_path.read_text(encoding="utf-8")
+    assert "module MocAbfInspector" in rb_text
+    assert "def run(mode: :abf_only, out_path: nil)" in rb_text
+    assert "MocAbfInspector.run(" in rb_text
+    assert "def inspect_definition_silently(" in rb_text
+    assert "STARTED.log" in rb_text
+    assert "definitions.load" in rb_text
+    assert "manifest.json" in rb_text
+    assert "batch_result.json" in rb_text
+    assert "purge_unused" in rb_text
+    assert ":abf_only" in rb_text
+    assert ":selection" in rb_text
+    assert "SUCCESS.flag.tmp" in rb_text
+    assert "__JOB_DIR__" in rb_text
+    assert "__INSPECT_MODE__" in rb_text
+
+    mod = _load_cli_module()
+    assert "Temp01a - Simple.skp" in mod.DEFAULT_TEMPLATE_SKP
 
     parser = mod.build_arg_parser()
     args = parser.parse_args(
@@ -290,3 +305,64 @@ def test_ruby_script_and_cli_templates_valid() -> None:
     assert args.mode == "all"
     assert args.timeout == 120.0
     assert Path(args.out_dir).name == "production_samples"
+
+
+def test_prepare_inspection_job_single_file_and_directory(tmp_path: Path) -> None:
+    mod = _load_cli_module()
+
+    fake_template = tmp_path / "Temp01a - Simple.skp"
+    fake_template.write_bytes(b"FAKE_SKP_TEMPLATE_SEED")
+
+    raw_dir = tmp_path / "raw_skp"
+    nested_dir = raw_dir / "tang_2"
+    nested_dir.mkdir(parents=True)
+
+    file_a = raw_dir / "01_Tủ áo Master.skp"
+    file_b = nested_dir / "02_Tủ bếp dưới.skp"
+    file_a.write_bytes(b"SKP_CONTENT_A")
+    file_b.write_bytes(b"SKP_CONTENT_B")
+
+    job_root = tmp_path / "jobs"
+
+    # 1) Kiểm tra đầu vào là 1 file .skp đơn lẻ
+    single_job = mod.prepare_inspection_job(
+        skp_target=file_a,
+        mode="abf_only",
+        job_root=job_root,
+        template_skp=fake_template,
+    )
+    assert single_job["seed_skp"].exists()
+    assert single_job["seed_skp"].name == "seed.skp"
+    assert single_job["seed_skp"].read_bytes() == b"FAKE_SKP_TEMPLATE_SEED"
+    assert single_job["manifest_path"].exists()
+    assert single_job["job_rb_path"].exists()
+
+    single_manifest = json.loads(single_job["manifest_path"].read_text(encoding="utf-8"))
+    assert len(single_manifest) == 1
+    assert single_manifest[0]["source_name"] == "01_Tủ áo Master.skp"
+    assert single_manifest[0]["input_skp"].endswith("/inputs/item_001.skp")
+    assert Path(single_manifest[0]["input_skp"]).read_bytes() == b"SKP_CONTENT_A"
+
+    # 2) Kiểm tra đầu vào là 1 thư mục chứa nhiều file .skp (kể cả thư mục con)
+    dir_job = mod.prepare_inspection_job(
+        skp_target=raw_dir,
+        mode="all",
+        job_root=job_root,
+        template_skp=fake_template,
+    )
+    assert dir_job["seed_skp"].exists()
+    dir_manifest = json.loads(dir_job["manifest_path"].read_text(encoding="utf-8"))
+    assert len(dir_manifest) == 2
+    assert [m["source_name"] for m in dir_manifest] == [
+        "01_Tủ áo Master.skp",
+        "02_Tủ bếp dưới.skp",
+    ]
+    assert dir_manifest[0]["input_skp"].endswith("/inputs/item_001.skp")
+    assert dir_manifest[1]["input_skp"].endswith("/inputs/item_002.skp")
+    assert Path(dir_manifest[0]["input_skp"]).read_bytes() == b"SKP_CONTENT_A"
+    assert Path(dir_manifest[1]["input_skp"]).read_bytes() == b"SKP_CONTENT_B"
+
+    rendered_rb = dir_job["job_rb_path"].read_text(encoding="utf-8")
+    assert "__JOB_DIR__" not in rendered_rb
+    assert "__INSPECT_MODE__" not in rendered_rb
+    assert 'INSPECT_MODE = "all"' in rendered_rb

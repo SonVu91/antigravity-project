@@ -363,6 +363,68 @@ module MocAbfInspector
     target_path
   end
 
+  def inspect_definition_silently(model, skp_path, mode: :abf_only, out_path:, source_name: nil)
+    defn = model.definitions.load(skp_path)
+    raise "Khong nap duoc ComponentDefinition tu file: #{skp_path}" if defn.nil?
+
+    begin
+      mode_sym = mode.to_sym
+      root_entities = defn.entities.to_a
+      raw_results = []
+      stats = {}
+
+      inspect_entities(root_entities, mode: mode_sym, parent_path: [], results: raw_results, stats: stats)
+
+      board_fallback = false
+      final_boards = raw_results
+      if mode_sym == :abf_only
+        abf_boards = raw_results.select { |b| b["has_abf_attrs"] }
+        if !abf_boards.empty?
+          final_boards = abf_boards
+        else
+          board_fallback = true
+          final_boards = raw_results.select { |b| b["is_board_shape"] }
+        end
+      end
+
+      model_info = collect_model_info(model)
+      model_info["title"] = sanitize_string(source_name || File.basename(skp_path.to_s, ".*"))
+      model_info["path"] = sanitize_string(skp_path)
+      defn_attrs = dump_attr_dicts(defn)
+      unless defn_attrs.empty?
+        model_info["model_attrs"] = (model_info["model_attrs"] || {}).merge(defn_attrs)
+      end
+
+      payload = {
+        "schema_version" => "moc_abf_dump_v1",
+        "mode" => mode_sym.to_s,
+        "board_fallback" => board_fallback,
+        "stats" => {
+          "visited_containers" => stats[:visited_containers] || 0,
+          "leaf_candidates" => stats[:leaf_candidates] || 0,
+          "exported_boards" => final_boards.length
+        },
+        "model_info" => model_info,
+        "boards" => final_boards
+      }
+
+      FileUtils.mkdir_p(File.dirname(out_path))
+      File.open(out_path, "w:UTF-8") do |f|
+        f.write(JSON.pretty_generate(payload))
+      end
+
+      {
+        "exported_boards" => final_boards.length,
+        "board_fallback" => board_fallback,
+        "visited_containers" => stats[:visited_containers] || 0,
+        "leaf_candidates" => stats[:leaf_candidates] || 0,
+        "out_path" => out_path
+      }
+    ensure
+      model.definitions.purge_unused rescue nil
+    end
+  end
+
   def write_headless_error(job_dir, msg)
     err_file = File.join(job_dir, "ERROR.log")
     File.open(err_file, "w:UTF-8") { |f| f.write(msg.to_s) }
@@ -385,13 +447,66 @@ module MocAbfInspector
       end
 
       mode_sym = (INSPECT_MODE == "__INSPECT_MODE__" || INSPECT_MODE.to_s.strip.empty?) ? :abf_only : INSPECT_MODE.to_sym
-      out_json = File.join(JOB_DIR, "abf_dump.json")
-      run(mode: mode_sym, out_path: out_json)
+      manifest_path = File.join(JOB_DIR, "manifest.json")
+      raise "Khong tim thay manifest.json tai #{manifest_path}" unless File.exist?(manifest_path)
+
+      manifest_items = JSON.parse(File.read(manifest_path, encoding: "UTF-8"))
+      raise "manifest.json khong phai mang hop le" unless manifest_items.is_a?(Array)
+
+      results = []
+      succeeded = 0
+      failed = 0
+
+      manifest_items.each do |item|
+        input_skp = item["input_skp"].to_s
+        out_json = item["out_json"].to_s
+        source_name = item["source_name"].to_s
+
+        begin
+          summary = inspect_definition_silently(
+            model,
+            input_skp,
+            mode: mode_sym,
+            out_path: out_json,
+            source_name: source_name
+          )
+          succeeded += 1
+          results << {
+            "source_name" => source_name,
+            "input_skp" => input_skp,
+            "out_json" => out_json,
+            "status" => "OK",
+            "exported_boards" => summary["exported_boards"],
+            "board_fallback" => summary["board_fallback"]
+          }
+        rescue Exception => item_err
+          failed += 1
+          results << {
+            "source_name" => source_name,
+            "input_skp" => input_skp,
+            "out_json" => out_json,
+            "status" => "ERROR",
+            "error" => "#{item_err.class}: #{item_err.message}"
+          }
+        end
+      end
+
+      batch_result_path = File.join(JOB_DIR, "batch_result.json")
+      batch_payload = {
+        "mode" => mode_sym.to_s,
+        "total" => manifest_items.length,
+        "succeeded" => succeeded,
+        "failed" => failed,
+        "results" => results
+      }
+      File.open(batch_result_path, "w:UTF-8") do |f|
+        f.write(JSON.pretty_generate(batch_payload))
+      end
 
       flag_tmp = File.join(JOB_DIR, "SUCCESS.flag.tmp")
       flag_final = File.join(JOB_DIR, "SUCCESS.flag")
       File.open(flag_tmp, "w:UTF-8") do |f|
-        f.write("OK|mode=#{mode_sym}|size=#{File.size(out_json)}|pid=#{Process.pid}\n")
+        f.write("OK|mode=#{mode_sym}|total=#{manifest_items.length}|succeeded=#{succeeded}|failed=#{failed}|pid=#{Process.pid}\n")
       end
       File.rename(flag_tmp, flag_final)
     rescue Exception => e
@@ -403,5 +518,6 @@ module MocAbfInspector
 end
 
 if MocAbfInspector::JOB_DIR != "__JOB_DIR__"
+  File.open(File.join(MocAbfInspector::JOB_DIR, "STARTED.log"), "w") { |f| f.write("STARTED pid=#{Process.pid} time=#{Time.now}\n") } rescue nil
   UI.start_timer(1.0, false) { MocAbfInspector.run_headless(0) }
 end

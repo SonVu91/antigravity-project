@@ -5,7 +5,7 @@ import html
 import logging
 import math
 import re
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -15,10 +15,11 @@ from telegram.error import BadRequest
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from config.settings import Settings
+from src.core.models import Signal
 from src.core.project_manager import ACTIVE_TRADE_STATUSES
 from src.data.ws_watchdog import WsWatchdog
 from src.database.db_session import session_scope
-from src.database.orm_models import Project, Trade
+from src.database.orm_models import Project, SignalRecord, Trade
 from src.database.project_repo import (
     adjust_project_capital,
     create_project,
@@ -47,6 +48,31 @@ async def _safe_edit_text(message, text: str, **kw) -> None:
     except BadRequest as exc:
         if "message is not modified" not in str(exc).lower():
             raise
+
+
+def signal_card_keyboard(signal_id: int) -> InlineKeyboardMarkup:
+    """Bàn phím 2 nút [Arm kèo] / [Bỏ qua] cho thẻ kèo Topic 2 (callback_data <= 64 bytes)."""
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("🎯 Arm kèo", callback_data=f"arm:{signal_id}:s"),
+                InlineKeyboardButton("✖ Bỏ qua", callback_data=f"arm:{signal_id}:c"),
+            ]
+        ]
+    )
+
+
+def format_signal_card(signal_id: int, symbol: str, timeframe: str, sig: Signal) -> str:
+    """Format nội dung thẻ kèo HTML gọn (<= 950 ký tự) gửi vào Topic 2."""
+    side_label = "LONG SPOT" if sig.side.lower() == "long" else "SHORT FUTURES"
+    lines = [
+        f"<b>🎯 THẺ KÈO #{signal_id} — {html.escape(symbol)} ({html.escape(timeframe)})</b>",
+        f"• Engine: <b>{html.escape(sig.engine)}</b> · Hướng: <b>{side_label}</b>",
+        f"• Hạng: <b>{html.escape(sig.grade)}</b> (Điểm: <b>{int(sig.score)}</b>) · TP Mode: <code>{html.escape(sig.tp_mode)}</code>",
+        f"• Entry: <code>{fm.fmt_price(sig.entry)}</code> · SL: <code>{fm.fmt_price(sig.sl)}</code>",
+        f"• TP2: <code>{fm.fmt_price(sig.tp2)}</code> · Net R:R: <b>{sig.net_rr:.2f}</b>",
+    ]
+    return fm.fit_caption(lines, limit=fm.CAPTION_LIMIT)
 
 
 class Topic2Handlers:
@@ -597,3 +623,77 @@ class Topic2Handlers:
                 result_text = f"❌ {html.escape(str(exc))}"
 
         await _safe_edit_text(q.message, result_text, parse_mode=ParseMode.HTML)
+
+    # ------------------------------------------------------------ Phát Thẻ Kèo Topic 2
+    async def publish_signal_cards(
+        self,
+        bot,
+        items: Sequence[Tuple[str, str, Signal]],
+        *,
+        allowed_timeframes: Optional[Sequence[str]] = None,
+    ) -> List[int]:
+        """Lọc kèo 4h SD, lưu SQLite chống trùng và gửi Thẻ Kèo vào Topic 2 sau khi đóng DB session."""
+        if not self.settings.telegram_chat_id or not items:
+            return []
+
+        allowed_tf_set = set(allowed_timeframes) if allowed_timeframes is not None else None
+        filtered: List[Tuple[str, str, Signal]] = []
+        for symbol, tf, sig in items:
+            if allowed_tf_set is not None and tf not in allowed_tf_set:
+                continue
+            if sig.engine != "SD":
+                continue
+            if symbol.upper() == "NIGHT/ADA":
+                continue
+            filtered.append((symbol, tf, sig))
+
+        if not filtered:
+            return []
+
+        created: List[Tuple[int, str, str, Signal]] = []
+        async with session_scope(self.session_factory) as session:
+            for symbol, tf, sig in filtered:
+                stmt = select(SignalRecord).where(
+                    SignalRecord.symbol == symbol,
+                    SignalRecord.timeframe == tf,
+                    SignalRecord.side == sig.side,
+                    SignalRecord.status.in_(("NEW", "ARMED")),
+                )
+                existing = list((await session.execute(stmt)).scalars().all())
+                denom = max(abs(float(sig.entry)), 1e-9)
+                if any(abs(float(rec.entry) - float(sig.entry)) / denom < 0.002 for rec in existing):
+                    continue
+
+                rec = SignalRecord(
+                    project_id=None,
+                    symbol=symbol,
+                    timeframe=tf,
+                    engine=sig.engine,
+                    side=sig.side,
+                    mode=sig.mode,
+                    tp_mode=sig.tp_mode,
+                    grade=sig.grade,
+                    score=int(sig.score),
+                    entry=float(sig.entry),
+                    sl=float(sig.sl),
+                    tp1=float(sig.tp1) if sig.tp1 is not None else None,
+                    tp2=float(sig.tp2),
+                    net_rr=float(sig.net_rr),
+                    blended_rr=float(sig.blended_rr),
+                    quality_multiplier=float(sig.quality_multiplier),
+                    status="NEW",
+                )
+                session.add(rec)
+                await session.flush()
+                created.append((rec.id, symbol, tf, sig))
+
+        thread_id = self.settings.telegram_topic_admin_id or None
+        for sig_id, symbol, tf, sig in created:
+            await bot.send_message(
+                self.settings.telegram_chat_id,
+                format_signal_card(sig_id, symbol, tf, sig),
+                parse_mode=ParseMode.HTML,
+                message_thread_id=thread_id,
+                reply_markup=signal_card_keyboard(sig_id),
+            )
+        return [sig_id for sig_id, *_ in created]

@@ -5,7 +5,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime
-from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set, Tuple
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
@@ -242,6 +242,7 @@ class BotHandlers:
         msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
         items = await self.scan_watchlist()
         await safe_edit_text(msg, fm.radar_text("🎯 /plan — Radar tức thì", items), parse_mode=ParseMode.HTML)
+        await self._maybe_publish_paper_cards(ctx.bot, items)
 
     # ------------------------------------------------------------ tra cứu
     async def on_query(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -344,11 +345,28 @@ class BotHandlers:
         await bot.send_message(self.s.telegram_chat_id, text, parse_mode=ParseMode.HTML,
                                message_thread_id=self.s.telegram_topic_admin_id or None)
 
+    async def _maybe_publish_paper_cards(
+        self,
+        bot,
+        items: Sequence[Tuple[str, str, Signal]],
+    ) -> None:
+        if self.topic2 is None or self.s.run_mode.upper() != "PAPER" or not items:
+            return
+        try:
+            await self.topic2.publish_signal_cards(
+                bot,
+                items,
+                allowed_timeframes=self.service.auto_timeframes,
+            )
+        except Exception as exc:  # noqa: BLE001 - lỗi gửi Topic 2 không làm gián đoạn Radar Topic 1
+            log.warning("Không thể gửi thẻ kèo sang Topic 2: %s", exc)
+
     async def radar_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1."""
         items = await self.scan_watchlist()
         self.last_radar = datetime.now().strftime("%d/%m %H:%M")
         await self._post_lookup_topic(ctx.bot, fm.radar_text("🎯 Radar định kỳ", items))
+        await self._maybe_publish_paper_cards(ctx.bot, items)
 
     async def _check_new_zone(self, bot, base: str, quote: str, tf: str) -> None:
         key = (f"{base}/{quote}", tf)
@@ -374,8 +392,10 @@ class BotHandlers:
             allowed_engines=self.service.enabled_engines,
         )
         if sigs:
+            zone_items = [(an.symbol, tf, s) for s in sigs]
             await self._post_lookup_topic(
-                bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", [(an.symbol, tf, s) for s in sigs]))
+                bot, fm.radar_text(f"🆕 Vùng mới sau đóng nến {tf}", zone_items))
+            await self._maybe_publish_paper_cards(bot, zone_items)
 
     async def new_zone_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         """Sau khi đóng nến 4h/1d: nếu xuất hiện vùng S/A mới thì đẩy kèo vào Topic 1."""

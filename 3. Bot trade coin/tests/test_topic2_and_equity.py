@@ -12,6 +12,7 @@ from telegram.error import BadRequest
 
 from config.settings import Settings
 from src.core.analytics import EquityPoint, ProjectMetrics
+from src.core.models import Signal
 from src.data.ws_watchdog import WsWatchdog
 from src.database.db_session import (
     create_async_db_engine,
@@ -399,3 +400,172 @@ async def test_arm_callback_and_status_info(topic2_env):
     assert info["Chế độ"] == "PAPER"
     assert "WS" in info["Watchdog"]
     assert info["NewsGuard"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_publish_signal_cards_persists_deduplicates_and_arms(topic2_env):
+    handlers, factory, armed_mgr, *_ = topic2_env
+
+    upd, ctx, _, _ = _make_update_and_ctx(["PRJ_CARD", "1000"])
+    await handlers.cmd_new_project(upd, ctx)
+
+    sig_btc_4h = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="SD",
+        side="long",
+        entry=60000.0,
+        sl=58000.0,
+        tp1=None,
+        tp2=66000.0,
+        net_rr=3.0,
+        blended_rr=3.0,
+        grade="A",
+        score=88,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+    )
+    sig_eth_1h = Signal(
+        symbol="ETH/USDT",
+        timeframe="1h",
+        engine="SD",
+        side="long",
+        entry=3000.0,
+        sl=2900.0,
+        tp1=None,
+        tp2=3300.0,
+        net_rr=3.0,
+        blended_rr=3.0,
+        grade="A",
+        score=84,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+    )
+    sig_night_ada = Signal(
+        symbol="NIGHT/ADA",
+        timeframe="4h",
+        engine="SD",
+        side="short",
+        entry=0.25,
+        sl=0.26,
+        tp1=None,
+        tp2=0.22,
+        net_rr=3.0,
+        blended_rr=3.0,
+        grade="S",
+        score=92,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+    )
+
+    fake_bot = SimpleNamespace(send_message=AsyncMock())
+    items = [
+        ("BTC/USDT", "4h", sig_btc_4h),
+        ("ETH/USDT", "1h", sig_eth_1h),
+        ("NIGHT/ADA", "4h", sig_night_ada),
+    ]
+
+    created_ids = await handlers.publish_signal_cards(
+        fake_bot,
+        items,
+        allowed_timeframes=("4h",),
+    )
+    assert len(created_ids) == 1
+    sig_id = created_ids[0]
+
+    async with session_scope(factory) as session:
+        records = list((await session.execute(select(SignalRecord))).scalars().all())
+        assert len(records) == 1
+        rec = records[0]
+        assert rec.id == sig_id
+        assert rec.symbol == "BTC/USDT"
+        assert rec.timeframe == "4h"
+        assert rec.engine == "SD"
+        assert rec.status == "NEW"
+        assert rec.project_id is None
+
+    fake_bot.send_message.assert_awaited_once()
+    call_args = fake_bot.send_message.call_args
+    card_text = call_args.args[1]
+    assert len(card_text) <= 950
+    assert f"#{sig_id}" in card_text
+    assert "BTC/USDT" in card_text
+    assert "LONG SPOT" in card_text
+    assert call_args.kwargs["message_thread_id"] == 20
+
+    kb = call_args.kwargs["reply_markup"]
+    buttons = [btn for row in kb.inline_keyboard for btn in row]
+    cb_datas = [b.callback_data for b in buttons]
+    assert f"arm:{sig_id}:s" in cb_datas
+    assert f"arm:{sig_id}:c" in cb_datas
+    assert all(len(c.encode("utf-8")) <= 64 for c in cb_datas)
+
+    # Gọi lại lần 2 cùng kèo -> chống trùng, không lưu mới, không gửi thêm tin
+    dup_ids = await handlers.publish_signal_cards(
+        fake_bot,
+        [("BTC/USDT", "4h", sig_btc_4h)],
+        allowed_timeframes=("4h",),
+    )
+    assert dup_ids == []
+    assert fake_bot.send_message.await_count == 1
+
+    # Bấm callback arm:<id>:s -> chuyển sang ARMED thành công
+    upd, ctx, _msg, cq = _make_update_and_ctx(cb_data=f"arm:{sig_id}:s")
+    await handlers.on_arm_callback(upd, ctx)
+    cq.answer.assert_awaited_once()
+
+    async with session_scope(factory) as session:
+        armed_list = await armed_mgr.list_armed(session, project_id="PRJ_CARD")
+        assert len(armed_list) == 1
+        assert armed_list[0].id == sig_id
+        assert armed_list[0].status == "ARMED"
+
+
+@pytest.mark.asyncio
+async def test_scanner_only_skips_paper_signal_cards(topic2_env):
+    handlers, *_ = topic2_env
+    sig_btc_4h = Signal(
+        symbol="BTC/USDT",
+        timeframe="4h",
+        engine="SD",
+        side="long",
+        entry=60000.0,
+        sl=58000.0,
+        tp1=None,
+        tp2=66000.0,
+        net_rr=3.0,
+        blended_rr=3.0,
+        grade="A",
+        score=88,
+        mode="ZONE",
+        tp_mode="SINGLE_TP",
+        quality_multiplier=1.0,
+    )
+    items = [("BTC/USDT", "4h", sig_btc_4h)]
+    fake_service = SimpleNamespace(auto_timeframes=("4h",))
+    fake_bot = SimpleNamespace(send_message=AsyncMock())
+
+    # Trường hợp 1: run_mode == SCANNER_ONLY (dù có topic2)
+    handlers.publish_signal_cards = AsyncMock()
+    scanner_handlers = BotHandlers(
+        _make_settings("SCANNER_ONLY"),
+        {"watchlist": {}},
+        fake_service,
+        topic2=handlers,
+    )
+    await scanner_handlers._maybe_publish_paper_cards(fake_bot, items)
+    handlers.publish_signal_cards.assert_not_awaited()
+    fake_bot.send_message.assert_not_awaited()
+
+    # Trường hợp 2: topic2 is None (dù run_mode == PAPER)
+    no_topic2_handlers = BotHandlers(
+        _make_settings("PAPER"),
+        {"watchlist": {}},
+        fake_service,
+        topic2=None,
+    )
+    await no_topic2_handlers._maybe_publish_paper_cards(fake_bot, items)
+    fake_bot.send_message.assert_not_awaited()

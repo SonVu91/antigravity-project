@@ -1,1 +1,12 @@
-{}
+{
+  "schema_version": "5.5.1",
+  "source_reference": "library/production_samples (12 real workshop SKP files)",
+  "board_thickness": 17.0,
+  "back_panel_thickness": 8.0,
+  "hollow_plinth": true,
+  "plinth_brace_max_step_mm": 500.0,
+  "hollow_top_filler": true,
+  "hollow_hinge_spacer": true,
+  "keep_finger_stops": true,
+  "accessory_layer": "9. Phu kien"
+}

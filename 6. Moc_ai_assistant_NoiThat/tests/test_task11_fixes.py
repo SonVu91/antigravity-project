@@ -131,7 +131,7 @@ def test_upper_beveled_door_25mm_gap_and_backing() -> None:
     assert backing.material_group == "MDF_CANH"
     assert backing.origin.z == pytest.approx(z_upper)
     assert backing.size.h == pytest.approx(25.0)
-    assert backing.size.d == pytest.approx(70.0)
+    assert backing.size.d == pytest.approx(17.0)
     assert backing.origin.y + backing.size.d == pytest.approx(carcass_d)
 
 
@@ -687,11 +687,15 @@ def test_t14_plinth_flush_and_separate_rounded_module_3_zones() -> None:
     carcass_d = 600.0 - 17.0 - 2.0
     plinth = by_id["P_PLINTH"]
     top_filler = by_id["P_TOP_FILLER"]
-    assert plinth.size.d == pytest.approx(carcass_d)
+    assert plinth.size.d == pytest.approx(17.0)
+    assert plinth.origin.y + plinth.size.d == pytest.approx(carcass_d)
+    assert "P_PLINTH_BACK" in by_id
+    assert "P_PLINTH_BRACE_1" in by_id
     assert plinth.origin.x == pytest.approx(17.0)
     assert plinth.size.w == pytest.approx(2400.0 - 34.0)
     assert top_filler.origin.x == pytest.approx(0.0)
     assert top_filler.size.w == pytest.approx(2400.0)
+    assert top_filler.size.d == pytest.approx(17.0)
 
     # 2. Khối bo cong M4 có chân & phào bo cong riêng (EXTRUDED_POLY)
     r_plinth = by_id["P_M4_ROUNDED_PLINTH"]

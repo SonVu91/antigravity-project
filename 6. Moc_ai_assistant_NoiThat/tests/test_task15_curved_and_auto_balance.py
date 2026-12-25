@@ -303,8 +303,9 @@ def test_rounded_cutout_mid_and_three_drawers_900() -> None:
     assert any(pt[1] < z_bot_expected for pt in pts_curved), "Thiếu cung bo ngoài ăn vào hộc dưới"
     assert any(pt[1] > z_top_expected for pt in pts_curved), "Thiếu cung bo ngoài ăn vào hộc trên"
 
-    # Chân đế CUTOUT_MID sâu bằng d_outer - t (583mm)
-    assert by_id["P_M2_ROUNDED_PLINTH"].size.d == pytest.approx(600.0 - 17.0)
+    # Chân đế CUTOUT_MID tách ván 17mm đặt phẳng mặt trước y + 17 = d_outer - t (583mm)
+    assert by_id["P_M2_ROUNDED_PLINTH"].size.d == pytest.approx(17.0)
+    assert by_id["P_M2_ROUNDED_PLINTH"].origin.y + 17.0 == pytest.approx(600.0 - 17.0)
 
     # Cánh kín tầng trên của CUTOUT_MID có khe móc 25mm + thanh chặn kín
     z_upper = 80.0 + 2070.0
@@ -420,7 +421,7 @@ def test_task16_open_shelf_sides_to_floor_and_inset_covers() -> None:
     assert open_upp.size.w == pytest.approx(w_in - gap)
     assert open_upp.origin.y == pytest.approx(d_outer - t)
     assert open_upp.origin.z == pytest.approx(z_upper + 25.0)
-    assert by_id["P_M1_UPP_FINGER_BACKING"].origin.y == pytest.approx(d_outer - 70.0)
+    assert by_id["P_M1_UPP_FINGER_BACKING"].origin.y == pytest.approx(d_outer - 17.0)
 
 
 # ---------------------------------------------------------------------------

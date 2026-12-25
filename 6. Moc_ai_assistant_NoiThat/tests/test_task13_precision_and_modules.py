@@ -207,7 +207,7 @@ def test_upper_clamp_70mm_and_drawer_face_stop() -> None:
     upp_bottom = by_id["P_M1_UPP_BOTTOM"]
 
     assert backing.role == "UPPER_FINGER_BACKING"
-    assert backing.size.d == pytest.approx(70.0)
+    assert backing.size.d == pytest.approx(17.0)
     assert backing.size.h == pytest.approx(25.0)
     # Mặt trước cả 3 thân cùng nằm trên mặt phẳng y_front = carcass_d (không thụt vào)
     assert backing.origin.y + backing.size.d == pytest.approx(carcass_d)

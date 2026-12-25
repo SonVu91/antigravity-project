@@ -263,7 +263,7 @@ def test_wardrobe_detail_parts_from_golden_spec() -> None:
     assert by_id["P_M1_LOW_BOTTOM"].size.h == pytest.approx(17.0)
     assert by_id["P_M1_LOW_TOP"].size.h == pytest.approx(17.0)
     back_m1 = by_id["P_M1_LOW_BACK"]
-    assert back_m1.size.d == pytest.approx(9.0)
+    assert back_m1.size.d == pytest.approx(8.0)
     assert back_m1.origin.y == pytest.approx(10.0)
 
     # Cánh mở gỗ M1 dày 17mm, khe hở đúng 2.0mm

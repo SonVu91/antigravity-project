@@ -13,7 +13,8 @@ module MocSkpAbfExporter
     "2. Canh",
     "3. ngan keo",
     "TAM BO CONG",
-    "phao"
+    "phao",
+    "9. Phu kien"
   ].freeze
 
   MATERIAL_SPECS = {
@@ -21,7 +22,8 @@ module MocSkpAbfExporter
     "Mdf Canh 17mm"  => { color: [238, 232, 220], alpha: 1.0 },
     "Mdf Hau 6mm"    => { color: [185, 165, 138], alpha: 1.0 },
     "Canh Kinh"      => { color: [160, 210, 235], alpha: 0.35 },
-    "Nhom Khung"     => { color: [55, 60, 68],    alpha: 1.0 }
+    "Nhom Khung"     => { color: [55, 60, 68],    alpha: 1.0 },
+    "Inox Phu Kien"  => { color: [185, 192, 200], alpha: 1.0 }
   }.freeze
 
   EDGE_BAND_SINGLE = [0, "Nẹp đơn", 1.0, "#cc28b4", 0].freeze
@@ -193,6 +195,10 @@ module MocSkpAbfExporter
         if f.normal.z < -0.9
           f.set_attribute("ABF", "edge-band-id", 1)
         else
+          f.set_attribute("ABF", "edge-band-id", 0)
+        end
+      when "FRONT_AND_SIDE_EDGES"
+        if f.normal.y > 0.9 || f.normal.x.abs > 0.9
           f.set_attribute("ABF", "edge-band-id", 0)
         end
       when "FRONT_EDGE"

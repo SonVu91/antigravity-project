@@ -3,7 +3,7 @@
   "display_name": "Xưởng Mặc Định (Chuẩn MỘC v5.5.1)",
   "schema_version": "5.5.1",
   "board_thickness": 17.0,
-  "back_panel_thickness": 9.0,
+  "back_panel_thickness": 8.0,
   "default_base_depth": 600.0,
   "default_upper_depth": 350.0,
   "default_plinth_height": 100.0,

@@ -88,9 +88,9 @@ def test_build_abf_export_payload_tags_materials_and_8mm_back() -> None:
     assert len(parts) > 30
     assert payload["back_thickness_mm"] == 8.0
 
-    # Kiểm tra đủ 5 Tag chuẩn xưởng
+    # Kiểm tra đủ 6 Tag chuẩn xưởng (gồm cả 9. Phu kien)
     layer_tags = {p["layer_tag"] for p in parts}
-    for expected_tag in ("Layer0", "2. Canh", "3. ngan keo", "TAM BO CONG", "phao"):
+    for expected_tag in ("Layer0", "2. Canh", "3. ngan keo", "TAM BO CONG", "phao", "9. Phu kien"):
         assert expected_tag in layer_tags, f"Thiếu Tag chuẩn xưởng: {expected_tag}"
 
     # Hậu tủ & đáy ngăn kéo đều quy đổi 8.0mm + Material "Mdf Hau 6mm" + edge_band_profile == "NONE"
@@ -128,6 +128,14 @@ def test_build_abf_export_payload_tags_materials_and_8mm_back() -> None:
         assert nb["board_index"] is None
         assert nb["edge_band_profile"] == "NONE"
 
+    # Phụ kiện tách sang tag "9. Phu kien", suốt treo dùng vật liệu "Inox Phu Kien"
+    accessories = [p for p in parts if p["role"] in ("HANGING_ROD", "DOOR_HANDLE")]
+    assert len(accessories) >= 2
+    for acc in accessories:
+        assert acc["layer_tag"] == "9. Phu kien"
+        if acc["role"] == "HANGING_ROD":
+            assert acc["material_name"] == "Inox Phu Kien"
+
     # board_index tăng liên tục 1..board_count
     board_indices = [p["board_index"] for p in parts if p["is_board"]]
     assert board_indices == list(range(1, payload["board_count"] + 1))
@@ -164,6 +172,13 @@ def test_ruby_export_script_contains_abf_and_v2020_contract() -> None:
         "STARTED.log",
         "SUCCESS.flag.tmp",
         "SUCCESS.flag",
+        '"Layer0"',
+        '"2. Canh"',
+        '"3. ngan keo"',
+        '"TAM BO CONG"',
+        '"phao"',
+        '"9. Phu kien"',
+        '"Inox Phu Kien"',
         '"is-board"',
         '"is-user-nesting-obj"',
         '"board-index"',

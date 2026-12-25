@@ -1,9 +1,10 @@
-"""Bộ xuất SketchUp .skp (v2020) chuẩn ABF xưởng thực tế (Task 19 — GĐ 2).
+"""Bộ xuất SketchUp .skp (v2020) chuẩn ABF xưởng thực tế (Task 19 + Task 21 — GĐ 2).
 
 Chuẩn hóa dữ liệu từ CompiledCabinet + CabinetSpec sang bộ tiêu chuẩn ABF thực tế:
 - Ván MDF thùng/cánh 17.0mm, hậu tủ & đáy ngăn kéo quy đổi 8.0mm (khớp rãnh ABF_Soi8.5).
-- 5 Layer/Tag chuẩn xưởng: Layer0, 2. Canh, 3. ngan keo, TAM BO CONG, phao.
-- Material tách tờ ván khi nesting: Mdf Thung 17mm, Mdf Canh 17mm, Mdf Hau 6mm, Canh Kinh, Nhom Khung.
+- 6 Layer/Tag chuẩn xưởng: Layer0, 2. Canh, 3. ngan keo, TAM BO CONG, phao, 9. Phu kien.
+- Material tách tờ ván khi nesting: Mdf Thung 17mm, Mdf Canh 17mm, Mdf Hau 6mm, Canh Kinh, Nhom Khung, Inox Phu Kien.
+- Cổng tự kiểm định Pre-Flight Validator chặn mọi khối sai độ dày/phụ kiện lọt Layer0 trước khi gọi SketchUp.
 - Điều phối SketchUp 2023 chạy headless qua seed.skp + C:\\Temp\\moc_skp_job\\<job_id>
   + STARTED.log + SUCCESS.flag + kill đúng PID vừa spawn.
 """
@@ -55,9 +56,21 @@ _NON_BOARD_MATERIALS: Set[str] = {
     "CANH_KINH",
     "NHOM_KHUNG",
     "KIM_LOAI",
+    "INOX_PHU_KIEN",
+}
+
+_WALL_FILLER_ROLES: Set[str] = {
+    "WALL_FILLER_LEFT",
+    "WALL_FILLER_RIGHT",
+    "WALL_FILLER",
+    "AUTO_FILLER",
 }
 
 # Ánh xạ Layer/Tag chuẩn 12 file sản xuất thực tế
+_LAYER_PHU_KIEN_ROLES: Set[str] = {
+    "DOOR_HANDLE",
+    "HANGING_ROD",
+}
 _LAYER_CANH_ROLES: Set[str] = {
     "DOOR_WOOD",
     "DOOR_BEVELED_45",
@@ -105,6 +118,25 @@ _BACK_ROLES: Set[str] = {
     "DRAWER_BOTTOM",
 }
 
+_FRONT_AND_SIDE_ROLES: Set[str] = {
+    "ROUNDED_SIDE_CLAMP",
+    "ROUNDED_CURVE_BACKING",
+}
+
+# Hằng kiểm định Pre-Flight ABF (Task 21)
+_VALID_BOARD_THICKNESSES = (8.0, 17.0, 17.5, 18.0)
+_BOARD_THICKNESS_TOLERANCE = 0.15
+_CURVED_SHELL_ROLES: Set[str] = {
+    "ROUNDED_FRONT_POST",
+    "TOP_FILLER",
+    "PLINTH",
+}
+_WOOD_MATERIAL_NAMES: Set[str] = {
+    "Mdf Thung 17mm",
+    "Mdf Canh 17mm",
+    "Mdf Hau 6mm",
+}
+
 
 def sanitize_ascii_filename(name: str, fallback: str = "MOC_CABINET") -> str:
     """Chuyển tên tủ/file sang chuỗi ASCII sạch an toàn cho đường dẫn Windows & Ruby."""
@@ -130,6 +162,8 @@ def _select_export_parts(parts: List[PartIR]) -> List[PartIR]:
 
 def _map_layer_tag(role: str) -> str:
     role_u = str(role or "").strip().upper()
+    if role_u in _LAYER_PHU_KIEN_ROLES:
+        return "9. Phu kien"
     if role_u in _LAYER_CANH_ROLES:
         return "2. Canh"
     if role_u in _LAYER_NGAN_KEO_ROLES:
@@ -144,6 +178,8 @@ def _map_layer_tag(role: str) -> str:
 def _map_material_name(role: str, material_group: str) -> str:
     role_u = str(role or "").strip().upper()
     mat_u = str(material_group or "").strip().upper()
+    if mat_u == "INOX_PHU_KIEN" or role_u == "HANGING_ROD":
+        return "Inox Phu Kien"
     if role_u in _BACK_ROLES:
         return "Mdf Hau 6mm"
     if mat_u == "MDF_CANH":
@@ -157,15 +193,118 @@ def _map_material_name(role: str, material_group: str) -> str:
     return "Mdf Thung 17mm"
 
 
-def _map_edge_band_profile(role: str, is_board: bool) -> str:
+def _map_edge_band_profile(
+    role: str,
+    is_board: bool,
+    module_role: Optional[str] = None,
+) -> str:
     role_u = str(role or "").strip().upper()
+    mod_role_u = str(module_role or "").strip().upper()
     if not is_board or role_u in _BACK_ROLES:
         return "NONE"
     if role_u == "DOOR_BEVELED_45":
         return "BEVELED_45"
     if role_u in _ALL_4_EDGES_ROLES:
         return "ALL_4_EDGES"
+    if role_u in _FRONT_AND_SIDE_ROLES or (
+        mod_role_u in {"ROUNDED_END_SHELF", "OPEN_SHELF"}
+        and role_u in {"SHELF", "BOTTOM_PANEL", "TOP_PANEL"}
+    ):
+        return "FRONT_AND_SIDE_EDGES"
     return "FRONT_EDGE"
+
+
+def _is_valid_board_thickness(val: Optional[float]) -> bool:
+    if val is None:
+        return False
+    fval = float(val)
+    return any(abs(fval - v) <= _BOARD_THICKNESS_TOLERANCE for v in _VALID_BOARD_THICKNESSES)
+
+
+def validate_abf_payload(payload: Dict[str, Any]) -> List[str]:
+    """Cổng tự kiểm định ABF Pre-Flight Validator trước khi xuất sang SketchUp.
+
+    3 cổng kiểm định:
+    - Gate 1: Độ dày ván sản xuất khớp _VALID_BOARD_THICKNESSES (±0.15mm) cho mọi is_board=True.
+    - Gate 2: Phụ kiện (DOOR_HANDLE, HANGING_ROD) bắt buộc is_board=False, tag '9. Phu kien', không mang vật liệu gỗ.
+    - Gate 3: Chỉ số board_index tăng liên tục 1..board_count; phi ván có board_index=None.
+    """
+    errors: List[str] = []
+    parts = payload.get("parts", [])
+    if not isinstance(parts, list):
+        return ["Payload khong hop le: truong 'parts' phai la list."]
+
+    board_indices: List[Any] = []
+
+    for idx, p in enumerate(parts):
+        pid = str(p.get("id", f"<part_{idx}>"))
+        role = str(p.get("role", "")).strip().upper()
+        is_board = p.get("is_board")
+        geom_type = str(p.get("geom_type", "")).strip().upper()
+
+        # Gate 1: Độ dày ván sản xuất
+        if is_board is True:
+            if geom_type == "BOX":
+                size = p.get("size") or {}
+                w = float(size.get("w", 0.0))
+                d = float(size.get("d", 0.0))
+                h = float(size.get("h", 0.0))
+                min_dim = min(w, d, h)
+                if not _is_valid_board_thickness(min_dim):
+                    errors.append(
+                        f"Gate 1 [BOX]: {pid} (role={role}) co size={size} "
+                        f"(min_dim={min_dim:.2f}mm) khong khop do day van chuan {_VALID_BOARD_THICKNESSES}."
+                    )
+            elif geom_type == "EXTRUDED_POLY":
+                thick = p.get("thickness")
+                if not _is_valid_board_thickness(thick) and role not in _CURVED_SHELL_ROLES:
+                    errors.append(
+                        f"Gate 1 [EXTRUDED_POLY]: {pid} (role={role}) co thickness={thick} "
+                        f"khong khop do day van chuan {_VALID_BOARD_THICKNESSES}."
+                    )
+
+        # Gate 2: Sạch phụ kiện & đúng Tag/Material
+        if role in _LAYER_PHU_KIEN_ROLES:
+            if is_board is not False:
+                errors.append(
+                    f"Gate 2 [Phu kien]: {pid} (role={role}) phai co is_board=False (hien tai={is_board!r})."
+                )
+            layer_tag = p.get("layer_tag")
+            if layer_tag != "9. Phu kien":
+                errors.append(
+                    f"Gate 2 [Phu kien]: {pid} (role={role}) phai o tag '9. Phu kien' (hien tai={layer_tag!r})."
+                )
+            mat_name = p.get("material_name")
+            if mat_name in _WOOD_MATERIAL_NAMES:
+                errors.append(
+                    f"Gate 2 [Phu kien]: {pid} (role={role}) khong duoc mang vat lieu go ({mat_name!r})."
+                )
+
+        # Gate 3: Thu thập kiểm tra board_index
+        b_idx = p.get("board_index")
+        if is_board is True:
+            board_indices.append(b_idx)
+        else:
+            if b_idx is not None:
+                errors.append(
+                    f"Gate 3 [board_index]: {pid} (role={role}) co is_board={is_board!r} "
+                    f"nhung board_index={b_idx!r} (phai la None)."
+                )
+
+    expected_board_count = payload.get("board_count")
+    expected_seq = list(range(1, len(board_indices) + 1))
+    if expected_board_count != len(board_indices):
+        errors.append(
+            f"Gate 3 [board_count]: board_count={expected_board_count!r} "
+            f"khong khop so tam is_board=True ({len(board_indices)})."
+        )
+    if board_indices != expected_seq:
+        errors.append(
+            f"Gate 3 [board_index]: chi so board_index khong lien tuc 1..{len(board_indices)}: "
+            f"{board_indices[:10]}{'...' if len(board_indices) > 10 else ''}."
+        )
+
+    return errors
 
 
 def check_skp_version_header(skp_path: Path) -> str:
@@ -184,6 +323,9 @@ def build_abf_export_payload(
     """Chuẩn hóa CompiledCabinet + CabinetSpec thành payload JSON chuẩn ABF xưởng."""
     selected_parts = _select_export_parts(compiled.parts)
     back_t = float(back_thickness_mm)
+    module_role_map: Dict[str, str] = {
+        m.id: str(m.role or "").strip().upper() for m in spec.modules
+    }
 
     export_parts: List[Dict[str, Any]] = []
     board_counter = 0
@@ -199,6 +341,9 @@ def build_abf_export_payload(
         else:
             board_index = None
 
+        ox = float(part.origin.x)
+        oy = float(part.origin.y)
+        oz = float(part.origin.z)
         w = float(part.size.w)
         d = float(part.size.d)
         h = float(part.size.h)
@@ -208,10 +353,24 @@ def build_abf_export_payload(
             d = back_t
         elif role_u == "DRAWER_BOTTOM" and h <= w and h <= d:
             h = back_t
+        # Chuẩn hóa nẹp tường (WALL_FILLER_*) thành tấm nẹp mặt trước dày 17.0mm
+        elif (
+            role_u in _WALL_FILLER_ROLES
+            and str(part.geom_type).strip().upper() == "BOX"
+            and d > 17.0
+            and not _is_valid_board_thickness(min(w, d, h))
+        ):
+            oy = oy + (d - 17.0)
+            d = 17.0
 
         layer_tag = _map_layer_tag(role_u)
         material_name = _map_material_name(role_u, mat_u)
-        edge_band_profile = _map_edge_band_profile(role_u, is_board=is_board)
+        module_role = module_role_map.get(part.module_id) if part.module_id else None
+        edge_band_profile = _map_edge_band_profile(
+            role_u,
+            is_board=is_board,
+            module_role=module_role,
+        )
 
         part_entry: Dict[str, Any] = {
             "id": str(part.id),
@@ -225,9 +384,9 @@ def build_abf_export_payload(
             "edge_band_profile": edge_band_profile,
             "geom_type": str(part.geom_type),
             "origin": {
-                "x": float(part.origin.x),
-                "y": float(part.origin.y),
-                "z": float(part.origin.z),
+                "x": ox,
+                "y": oy,
+                "z": oz,
             },
             "size": {
                 "w": w,
@@ -275,6 +434,18 @@ def export_skp_abf(
     job_root: str = DEFAULT_JOB_ROOT,
 ) -> Dict[str, Any]:
     """Chạy SketchUp 2023 Headless xuất file .skp VERSION_2020 chuẩn ABF."""
+    payload = build_abf_export_payload(
+        compiled=compiled,
+        spec=spec,
+        back_thickness_mm=back_thickness_mm,
+    )
+    preflight_errors = validate_abf_payload(payload)
+    if preflight_errors:
+        raise ValueError(
+            "ABF Pre-Flight Validator chan xuat SKP ("
+            f"{len(preflight_errors)} loi): " + "; ".join(preflight_errors)
+        )
+
     exe_path = Path(sketchup_exe)
     tpl_path = Path(template_skp)
     if not exe_path.exists():
@@ -284,11 +455,6 @@ def export_skp_abf(
     if not TEMPLATE_RB.exists():
         raise FileNotFoundError(f"Khong tim thay script Ruby tai: {TEMPLATE_RB}")
 
-    payload = build_abf_export_payload(
-        compiled=compiled,
-        spec=spec,
-        back_thickness_mm=back_thickness_mm,
-    )
     safe_cabinet_id = payload["cabinet_id"]
 
     job_id = f"exp_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"

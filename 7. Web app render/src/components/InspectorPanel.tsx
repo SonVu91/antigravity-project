@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
+  KeyRound,
   Loader2,
   Palette,
   Sliders,
@@ -46,7 +47,12 @@ type InspectorTab = "basic" | "materials" | "camera";
 
 interface InspectorPanelProps {
   executionMode: ExecutionMode;
+  onChangeExecutionMode: (mode: ExecutionMode) => void;
   onSwitchToProBridge: () => void;
+  hasApiKey: boolean;
+  onOpenApiKeyModal: () => void;
+  onPickSourceImage: () => void;
+  onPickProResultImage: () => void;
   toolMode: ToolMode;
   inputSourceType: InputSourceType;
   onChangeInputSourceType: (v: InputSourceType) => void;
@@ -128,6 +134,15 @@ const FIVE_PART_LABELS: Array<{ key: keyof ReferenceFiveParts; label: string }> 
 export function InspectorPanel(props: InspectorPanelProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>("basic");
   const refFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-open the most relevant tab when user switches between the 6 Studio tools
+  useEffect(() => {
+    if (props.toolMode === "material_swap" || props.toolMode === "multi_angle") {
+      setActiveTab("materials");
+    } else {
+      setActiveTab("basic");
+    }
+  }, [props.toolMode]);
 
   const costEstimate = calculateRenderCost({
     modelId: props.activeModelId,
@@ -669,7 +684,35 @@ export function InspectorPanel(props: InspectorPanelProps) {
       </div>
 
       {/* Sticky Action Footer (Always visible in 1 click) */}
-      <div className="shrink-0 border-t border-[#262D38] bg-[#12161C] p-3.5">
+      <div className="shrink-0 space-y-2.5 border-t border-[#262D38] bg-[#12161C] p-3.5">
+        {/* Quick Mode Switcher right above the Render action so user never loses the Render button */}
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-[#262D38] bg-[#0E1013] p-0.5">
+          <button
+            type="button"
+            onClick={() => props.onChangeExecutionMode("pro_bridge")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold transition ${
+              props.executionMode === "pro_bridge"
+                ? "bg-[#C5A059] text-[#0E1013] shadow-xs"
+                : "text-[#9AA3B2] hover:text-[#F2EBE1]"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Render 0đ (Gemini Pro)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onChangeExecutionMode("auto_api")}
+            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-[11px] font-semibold transition ${
+              props.executionMode === "auto_api"
+                ? "bg-emerald-500 text-[#0E1013] shadow-xs"
+                : "text-[#9AA3B2] hover:text-[#F2EBE1]"
+            }`}
+          >
+            <Zap className="h-3.5 w-3.5" />
+            <span>Render Tự động (API)</span>
+          </button>
+        </div>
+
         {props.executionMode === "pro_bridge" ? (
           <ProBridgePanel
             promptText={props.builtPromptText}
@@ -681,10 +724,35 @@ export function InspectorPanel(props: InspectorPanelProps) {
             roomLabel={props.roomLabel}
             versionNumber={props.versionNumber}
             onGetAnnotatedSource={props.onGetAnnotatedSource}
+            onPickSourceImage={props.onPickSourceImage}
+            onPickProResultImage={props.onPickProResultImage}
             onNotify={props.onNotify}
           />
         ) : (
           <div className="space-y-2.5">
+            {/* Prerequisite 1-click helpers */}
+            {!props.hasSourceImage && (
+              <button
+                type="button"
+                onClick={props.onPickSourceImage}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-emerald-500/60 bg-emerald-500/10 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+              >
+                <Upload className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Chưa có ảnh gốc — Bấm nạp ảnh ngay (hoặc Ctrl+V)</span>
+              </button>
+            )}
+
+            {props.hasSourceImage && !props.hasApiKey && (
+              <button
+                type="button"
+                onClick={props.onOpenApiKeyModal}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                <span>Chưa cài Gemini API Key — Bấm để nhập Key</span>
+              </button>
+            )}
+
             {props.fallbackBannerError && (
               <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
                 <div className="flex items-start gap-1.5">

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   FolderPlus,
+  HelpCircle,
   History,
   KeyRound,
   Layers,
@@ -23,6 +24,7 @@ interface TopBarProps {
   onOpenApiKeyModal: () => void;
   onOpenMaterialVault: () => void;
   onToggleHistoryDrawer: () => void;
+  onOpenQuickGuide: () => void;
   historyCount: number;
   materialCount: number;
 }
@@ -38,6 +40,7 @@ export function TopBar({
   onOpenApiKeyModal,
   onOpenMaterialVault,
   onToggleHistoryDrawer,
+  onOpenQuickGuide,
   historyCount,
   materialCount,
 }: TopBarProps) {
@@ -199,6 +202,16 @@ export function TopBar({
           />
           <KeyRound className="h-3.5 w-3.5 text-[#9AA3B2]" />
           <span className="hidden md:inline">API Key</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenQuickGuide}
+          className="flex h-8 items-center gap-1.5 rounded-md border border-[#C5A059]/40 bg-[#C5A059]/10 px-2.5 text-xs font-medium text-[#F2EBE1] hover:bg-[#C5A059]/20"
+          title="Hướng dẫn nhanh cách dùng 6 công cụ & 2 chế độ Render"
+        >
+          <HelpCircle className="h-3.5 w-3.5 text-[#C5A059]" />
+          <span className="hidden xl:inline">Hướng dẫn</span>
         </button>
       </div>
     </header>

@@ -7,10 +7,12 @@ import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { MaterialVaultModal } from "@/components/MaterialVaultModal";
+import { QuickGuideModal } from "@/components/QuickGuideModal";
 import { ResultGrid } from "@/components/ResultGrid";
 import { StudioCanvas, type StudioCanvasHandle } from "@/components/StudioCanvas";
 import { ToolSidebar } from "@/components/ToolSidebar";
 import { TopBar } from "@/components/TopBar";
+import { WorkflowGuideBar } from "@/components/WorkflowGuideBar";
 import { triggerDataUrlDownload } from "@/lib/imageExport";
 import { fileToDataUrl, optimizeImageDataUrl } from "@/lib/imageOptimizer";
 import {
@@ -61,6 +63,7 @@ type StageViewMode = "canvas" | "compare" | "grid";
 
 export default function HomePage() {
   const canvasRef = useRef<StudioCanvasHandle>(null);
+  const sourceFileInputRef = useRef<HTMLInputElement>(null);
   const proResultInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -69,6 +72,7 @@ export default function HomePage() {
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false);
   const [materialVaultOpen, setMaterialVaultOpen] = useState(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+  const [quickGuideOpen, setQuickGuideOpen] = useState(false);
 
   // Projects, History & Materials (IndexedDB)
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -627,8 +631,22 @@ export default function HomePage() {
         onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
         onOpenMaterialVault={() => setMaterialVaultOpen(true)}
         onToggleHistoryDrawer={() => setHistoryDrawerOpen((v) => !v)}
+        onOpenQuickGuide={() => setQuickGuideOpen(true)}
         historyCount={history.length}
         materialCount={materials.length}
+      />
+
+      {/* Hidden source image picker triggered by 1-click footer helpers */}
+      <input
+        ref={sourceFileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (file) await loadNewSourceImage(file);
+          e.target.value = "";
+        }}
       />
 
       {/* Main 3-column Studio Workspace */}
@@ -716,6 +734,19 @@ export default function HomePage() {
             </div>
           </div>
 
+          {/* Dynamic 1-line Workflow Guide Bar */}
+          <WorkflowGuideBar
+            toolMode={activeTool}
+            executionMode={settings.executionMode}
+            hasSourceImage={Boolean(sourceImageDataUrl)}
+            hasCanvasMarking={hasBrushMask || annotations.length > 0 || lightPins.length > 0}
+            hasLightPins={lightPins.length > 0}
+            hasReferences={referenceImages.length > 0}
+            hasMasterReference={referenceImages.some((r) => r.isMasterAngle)}
+            hasResults={resultImages.length > 0}
+            onOpenQuickGuide={() => setQuickGuideOpen(true)}
+          />
+
           {/* Stage Active Panel */}
           {stageView === "canvas" && (
             <StudioCanvas
@@ -782,7 +813,12 @@ export default function HomePage() {
         {/* Right Column: Inspector & Sticky Footer */}
         <InspectorPanel
           executionMode={settings.executionMode}
+          onChangeExecutionMode={handleChangeExecutionMode}
           onSwitchToProBridge={() => handleChangeExecutionMode("pro_bridge")}
+          hasApiKey={Boolean(settings.apiKey)}
+          onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
+          onPickSourceImage={() => sourceFileInputRef.current?.click()}
+          onPickProResultImage={() => proResultInputRef.current?.click()}
           toolMode={activeTool}
           inputSourceType={inputSourceType}
           onChangeInputSourceType={handleChangeInputSourceType}
@@ -878,6 +914,11 @@ export default function HomePage() {
       </div>
 
       {/* Modals & Drawers */}
+      <QuickGuideModal
+        open={quickGuideOpen}
+        onClose={() => setQuickGuideOpen(false)}
+      />
+
       <ApiKeyModal
         open={apiKeyModalOpen}
         settings={settings}

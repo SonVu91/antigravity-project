@@ -26,6 +26,15 @@ const TOOL_ICONS: Record<ToolMode, React.ComponentType<{ className?: string }>> 
   floorplan_2d: LayoutGrid,
 };
 
+const TOOL_SUBTITLES: Record<ToolMode, string> = {
+  render_ai: "Lên phối cảnh từ ảnh gốc",
+  inpaint_annotate: "Tô Mask / Mũi tên sửa cục bộ",
+  material_swap: "Ốp mẫu gỗ, đá, inox PVD",
+  relighting: "Giờ nắng & chấm điểm đèn",
+  multi_angle: "Khóa vật liệu nhiều góc",
+  floorplan_2d: "Đổ màu 2D / 3D cắt nóc",
+};
+
 export function ToolSidebar({ activeTool, onSelectTool }: ToolSidebarProps) {
   return (
     <aside className="flex w-16 lg:w-52 shrink-0 flex-col border-r border-[#262D38] bg-[#12161C] py-3">
@@ -55,6 +64,9 @@ export function ToolSidebar({ activeTool, onSelectTool }: ToolSidebarProps) {
               />
               <div className="hidden lg:block min-w-0">
                 <div className="truncate text-xs font-medium">{tool.shortLabel}</div>
+                <div className="truncate text-[10px] text-[#7F8A9C]">
+                  {TOOL_SUBTITLES[tool.id]}
+                </div>
               </div>
             </button>
           );

@@ -46,10 +46,12 @@ _SHARED_STRUCTURAL_ROLES: Set[str] = {
     "TOP_FILLER",
 }
 
-# Phụ kiện không phải tấm ván ABF
+# Phụ kiện & vật liệu phi-ván không phải tấm ván ABF
 _NON_BOARD_ROLES: Set[str] = {
     "HANGING_ROD",
     "DOOR_HANDLE",
+    "COUNTERTOP",
+    "BACKSPLASH",
 }
 
 _NON_BOARD_MATERIALS: Set[str] = {
@@ -57,6 +59,8 @@ _NON_BOARD_MATERIALS: Set[str] = {
     "NHOM_KHUNG",
     "KIM_LOAI",
     "INOX_PHU_KIEN",
+    "DA_MAT_BEP",
+    "KINH_OP_BEP",
 }
 
 _WALL_FILLER_ROLES: Set[str] = {
@@ -135,6 +139,7 @@ _WOOD_MATERIAL_NAMES: Set[str] = {
     "Mdf Thung 17mm",
     "Mdf Canh 17mm",
     "Mdf Hau 6mm",
+    "Nhua WPB 17mm",
 }
 
 
@@ -162,6 +167,10 @@ def _select_export_parts(parts: List[PartIR]) -> List[PartIR]:
 
 def _map_layer_tag(role: str) -> str:
     role_u = str(role or "").strip().upper()
+    if role_u == "COUNTERTOP":
+        return "6. Da mat bep"
+    if role_u == "BACKSPLASH":
+        return "6. Kinh op bep"
     if role_u in _LAYER_PHU_KIEN_ROLES:
         return "9. Phu kien"
     if role_u in _LAYER_CANH_ROLES:
@@ -178,10 +187,16 @@ def _map_layer_tag(role: str) -> str:
 def _map_material_name(role: str, material_group: str) -> str:
     role_u = str(role or "").strip().upper()
     mat_u = str(material_group or "").strip().upper()
+    if role_u == "COUNTERTOP" or mat_u == "DA_MAT_BEP":
+        return "Da Mat Bep"
+    if role_u == "BACKSPLASH" or mat_u == "KINH_OP_BEP":
+        return "Kinh Op Bep"
     if mat_u == "INOX_PHU_KIEN" or role_u == "HANGING_ROD":
         return "Inox Phu Kien"
     if role_u in _BACK_ROLES:
         return "Mdf Hau 6mm"
+    if mat_u == "WPB_THUNG":
+        return "Nhua WPB 17mm"
     if mat_u == "MDF_CANH":
         return "Mdf Canh 17mm"
     if mat_u == "MDF_THUNG":

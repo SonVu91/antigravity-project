@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from agents.config_loader import resolve_cabinet_params
 from agents.design_auditor import audit_wardrobe
+from agents.kitchen_compiler import compile_kitchen
 from agents.schemas import (
     CabinetSpec,
     CompiledCabinet,
@@ -1734,8 +1735,10 @@ def _build_wardrobe_detail_parts(
 
 def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> CompiledCabinet:
     """Biên dịch `CabinetSpec` thành `CompiledCabinet` (PartList IR v5.5.1)."""
+    if spec.cabinet_type == "kitchen":
+        return compile_kitchen(spec, base_dir=base_dir)
     if spec.cabinet_type != "wardrobe":
-        raise NotImplementedError(f"GĐ 1 chỉ hỗ trợ cabinet_type='wardrobe', nhận: {spec.cabinet_type}")
+        raise NotImplementedError(f"Hiện chỉ hỗ trợ cabinet_type='wardrobe' hoặc 'kitchen', nhận: {spec.cabinet_type}")
 
     resolved = resolve_cabinet_params(spec, base_dir=base_dir)
     prefix = _extract_prefix(spec.moc_cabinet_id)

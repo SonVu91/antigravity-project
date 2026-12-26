@@ -191,6 +191,37 @@
   .toast { font-size: 12px; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .toast.ok { color: var(--ok); }
   .toast.err { color: var(--err); }
+
+  /* NL Prompt Bar & Floorplan Modal */
+  .nl-bar {
+    display: flex; gap: 8px; align-items: center;
+    background: #131f34; border: 1px solid #2a3c58; border-radius: 8px; padding: 8px 10px;
+  }
+  .nl-bar input { flex: 1; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78);
+    display: none; align-items: center; justify-content: center; z-index: 999; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    width: min(860px, 96vw); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; background: #0b1220; border-bottom: 1px solid var(--border);
+  }
+  .modal-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .fp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .fp-item {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .fp-canvas-wrap {
+    background: #0b1220; border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px; overflow: auto; max-height: 420px; text-align: center;
+  }
+  #pdfCanvas { cursor: crosshair; max-width: 100%; border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -212,6 +243,10 @@
   <main>
     <!-- TAB 1: MỘC BUILDER -->
     <section class="tab-pane active" id="pane-builder">
+      <div class="nl-bar">
+        <input type="text" id="nlPromptInput" placeholder="Nhập lệnh nhanh tiếng Việt: VD 'Tủ bếp chữ L 3m2 x 2m1, hãng Garis, có máy rửa bát, tủ lạnh' hoặc 'Kệ TV 3m2 TV 65 inch có soundbar'..." />
+        <button class="btn primary" id="btnPlanFromText">✨ Chia từ câu chữ</button>
+      </div>
       <div class="card">
         <div class="row">
           <div class="field">
@@ -242,7 +277,11 @@
           </div>
           <div class="field">
             <label>&nbsp;</label>
-            <button class="btn" id="btnPickSu" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
+            <div class="row" style="gap:6px;">
+              <button class="btn" id="btnPickSu" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
+              <button class="btn" id="btnReadFloorplan" title="Đọc mặt bằng 2D DXF/PDF để trích chiều dài tường">📄 Đọc DXF/PDF</button>
+              <input type="file" id="floorplanFileInput" accept=".dxf,.pdf" style="display:none;" />
+            </div>
           </div>
           <div class="field" id="fieldBrand">
             <label>Hãng mặc định</label>
@@ -460,6 +499,51 @@
       <button class="btn success" id="btnBuildSu">🔨 Dựng vào SketchUp (1 Ctrl+Z)</button>
     </div>
   </footer>
+</div>
+
+<!-- MODAL ĐỌC MẶT BẰNG 2D DXF / PDF -->
+<div class="modal-backdrop" id="floorplanModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <strong id="fpModalTitle" style="color:var(--accent);">📄 Đọc Mặt Bằng 2D (DXF / PDF)</strong>
+      <button class="btn" id="btnCloseFpModal" style="padding:4px 10px;">✕ Đóng</button>
+    </div>
+    <div class="modal-body" id="fpModalBody">
+      <!-- DXF View -->
+      <div id="fpDxfSection" style="display:none; flex-direction:column; gap:10px;">
+        <div id="fpDxfMeta" style="font-size:12px; color:var(--muted);"></div>
+        <div>
+          <strong style="font-size:12.5px; color:#38bdf8;">Cặp tường góc chữ L phát hiện tự động (85°–95°):</strong>
+          <div class="fp-list" id="fpLShapeList" style="margin-top:6px;"></div>
+        </div>
+        <div>
+          <strong style="font-size:12.5px; color:#22c55e;">Danh sách đoạn tường chữ I (bấm để nạp vào ô Rộng):</strong>
+          <div class="fp-list" id="fpWallList" style="margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <!-- PDF View -->
+      <div id="fpPdfSection" style="display:none; flex-direction:column; gap:10px;">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <label style="font-size:12px; color:var(--muted);">Chiều dài chuẩn (mm):</label>
+            <input type="number" id="pdfCalRealMm" value="3000" min="100" step="10" style="width:92px;" />
+            <button class="btn" id="btnResetPdfPts">↺ Chấm lại 4 điểm</button>
+          </div>
+          <div id="pdfCalStatus" style="font-size:12px; color:var(--accent);">Bước 1/4: Chấm điểm đầu đoạn chuẩn trên ảnh PDF.</div>
+        </div>
+        <div class="row" id="pdfApplyBar" style="display:none; background:#0f172a; padding:8px 10px; border-radius:6px; border:1px solid var(--ok);">
+          <strong id="pdfMeasuredText" style="color:var(--ok);"></strong>
+          <button class="btn primary" id="btnApplyPdfW1">Nạp vào Rộng / Cạnh 1</button>
+          <button class="btn" id="btnApplyPdfW2">Nạp vào Cạnh 2 (Chữ L)</button>
+        </div>
+        <div id="pdfDetectedDims" class="chips" style="margin-top:0;"></div>
+        <div class="fp-canvas-wrap">
+          <canvas id="pdfCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -916,6 +1000,254 @@
   $("btnSolve").addEventListener("click", runSolve);
   $("btnPA1").addEventListener("click", () => selectVariant("PA1_BALANCED"));
   $("btnPA2").addEventListener("click", () => selectVariant("PA2_WIDE_BAYS"));
+
+  // Nhập lệnh nhanh tiếng Việt -> POST /v6/plan_from_text
+  async function runPlanFromText() {
+    const prompt = ($("nlPromptInput").value || "").trim();
+    if (!prompt) {
+      setToast("Hãy nhập câu mô tả tiếng Việt trước khi bấm Chia từ câu chữ.", "err");
+      return;
+    }
+    setToast("Đang dịch câu lệnh tiếng Việt & chia 2 phương án...");
+    try {
+      const res = await apiFetch("/v6/plan_from_text", {
+        method: "POST",
+        body: JSON.stringify({ prompt, use_ai: false, auto_solve: true })
+      });
+      const p = res.parsed || {};
+      const uiType = (p.cabinet_type === "kitchen")
+        ? (p.shape === "L_SHAPE" ? "kitchen_l" : "kitchen_i")
+        : (p.cabinet_type || "kitchen_i");
+
+      $("cabinetType").value = uiType;
+      syncCabinetTypeUI();
+
+      if (p.width) $("inputW").value = Math.round(Number(p.width));
+      if (p.segment2_width) $("inputW2").value = Math.round(Number(p.segment2_width));
+      if (p.depth) $("inputD").value = Math.round(Number(p.depth));
+      if (p.height) $("inputH").value = Math.round(Number(p.height));
+      if (p.brand && Array.from($("brandSelect").options).some((o) => o.value === p.brand)) {
+        $("brandSelect").value = p.brand;
+      }
+      if (p.tv_code) $("tvCodeSelect").value = p.tv_code;
+      if (typeof p.include_soundbar === "boolean") $("chkSoundbar").checked = p.include_soundbar;
+      if (p.basin_code) $("basinCodeSelect").value = p.basin_code;
+      if (typeof p.include_mirror === "boolean") $("chkMirror").checked = p.include_mirror;
+
+      if (Array.isArray(p.features) && p.features.length) {
+        const featSet = new Set(p.features.map((f) => String(f).toUpperCase()));
+        document.querySelectorAll("#featureChips .chip").forEach((c) => {
+          c.classList.toggle("on", featSet.has((c.dataset.feat || "").toUpperCase()));
+        });
+      }
+
+      if (res.solve_result && res.solve_result.plans) {
+        state.plans = res.solve_result.plans;
+        selectVariant("PA1_BALANCED");
+        setToast(`Đã dịch lệnh (${p.cabinet_type} ${p.width}mm) và sinh PA1/PA2 thành công!`, "ok");
+      } else {
+        await runSolve();
+      }
+    } catch (err) {
+      setToast("Lỗi dịch câu lệnh tiếng Việt: " + err.message, "err");
+    }
+  }
+  $("btnPlanFromText").addEventListener("click", runPlanFromText);
+  $("nlPromptInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") runPlanFromText();
+  });
+
+  // Đọc Mặt Bằng 2D DXF / PDF -> POST /v6/parse_floorplan
+  const pdfState = { img: null, pts: [], measuredMm: 0 };
+
+  function closeFpModal() { $("floorplanModal").classList.remove("open"); }
+  $("btnCloseFpModal").addEventListener("click", closeFpModal);
+  $("floorplanModal").addEventListener("click", (e) => {
+    if (e.target === $("floorplanModal")) closeFpModal();
+  });
+
+  function drawPdfCanvas() {
+    const canvas = $("pdfCanvas");
+    const ctx = canvas.getContext("2d");
+    if (!pdfState.img) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(pdfState.img, 0, 0, canvas.width, canvas.height);
+
+    const drawPt = (pt, color, label) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(label, pt.x + 7, pt.y - 5);
+    };
+    const drawLine = (a, b, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+
+    const pts = pdfState.pts;
+    if (pts.length >= 2) drawLine(pts[0], pts[1], "#f59e0b");
+    if (pts.length >= 4) drawLine(pts[2], pts[3], "#22c55e");
+    if (pts[0]) drawPt(pts[0], "#f59e0b", "C1");
+    if (pts[1]) drawPt(pts[1], "#f59e0b", "C2");
+    if (pts[2]) drawPt(pts[2], "#22c55e", "T1");
+    if (pts[3]) drawPt(pts[3], "#22c55e", "T2");
+  }
+
+  function updatePdfStatus() {
+    const n = pdfState.pts.length;
+    if (n === 0) $("pdfCalStatus").textContent = "Bước 1/4: Chấm điểm đầu đoạn chuẩn (C1) trên ảnh PDF.";
+    else if (n === 1) $("pdfCalStatus").textContent = "Bước 2/4: Chấm điểm cuối đoạn chuẩn (C2).";
+    else if (n === 2) $("pdfCalStatus").textContent = "Bước 3/4: Chấm điểm đầu tường cần đo (T1).";
+    else if (n === 3) $("pdfCalStatus").textContent = "Bước 4/4: Chấm điểm cuối tường cần đo (T2).";
+    else {
+      const dCal = Math.hypot(pdfState.pts[1].x - pdfState.pts[0].x, pdfState.pts[1].y - pdfState.pts[0].y);
+      const dTgt = Math.hypot(pdfState.pts[3].x - pdfState.pts[2].x, pdfState.pts[3].y - pdfState.pts[2].y);
+      const calReal = Number($("pdfCalRealMm").value || 0);
+      if (dCal > 0 && calReal > 0) {
+        pdfState.measuredMm = Math.round((dTgt * (calReal / dCal)) * 10) / 10;
+        $("pdfMeasuredText").textContent = `Chiều dài tường đo được: ${pdfState.measuredMm} mm`;
+        $("pdfApplyBar").style.display = "flex";
+        $("pdfCalStatus").textContent = "Hoàn tất đo tỷ lệ! Bấm nạp vào ô kích thước bên dưới.";
+      }
+    }
+  }
+
+  $("pdfCanvas").addEventListener("click", (e) => {
+    if (!pdfState.img) return;
+    if (pdfState.pts.length >= 4) pdfState.pts = [];
+    const rect = $("pdfCanvas").getBoundingClientRect();
+    const scaleX = $("pdfCanvas").width / rect.width;
+    const scaleY = $("pdfCanvas").height / rect.height;
+    pdfState.pts.push({
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    });
+    if (pdfState.pts.length < 4) $("pdfApplyBar").style.display = "none";
+    drawPdfCanvas();
+    updatePdfStatus();
+  });
+
+  $("btnResetPdfPts").addEventListener("click", () => {
+    pdfState.pts = [];
+    pdfState.measuredMm = 0;
+    $("pdfApplyBar").style.display = "none";
+    drawPdfCanvas();
+    updatePdfStatus();
+  });
+
+  $("btnApplyPdfW1").addEventListener("click", () => {
+    if (pdfState.measuredMm > 0) {
+      $("inputW").value = Math.round(pdfState.measuredMm);
+      closeFpModal();
+      setToast(`Đã nạp chiều dài tường đo từ PDF: ${Math.round(pdfState.measuredMm)} mm vào Rộng / Cạnh 1.`, "ok");
+    }
+  });
+
+  $("btnApplyPdfW2").addEventListener("click", () => {
+    if (pdfState.measuredMm > 0) {
+      $("cabinetType").value = "kitchen_l";
+      syncCabinetTypeUI();
+      $("inputW2").value = Math.round(pdfState.measuredMm);
+      closeFpModal();
+      setToast(`Đã nạp chiều dài tường đo từ PDF: ${Math.round(pdfState.measuredMm)} mm vào Cạnh 2 (Tủ Bếp chữ L).`, "ok");
+    }
+  });
+
+  $("btnReadFloorplan").addEventListener("click", () => $("floorplanFileInput").click());
+  $("floorplanFileInput").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setToast("Đang đọc mặt bằng " + file.name + "...");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await apiFetch("/v6/parse_floorplan", {
+          method: "POST",
+          body: JSON.stringify({
+            filename: file.name,
+            file_base64: String(reader.result || ""),
+            min_wall_mm: 600
+          })
+        });
+        $("fpModalTitle").textContent = `📄 Mặt bằng: ${file.name} (${String(res.file_type || "").toUpperCase()})`;
+        if (res.file_type === "dxf") {
+          $("fpDxfSection").style.display = "flex";
+          $("fpPdfSection").style.display = "none";
+          $("fpDxfMeta").textContent = `Tỷ lệ đơn vị sang mm: ×${res.unit_scale_to_mm} | Tìm thấy ${(res.wall_candidates || []).length} đoạn tường, ${(res.l_shape_candidates || []).length} góc chữ L.`;
+
+          const lList = $("fpLShapeList");
+          const lItems = res.l_shape_candidates || [];
+          lList.innerHTML = lItems.length
+            ? lItems.map((c, i) => `<div class="fp-item"><div><strong>Góc L #${i + 1}</strong><div style="font-size:11px;color:var(--muted);">${c.length_1_mm} × ${c.length_2_mm} mm (${c.angle_deg}°)</div></div><button class="btn primary" data-l1="${c.length_1_mm}" data-l2="${c.length_2_mm}">Nạp L</button></div>`).join("")
+            : '<div style="color:var(--muted);font-size:12px;">Không phát hiện cặp tường góc vuông 85°–95°.</div>';
+          lList.querySelectorAll("button[data-l1]").forEach((b) => {
+            b.addEventListener("click", () => {
+              $("cabinetType").value = "kitchen_l";
+              syncCabinetTypeUI();
+              $("inputW").value = Math.round(Number(b.dataset.l1));
+              $("inputW2").value = Math.round(Number(b.dataset.l2));
+              closeFpModal();
+              setToast(`Đã nạp góc chữ L từ DXF: ${Math.round(Number(b.dataset.l1))} × ${Math.round(Number(b.dataset.l2))} mm.`, "ok");
+            });
+          });
+
+          const wList = $("fpWallList");
+          const wItems = res.wall_candidates || [];
+          wList.innerHTML = wItems.length
+            ? wItems.map((w) => `<div class="fp-item"><div><strong>${w.wall_id}: ${w.length_mm} mm</strong><div style="font-size:11px;color:var(--muted);">Layer: ${w.layer}${w.is_wall_layer ? " ★" : ""}</div></div><button class="btn" data-w="${w.length_mm}">Nạp Rộng</button></div>`).join("")
+            : '<div style="color:var(--muted);font-size:12px;">Không tìm thấy đoạn tường >= 600mm.</div>';
+          wList.querySelectorAll("button[data-w]").forEach((b) => {
+            b.addEventListener("click", () => {
+              $("inputW").value = Math.round(Number(b.dataset.w));
+              closeFpModal();
+              setToast(`Đã nạp chiều dài tường từ DXF: ${Math.round(Number(b.dataset.w))} mm.`, "ok");
+            });
+          });
+        } else if (res.file_type === "pdf") {
+          $("fpDxfSection").style.display = "none";
+          $("fpPdfSection").style.display = "flex";
+          pdfState.pts = [];
+          pdfState.measuredMm = 0;
+          $("pdfApplyBar").style.display = "none";
+
+          const dims = res.detected_dimensions_mm || [];
+          $("pdfDetectedDims").innerHTML = dims.length
+            ? '<span style="font-size:11.5px;color:var(--muted);align-self:center;">Gợi ý nhanh từ text PDF:</span>' + dims.map((d) => `<div class="chip" data-dim="${d}">${d} mm</div>`).join("")
+            : "";
+          $("pdfDetectedDims").querySelectorAll(".chip").forEach((c) => {
+            c.addEventListener("click", () => {
+              $("inputW").value = Math.round(Number(c.dataset.dim));
+              closeFpModal();
+              setToast(`Đã nạp kích thước gợi ý PDF: ${Math.round(Number(c.dataset.dim))} mm.`, "ok");
+            });
+          });
+
+          const img = new Image();
+          img.onload = () => {
+            pdfState.img = img;
+            $("pdfCanvas").width = img.width;
+            $("pdfCanvas").height = img.height;
+            drawPdfCanvas();
+            updatePdfStatus();
+          };
+          img.src = "data:image/png;base64," + res.preview_base64;
+        }
+        $("floorplanModal").classList.add("open");
+        setToast("Đã phân tích xong mặt bằng " + file.name, "ok");
+      } catch (err) {
+        setToast("Lỗi đọc mặt bằng DXF/PDF: " + err.message, "err");
+      }
+    };
+    reader.readAsDataURL(file);
+  });
 
   $("btnPickSu").addEventListener("click", () => {
     if (window.sketchup && typeof window.sketchup.get_selection_bounds === "function") {

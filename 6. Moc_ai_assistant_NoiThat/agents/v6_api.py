@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
@@ -21,6 +22,7 @@ from agents.ai_renderer import LIGHTING_PRESETS, RENDER_STYLE_PRESETS, render_vi
 from agents.auto_solver import rebalance_on_width_edit, solve_layout
 from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
+from agents.floorplan_reader import parse_floorplan_file
 from agents.schemas import CabinetSpec, ModuleSpec
 from agents.skp_exporter import (
     DEFAULT_EXPORTS_DIR,
@@ -29,6 +31,7 @@ from agents.skp_exporter import (
     validate_abf_payload,
 )
 from agents.universal_engine import check_aabb_overlaps, compile_universal
+from agents.v6_nl_planner import parse_vietnamese_command
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -87,6 +90,19 @@ class V6BuildPayloadRequest(BaseModel):
 class V6ExportRequest(BaseModel):
     spec: CabinetSpec
     output_dir: Optional[str] = None
+
+
+class V6ParseFloorplanRequest(BaseModel):
+    filename: str = Field(..., min_length=1)
+    file_base64: str = Field(..., min_length=4)
+    min_wall_mm: float = Field(default=600.0, gt=0.0)
+    page_index: int = Field(default=0, ge=0)
+
+
+class V6PlanFromTextRequest(BaseModel):
+    prompt: str = Field(..., min_length=1)
+    use_ai: bool = False
+    auto_solve: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -422,3 +438,90 @@ def post_v6_render(req: V6RenderRequest) -> Dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/parse_floorplan")
+def post_v6_parse_floorplan(req: V6ParseFloorplanRequest) -> Dict[str, Any]:
+    """Đọc mặt bằng 2D DXF/PDF từ Base64 -> trả tường chữ I, cặp góc chữ L hoặc ảnh PDF preview."""
+    raw_b64 = req.file_base64.strip()
+    if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        file_bytes = base64.b64decode(raw_b64, validate=False)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Dữ liệu file_base64 không hợp lệ: {exc}") from exc
+
+    try:
+        return parse_floorplan_file(
+            filename=req.filename,
+            file_bytes=file_bytes,
+            min_wall_mm=req.min_wall_mm,
+            page_index=req.page_index,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/plan_from_text")
+def post_v6_plan_from_text(req: V6PlanFromTextRequest) -> Dict[str, Any]:
+    """Dịch câu lệnh tiếng Việt sang cấu hình Catalog v6, tùy chọn tự chia luôn 2 phương án PA1/PA2."""
+    try:
+        parsed = parse_vietnamese_command(
+            prompt=req.prompt,
+            use_ai=req.use_ai,
+            base_dir=BASE_DIR,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    solve_result: Optional[Dict[str, Any]] = None
+    if req.auto_solve:
+        solve_req = V6SolveRequest(
+            cabinet_type=parsed["cabinet_type"],
+            total_width=float(parsed["width"]),
+            depth=float(parsed["depth"]) if parsed.get("depth") else None,
+            height=float(parsed["height"]),
+            brand=str(parsed.get("brand") or "Eurogold"),
+            required_features=parsed.get("features") or None,
+            shape=parsed.get("shape") or "I_SHAPE",
+            segment2_width=float(parsed["segment2_width"]) if parsed.get("segment2_width") else None,
+            tv_code=parsed.get("tv_code"),
+            include_soundbar=bool(parsed.get("include_soundbar", False)),
+            basin_code=parsed.get("basin_code"),
+            include_mirror=bool(parsed.get("include_mirror", True)),
+        )
+        solve_result = post_v6_solve(solve_req)
+
+    return {
+        "parsed": parsed,
+        "solve_result": solve_result,
+    }
+
+
+@router.get("/corona_bridge")
+def get_v6_corona_bridge() -> Dict[str, Any]:
+    """Trả đường dẫn, nội dung script MaxScript Corona 9 Remapper và bảng ánh xạ vật liệu xưởng."""
+    script_path = BASE_DIR / "bridges" / "corona9_material_remapper.ms"
+    if not script_path.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy script cầu nối Corona 9: {script_path}")
+
+    bundle = load_catalogs(base_dir=BASE_DIR)
+    mappings = [
+        {
+            "id": m.id,
+            "name_vi": m.name_vi,
+            "material_group": m.material_group,
+            "abf_material_name": m.abf_material_name,
+            "rgb": list(m.rgb),
+            "alpha": float(m.alpha),
+            "corona_preset_name": m.corona_preset_name,
+        }
+        for m in bundle.materials
+    ]
+
+    return {
+        "script_path": str(script_path),
+        "relative_path": "bridges/corona9_material_remapper.ms",
+        "script_content": script_path.read_text(encoding="utf-8"),
+        "material_mappings": mappings,
+    }

@@ -17,7 +17,7 @@ from agents.ai_planner import (
     plan_cabinet_with_ai,
 )
 from agents.cabinet_compiler import compile_cabinet
-from agents.preset_builder import PresetCompileRequest, build_wardrobe_preset
+from agents.preset_builder import PresetCompileRequest, build_preset, build_wardrobe_preset
 from agents.schemas import CabinetSpec, CompiledCabinet, FactoryProfile
 from agents.skp_exporter import export_skp_abf
 
@@ -68,7 +68,7 @@ def health() -> Dict[str, Any]:
 @app.post("/preset/compile", response_model=CompileResponse)
 def preset_compile(req: PresetCompileRequest) -> CompileResponse:
     try:
-        spec = build_wardrobe_preset(req)
+        spec = build_preset(req)
         compiled = compile_cabinet(spec, base_dir=BASE_DIR)
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -14,6 +14,8 @@ module MocSkpAbfExporter
     "3. ngan keo",
     "TAM BO CONG",
     "phao",
+    "6. Da mat bep",
+    "6. Kinh op bep",
     "9. Phu kien"
   ].freeze
 
@@ -21,6 +23,9 @@ module MocSkpAbfExporter
     "Mdf Thung 17mm" => { color: [214, 194, 165], alpha: 1.0 },
     "Mdf Canh 17mm"  => { color: [238, 232, 220], alpha: 1.0 },
     "Mdf Hau 6mm"    => { color: [185, 165, 138], alpha: 1.0 },
+    "Nhua WPB 17mm"  => { color: [232, 245, 240], alpha: 1.0 },
+    "Da Mat Bep"     => { color: [242, 242, 244], alpha: 1.0 },
+    "Kinh Op Bep"    => { color: [155, 212, 205], alpha: 0.72 },
     "Canh Kinh"      => { color: [160, 210, 235], alpha: 0.35 },
     "Nhom Khung"     => { color: [55, 60, 68],    alpha: 1.0 },
     "Inox Phu Kien"  => { color: [185, 192, 200], alpha: 1.0 }
@@ -227,11 +232,19 @@ module MocSkpAbfExporter
       grp = root_grp.entities.add_group
       grp.name = part["id"].to_s
 
-      layer_tag = part["layer_tag"].to_s
+      layer_tag = part["layer_tag"].to_s.strip
+      if !layer_tag.empty? && !layers_map.key?(layer_tag)
+        layers_map[layer_tag] = model.layers[layer_tag] || model.layers.add(layer_tag)
+      end
       grp.layer = layers_map[layer_tag] || layers_map["Layer0"]
 
-      mat_name = part["material_name"].to_s
-      grp.material = mats_map[mat_name] if mats_map.key?(mat_name)
+      mat_name = part["material_name"].to_s.strip
+      if !mat_name.empty?
+        unless mats_map.key?(mat_name)
+          mats_map[mat_name] = model.materials[mat_name] || model.materials.add(mat_name)
+        end
+        grp.material = mats_map[mat_name]
+      end
 
       geom_type = part["geom_type"].to_s.upcase
       ok =

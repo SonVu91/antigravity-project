@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
 
 from agents.cabinet_compiler import compile_cabinet
 from agents.preset_builder import PresetCompileRequest, build_kitchen_preset, build_preset
 from agents.schemas import CabinetSpec, ModuleSpec, PlacementSpec, SegmentSpec
 from agents.skp_exporter import build_abf_export_payload, validate_abf_payload
+from main import app
 
 
 def _aabb_overlap_3d(a, b, eps: float = 0.05) -> bool:
@@ -275,3 +279,61 @@ def test_kitchen_dishwasher_cavity_and_height_warning() -> None:
     assert len(b3_sides) == 2
     payload = build_abf_export_payload(compiled, spec)
     assert validate_abf_payload(payload) == []
+
+
+# ---------------------------------------------------------------------------
+# Test 6 (Task 24): API POST /preset/compile hỗ trợ kitchen & tương thích ngược wardrobe
+# ---------------------------------------------------------------------------
+def test_api_preset_compile_kitchen_and_wardrobe_backward_compat() -> None:
+    client = TestClient(app)
+
+    # 6a. Tủ bếp chữ I 3000mm
+    resp_kitchen = client.post(
+        "/preset/compile",
+        json={
+            "cabinet_type": "kitchen",
+            "width": 3000,
+            "depth": 600,
+            "height": 2240,
+            "room_name": "BEP",
+        },
+    )
+    assert resp_kitchen.status_code == 200
+    body_k = resp_kitchen.json()
+    assert body_k["spec"]["cabinet_type"] == "kitchen"
+    parts_k = body_k["compiled"]["parts"]
+    roles_k = {p["role"] for p in parts_k}
+    mats_k = {p["material_group"] for p in parts_k}
+    assert {"COUNTERTOP", "BACKSPLASH", "TOP_FILLER", "PLINTH"}.issubset(roles_k)
+    assert "WPB_THUNG" in mats_k
+
+    # 6b. Mặc định (không truyền cabinet_type) vẫn trả wardrobe bình thường
+    resp_wardrobe = client.post(
+        "/preset/compile",
+        json={
+            "width": 2000,
+            "depth": 600,
+            "height": 2700,
+            "room_name": "PN_MASTER",
+        },
+    )
+    assert resp_wardrobe.status_code == 200
+    body_w = resp_wardrobe.json()
+    assert body_w["spec"]["cabinet_type"] == "wardrobe"
+    assert len(body_w["compiled"]["parts"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# Test 7 (Task 24): Đồng bộ tag & material bếp trong bridges/skp_export_script.rb
+# ---------------------------------------------------------------------------
+def test_ruby_skp_export_script_has_kitchen_tags_and_materials() -> None:
+    rb_path = Path(__file__).resolve().parent.parent / "bridges" / "skp_export_script.rb"
+    content = rb_path.read_text(encoding="utf-8")
+    for token in (
+        '"6. Da mat bep"',
+        '"6. Kinh op bep"',
+        '"Nhua WPB 17mm"',
+        '"Da Mat Bep"',
+        '"Kinh Op Bep"',
+    ):
+        assert token in content, f"Thiếu cấu hình {token} trong bridges/skp_export_script.rb"

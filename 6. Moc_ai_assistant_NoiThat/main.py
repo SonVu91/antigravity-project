@@ -21,6 +21,7 @@ from agents.cabinet_compiler import compile_cabinet
 from agents.preset_builder import PresetCompileRequest, build_preset, build_wardrobe_preset
 from agents.schemas import CabinetSpec, CompiledCabinet, FactoryProfile
 from agents.skp_exporter import export_skp_abf
+from agents.bridge_hub import bridge_router
 from agents.v6_api import router as v6_router
 
 APP_NAME = "moc_builder"
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(v6_router)
+app.include_router(bridge_router)
 
 
 class CompileResponse(BaseModel):

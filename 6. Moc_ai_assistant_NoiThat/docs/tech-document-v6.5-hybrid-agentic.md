@@ -1,0 +1,111 @@
+# TÀI LIỆU ĐẶC TẢ KỸ THUẬT CHUẨN — MỘC v6.5 (HYBRID ARCHITECTURAL & AGENTIC SKETCHUP)
+
+> **Phiên bản:** `v6.5` (Mở rộng trực tiếp trên nền `MỘC v6.0` — `202/202 pytest PASS`, không phá vỡ bất kỳ tính năng ABF/BOM/MEP nào đã chốt)  
+> **Ngày chốt thiết kế:** 27/12/2026  
+> **Triết lý cốt lõi:** **Kiến trúc Lai 2 Tầng + `MocGeo` Ruby SDK (Không cài OpenClaw)** — Giữ nguyên 100% lõi Parametric + Catalog + AABB Gate + ABF CNC của MỘC v6 cho 4 hệ tủ sản xuất, đồng thời bổ sung Tầng 2 Agentic để dựng **toàn bộ hạng mục kiến trúc & nội thất thực chiến** (tường xây/ô cửa, vách trang trí bo cong nhiều lớp, rải lam bám đường cong, phào chỉ `FollowMe`, trần thạch cao giật cấp khe LED, cầu thang, đồ rời đặc thù) và sửa trực tiếp trên đối tượng đang chọn trong SketchUp 2023.
+
+---
+
+## 1. 7 QUYẾT ĐỊNH KIẾN TRÚC BẤT BIẾN (ĐÃ CHỐT)
+
+1. **Kiến trúc Lai 2 Tầng (Hybrid):**
+   - **Tầng 1 (Core Parametric — Giữ nguyên MỘC v6):** `universal_engine.py` + `auto_solver.py` + `catalog_loader.py` + Zero-Overlap AABB Gate + ABF CNC + BOM + MEP 2D cho 4 hệ tủ chính (Bếp, Áo, Kệ TV, Lavabo).
+   - **Tầng 2 (Architectural & Agentic — Mới):** Dựng tổng lực toàn bộ tường, vách bo cong nhiều lớp, lam gỗ, phào chỉ, nẹp inox, trần giật cấp, cầu thang, đồ đặc thù & chỉnh sửa trực tiếp trên `Selection`.
+2. **Dual-Brain AI:**
+   - Dùng **Gemini API** tích hợp sẵn trong FastAPI `:8000` cho trải nghiệm chat & dựng tức thì ngay trong SketchUp.
+   - Mở sẵn **Live Bridge** cục bộ để **Antigravity** kết nối thẳng vào SketchUp khi cần xử lý ca khó, tự soi ảnh viewport hoặc viết/chuẩn hóa hàm mới không tốn chi phí API ngoài.
+3. **An toàn tuyệt đối & Vòng lặp `REV.01 → REV.02`:**
+   - Phòng thủ **2 lớp** (Python Static Validator + Ruby Sandbox trong SketchUp): chặn lệnh hệ thống (`system`, `` `...` ``, `%x`, `exec`, `spawn`, `IO.popen`, `Open3`, `File.delete/unlink`, `FileUtils.rm`, `Dir.rmdir`, `Net::HTTP`, `Socket`, `UI.openURL`, `model.save`, `model.close`, `entities.clear!`, `exit`, `abort`).
+   - 100% bọc `model.start_operation(..., true)` để mỗi lệnh/đoạn dựng luôn hoàn tác sạch trong **1 bước `Ctrl+Z`**.
+   - Vòng lặp bán tự động: tự vá lỗi Ruby tối đa **2 vòng** (Circuit Breaker); có công tắc bật/tắt **"AI tự soi ảnh & chỉnh REV.02"** cho các hình khối phức tạp.
+4. **Thư viện Hàm có tham số (`library/ruby_skills/`):**
+   - Nút `⭐ Lưu thành Hàm Xưởng` đóng gói hàm Ruby đã duyệt thành hàm nhận tham số + metadata JSON + ảnh thumbnail chụp từ viewport.
+   - Lần sau Router ưu tiên gọi lại từ `library/ruby_skills/` (`< 1s`, 0 tốn token) trước khi nhờ AI viết mới; tự đồng bộ 2 PC qua Git.
+5. **Smart Router bảo vệ chuẩn ABF:**
+   - Tủ dựng bởi Tầng 1 tự gắn metadata ẩn trên `root_grp` (`attribute dictionary "MOC_V6"` gồm `tier=1`, `cabinet_id`, `cabinet_type`, `is_abf_protected=true`, `spec_json`).
+   - Chọn tủ Tầng 1 để sửa → Router định tuyến về lõi Tầng 1, giữ 100% chuẩn ABF/BOM/MEP.
+   - Chọn khối tự do / mặt tường / đường cong / nhóm nét CAD 2D → chạy Tầng 2 Ruby với Layer/Vật liệu xưởng (mặc định tag `8. Trang tri / Phao chi`, không ép gắn thuộc tính cắt CNC ABF cho khối điêu khắc/phào/cầu thang).
+6. **Giao diện 2 cửa sổ / 2 nút Toolbar trong SketchUp:**
+   - Giữ nguyên cửa sổ rộng `MỘC Studio` (`1160 × 760`) cho Sơ đồ 2D mặt đứng & Tab AI Render.
+   - Thêm cửa sổ nổi gọn góc phải `MỘC Agent` (`~380 × 640`) cho chat tự nhiên, kéo thả ảnh mẫu/mặt bằng, chip hiển thị đối tượng đang chọn, công tắc `Tự soi ảnh REV.02`, nút `⭐ Lưu Hàm` và trạng thái Live Bridge.
+7. **Bridge Hub nội bộ trên FastAPI `:8000` (Không cài OpenClaw):**
+   - Nhúng thẳng hàng đợi lệnh `/v6/bridge/*` vào FastAPI `:8000` (`start_builder.bat`), giữ 100% `127.0.0.1` localhost và thiết kế REST API mở sạch để sau này có thể nối Dự án 5 (`LAN Cloud`) nếu cần điều khiển từ xa.
+
+---
+
+## 2. SƠ ĐỒ KIẾN TRÚC & LUỒNG DỮ LIỆU
+
+```text
+ [SketchUp 2023]                                           [Antigravity (Local)]
+  ├─ MỘC Studio (1160×760): Builder 2D · AI Render            │
+  └─ MỘC Agent (380×640 gọn góc phải)                         ▼
+                │                                    [scripts/su_bridge.py]
+                ▼                                             │
+ ┌────────────────────────────────────────────────────────────┘
+ ▼
+ [FastAPI :8000 — agents/bridge_hub.py + agents/v6_api.py]
+  • Hàng đợi lệnh thread-safe `/v6/bridge/*` (hỗ trợ đồng bộ wait_timeout_s & bất đồng bộ)
+  • Static Ruby Security Validator (Lớp phòng thủ 1)
+  • Smart Router + Skill Manager + Dual-Brain (GĐ C)
+                │
+                ▼  (Sketchup::Http::Request bất đồng bộ — không bao giờ treo SketchUp)
+ [moc_sketchup_plugin/moc_studio/]
+  • live_bridge.rb       : Poller heartbeat 0.8s (backoff 3s khi offline) + Dispatcher
+  • selection_reader.rb  : Deep Selection Reader (Face, Edge/Curve, CAD 2D, Box, MOC_V6 tag)
+  • ruby_sandbox.rb      : Lớp phòng thủ 2 + SandboxContext + 1-step Ctrl+Z + Viewport Capture
+  • moc_geo.rb (GĐ B)    : 4 trụ cột SDK hình học kiến trúc
+```
+
+---
+
+## 3. HỢP ĐỒNG KỸ THUẬT GIAI ĐOẠN A (ĐANG TRIỂN KHAI)
+
+### 3.1. Endpoints `/v6/bridge/*` (`agents/bridge_hub.py`)
+| Method & Path | Vai trò |
+| :--- | :--- |
+| `GET /v6/bridge/status` | Trả trạng thái kết nối các phiên SketchUp (`connected`, `sketchup_version`, `model_title`, `last_heartbeat_at`), số lệnh chờ. |
+| `POST /v6/bridge/heartbeat` | SketchUp gửi nhịp tim định kỳ và nhận ngay danh sách `commands[]` đang chờ thực thi (1 vòng HTTP cho cả 2 việc). |
+| `POST /v6/bridge/commands` | Client (Antigravity CLI / MỘC Agent / LAN Cloud) đẩy lệnh (`ping`, `get_selection_context`, `get_scene_summary`, `exec_ruby`, `capture_viewport`, `undo_last`). Hỗ trợ `wait_timeout_s` (`0..60s`) để chờ kết quả đồng bộ. |
+| `GET /v6/bridge/commands/{command_id}` | Tra cứu trạng thái, kết quả, lỗi, traceback & ảnh viewport của lệnh. |
+| `POST /v6/bridge/commands/{command_id}/result` | SketchUp báo cáo kết quả thực thi về Hub và đánh thức caller đang chờ. |
+| `GET /v6/bridge/history` | Lịch sử 20 lệnh gần nhất (ẩn chuỗi `viewport_base64` để gọn JSON). |
+| `POST /v6/bridge/validate_ruby` | Kiểm tra tĩnh 1 đoạn mã Ruby trước khi gửi thực thi. |
+
+### 3.2. Deep Selection Reader (`selection_reader.rb`)
+`MocStudioV6::SelectionReader.read_context(model)` trả về cấu trúc thống nhất (100% đơn vị `mm`):
+- `ok`, `selection_count`, `selection_kind` (`empty | moc_tier1_cabinet | face | curve_path | cad_2d_group | group_or_component | mixed`)
+- `bounds`: `{ w, d, h, x, y, z }` (tương thích ngược hoàn toàn với `read_selection_bounds`)
+- `moc_tier1`: `{ cabinet_id, cabinet_type, is_abf_protected, spec }` nếu chọn trúng tủ Tầng 1
+- `faces[]`: tối đa 20 mặt gồm `area_mm2`, `normal`, `plane_orientation`, `center_mm`, `width_mm`, `height_mm`, `outer_loop_mm`, `inner_loops_mm`, `material_name`, `layer_name`
+- `paths[]`: các đường dẫn từ `Edge`/`Curve`/`ArcCurve` nối liên tục (`is_arc`, `is_closed`, `radius_mm`, `length_mm`, `points_mm`)
+- `groups[]`: thông tin `Group`/`ComponentInstance` gồm `name`, `layer_name`, `bounds_mm`, `is_cad_2d`, `cad_segments_mm` (tối đa 200 đoạn cho nhóm nét CAD phẳng)
+
+### 3.3. Metadata Tầng 1 trên SketchUp Group (`MOC_V6`)
+- `POST /v6/build_payload` đính kèm thêm khóa `moc_v6_spec` (JSON nguyên bản của `CabinetSpec`).
+- `MocStudioV6.build_in_sketchup` ghi lên `root_grp`:
+  - `root_grp.set_attribute("MOC_V6", "tier", 1)`
+  - `root_grp.set_attribute("MOC_V6", "cabinet_id", ...)`
+  - `root_grp.set_attribute("MOC_V6", "cabinet_type", ...)`
+  - `root_grp.set_attribute("MOC_V6", "is_abf_protected", true)`
+  - `root_grp.set_attribute("MOC_V6", "spec_json", JSON.generate(spec))`
+
+### 3.4. CLI Cầu nối Antigravity (`scripts/su_bridge.py`)
+Các lệnh chuẩn:
+- `python scripts/su_bridge.py status`
+- `python scripts/su_bridge.py selection`
+- `python scripts/su_bridge.py scene`
+- `python scripts/su_bridge.py capture --out output/bridge_view.png`
+- `python scripts/su_bridge.py exec --code "..." --op "MOC Build" --capture output/view.png`
+- `python scripts/su_bridge.py exec --file path/to/script.rb --op "MOC Build"`
+- `python scripts/su_bridge.py undo`
+
+---
+
+## 4. LỘ TRÌNH 4 GIAI ĐOẠN & TRẠNG THÁI
+
+| Giai đoạn | Phạm vi | Trạng thái |
+| :--- | :--- | :--- |
+| **GĐ A** | Live Bridge Hub (`/v6/bridge/*`), Ruby Sandbox 2 lớp, Deep Selection Reader, Lưu Spec Tầng 1 (`MOC_V6`), CLI `scripts/su_bridge.py` | **Hoàn thành (226/226 pytest PASS)** |
+| **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | Kế hoạch |
+| **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | Kế hoạch |
+| **GĐ D** | Cửa sổ nổi `MỘC Agent` (`380 × 640`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | Kế hoạch |

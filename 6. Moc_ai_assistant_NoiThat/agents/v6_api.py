@@ -403,6 +403,7 @@ def post_v6_build_payload(req: V6BuildPayloadRequest) -> Dict[str, Any]:
     payload["audit_status"] = compiled.audit_report.status
     payload["aabb_overlaps"] = []
     payload["abf_errors"] = []
+    payload["moc_v6_spec"] = req.spec.model_dump(mode="json")
     return payload
 
 

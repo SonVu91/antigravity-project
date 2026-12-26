@@ -12,6 +12,10 @@ require "base64"
 require "tmpdir"
 require "fileutils"
 
+require_relative "selection_reader"
+require_relative "ruby_sandbox"
+require_relative "live_bridge"
+
 module MocStudioV6
   LAYER_NAMES = [
     "Layer0",
@@ -22,6 +26,7 @@ module MocStudioV6
     "6. Da mat bep",
     "6. Kinh op bep",
     "ABF_LED7",
+    "8. Trang tri / Phao chi",
     "9. Phu kien"
   ].freeze
 
@@ -283,6 +288,16 @@ module MocStudioV6
       root_grp = model.active_entities.add_group
       root_grp.name = payload["cabinet_id"].to_s
 
+      # Lưu metadata ẩn MỘC Tầng 1 để Smart Router nhận diện & bảo vệ chuẩn ABF khi chọn sửa
+      root_grp.set_attribute("MOC_V6", "tier", 1)
+      root_grp.set_attribute("MOC_V6", "cabinet_id", payload["cabinet_id"].to_s)
+      root_grp.set_attribute("MOC_V6", "is_abf_protected", true)
+      if payload["moc_v6_spec"].is_a?(Hash)
+        spec_obj = payload["moc_v6_spec"]
+        root_grp.set_attribute("MOC_V6", "cabinet_type", spec_obj["cabinet_type"].to_s)
+        root_grp.set_attribute("MOC_V6", "spec_json", JSON.generate(spec_obj))
+      end
+
       parts = payload["parts"] || []
       built_count = 0
 
@@ -473,6 +488,16 @@ module MocStudioV6
       @dialog.execute_script("window.onSketchUpBounds(#{JSON.generate(res)})")
     end
 
+    @dialog.add_action_callback("get_selection_context") do |_ctx|
+      res = MocStudioV6::SelectionReader.read_context(Sketchup.active_model)
+      @dialog.execute_script("window.onSketchUpSelectionContext && window.onSketchUpSelectionContext(#{JSON.generate(res)})")
+    end
+
+    @dialog.add_action_callback("get_bridge_status") do |_ctx|
+      res = MocStudioV6::LiveBridge.status_summary
+      @dialog.execute_script("window.onMocBridgeStatus && window.onMocBridgeStatus(#{JSON.generate(res)})")
+    end
+
     @dialog.add_action_callback("build_in_sketchup") do |_ctx, payload_json, origin_json|
       begin
         payload = JSON.parse(payload_json.to_s)
@@ -508,11 +533,22 @@ module MocStudioV6
     cmd.status_bar_text = "MOC Studio v6 — Tu dong chia khoang, chuan ABF, BOM & MEP 2D"
     cmd.menu_text = "MOC Studio"
 
-    UI.menu("Extensions").add_item(cmd)
+    cmd_bridge = UI::Command.new("MOC Live Bridge") { MocStudioV6::LiveBridge.toggle }
+    cmd_bridge.tooltip = "Bat/tat cau noi Antigravity Live Bridge (:8000)"
+    cmd_bridge.status_bar_text = "MOC Live Bridge — Ket noi truc tiep Antigravity & Sandbox Ruby"
+    cmd_bridge.menu_text = "MOC Live Bridge (Bat/Tat)"
+
+    ext_menu = UI.menu("Extensions")
+    ext_menu.add_item(cmd)
+    ext_menu.add_item(cmd_bridge)
 
     toolbar = UI::Toolbar.new("MOC Studio v6")
     toolbar.add_item(cmd)
+    toolbar.add_item(cmd_bridge)
     toolbar.restore
+
+    # Tự động khởi chạy Live Bridge bất đồng bộ ở chế độ im lặng (tự lùi nhịp 3s nếu FastAPI chưa bật)
+    MocStudioV6::LiveBridge.start
 
     file_loaded(__FILE__)
   end

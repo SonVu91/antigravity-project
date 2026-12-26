@@ -10,8 +10,8 @@ module MocStudioV6
 
   unless file_loaded?(__FILE__)
     ext = SketchupExtension.new("MOC Studio v6", MAIN_RB)
-    ext.version     = "6.0.0"
-    ext.description = "MOC Studio v6 — SketchUp Builder chuan ABF, BOM Excel/CSV va To chot 2D MEP."
+    ext.version     = "6.5.0-alpha"
+    ext.description = "MOC Studio v6.5 — SketchUp Builder chuan ABF, BOM/MEP, AI Render va Hybrid Agentic Live Bridge."
     ext.copyright   = "2026 MOC Studio"
     ext.creator     = "MOC AI Assistant"
     Sketchup.register_extension(ext, true)

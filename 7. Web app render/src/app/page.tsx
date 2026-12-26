@@ -20,6 +20,7 @@ import {
   STYLE_PRESETS,
 } from "@/lib/presets";
 import { buildInteriorPrompt } from "@/lib/promptBuilder";
+import { requestImageAnalysis, requestInteriorRender } from "@/lib/renderService";
 import {
   addHistoryItem,
   DEFAULT_USER_SETTINGS,
@@ -48,10 +49,7 @@ import type {
   MaterialSwatch,
   ProjectBackupPayload,
   ProjectRecord,
-  ReferenceFiveParts,
   ReferenceImageItem,
-  RenderApiErrorResponse,
-  RenderApiSuccessResponse,
   RenderHistoryItem,
   Resolution,
   ThinkingLevel,
@@ -413,20 +411,13 @@ export default function HomePage() {
     if (!target) return;
     setAnalyzingRefId(refId);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (settings.apiKey) headers["x-gemini-api-key"] = settings.apiKey;
-
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          imageBase64: target.dataUrl,
-          mode: "extract_5_parts",
-          roomType: activeRoomLabel,
-        }),
+      const data = await requestImageAnalysis({
+        apiKey: settings.apiKey,
+        imageBase64: target.dataUrl,
+        mode: "extract_5_parts",
+        roomType: activeRoomLabel,
       });
-      const data = (await res.json()) as { parts?: ReferenceFiveParts; error?: string };
-      if (!res.ok || !data.parts) {
+      if (data.error || !data.parts) {
         notify(data.error || "Không phân tích được ảnh tham chiếu.");
         return;
       }
@@ -435,7 +426,7 @@ export default function HomePage() {
       );
       notify("Đã tách 5 thành phần kiến trúc từ ảnh tham chiếu!");
     } catch {
-      notify("Lỗi kết nối khi gọi /api/analyze.");
+      notify("Lỗi kết nối khi phân tích ảnh bằng Gemini Flash.");
     } finally {
       setAnalyzingRefId(null);
     }
@@ -445,27 +436,20 @@ export default function HomePage() {
     if (!sourceImageDataUrl) return;
     setSuggestingPrompt(true);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (settings.apiKey) headers["x-gemini-api-key"] = settings.apiKey;
-
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          imageBase64: sourceImageDataUrl,
-          mode: "suggest_prompt",
-          roomType: activeRoomLabel,
-        }),
+      const data = await requestImageAnalysis({
+        apiKey: settings.apiKey,
+        imageBase64: sourceImageDataUrl,
+        mode: "suggest_prompt",
+        roomType: activeRoomLabel,
       });
-      const data = (await res.json()) as { prompt?: string; error?: string };
-      if (!res.ok || !data.prompt) {
+      if (data.error || !data.prompt) {
         notify(data.error || "Không gợi ý được prompt.");
         return;
       }
       setCustomUserPrompt(data.prompt);
       notify("Gemini Flash đã gợi ý mô tả diễn họa từ ảnh của anh!");
     } catch {
-      notify("Lỗi kết nối tới /api/analyze.");
+      notify("Lỗi kết nối khi gọi Gemini Flash.");
     } finally {
       setSuggestingPrompt(false);
     }
@@ -493,14 +477,10 @@ export default function HomePage() {
           })
         : undefined;
 
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (settings.apiKey) headers["x-gemini-api-key"] = settings.apiKey;
-
-      const res = await fetch("/api/render", {
-        method: "POST",
-        headers,
+      const data = await requestInteriorRender({
+        apiKey: settings.apiKey,
         signal: controller.signal,
-        body: JSON.stringify({
+        payload: {
           toolMode: activeTool,
           inputSourceType,
           modelId: activeModelId,
@@ -518,11 +498,10 @@ export default function HomePage() {
           thinkingLevel,
           count,
           geometryLock,
-        }),
+        },
       });
 
-      const data = (await res.json()) as RenderApiSuccessResponse & RenderApiErrorResponse;
-      if (!res.ok) {
+      if (!data.ok) {
         if (data.fallbackToProBridge) {
           setFallbackBannerError(
             data.error || "API chưa bật Paid Tier hoặc hết quota — chuyển 0đ Pro Bridge."

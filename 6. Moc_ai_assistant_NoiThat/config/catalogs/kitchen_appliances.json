@@ -1,0 +1,334 @@
+{
+  "schema_version": "6.0",
+  "category": "kitchen_appliances",
+  "unit": "mm",
+  "items": [
+    {
+      "code": "KN7545SU",
+      "brand": "Konox",
+      "role": "SINK",
+      "name_vi": "Chậu rửa 1 hố Konox 750x450 (khoang 800)",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 750.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 720.0,
+        "d": 420.0,
+        "faucet_clearance_min": 55.0
+      },
+      "carcass_rules": {
+        "separate_carcass": true,
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "KN8245TD",
+      "brand": "Konox",
+      "role": "SINK",
+      "name_vi": "Chậu rửa 2 hố Konox 820x450 (khoang 900)",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 840.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 790.0,
+        "d": 420.0,
+        "faucet_clearance_min": 55.0
+      },
+      "carcass_rules": {
+        "separate_carcass": true,
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "KN6846SU",
+      "brand": "Konox",
+      "role": "SINK",
+      "name_vi": "Chậu rửa 1 hố Konox 680x460 (khoang 700)",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 650.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 650.0,
+        "d": 430.0,
+        "faucet_clearance_min": 55.0
+      },
+      "carcass_rules": {
+        "separate_carcass": true,
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "MS-8202",
+      "brand": "Malloca",
+      "role": "SINK",
+      "name_vi": "Chậu rửa 2 hố Malloca Inox 304 (khoang 800-900)",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 760.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 750.0,
+        "d": 430.0,
+        "faucet_clearance_min": 55.0
+      },
+      "carcass_rules": {
+        "separate_carcass": true,
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "PPI82560MS",
+      "brand": "Bosch",
+      "role": "COOKTOP",
+      "name_vi": "Bếp từ 2 vùng nấu Bosch Series 8 (780x450)",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 740.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 700.0,
+        "d": 400.0
+      },
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "vent_gap_mm": 50.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "PUJ631BB2E",
+      "brand": "Bosch",
+      "role": "COOKTOP",
+      "name_vi": "Bếp từ 3 vùng nấu Bosch Series 4 (592x522)",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 600.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 560.0,
+        "d": 490.0
+      },
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "vent_gap_mm": 50.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "HC-I772A",
+      "brand": "Hafele",
+      "role": "COOKTOP",
+      "name_vi": "Bếp từ 2 vùng nấu Hafele 770x450",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 730.0,
+      "inner_w_max": null,
+      "inner_d_min": 520.0,
+      "inner_h_min": 650.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 710.0,
+        "d": 410.0
+      },
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "vent_gap_mm": 50.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "DFS067A51B",
+      "brand": "Bosch",
+      "role": "HOOD",
+      "name_vi": "Máy hút mùi âm tủ kéo rút Bosch 700",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 660.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 290.0,
+      "inner_h_min": 420.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "hood_recess_h": 120.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "DWB97IM50",
+      "brand": "Bosch",
+      "role": "HOOD",
+      "name_vi": "Máy hút mùi chữ T áp tường Bosch 900",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 860.0,
+      "inner_w_max": 920.0,
+      "inner_d_min": 300.0,
+      "inner_h_min": 500.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "hood_recess_h": 150.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "HH-SG70A",
+      "brand": "Hafele",
+      "role": "HOOD",
+      "name_vi": "Máy hút mùi âm tủ Hafele 700",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 660.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 290.0,
+      "inner_h_min": 420.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "hood_recess_h": 120.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "SMS6ZCI49E",
+      "brand": "Bosch",
+      "role": "DISHWASHER",
+      "name_vi": "Máy rửa bát độc lập / bán âm Bosch Series 6 (600)",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 600.0,
+      "inner_w_max": 610.0,
+      "inner_d_min": 580.0,
+      "inner_h_min": 815.0,
+      "mount_type": "FLOOR_CAVITY",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "floor_cavity": true,
+        "no_carcass_bottom": true,
+        "min_counter_height": 850.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "SPS4EMI28E",
+      "brand": "Bosch",
+      "role": "DISHWASHER",
+      "name_vi": "Máy rửa bát Bosch Series 4 bản hẹp (450)",
+      "cabinet_w_nominal": 450.0,
+      "inner_w_min": 450.0,
+      "inner_w_max": 460.0,
+      "inner_d_min": 580.0,
+      "inner_h_min": 815.0,
+      "mount_type": "FLOOR_CAVITY",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "floor_cavity": true,
+        "no_carcass_bottom": true,
+        "min_counter_height": 850.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "HBG635BB1",
+      "brand": "Bosch",
+      "role": "OVEN",
+      "name_vi": "Lò nướng âm tủ Bosch Series 8 (600)",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 560.0,
+      "inner_w_max": 568.0,
+      "inner_d_min": 550.0,
+      "inner_h_min": 585.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": {
+        "w": 560.0,
+        "d": 550.0
+      },
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "vent_gap_mm": 50.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "HLB840",
+      "brand": "Teka",
+      "role": "OVEN",
+      "name_vi": "Lò nướng âm tủ Teka Wish 600",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 560.0,
+      "inner_w_max": 568.0,
+      "inner_d_min": 550.0,
+      "inner_h_min": 590.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": {
+        "w": 560.0,
+        "d": 550.0
+      },
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "FRIDGE-2D-700",
+      "brand": "PhoThong",
+      "role": "FRIDGE",
+      "name_vi": "Tủ lạnh 2 cánh tiêu chuẩn (khoang 700 + khe thoáng)",
+      "cabinet_w_nominal": 740.0,
+      "inner_w_min": 720.0,
+      "inner_w_max": null,
+      "inner_d_min": 650.0,
+      "inner_h_min": 1800.0,
+      "mount_type": "FLOOR_CAVITY",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "floor_cavity": true,
+        "vent_gap_each_side": 20.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "FRIDGE-SBS-950",
+      "brand": "PhoThong",
+      "role": "FRIDGE",
+      "name_vi": "Tủ lạnh Side-by-Side / Multidoor (khoang 950)",
+      "cabinet_w_nominal": 950.0,
+      "inner_w_min": 930.0,
+      "inner_w_max": null,
+      "inner_d_min": 700.0,
+      "inner_h_min": 1850.0,
+      "mount_type": "FLOOR_CAVITY",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "floor_cavity": true,
+        "vent_gap_each_side": 20.0
+      },
+      "custom_override_allowed": true
+    }
+  ]
+}

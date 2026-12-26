@@ -1,0 +1,633 @@
+{
+  "schema_version": "6.0",
+  "category": "kitchen_hardware",
+  "unit": "mm",
+  "items": [
+    {
+      "code": "EPV9060",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ / cố định Eurogold 600",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 563.0,
+      "inner_w_max": 572.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV9070",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ / cố định Eurogold 700",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 663.0,
+      "inner_w_max": 672.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV9080",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ / cố định Eurogold 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 763.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV9090",
+      "brand": "Eurogold",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ / cố định Eurogold 900",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 863.0,
+      "inner_w_max": 872.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "GL06.80E",
+      "brand": "Garis",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ Garis Inox 304 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 764.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "GL06.90E",
+      "brand": "Garis",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát nâng hạ Garis Inox 304 900",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 864.0,
+      "inner_w_max": 872.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 560.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "bottom_drain_cutout": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "HF-504.76.002",
+      "brand": "Hafele",
+      "role": "DISH_RACK",
+      "name_vi": "Giá bát cố định Hafele 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 764.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 280.0,
+      "inner_h_min": 550.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV6060",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi & bát đĩa Eurogold 600",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 564.0,
+      "inner_w_max": 572.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV6070",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi & bát đĩa Eurogold 700",
+      "cabinet_w_nominal": 700.0,
+      "inner_w_min": 664.0,
+      "inner_w_max": 672.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV6080",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi & bát đĩa Eurogold 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 764.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EPV6090",
+      "brand": "Eurogold",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi & bát đĩa Eurogold 900",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 864.0,
+      "inner_w_max": 872.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "GP02.80E",
+      "brand": "Garis",
+      "role": "POT_DRAWER",
+      "name_vi": "Giá xoong nồi Garis Inox 304 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 764.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "BLUM-TANDEM-800",
+      "brand": "Blum",
+      "role": "POT_DRAWER",
+      "name_vi": "Ngăn kéo xoong nồi ray âm Blum Tandembox 800",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 760.0,
+      "inner_w_max": 772.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 200.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "drawer_count": 2,
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP20",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt nan dẹt Eurogold 200",
+      "cabinet_w_nominal": 200.0,
+      "inner_w_min": 164.0,
+      "inner_w_max": 175.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP25",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt nan dẹt Eurogold 250",
+      "cabinet_w_nominal": 250.0,
+      "inner_w_min": 214.0,
+      "inner_w_max": 225.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP30",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt nan dẹt Eurogold 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 275.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP35",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt nan dẹt Eurogold 350",
+      "cabinet_w_nominal": 350.0,
+      "inner_w_min": 314.0,
+      "inner_w_max": 325.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP40",
+      "brand": "Eurogold",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt nan dẹt Eurogold 400",
+      "cabinet_w_nominal": 400.0,
+      "inner_w_min": 364.0,
+      "inner_w_max": 375.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "GM02.35E",
+      "brand": "Garis",
+      "role": "KNIFE_BOARD",
+      "name_vi": "Giá dao thớt đa năng Garis 350",
+      "cabinet_w_nominal": 350.0,
+      "inner_w_min": 314.0,
+      "inner_w_max": 325.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP20B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị Eurogold 200",
+      "cabinet_w_nominal": 200.0,
+      "inner_w_min": 164.0,
+      "inner_w_max": 175.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP25B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị Eurogold 250",
+      "cabinet_w_nominal": 250.0,
+      "inner_w_min": 214.0,
+      "inner_w_max": 225.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP30B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị Eurogold 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 275.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP35B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị Eurogold 350",
+      "cabinet_w_nominal": 350.0,
+      "inner_w_min": 314.0,
+      "inner_w_max": 325.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP40B",
+      "brand": "Eurogold",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị Eurogold 400",
+      "cabinet_w_nominal": 400.0,
+      "inner_w_min": 364.0,
+      "inner_w_max": 375.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "BO-GV300",
+      "brand": "BossEU",
+      "role": "PULLOUT_SPICE",
+      "name_vi": "Giá gia vị BossEU Inox 304 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 275.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 480.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "door_mode": "DRAWER_FRONT",
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EGA200",
+      "brand": "Eurogold",
+      "role": "RICE_BIN",
+      "name_vi": "Thùng gạo mặt gương Eurogold 200",
+      "cabinet_w_nominal": 200.0,
+      "inner_w_min": 164.0,
+      "inner_w_max": 175.0,
+      "inner_d_min": 420.0,
+      "inner_h_min": 500.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EGA260",
+      "brand": "Eurogold",
+      "role": "RICE_BIN",
+      "name_vi": "Thùng gạo mặt gương Eurogold 260",
+      "cabinet_w_nominal": 260.0,
+      "inner_w_min": 224.0,
+      "inner_w_max": 236.0,
+      "inner_d_min": 420.0,
+      "inner_h_min": 500.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EGA300",
+      "brand": "Eurogold",
+      "role": "RICE_BIN",
+      "name_vi": "Thùng gạo mặt gương Eurogold 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 275.0,
+      "inner_d_min": 420.0,
+      "inner_h_min": 500.0,
+      "mount_type": "INTERNAL",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "CR-TG300",
+      "brand": "Cariny",
+      "role": "RICE_BIN",
+      "name_vi": "Thùng gạo âm tủ Cariny 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 275.0,
+      "inner_d_min": 420.0,
+      "inner_h_min": 500.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "B15",
+      "brand": "Eurogold",
+      "role": "TRASH_BIN",
+      "name_vi": "Thùng rác đôi âm tủ Eurogold 300",
+      "cabinet_w_nominal": 300.0,
+      "inner_w_min": 264.0,
+      "inner_w_max": 280.0,
+      "inner_d_min": 450.0,
+      "inner_h_min": 420.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "B16-400",
+      "brand": "Eurogold",
+      "role": "TRASH_BIN",
+      "name_vi": "Thùng rác đôi âm tủ Eurogold 400",
+      "cabinet_w_nominal": 400.0,
+      "inner_w_min": 364.0,
+      "inner_w_max": 380.0,
+      "inner_d_min": 480.0,
+      "inner_h_min": 450.0,
+      "mount_type": "DOOR_MOUNTED",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP80B-CORNER",
+      "brand": "Eurogold",
+      "role": "CORNER_UNIT",
+      "name_vi": "Giá góc liên hoàn Eurogold cho bếp L (cánh 450)",
+      "cabinet_w_nominal": 900.0,
+      "inner_w_min": 860.0,
+      "inner_w_max": 1000.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 560.0,
+      "mount_type": "HINGED_DOOR",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true,
+        "min_door_opening_mm": 420.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP10645",
+      "brand": "Eurogold",
+      "role": "TALL_PANTRY",
+      "name_vi": "Tủ đồ khô 6 tầng Eurogold khoang 450",
+      "cabinet_w_nominal": 450.0,
+      "inner_w_min": 414.0,
+      "inner_w_max": 425.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 1850.0,
+      "mount_type": "HINGED_DOOR",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "EP10660",
+      "brand": "Eurogold",
+      "role": "TALL_PANTRY",
+      "name_vi": "Tủ đồ khô 6 tầng Eurogold khoang 600",
+      "cabinet_w_nominal": 600.0,
+      "inner_w_min": 564.0,
+      "inner_w_max": 575.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 1850.0,
+      "mount_type": "HINGED_DOOR",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "GS01.40E",
+      "brand": "Garis",
+      "role": "TALL_PANTRY",
+      "name_vi": "Tủ đồ khô 6 tầng Garis khoang 400",
+      "cabinet_w_nominal": 400.0,
+      "inner_w_min": 364.0,
+      "inner_w_max": 375.0,
+      "inner_d_min": 500.0,
+      "inner_h_min": 1850.0,
+      "mount_type": "HINGED_DOOR",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "no_middle_shelf": true
+      },
+      "custom_override_allowed": true
+    }
+  ]
+}

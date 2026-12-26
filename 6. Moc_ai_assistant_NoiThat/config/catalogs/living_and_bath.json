@@ -1,0 +1,224 @@
+{
+  "schema_version": "6.0",
+  "category": "living_and_bath",
+  "unit": "mm",
+  "items": [
+    {
+      "code": "TV-43",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 43 inch (965x560mm)",
+      "cabinet_w_nominal": 965.0,
+      "inner_w_min": 965.0,
+      "inner_w_max": null,
+      "inner_d_min": 80.0,
+      "inner_h_min": 560.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 965.0,
+        "outer_h": 560.0,
+        "outer_d": 65.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TV-50",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 50 inch (1120x645mm)",
+      "cabinet_w_nominal": 1120.0,
+      "inner_w_min": 1120.0,
+      "inner_w_max": null,
+      "inner_d_min": 80.0,
+      "inner_h_min": 645.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1120.0,
+        "outer_h": 645.0,
+        "outer_d": 65.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TV-55",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 55 inch (1230x710mm)",
+      "cabinet_w_nominal": 1230.0,
+      "inner_w_min": 1230.0,
+      "inner_w_max": null,
+      "inner_d_min": 80.0,
+      "inner_h_min": 710.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1230.0,
+        "outer_h": 710.0,
+        "outer_d": 65.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TV-65",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 65 inch (1450x835mm)",
+      "cabinet_w_nominal": 1450.0,
+      "inner_w_min": 1450.0,
+      "inner_w_max": null,
+      "inner_d_min": 80.0,
+      "inner_h_min": 835.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1450.0,
+        "outer_h": 835.0,
+        "outer_d": 65.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TV-75",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 75 inch (1675x960mm)",
+      "cabinet_w_nominal": 1675.0,
+      "inner_w_min": 1675.0,
+      "inner_w_max": null,
+      "inner_d_min": 80.0,
+      "inner_h_min": 960.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1675.0,
+        "outer_h": 960.0,
+        "outer_d": 70.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TV-85",
+      "brand": "PhoThong",
+      "role": "TV",
+      "name_vi": "Smart TV 85 inch (1900x1090mm)",
+      "cabinet_w_nominal": 1900.0,
+      "inner_w_min": 1900.0,
+      "inner_w_max": null,
+      "inner_d_min": 90.0,
+      "inner_h_min": 1090.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1900.0,
+        "outer_h": 1090.0,
+        "outer_d": 75.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "SOUNDBAR-1000",
+      "brand": "PhoThong",
+      "role": "SOUNDBAR",
+      "name_vi": "Loa Soundbar tiêu chuẩn (1000x100x70mm)",
+      "cabinet_w_nominal": 1000.0,
+      "inner_w_min": 1000.0,
+      "inner_w_max": null,
+      "inner_d_min": 120.0,
+      "inner_h_min": 90.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 1000.0,
+        "outer_d": 100.0,
+        "outer_h": 70.0
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "TOTO-LT548",
+      "brand": "TOTO",
+      "role": "VANITY_BASIN",
+      "name_vi": "Chậu Lavabo âm bàn TOTO LT548 (550x380)",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 600.0,
+      "inner_w_max": null,
+      "inner_d_min": 480.0,
+      "inner_h_min": 450.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 520.0,
+        "d": 350.0
+      },
+      "carcass_rules": {
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true,
+        "basin_type": "UNDERMOUNT"
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "INAX-AL293V",
+      "brand": "Inax",
+      "role": "VANITY_BASIN",
+      "name_vi": "Chậu Lavabo dương bàn Inax AL-293V (500x450)",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 550.0,
+      "inner_w_max": null,
+      "inner_d_min": 480.0,
+      "inner_h_min": 450.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 180.0,
+        "d": 180.0
+      },
+      "carcass_rules": {
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true,
+        "basin_type": "VESSEL"
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "KOHLER-K2214X",
+      "brand": "Kohler",
+      "role": "VANITY_BASIN",
+      "name_vi": "Chậu Lavabo bán âm Kohler Ladena",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 600.0,
+      "inner_w_max": null,
+      "inner_d_min": 460.0,
+      "inner_h_min": 450.0,
+      "mount_type": "CUTOUT_TOP",
+      "cutout_mm": {
+        "w": 530.0,
+        "d": 370.0
+      },
+      "carcass_rules": {
+        "material_group": "WPB_THUNG",
+        "no_middle_shelf": true,
+        "basin_type": "SEMI_RECESSED"
+      },
+      "custom_override_allowed": true
+    },
+    {
+      "code": "LED-MIRROR-800",
+      "brand": "PhoThong",
+      "role": "LED_MIRROR",
+      "name_vi": "Gương LED cảm ứng chống mờ 800x700",
+      "cabinet_w_nominal": 800.0,
+      "inner_w_min": 800.0,
+      "inner_w_max": null,
+      "inner_d_min": 40.0,
+      "inner_h_min": 700.0,
+      "mount_type": "WALL_MOUNT",
+      "cutout_mm": null,
+      "carcass_rules": {
+        "outer_w": 800.0,
+        "outer_h": 700.0
+      },
+      "custom_override_allowed": true
+    }
+  ]
+}

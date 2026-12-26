@@ -1,0 +1,126 @@
+{
+  "schema_version": "6.0",
+  "category": "workshop_materials",
+  "items": [
+    {
+      "id": "ac_mdf_thung_trang_101",
+      "name_vi": "An Cường MDF lõi xanh chống ẩm 17mm — Trắng 101SH (Thùng)",
+      "brand": "An Cuong",
+      "material_group": "MDF_THUNG",
+      "abf_material_name": "Mdf Thung 17mm",
+      "rgb": [242, 240, 235],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_Melamine_101SH_White"
+    },
+    {
+      "id": "ac_mdf_canh_trang_acrylic",
+      "name_vi": "An Cường Acrylic bóng gương 17mm — Trắng PARC01 (Cánh)",
+      "brand": "An Cuong",
+      "material_group": "MDF_CANH",
+      "abf_material_name": "Mdf Canh 17mm",
+      "rgb": [248, 248, 246],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_Acrylic_PARC01_GlossWhite"
+    },
+    {
+      "id": "ac_melamine_388ev_oak",
+      "name_vi": "An Cường Melamine vân sồi ấm 388EV (Cánh/Thùng)",
+      "brand": "An Cuong",
+      "material_group": "MDF_CANH",
+      "abf_material_name": "Mdf Canh 17mm",
+      "rgb": [196, 162, 122],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_Melamine_388EV_WarmOak"
+    },
+    {
+      "id": "ac_melamine_443rl_walnut",
+      "name_vi": "An Cường Melamine vân óc chó 443RL (Cánh)",
+      "brand": "An Cuong",
+      "material_group": "MDF_CANH",
+      "abf_material_name": "Mdf Canh 17mm",
+      "rgb": [112, 82, 60],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_Melamine_443RL_Walnut"
+    },
+    {
+      "id": "ac_melamine_201sh_greige",
+      "name_vi": "An Cường Melamine xám kem Greige 201SH (Cánh)",
+      "brand": "An Cuong",
+      "material_group": "MDF_CANH",
+      "abf_material_name": "Mdf Canh 17mm",
+      "rgb": [195, 190, 182],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_Melamine_201SH_Greige"
+    },
+    {
+      "id": "ml_melamine_thung_ghi",
+      "name_vi": "Minh Long MDF chống ẩm 17mm — Ghi sáng (Thùng)",
+      "brand": "Minh Long",
+      "material_group": "MDF_THUNG",
+      "abf_material_name": "Mdf Thung 17mm",
+      "rgb": [218, 218, 216],
+      "alpha": 1.0,
+      "corona_preset_name": "ML_Melamine_LightGrey"
+    },
+    {
+      "id": "ml_melamine_van_go_sang",
+      "name_vi": "Minh Long Melamine vân gỗ sồi sáng VTA (Cánh)",
+      "brand": "Minh Long",
+      "material_group": "MDF_CANH",
+      "abf_material_name": "Mdf Canh 17mm",
+      "rgb": [208, 179, 142],
+      "alpha": 1.0,
+      "corona_preset_name": "ML_Melamine_LightOak"
+    },
+    {
+      "id": "wpb_nhua_chong_nuoc_17",
+      "name_vi": "Nhựa đặc WPB Picomat 17mm (Khoang chậu rửa / Lavabo)",
+      "brand": "Picomat",
+      "material_group": "WPB_THUNG",
+      "abf_material_name": "Nhua WPB 17mm",
+      "rgb": [235, 240, 245],
+      "alpha": 1.0,
+      "corona_preset_name": "Picomat_WPB_White_17mm"
+    },
+    {
+      "id": "mdf_hau_8mm",
+      "name_vi": "Hậu tủ MDF chống ẩm 8mm chuẩn rãnh ABF",
+      "brand": "An Cuong",
+      "material_group": "MDF_HAU",
+      "abf_material_name": "Mdf Hau 6mm",
+      "rgb": [230, 228, 224],
+      "alpha": 1.0,
+      "corona_preset_name": "AC_MDF_Back_8mm"
+    },
+    {
+      "id": "da_trang_van_may_vicostone",
+      "name_vi": "Đá nhân tạo gốc thạch anh trắng vân mây 20mm",
+      "brand": "Vicostone",
+      "material_group": "DA_MAT_BEP",
+      "abf_material_name": "Da Mat Bep",
+      "rgb": [244, 243, 240],
+      "alpha": 1.0,
+      "corona_preset_name": "Vicostone_BQ8220_Calacatta"
+    },
+    {
+      "id": "kinh_op_bep_trang_sua",
+      "name_vi": "Kính cường lực ốp bếp 8mm màu trắng sữa",
+      "brand": "Hai Long",
+      "material_group": "KINH_OP_BEP",
+      "abf_material_name": "Kinh Op Bep",
+      "rgb": [232, 240, 238],
+      "alpha": 0.92,
+      "corona_preset_name": "Glass_Backsplash_MilkyWhite"
+    },
+    {
+      "id": "inox_304_phu_kien",
+      "name_vi": "Inox 304 xước mờ (Suốt treo / Tay nắm / Phụ kiện)",
+      "brand": "PhoThong",
+      "material_group": "INOX_PHU_KIEN",
+      "abf_material_name": "Inox Phu Kien",
+      "rgb": [185, 190, 195],
+      "alpha": 1.0,
+      "corona_preset_name": "Metal_Inox304_Brushed"
+    }
+  ]
+}

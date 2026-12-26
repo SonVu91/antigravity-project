@@ -144,10 +144,8 @@ def _make_cutout_mid_front_2d(
 
     cut_w = max(20.0, min(w * 0.65, max(40.0, w - 80.0), w - 20.0))
     r_max_w = cut_w * 0.45
-    r_max_h = cut_h * 0.22
-    r_max_bot = max(4.0, (z_bot - 20.0) * 0.45)
-    r_max_top = max(4.0, (total_h - z_top - 20.0) * 0.45)
-    r_arc = max(4.0, min(float(radius) * 0.55, r_max_w, r_max_h, r_max_bot, r_max_top))
+    r_max_h = cut_h * 0.20
+    r_arc = max(4.0, min(float(radius) * 0.55, r_max_w, r_max_h))
     r_out = r_arc
     r_in = r_arc
     seg = max(4, int(segments))
@@ -157,30 +155,30 @@ def _make_cutout_mid_front_2d(
         (0.0, 0.0),
         (round(w, 3), 0.0),
     ]
-    # Cung 1 (Góc ngoài dưới — bo lồi): tâm (w - r_out, z_bot - r_out), góc 0 -> +pi/2
+    # Cung 1 (Góc ngoài dưới — bo lồi): tâm (w - r_out, z_bot), góc 0 -> +pi/2, z in [z_bot, z_bot + r_out]
     cx_ob = w - r_out
-    cz_ob = z_bot - r_out
+    cz_ob = z_bot
     for k in range(seg + 1):
         ang = (math.pi / 2.0) * (k / seg)
         pts_right.append((round(cx_ob + r_out * math.cos(ang), 3), round(cz_ob + r_out * math.sin(ang), 3)))
 
-    # Cung 2 (Góc trong dưới — bo lõm): tâm (x_in + r_in, z_bot + r_in), góc -pi/2 -> -pi
+    # Cung 2 (Góc trong dưới — bo lõm): tâm (x_in + r_in, z_bot + r_out + r_in), góc -pi/2 -> -pi
     cx_ib = x_in + r_in
-    cz_ib = z_bot + r_in
+    cz_ib = z_bot + r_out + r_in
     for k in range(seg + 1):
         ang = -(math.pi / 2.0) - (math.pi / 2.0) * (k / seg)
         pts_right.append((round(cx_ib + r_in * math.cos(ang), 3), round(cz_ib + r_in * math.sin(ang), 3)))
 
-    # Cung 3 (Góc trong trên — bo lõm): tâm (x_in + r_in, z_top - r_in), góc +pi -> +pi/2
+    # Cung 3 (Góc trong trên — bo lõm): tâm (x_in + r_in, z_top - r_out - r_in), góc +pi -> +pi/2
     cx_it = x_in + r_in
-    cz_it = z_top - r_in
+    cz_it = z_top - r_out - r_in
     for k in range(seg + 1):
         ang = math.pi - (math.pi / 2.0) * (k / seg)
         pts_right.append((round(cx_it + r_in * math.cos(ang), 3), round(cz_it + r_in * math.sin(ang), 3)))
 
-    # Cung 4 (Góc ngoài trên — bo lồi): tâm (w - r_out, z_top + r_out), góc -pi/2 -> 0
+    # Cung 4 (Góc ngoài trên — bo lồi): tâm (w - r_out, z_top), góc -pi/2 -> 0, z in [z_top - r_out, z_top]
     cx_ot = w - r_out
-    cz_ot = z_top + r_out
+    cz_ot = z_top
     for k in range(seg + 1):
         ang = -(math.pi / 2.0) + (math.pi / 2.0) * (k / seg)
         pts_right.append((round(cx_ot + r_out * math.cos(ang), 3), round(cz_ot + r_out * math.sin(ang), 3)))
@@ -223,6 +221,17 @@ def _build_wardrobe_detail_parts(
     drawer_finger_gap = float(resolved.get("drawer_finger_gap", 25.0))
     upper_door_style = str(resolved.get("upper_door_style", "BEVELED_45")).upper()
     lower_door_style = str(resolved.get("lower_door_style", "HANDLE")).upper()
+    FINGER_GAP = 25.0
+    STOP_H = 50.0
+
+    def _get_mod_carcass_d(mod_obj: Any) -> float:
+        role_u = str(mod_obj.role or "").upper()
+        if role_u in ("OPEN_SHELF", "ROUNDED_END_SHELF"):
+            return d_outer
+        dt_u = str(mod_obj.module_overrides.get("door_type") or default_door_type).upper()
+        if dt_u == "SLIDING":
+            return max(50.0, d_outer - 70.0)
+        return max(50.0, d_outer - t - gap)
 
     group_thung = f"{prefix}_THUNG"
     group_canh_go = f"{prefix}_CANH_GO"
@@ -359,27 +368,35 @@ def _build_wardrobe_detail_parts(
 
             if has_rounded_v2:
                 total_body_h = plinth_height + full_h
-                x_shelf_0 = x0 + t if round_right else x0
-                w_shelf = max(20.0, w - t)
-                cover_x = x0 + w - t if round_right else x0
+                has_left_side_r = round_right and (mod_idx == 0)
+                if round_right:
+                    x_shelf_0 = (x0 + t) if has_left_side_r else x0
+                    w_shelf = max(20.0, w - (t if has_left_side_r else 0.0))
+                    cover_x = x0 + w - t
+                    clamp_x = (x0 + t) if has_left_side_r else x0
+                else:
+                    x_shelf_0 = x0
+                    w_shelf = max(20.0, w - t)
+                    cover_x = x0
+                    clamp_x = x0 + w - 2.0 * t
                 back_x = x_shelf_0
 
-                # Tấm hồi chính sát tủ lao thẳng xuống đất (z = base_z)
+                # Tấm hồi chính sát tủ lao thẳng xuống đất (z = base_z); nếu round_right & mod_idx > 0 dùng chung hồi phải của khoang idx-1
                 if round_right:
-                    _add_part(
-                        f"P_{mod.id}_SIDE_L",
-                        mod.id,
-                        group_thung,
-                        "SIDE_LEFT",
-                        "MDF_THUNG",
-                        x0,
-                        0.0,
-                        base_z,
-                        t,
-                        d_outer,
-                        total_body_h,
-                    )
-                    clamp_x = x0 + t
+                    if has_left_side_r:
+                        _add_part(
+                            f"P_{mod.id}_SIDE_L",
+                            mod.id,
+                            group_thung,
+                            "SIDE_LEFT",
+                            "MDF_THUNG",
+                            x0,
+                            0.0,
+                            base_z,
+                            t,
+                            d_outer,
+                            total_body_h,
+                        )
                 else:
                     _add_part(
                         f"P_{mod.id}_SIDE_R",
@@ -394,9 +411,8 @@ def _build_wardrobe_detail_parts(
                         d_outer,
                         total_body_h,
                     )
-                    clamp_x = x0 + w - 2.0 * t
 
-                # Thanh kẹp đôi sâu 70mm sát mặt trong hồi chính, lao xuống đất
+                # Thanh kẹp đôi sâu 70mm sát mặt trong hồi chính/vách ngăn chung, lao từ sàn lên kịch trần
                 clamp_d = min(70.0, max(20.0, d_outer - t - y_in_r))
                 clamp_y = max(y_in_r, d_outer - t - clamp_d)
                 _add_part(
@@ -410,10 +426,10 @@ def _build_wardrobe_detail_parts(
                     base_z,
                     t,
                     clamp_d,
-                    total_body_h,
+                    total_body_h + top_filler,
                 )
 
-                back_w = max(10.0, w - t)
+                back_w = max(10.0, w_shelf)
                 back_h = full_h - 2.0 * t
                 if back_h > 0.0:
                     _add_part(
@@ -431,9 +447,9 @@ def _build_wardrobe_detail_parts(
                     )
 
                 x_stop = (
-                    max(x0 + t, cover_x - 25.0 - t)
+                    max(x_shelf_0, cover_x - FINGER_GAP - t)
                     if round_right
-                    else min(x0 + w - 2.0 * t, cover_x + t + 25.0)
+                    else min(x_shelf_0 + w_shelf - t, cover_x + t + FINGER_GAP)
                 )
                 mid_start_z = z_lower + closed_bot_h
                 mid_end_z = z_upper if upper_h > 0.0 else (z_lower + lower_h - t)
@@ -517,6 +533,19 @@ def _build_wardrobe_detail_parts(
                             mod_id_val=None,
                             mat_group="MDF_CANH",
                         )
+                        _add_part(
+                            f"P_{mod.id}_ROUNDED_TOP_FILLER_BACK",
+                            None,
+                            group_thung,
+                            "TOP_FILLER",
+                            "MDF_THUNG",
+                            x_shelf_0,
+                            0.0,
+                            z_top,
+                            w_shelf,
+                            t,
+                            top_filler,
+                        )
 
                     shell_poly = _make_curved_l_shell_2d(
                         w,
@@ -546,11 +575,12 @@ def _build_wardrobe_detail_parts(
 
                     side_y0 = y_in_r + gap / 2.0
                     side_d = max(40.0, y_stop_curve - y_in_r - gap)
+                    z_cap_bot_solid = z_lower + closed_bot_h - t
                     if rounded_lower_mode == "DRAWERS_3":
-                        finger_gap = 25.0
-                        drw_h = max(60.0, (closed_bot_h - 3.0 * finger_gap) / 3.0)
+                        drw_h = max(60.0, (closed_bot_h - 3.0 * FINGER_GAP) / 3.0)
                         for i_drw in range(3):
-                            z_drw = z_lower + i_drw * (drw_h + finger_gap)
+                            z_drw = z_lower + i_drw * (drw_h + FINGER_GAP)
+                            z_top_stop_r = min(z_drw + drw_h + FINGER_GAP, z_cap_bot_solid)
                             _add_part(
                                 f"P_{mod.id}_ROUNDED_DRW_{i_drw + 1}",
                                 mod.id,
@@ -572,13 +602,13 @@ def _build_wardrobe_detail_parts(
                                 "MDF_THUNG",
                                 x_stop,
                                 side_y0,
-                                z_drw + drw_h - 5.0,
+                                z_top_stop_r - STOP_H,
                                 t,
                                 side_d,
-                                35.0,
+                                STOP_H,
                             )
                     else:
-                        door_h = max(50.0, closed_bot_h - 25.0 - gap)
+                        door_h = max(50.0, closed_bot_h - FINGER_GAP - gap)
                         door_z = z_lower + gap / 2.0
                         _add_part(
                             f"P_{mod.id}_ROUNDED_BOT_COVER",
@@ -601,10 +631,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_THUNG",
                             x_stop,
                             side_y0,
-                            door_z + door_h - 5.0,
+                            z_cap_bot_solid - STOP_H,
                             t,
                             side_d,
-                            35.0,
+                            STOP_H,
                         )
 
                     if mid_span > 3.0 * t + 30.0:
@@ -624,10 +654,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_CANH",
                             cover_x,
                             side_y0,
-                            z_upper + 25.0,
+                            z_upper + FINGER_GAP,
                             t,
                             side_d,
-                            max(40.0, upper_h - 25.0 - gap / 2.0),
+                            max(40.0, upper_h - FINGER_GAP - gap / 2.0),
                         )
                         _add_part(
                             f"P_{mod.id}_ROUNDED_TOP_STOP",
@@ -637,10 +667,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_THUNG",
                             x_stop,
                             side_y0,
-                            z_upper,
+                            z_upper + t,
                             t,
                             side_d,
-                            35.0,
+                            STOP_H,
                         )
                     else:
                         _add_part(f"P_{mod.id}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x_shelf_0, y_in_r, z_lower + lower_h - t, w_shelf, d_sq, t)
@@ -716,6 +746,19 @@ def _build_wardrobe_detail_parts(
                             max(10.0, d_outer - t),
                             top_filler,
                         )
+                        _add_part(
+                            f"P_{mod.id}_ROUNDED_TOP_FILLER_BACK",
+                            None,
+                            group_thung,
+                            "TOP_FILLER",
+                            "MDF_THUNG",
+                            x0 if round_right else (x0 + t),
+                            0.0,
+                            z_top,
+                            max(10.0, w - t),
+                            t,
+                            top_filler,
+                        )
 
                     d_sq_cut = max(40.0, d_outer - t - y_in_r)
                     _add_part(f"P_{mod.id}_LOW_BOTTOM", mod.id, group_thung, "BOTTOM_PANEL", "MDF_THUNG", x_shelf_0, y_in_r, z_lower, w_shelf, d_sq_cut, t)
@@ -723,11 +766,12 @@ def _build_wardrobe_detail_parts(
 
                     side_y0 = y_in_r + gap / 2.0
                     side_d = max(40.0, d_outer - t - y_in_r - gap)
+                    z_cap_bot_cut = z_lower + closed_bot_h - t
                     if rounded_lower_mode == "DRAWERS_3":
-                        finger_gap = 25.0
-                        drw_h = max(60.0, (closed_bot_h - 3.0 * finger_gap) / 3.0)
+                        drw_h = max(60.0, (closed_bot_h - 3.0 * FINGER_GAP) / 3.0)
                         for i_drw in range(3):
-                            z_drw = z_lower + i_drw * (drw_h + finger_gap)
+                            z_drw = z_lower + i_drw * (drw_h + FINGER_GAP)
+                            z_top_stop_r = min(z_drw + drw_h + FINGER_GAP, z_cap_bot_cut)
                             _add_part(
                                 f"P_{mod.id}_ROUNDED_DRW_{i_drw + 1}",
                                 mod.id,
@@ -749,13 +793,13 @@ def _build_wardrobe_detail_parts(
                                 "MDF_THUNG",
                                 x_stop,
                                 side_y0,
-                                z_drw + drw_h - 5.0,
+                                z_top_stop_r - STOP_H,
                                 t,
                                 side_d,
-                                35.0,
+                                STOP_H,
                             )
                     else:
-                        door_h = max(50.0, closed_bot_h - 25.0 - gap)
+                        door_h = max(50.0, closed_bot_h - FINGER_GAP - gap)
                         door_z = z_lower + gap / 2.0
                         _add_part(
                             f"P_{mod.id}_ROUNDED_BOT_COVER",
@@ -778,10 +822,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_THUNG",
                             x_stop,
                             side_y0,
-                            door_z + door_h - 5.0,
+                            z_cap_bot_cut - STOP_H,
                             t,
                             side_d,
-                            35.0,
+                            STOP_H,
                         )
 
                     # 3 đợt ngang khoang hở giữa bo cong nhẹ nằm gọn sau vách mặt trước
@@ -851,10 +895,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_CANH",
                             cover_x,
                             side_y0,
-                            z_upper + 25.0,
+                            z_upper + FINGER_GAP,
                             t,
                             side_d,
-                            max(40.0, upper_h - 25.0 - gap / 2.0),
+                            max(40.0, upper_h - FINGER_GAP - gap / 2.0),
                         )
                         _add_part(
                             f"P_{mod.id}_ROUNDED_TOP_STOP",
@@ -864,10 +908,10 @@ def _build_wardrobe_detail_parts(
                             "MDF_THUNG",
                             x_stop,
                             side_y0,
-                            z_upper,
+                            z_upper + t,
                             t,
                             side_d,
-                            35.0,
+                            STOP_H,
                         )
                     else:
                         _add_part(f"P_{mod.id}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x_shelf_0, y_in_r, z_lower + lower_h - t, w_shelf, d_sq_cut, t)
@@ -912,20 +956,23 @@ def _build_wardrobe_detail_parts(
                         mat_group="MDF_CANH",
                     )
 
+                has_left_side_leg = round_right and (mod_idx == 0)
                 if round_right:
-                    _add_part(f"P_{mod.id}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, z_lower, t, d_outer, full_h)
-                    back_x = x0 + t
+                    if has_left_side_leg:
+                        _add_part(f"P_{mod.id}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, z_lower, t, d_outer, full_h)
+                    back_x = (x0 + t) if has_left_side_leg else x0
+                    back_w = max(10.0, w - (t if has_left_side_leg else 0.0))
                     cover_x = x0 + w - t
                     post_w = min(w, max(t, radius))
                     post_x = x0 + w - post_w
                 else:
-                    _add_part(f"P_{mod.id}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, z_lower, t, d_outer, full_h)
+                    _add_part(f"P_{mod.id}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, base_z, t, d_outer, plinth_height + full_h)
                     back_x = x0
+                    back_w = max(10.0, w - t)
                     cover_x = x0
                     post_w = min(w, max(t, radius))
                     post_x = x0
 
-                back_w = max(10.0, w - t)
                 back_h = full_h - 2.0 * t
                 if back_h > 0.0:
                     _add_part(f"P_{mod.id}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", back_x, back_recess, z_lower + t, back_w, t_back, back_h)
@@ -998,19 +1045,28 @@ def _build_wardrobe_detail_parts(
         else:
             carcass_d = max(50.0, d_outer - t - gap)
 
-        mod_carcass_d = d_outer if mod_role == "OPEN_SHELF" else carcass_d
-        w_in = w - 2.0 * t
+        has_left_side = mod_idx == 0
+        has_right_side = True
+        mod_carcass_d = _get_mod_carcass_d(mod)
+        next_carcass_d = (
+            _get_mod_carcass_d(module_layouts[mod_idx + 1]["mod"])
+            if (mod_idx + 1 < len(module_layouts))
+            else mod_carcass_d
+        )
+        shared_d = max(mod_carcass_d, next_carcass_d)
+        x_in = (x0 + t) if has_left_side else x0
+        w_in = w - (2.0 * t if has_left_side else t)
         y_in = back_recess + t_back
         mod_d_in = max(50.0, mod_carcass_d - y_in)
         use_upper_beveled_gap = (
             upper_h > 0.0
             and upper_door_style == "BEVELED_45"
             and mod_door_type != "SLIDING"
-            and upper_h > 25.0 + 2.0 * t + 40.0
+            and upper_h > FINGER_GAP + 2.0 * t + 40.0
         )
-        upper_finger_gap = 25.0 if use_upper_beveled_gap else 0.0
+        upper_finger_gap = FINGER_GAP if use_upper_beveled_gap else 0.0
 
-        # 1. Thùng rỗng khoang dưới & khoang kịch trần
+        # 1. Thùng rỗng khoang dưới & khoang kịch trần (dùng chung vách ngăn giữa các khoang kề nhau)
         tiers: List[tuple[str, float, float]] = [("LOW", z_lower, lower_h)]
         if upper_h > 0.0:
             tiers.append(("UPP", z_upper, upper_h))
@@ -1018,8 +1074,10 @@ def _build_wardrobe_detail_parts(
         for tier_tag, z0, h0 in tiers:
             side_z = base_z if tier_tag == "LOW" else z0
             side_h = (plinth_height + lower_h) if tier_tag == "LOW" else h0
-            _add_part(f"P_{mod.id}_{tier_tag}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, side_z, t, mod_carcass_d, side_h)
-            _add_part(f"P_{mod.id}_{tier_tag}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, side_z, t, mod_carcass_d, side_h)
+            if has_left_side:
+                _add_part(f"P_{mod.id}_{tier_tag}_SIDE_L", mod.id, group_thung, "SIDE_LEFT", "MDF_THUNG", x0, 0.0, side_z, t, mod_carcass_d, side_h)
+            if has_right_side:
+                _add_part(f"P_{mod.id}_{tier_tag}_SIDE_R", mod.id, group_thung, "SIDE_RIGHT", "MDF_THUNG", x0 + w - t, 0.0, side_z, t, shared_d, side_h)
             if w_in > 0.0:
                 if tier_tag == "UPP" and use_upper_beveled_gap:
                     _add_part(
@@ -1028,11 +1086,11 @@ def _build_wardrobe_detail_parts(
                         group_thung,
                         "BOTTOM_PANEL",
                         "MDF_THUNG",
-                        x0 + t,
+                        x_in,
                         0.0,
                         z0 + upper_finger_gap,
                         w_in,
-                        mod_carcass_d,
+                        max(40.0, mod_carcass_d - t),
                         t,
                     )
                     _add_part(
@@ -1041,7 +1099,7 @@ def _build_wardrobe_detail_parts(
                         group_thung,
                         "TOP_PANEL",
                         "MDF_THUNG",
-                        x0 + t,
+                        x_in,
                         0.0,
                         z0 + h0 - t,
                         w_in,
@@ -1056,7 +1114,7 @@ def _build_wardrobe_detail_parts(
                             group_thung,
                             "BACK_PANEL",
                             "MDF_THUNG",
-                            x0 + t,
+                            x_in,
                             back_recess,
                             z0 + upper_finger_gap + t,
                             w_in,
@@ -1069,19 +1127,24 @@ def _build_wardrobe_detail_parts(
                         group_thung,
                         "UPPER_FINGER_BACKING",
                         "MDF_CANH",
-                        x0 + t,
+                        x_in,
                         mod_carcass_d - t,
-                        z0,
+                        z0 - (STOP_H - FINGER_GAP) / 2.0,
                         w_in,
                         t,
-                        upper_finger_gap,
+                        STOP_H,
                     )
                 else:
-                    _add_part(f"P_{mod.id}_{tier_tag}_BOTTOM", mod.id, group_thung, "BOTTOM_PANEL", "MDF_THUNG", x0 + t, 0.0, z0, w_in, mod_carcass_d, t)
-                    _add_part(f"P_{mod.id}_{tier_tag}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x0 + t, 0.0, z0 + h0 - t, w_in, mod_carcass_d, t)
+                    top_panel_d = (
+                        max(40.0, mod_carcass_d - t)
+                        if (tier_tag == "LOW" and use_upper_beveled_gap)
+                        else mod_carcass_d
+                    )
+                    _add_part(f"P_{mod.id}_{tier_tag}_BOTTOM", mod.id, group_thung, "BOTTOM_PANEL", "MDF_THUNG", x_in, 0.0, z0, w_in, mod_carcass_d, t)
+                    _add_part(f"P_{mod.id}_{tier_tag}_TOP", mod.id, group_thung, "TOP_PANEL", "MDF_THUNG", x_in, 0.0, z0 + h0 - t, w_in, top_panel_d, t)
                     back_h = h0 - 2.0 * t
                     if back_h > 0.0:
-                        _add_part(f"P_{mod.id}_{tier_tag}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", x0 + t, back_recess, z0 + t, w_in, t_back, back_h)
+                        _add_part(f"P_{mod.id}_{tier_tag}_BACK", mod.id, group_thung, "BACK_PANEL", "MDF_THUNG", x_in, back_recess, z0 + t, w_in, t_back, back_h)
 
         # 2. Nội thất bên trong khoang dưới
         d_in = max(50.0, carcass_d - y_in - 15.0)
@@ -1096,7 +1159,7 @@ def _build_wardrobe_detail_parts(
             outer_drw_w = max(10.0, w - gap)
             outer_drw_x = x0 + gap / 2.0
             slide_clr = 13.0
-            outer_box_x = x0 + t + slide_clr
+            outer_box_x = x_in + slide_clr
             outer_box_w = w_in - 2.0 * slide_clr
             outer_box_d = max(40.0, d_outer - t - drw_y)
             outer_box_h = max(60.0, drawer_face_h - 25.0)
@@ -1195,7 +1258,7 @@ def _build_wardrobe_detail_parts(
                         group_thung,
                         "SHELF",
                         "MDF_THUNG",
-                        x0 + t,
+                        x_in,
                         y_in,
                         z_outer_cap,
                         w_in,
@@ -1210,19 +1273,21 @@ def _build_wardrobe_detail_parts(
             drw_front_y = drw_y + drw_d - t
             use_hinge_spacer = mod_door_type == "HINGED" and w_in > 2.0 * spacer_w + 150.0
             if use_hinge_spacer:
-                drw_x = x0 + t + spacer_w + gap
+                drw_x = x_in + spacer_w + gap
                 drw_w = max(10.0, w_in - 2.0 * spacer_w - 2.0 * gap)
             else:
-                drw_x = x0 + t + gap
+                drw_x = x_in + gap
                 drw_w = max(10.0, w_in - 2.0 * gap)
             slide_clr = 13.0
             box_w = drw_w - 2.0 * slide_clr
             box_d = max(40.0, drw_d - t)
             box_h = max(60.0, drawer_face_h - 25.0)
             bottom_t = 9.0
+            z_cap_inner = min(z_lower + t + gap + n_drw * step_z, inner_top_z)
             for i in range(n_drw):
                 z_drw = z_lower + t + gap + i * step_z
                 if z_drw + drawer_face_h <= inner_top_z:
+                    z_top_stop_in = min(z_drw + drawer_face_h + FINGER_GAP, z_cap_inner)
                     _add_part(
                         f"P_{mod.id}_DRW_{i + 1}",
                         mod.id,
@@ -1243,11 +1308,11 @@ def _build_wardrobe_detail_parts(
                         "DRAWER_FACE_STOP",
                         "MDF_THUNG",
                         drw_x,
-                        max(drw_y, drw_front_y - 25.0 - t),
-                        z_drw + drawer_face_h - 5.0,
+                        max(drw_y, drw_front_y - FINGER_GAP - t),
+                        z_top_stop_in - STOP_H,
                         drw_w,
                         t,
-                        drawer_finger_gap + 10.0,
+                        STOP_H,
                     )
                     if box_w > 2.0 * t + 20.0:
                         _add_part(
@@ -1326,7 +1391,7 @@ def _build_wardrobe_detail_parts(
                     group_ngan_keo,
                     "DRAWER_HINGE_SPACER",
                     "MDF_THUNG",
-                    x0 + t,
+                    x_in,
                     drw_front_y,
                     spacer_z,
                     spacer_w,
@@ -1339,7 +1404,7 @@ def _build_wardrobe_detail_parts(
                     group_ngan_keo,
                     "DRAWER_HINGE_SPACER",
                     "MDF_THUNG",
-                    x0 + t + spacer_w - t,
+                    x_in + spacer_w - t,
                     drw_y,
                     spacer_z,
                     t,
@@ -1352,7 +1417,7 @@ def _build_wardrobe_detail_parts(
                     group_ngan_keo,
                     "DRAWER_HINGE_SPACER",
                     "MDF_THUNG",
-                    x0 + t + w_in - spacer_w,
+                    x_in + w_in - spacer_w,
                     drw_front_y,
                     spacer_z,
                     spacer_w,
@@ -1365,7 +1430,7 @@ def _build_wardrobe_detail_parts(
                     group_ngan_keo,
                     "DRAWER_HINGE_SPACER",
                     "MDF_THUNG",
-                    x0 + w - t - spacer_w,
+                    x_in + w_in - spacer_w,
                     drw_y,
                     spacer_z,
                     t,
@@ -1381,7 +1446,7 @@ def _build_wardrobe_detail_parts(
                     group_thung,
                     "SHELF",
                     "MDF_THUNG",
-                    x0 + t,
+                    x_in,
                     y_in,
                     z_cap,
                     w_in,
@@ -1397,7 +1462,7 @@ def _build_wardrobe_detail_parts(
             closed_top_z = max(z_lower + t, base_z + 400.0)
             if max_closed_top > z_lower + t:
                 closed_top_z = min(closed_top_z, max_closed_top)
-            cover_h = closed_top_z - z_lower
+            cover_h = max(50.0, closed_top_z - z_lower - FINGER_GAP - gap / 2.0)
             if cover_h > 0.0:
                 _add_part(
                     f"P_{mod.id}_OPEN_BOT_COVER",
@@ -1405,12 +1470,25 @@ def _build_wardrobe_detail_parts(
                     group_canh_go,
                     "OPEN_SHELF_LOWER_COVER",
                     "MDF_CANH",
-                    x0 + t + gap / 2.0,
+                    x_in + gap / 2.0,
                     d_outer - t,
-                    z_lower,
+                    z_lower + gap / 2.0,
                     max(10.0, w_in - gap),
                     t,
                     cover_h,
+                )
+                _add_part(
+                    f"P_{mod.id}_OPEN_BOT_STOP",
+                    mod.id,
+                    group_thung,
+                    "DRAWER_FACE_STOP",
+                    "MDF_THUNG",
+                    x_in,
+                    max(y_in, d_outer - t - FINGER_GAP - t),
+                    closed_top_z - t - STOP_H,
+                    w_in,
+                    t,
+                    STOP_H,
                 )
             _add_part(
                 f"P_{mod.id}_OPEN_BOT_SHELF",
@@ -1418,7 +1496,7 @@ def _build_wardrobe_detail_parts(
                 group_thung,
                 "SHELF",
                 "MDF_THUNG",
-                x0 + t,
+                x_in,
                 y_in,
                 closed_top_z - t,
                 w_in,
@@ -1436,7 +1514,7 @@ def _build_wardrobe_detail_parts(
                         group_thung,
                         "SHELF",
                         "MDF_THUNG",
-                        x0 + t,
+                        x_in,
                         y_in,
                         z_sh,
                         w_in,
@@ -1453,7 +1531,7 @@ def _build_wardrobe_detail_parts(
                     group_thung,
                     "SHELF",
                     "MDF_THUNG",
-                    x0 + t,
+                    x_in,
                     y_in,
                     z_sh,
                     w_in,
@@ -1469,7 +1547,7 @@ def _build_wardrobe_detail_parts(
                     group_thung,
                     "SHELF",
                     "MDF_THUNG",
-                    x0 + t,
+                    x_in,
                     y_in,
                     z_top_shelf,
                     w_in,
@@ -1485,7 +1563,7 @@ def _build_wardrobe_detail_parts(
                         group_phu_kien,
                         "HANGING_ROD",
                         "INOX_PHU_KIEN",
-                        x0 + t,
+                        x_in,
                         rod_y,
                         rod_z_1,
                         w_in,
@@ -1501,7 +1579,7 @@ def _build_wardrobe_detail_parts(
                             group_phu_kien,
                             "HANGING_ROD",
                             "INOX_PHU_KIEN",
-                            x0 + t,
+                            x_in,
                             rod_y,
                             rod_z_2,
                             w_in,
@@ -1516,7 +1594,7 @@ def _build_wardrobe_detail_parts(
                                 group_thung,
                                 "SHELF",
                                 "MDF_THUNG",
-                                x0 + t,
+                                x_in,
                                 y_in,
                                 z_mid_shelf,
                                 w_in,
@@ -1555,7 +1633,7 @@ def _build_wardrobe_detail_parts(
                     continue
                 is_open_upp_inset = (mod_role == "OPEN_SHELF" and tier_tag == "UPP" and w_in > 0.0)
                 if is_open_upp_inset:
-                    door_span_x0 = x0 + t
+                    door_span_x0 = x_in
                     door_w = max(10.0, (w_in - n_doors * gap) / n_doors)
                     y_door_tier = d_outer - t
                 else:
@@ -1860,56 +1938,67 @@ def compile_cabinet(spec: CabinetSpec, base_dir: Optional[Path] = None) -> Compi
         span_x = left_wall_filler
         span_w = 0.0
 
-    # Chân tủ rỗng ghép ván 17mm (thanh trước + thanh hậu + các thanh giằng ngang <= 500mm)
-    if plinth_height > 0.0 and span_w > 1.0:
-        plinth_x = span_x + board_thickness
-        plinth_w = max(10.0, span_w - 2.0 * board_thickness)
-        parts.append(
-            PartIR(
-                id="P_PLINTH",
-                module_id=None,
-                group=group_thung,
-                role="PLINTH",
-                material_group="MDF_THUNG",
-                geom_type="BOX",
-                origin=Point3D(x=plinth_x, y=max(0.0, plinth_d - board_thickness), z=base_z),
-                size=Size3D(w=plinth_w, d=board_thickness, h=plinth_height),
-                pivot_mode="MIN_CORNER",
-            )
-        )
-        parts.append(
-            PartIR(
-                id="P_PLINTH_BACK",
-                module_id=None,
-                group=group_thung,
-                role="PLINTH",
-                material_group="MDF_THUNG",
-                geom_type="BOX",
-                origin=Point3D(x=plinth_x, y=0.0, z=base_z),
-                size=Size3D(w=plinth_w, d=board_thickness, h=plinth_height),
-                pivot_mode="MIN_CORNER",
-            )
-        )
-        if plinth_d > 2.0 * board_thickness + 10.0:
-            brace_d = plinth_d - 2.0 * board_thickness
-            brace_span = max(0.0, plinth_w - board_thickness)
-            max_step = max(50.0, float(resolved.get("plinth_brace_max_step_mm", 500.0)))
-            n_intervals = max(1, math.ceil(brace_span / max_step)) if brace_span > 0.0 else 1
-            for i_brace in range(n_intervals + 1):
-                brace_x = plinth_x + (brace_span * i_brace / n_intervals)
-                parts.append(
-                    PartIR(
-                        id=f"P_PLINTH_BRACE_{i_brace + 1}",
-                        module_id=None,
-                        group=group_thung,
-                        role="PLINTH",
-                        material_group="MDF_THUNG",
-                        geom_type="BOX",
-                        origin=Point3D(x=brace_x, y=board_thickness, z=base_z),
-                        size=Size3D(w=board_thickness, d=brace_d, h=plinth_height),
-                        pivot_mode="MIN_CORNER",
-                    )
+    # Chân tủ rỗng ghép ván 17mm lọt lòng theo từng khoang thẳng (không xuyên hồi, tối ưu thanh đỡ đáy)
+    if plinth_height > 0.0 and straight_layouts:
+        brace_counter = 0
+        straight_idx = 0
+        for mod_idx, ly in enumerate(module_layouts):
+            mod = ly["mod"]
+            if str(mod.role or "").upper() == "ROUNDED_END_SHELF":
+                continue
+            has_left_side_p = mod_idx == 0
+            x0_p = float(ly["x0"])
+            w_p = float(mod.width)
+            plinth_x = (x0_p + board_thickness) if has_left_side_p else x0_p
+            plinth_w = max(10.0, w_p - (2.0 * board_thickness if has_left_side_p else board_thickness))
+            front_id = "P_PLINTH" if straight_idx == 0 else f"P_{mod.id}_PLINTH"
+            back_id = "P_PLINTH_BACK" if straight_idx == 0 else f"P_{mod.id}_PLINTH_BACK"
+            parts.append(
+                PartIR(
+                    id=front_id,
+                    module_id=None,
+                    group=group_thung,
+                    role="PLINTH",
+                    material_group="MDF_THUNG",
+                    geom_type="BOX",
+                    origin=Point3D(x=plinth_x, y=max(0.0, plinth_d - board_thickness), z=base_z),
+                    size=Size3D(w=plinth_w, d=board_thickness, h=plinth_height),
+                    pivot_mode="MIN_CORNER",
                 )
+            )
+            parts.append(
+                PartIR(
+                    id=back_id,
+                    module_id=None,
+                    group=group_thung,
+                    role="PLINTH",
+                    material_group="MDF_THUNG",
+                    geom_type="BOX",
+                    origin=Point3D(x=plinth_x, y=0.0, z=base_z),
+                    size=Size3D(w=plinth_w, d=board_thickness, h=plinth_height),
+                    pivot_mode="MIN_CORNER",
+                )
+            )
+            if plinth_w > 600.0 and plinth_d > 2.0 * board_thickness + 10.0:
+                brace_d = plinth_d - 2.0 * board_thickness
+                n_inner = max(1, math.ceil(plinth_w / 550.0) - 1)
+                for k_brace in range(1, n_inner + 1):
+                    brace_counter += 1
+                    brace_x = plinth_x + (plinth_w * k_brace / (n_inner + 1)) - board_thickness / 2.0
+                    parts.append(
+                        PartIR(
+                            id=f"P_PLINTH_BRACE_{brace_counter}",
+                            module_id=None,
+                            group=group_thung,
+                            role="PLINTH",
+                            material_group="MDF_THUNG",
+                            geom_type="BOX",
+                            origin=Point3D(x=brace_x, y=board_thickness, z=base_z),
+                            size=Size3D(w=board_thickness, d=brace_d, h=plinth_height),
+                            pivot_mode="MIN_CORNER",
+                        )
+                    )
+            straight_idx += 1
 
     # Phào trần rỗng ghép ván 17mm (thanh mặt trước MDF_CANH + thanh đà đỡ hậu MDF_THUNG)
     if top_filler > 0.0 and span_w > 1.0:

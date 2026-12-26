@@ -58,7 +58,8 @@ def test_hinged_inner_drawers_have_60mm_spacers_and_narrowed_width() -> None:
 
     for mod_id in ("M2", "M3"):
         mod = mods_by_id[mod_id]
-        w_in = float(mod.width) - 2.0 * t
+        # M2, M3 dùng chung hồi phải của khoang bên trái -> lọt lòng w_in = width - t
+        w_in = float(mod.width) - t
 
         sp_l = by_id[f"P_{mod_id}_DRW_SPACER_L"]
         sp_r = by_id[f"P_{mod_id}_DRW_SPACER_R"]
@@ -104,12 +105,12 @@ def test_sliding_inner_drawers_skip_60mm_spacers() -> None:
     spacers = [p for p in compiled.parts if p.role == "DRAWER_HINGE_SPACER"]
     assert spacers == []
 
-    # Ngăn kéo trong cửa lùa không bị trừ 120mm nẹp chặn
+    # Ngăn kéo trong cửa lùa không bị trừ 120mm nẹp chặn (M2 dùng chung hồi trái -> w_in = width - t)
     t = 17.0
     gap = 2.0
     m2_width = float(next(m.width for m in spec.modules if m.id == "M2"))
     m2_drw_1 = next(p for p in compiled.parts if p.id == "P_M2_DRW_1")
-    assert m2_drw_1.size.w == pytest.approx((m2_width - 2.0 * t) - 2.0 * gap)
+    assert m2_drw_1.size.w == pytest.approx((m2_width - t) - 2.0 * gap)
 
 
 def test_upper_doors_beveled_45_have_no_handles_lower_doors_keep_handles() -> None:

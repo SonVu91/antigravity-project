@@ -95,7 +95,8 @@ def test_wall_fillers_full_height_floor_to_top() -> None:
     plinth = by_id["P_PLINTH"]
     top_f = by_id["P_TOP_FILLER"]
     assert plinth.origin.x == pytest.approx(30.0 + 17.0)
-    assert plinth.size.w == pytest.approx(2400.0 - 60.0 - 34.0)
+    assert plinth.size.w == pytest.approx(800.0 - 34.0)
+    assert "P_M2_PLINTH" in by_id and "P_M3_PLINTH" in by_id
     assert top_f.origin.x == pytest.approx(30.0)
     assert top_f.size.w == pytest.approx(2400.0 - 60.0)
 
@@ -129,8 +130,8 @@ def test_upper_beveled_door_25mm_gap_and_backing() -> None:
     backing = by_id["P_M1_UPP_FINGER_BACKING"]
     assert backing.role == "UPPER_FINGER_BACKING"
     assert backing.material_group == "MDF_CANH"
-    assert backing.origin.z == pytest.approx(z_upper)
-    assert backing.size.h == pytest.approx(25.0)
+    assert backing.origin.z == pytest.approx(z_upper - 12.5)
+    assert backing.size.h == pytest.approx(50.0)
     assert backing.size.d == pytest.approx(17.0)
     assert backing.origin.y + backing.size.d == pytest.approx(carcass_d)
 
@@ -692,7 +693,8 @@ def test_t14_plinth_flush_and_separate_rounded_module_3_zones() -> None:
     assert "P_PLINTH_BACK" in by_id
     assert "P_PLINTH_BRACE_1" in by_id
     assert plinth.origin.x == pytest.approx(17.0)
-    assert plinth.size.w == pytest.approx(2400.0 - 34.0)
+    assert plinth.size.w == pytest.approx(400.0 - 34.0)
+    assert "P_M2_PLINTH" in by_id and "P_M3_PLINTH" in by_id
     assert top_filler.origin.x == pytest.approx(0.0)
     assert top_filler.size.w == pytest.approx(2400.0)
     assert top_filler.size.d == pytest.approx(17.0)
@@ -726,13 +728,16 @@ def test_t14_open_shelf_closed_bottom_400mm_and_front_view_shows_shelves() -> No
     compiled = compile_cabinet(CabinetSpec.model_validate(spec_dict))
     by_id = {p.id: p for p in compiled.parts}
 
-    # M1 (OPEN_SHELF): làm kín từ sàn lên 400mm (z_lower=80 -> cover cao 320mm lên z=400mm)
+    # M1 (OPEN_SHELF): làm kín từ sàn lên 400mm có khe móc 25mm (81..375mm) + thanh chặn 50mm gọn dưới đợt
     bot_cover = by_id["P_M1_OPEN_BOT_COVER"]
     bot_shelf = by_id["P_M1_OPEN_BOT_SHELF"]
+    bot_stop = by_id["P_M1_OPEN_BOT_STOP"]
     assert bot_cover.role == "OPEN_SHELF_LOWER_COVER"
-    assert bot_cover.origin.z == pytest.approx(80.0)
-    assert bot_cover.origin.z + bot_cover.size.h == pytest.approx(400.0)
+    assert bot_cover.origin.z == pytest.approx(81.0)
+    assert bot_cover.origin.z + bot_cover.size.h == pytest.approx(375.0)
     assert bot_shelf.origin.z + bot_shelf.size.h == pytest.approx(400.0)
+    assert bot_stop.size.h == pytest.approx(50.0)
+    assert bot_stop.origin.z + bot_stop.size.h == pytest.approx(bot_shelf.origin.z)
 
     # Mặt đứng cánh (FRONT) phải hiển thị đủ đợt của M1 (OPEN_SHELF), M4 (ROUNDED_END_SHELF) và nội thất sau cánh kính M3
     front_rects = elevation_view.compute_elevation_rects(

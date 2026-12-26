@@ -208,13 +208,14 @@ def test_upper_clamp_70mm_and_drawer_face_stop() -> None:
 
     assert backing.role == "UPPER_FINGER_BACKING"
     assert backing.size.d == pytest.approx(17.0)
-    assert backing.size.h == pytest.approx(25.0)
-    # Mặt trước cả 3 thân cùng nằm trên mặt phẳng y_front = carcass_d (không thụt vào)
+    assert backing.size.h == pytest.approx(50.0)
+    assert backing.origin.z == pytest.approx(2150.0 - 12.5)
+    # Thanh chặn 17x50 phẳng mặt trước y_front = carcass_d; LOW_TOP & UPP_BOTTOM thụt đúng t tạo hốc kẹp ZERO giao cắt
     assert backing.origin.y + backing.size.d == pytest.approx(carcass_d)
-    assert low_top.origin.y + low_top.size.d == pytest.approx(carcass_d)
-    assert upp_bottom.origin.y + upp_bottom.size.d == pytest.approx(carcass_d)
+    assert low_top.origin.y + low_top.size.d == pytest.approx(carcass_d - t)
+    assert upp_bottom.origin.y + upp_bottom.size.d == pytest.approx(carcass_d - t)
 
-    # Mỗi ngăn kéo trong của M2 (2 hộc) & M3 (3 hộc) đều có DRAWER_FACE_STOP che kín khe móc 25mm
+    # Mỗi ngăn kéo trong của M2 (2 hộc) & M3 (3 hộc) đều có DRAWER_FACE_STOP cao 50mm che kín khe móc 25mm
     for mod_id, expected_cnt in (("M2", 2), ("M3", 3)):
         stops = [p for p in compiled.parts if p.module_id == mod_id and p.role == "DRAWER_FACE_STOP"]
         assert len(stops) == expected_cnt
@@ -223,7 +224,7 @@ def test_upper_clamp_70mm_and_drawer_face_stop() -> None:
             stop = by_id[f"P_{mod_id}_DRW_{i}_STOP"]
             assert stop.size.w == pytest.approx(drw.size.w)
             assert stop.size.d == pytest.approx(t)
-            assert stop.size.h == pytest.approx(35.0)
+            assert stop.size.h == pytest.approx(50.0)
             # Che phủ qua toàn bộ khoảng khe móc 25mm phía trên mặt cánh ngăn kéo
             assert stop.origin.z <= drw.origin.z + drw.size.h
             assert stop.origin.z + stop.size.h >= drw.origin.z + drw.size.h + 25.0
@@ -283,9 +284,12 @@ def test_open_shelf_and_rounded_end_shelf_compilation() -> None:
         poly = Polygon(poly_part.outer_2d)
         assert poly.is_valid and poly.area > 0.0
 
-    assert any(p.role == "SIDE_LEFT" for p in m4_parts)
+    # M4 (idx=3 > 0) dùng chung hồi phải P_M3_LOW_SIDE_R sâu 600mm -> không sinh SIDE_LEFT thừa
+    assert not any(p.role == "SIDE_LEFT" for p in m4_parts)
     assert not any(p.role == "SIDE_RIGHT" for p in m4_parts)
     assert not any("DOOR" in p.role for p in m4_parts)
+    m3_side_r = next(p for p in compiled.parts if p.id == "P_M3_LOW_SIDE_R")
+    assert m3_side_r.size.d == pytest.approx(600.0)
 
 
 # ---------------------------------------------------------------------------
@@ -343,3 +347,234 @@ def test_dynamic_block_showroom_preset_and_auto_sync_segment_length() -> None:
     next_def_idx = source.index("def _on_add_module_row", apply_tpl_idx)
     apply_tpl_body = source[apply_tpl_idx:next_def_idx]
     assert "self._on_apply_modules_to_2d()" in apply_tpl_body
+
+
+# ===========================================================================
+# 6. Task 22: Bộ Kiểm Thử Hồi Quy Hình Học (Geometric Regression Guard)
+# ===========================================================================
+def _make_t22_showroom_spec(
+    rounded_style: str = "CUTOUT_MID",
+    rounded_lower_mode: str = "DRAWERS_3",
+    rounded_on_left: bool = False,
+) -> CabinetSpec:
+    modules: List[Dict[str, Any]] = [
+        {
+            "id": "M1",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "OPEN_SHELF",
+            "width": 400.0,
+            "door_count": 0,
+            "door_material": "WOOD",
+            "inner_drawers": 0,
+            "module_overrides": {"door_type": "HINGED"},
+        },
+        {
+            "id": "M2",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "HANGING_SHORT",
+            "width": 950.0,
+            "door_count": 2,
+            "door_material": "WOOD",
+            "inner_drawers": 0,
+            "module_overrides": {"door_type": "HINGED"},
+        },
+        {
+            "id": "M3",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "HANGING_LONG",
+            "width": 950.0,
+            "door_count": 2,
+            "door_material": "GLASS",
+            "inner_drawers": 2,
+            "module_overrides": {"door_type": "HINGED"},
+        },
+        {
+            "id": "M4",
+            "segment_id": "SEG_A",
+            "tier": "FULL",
+            "role": "ROUNDED_END_SHELF",
+            "width": 250.0,
+            "door_count": 0,
+            "door_material": "WOOD",
+            "inner_drawers": 0,
+            "module_overrides": {
+                "door_type": "HINGED",
+                "rounded_style": rounded_style,
+                "rounded_radius": 110.0,
+                "rounded_lower_height": 850.0,
+                "rounded_lower_mode": rounded_lower_mode,
+            },
+        },
+    ]
+    if rounded_on_left:
+        modules = list(reversed(modules))
+        for i, m in enumerate(modules):
+            m["id"] = f"M{i + 1}"
+    total_w = sum(m["width"] for m in modules)
+    return CabinetSpec.model_validate(
+        {
+            "schema_version": "5.5.1",
+            "moc_cabinet_id": "TA22_REGRESSION",
+            "cabinet_type": "wardrobe",
+            "room_name": "PN_MASTER",
+            "factory_profile": "xuong_mac_dinh",
+            "ceiling_height": 2700.0,
+            "placement": {
+                "shape": "I_SHAPE",
+                "base_z": 0.0,
+                "world_transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rotation_z": 0.0},
+                "wall_polyline": [[0.0, 0.0], [total_w, 0.0]],
+                "segments": [
+                    {"id": "SEG_A", "length": total_w, "base_depth": 600.0, "upper_depth": 600.0}
+                ],
+            },
+            "overrides": {
+                "door_type": "HINGED",
+                "total_height": 2700.0,
+                "plinth_height": 80.0,
+                "top_filler": 50.0,
+                "upper_cabinet_height": 500.0,
+                "left_wall_filler": 0.0,
+                "right_wall_filler": 0.0,
+            },
+            "modules": modules,
+        }
+    )
+
+
+@pytest.mark.parametrize("rounded_on_left", [False, True])
+def test_no_duplicate_adjacent_side_panels(rounded_on_left: bool) -> None:
+    """Guard 1: Tủ 4 khoang có ZERO cặp tấm hồi áp sát nhau (|x1 + w1 - x2| < 1mm cùng cao độ Z)."""
+    spec = _make_t22_showroom_spec(rounded_on_left=rounded_on_left)
+    compiled = compile_cabinet(spec)
+    sides = [p for p in compiled.parts if p.role in ("SIDE_LEFT", "SIDE_RIGHT")]
+    assert len(sides) > 0
+
+    for i in range(len(sides)):
+        for j in range(i + 1, len(sides)):
+            s1, s2 = sides[i], sides[j]
+            z_overlap = min(s1.origin.z + s1.size.h, s2.origin.z + s2.size.h) - max(s1.origin.z, s2.origin.z)
+            if z_overlap <= 1.0:
+                continue
+            touch_12 = abs((s1.origin.x + s1.size.w) - s2.origin.x) < 1.0
+            touch_21 = abs((s2.origin.x + s2.size.w) - s1.origin.x) < 1.0
+            assert not (touch_12 or touch_21), (
+                f"Phát hiện 2 tấm hồi áp sát thừa: {s1.id} (x={s1.origin.x}..{s1.origin.x + s1.size.w}) "
+                f"và {s2.id} (x={s2.origin.x}..{s2.origin.x + s2.size.w})"
+            )
+
+
+def test_plinth_braces_optimal_no_overlap_with_sides() -> None:
+    """Guard 2: Không có PLINTH/PLINTH_BRACE xuyên hồi hoặc cách hồi < 150mm; khoang <=600 có 0 brace, ~950 có 1 brace."""
+    spec = _make_t22_showroom_spec()
+    compiled = compile_cabinet(spec)
+
+    floor_sides = [
+        p for p in compiled.parts if p.role in ("SIDE_LEFT", "SIDE_RIGHT") and p.origin.z <= 1.0
+    ]
+    plinths = [p for p in compiled.parts if p.role == "PLINTH" and p.geom_type == "BOX"]
+    braces = [p for p in plinths if p.id.startswith("P_PLINTH_BRACE_")]
+
+    # M1 (w=400, w_in=366 <= 600) -> 0 brace; M2 (w=950, w_in=933) -> 1 brace; M3 (w=950, w_in=933) -> 1 brace => tổng 2 brace
+    assert len(braces) == 2
+
+    # Không có thanh PLINTH nào xuyên cắt tấm hồi đứng trên trục X
+    for pl in plinths:
+        for sd in floor_sides:
+            x_ov = min(pl.origin.x + pl.size.w, sd.origin.x + sd.size.w) - max(pl.origin.x, sd.origin.x)
+            assert x_ov <= 0.01, f"{pl.id} xuyên cắt {sd.id} (overlap X = {x_ov:.2f}mm)"
+
+    # Mọi thanh đỡ đáy cách mọi tấm hồi đứng tối thiểu 150.0mm
+    for br in braces:
+        for sd in floor_sides:
+            gap_x = max(sd.origin.x - (br.origin.x + br.size.w), br.origin.x - (sd.origin.x + sd.size.w))
+            assert gap_x >= 150.0, f"{br.id} quá sát {sd.id} (gap={gap_x:.1f}mm < 150mm)"
+
+
+@pytest.mark.parametrize(
+    "rounded_style,rounded_lower_mode",
+    [("SOLID_FULL", "HINGED_BEVELED"), ("CUTOUT_MID", "DRAWERS_3")],
+)
+def test_all_finger_gaps_25mm_and_stops_50mm_aligned(
+    rounded_style: str, rounded_lower_mode: str
+) -> None:
+    """Guard 3: Mọi cánh có khe móc đủ 25.0mm và mọi thanh chặn cao 50.0mm, dày 17.0mm, ZERO xuyên đợt/đáy."""
+    spec = _make_t22_showroom_spec(
+        rounded_style=rounded_style, rounded_lower_mode=rounded_lower_mode
+    )
+    compiled = compile_cabinet(spec)
+    by_id = {p.id: p for p in compiled.parts}
+
+    # Kiểm tra mọi thanh chặn đều cao 50.0mm và dày 17.0mm (theo trục X hoặc Y)
+    stops = [p for p in compiled.parts if p.role in ("DRAWER_FACE_STOP", "UPPER_FINGER_BACKING")]
+    assert len(stops) >= 6
+    for st in stops:
+        assert st.size.h == pytest.approx(50.0), f"{st.id} phải cao 50.0mm, thực tế {st.size.h}"
+        assert min(st.size.w, st.size.d) == pytest.approx(17.0), f"{st.id} phải dày 17.0mm"
+
+    # 1. OPEN_SHELF: khe móc 25mm dưới đỉnh đợt OPEN_BOT_SHELF & thanh chặn gọn dưới mặt dưới đợt
+    open_cov = by_id["P_M1_OPEN_BOT_COVER"]
+    open_sh = by_id["P_M1_OPEN_BOT_SHELF"]
+    open_st = by_id["P_M1_OPEN_BOT_STOP"]
+    assert (open_sh.origin.z + open_sh.size.h) - (open_cov.origin.z + open_cov.size.h) == pytest.approx(25.0)
+    assert open_st.origin.z + open_st.size.h == pytest.approx(open_sh.origin.z)
+
+    # 2. ROUNDED_TOP_COVER & ROUNDED_TOP_STOP: khe móc 25mm & thanh chặn đặt ngay trên mặt trên UPP_BOTTOM
+    r_upp_bot = by_id["P_M4_UPP_BOTTOM"]
+    r_top_cov = by_id["P_M4_ROUNDED_TOP_COVER"]
+    r_top_st = by_id["P_M4_ROUNDED_TOP_STOP"]
+    assert r_top_cov.origin.z - r_upp_bot.origin.z == pytest.approx(25.0)
+    assert r_top_st.origin.z == pytest.approx(r_upp_bot.origin.z + r_upp_bot.size.h)
+
+    # 3. ROUNDED_BOT / ROUNDED_DRW: thanh chặn không trồi lên trên mặt dưới đợt CLOSED_BOT_TOP
+    r_closed_sh = by_id["P_M4_CLOSED_BOT_TOP"]
+    if rounded_lower_mode == "HINGED_BEVELED":
+        r_bot_cov = by_id["P_M4_ROUNDED_BOT_COVER"]
+        r_bot_st = by_id["P_M4_ROUNDED_BOT_STOP"]
+        assert (r_closed_sh.origin.z + r_closed_sh.size.h) - (r_bot_cov.origin.z + r_bot_cov.size.h) >= 25.0
+        assert r_bot_st.origin.z + r_bot_st.size.h <= r_closed_sh.origin.z + 1e-6
+    else:
+        for i in (1, 2, 3):
+            st = by_id[f"P_M4_ROUNDED_DRW_{i}_STOP"]
+            assert st.origin.z + st.size.h <= r_closed_sh.origin.z + 1e-6
+
+    # 4. UPPER_FINGER_BACKING & LOW_TOP / UPP_BOTTOM: ZERO chồng lấn thể tích trên trục Y
+    for mid in ("M1", "M2", "M3"):
+        bk = by_id[f"P_{mid}_UPP_FINGER_BACKING"]
+        lt = by_id[f"P_{mid}_LOW_TOP"]
+        ub = by_id[f"P_{mid}_UPP_BOTTOM"]
+        assert lt.origin.y + lt.size.d <= bk.origin.y + 1e-6
+        assert ub.origin.y + ub.size.d <= bk.origin.y + 1e-6
+
+
+@pytest.mark.parametrize("rounded_on_left", [False, True])
+def test_cutout_mid_4arc_strictly_between_lower_and_upper_and_clamp_to_ceiling(
+    rounded_on_left: bool,
+) -> None:
+    """Guard 4: 100% điểm cong CUTOUT_MID nằm trong [z_bot, z_top] & ROUNDED_SIDE_CLAMP cao kịch trần."""
+    spec = _make_t22_showroom_spec(
+        rounded_style="CUTOUT_MID",
+        rounded_lower_mode="DRAWERS_3",
+        rounded_on_left=rounded_on_left,
+    )
+    compiled = compile_cabinet(spec)
+    fp = next(p for p in compiled.parts if p.role == "ROUNDED_FRONT_POST")
+    clamp = next(p for p in compiled.parts if p.role == "ROUNDED_SIDE_CLAMP")
+
+    # z_bot = plinth(80) + closed_bot_h(850) = 930; z_top = 2650 - upper(500) = 2150
+    z_bot_expected = 80.0 + 850.0
+    z_top_expected = 2650.0 - 500.0
+    assert fp.outer_2d is not None
+    pts_curved = [pt for pt in fp.outer_2d if 0.0 < pt[0] < fp.size.w]
+    assert len(pts_curved) >= 40
+    for px, pz in pts_curved:
+        assert z_bot_expected - 1e-3 <= pz <= z_top_expected + 1e-3, (
+            f"Điểm cong ({px}, {pz}) vượt khỏi [{z_bot_expected}, {z_top_expected}]"
+        )
+
+    # ROUNDED_SIDE_CLAMP kéo từ base_z=0 lên kịch trần total_body_h(2650) + top_filler(50) = 2700mm
+    assert clamp.origin.z == pytest.approx(0.0)
+    assert clamp.size.h == pytest.approx(2700.0)

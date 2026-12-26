@@ -168,16 +168,26 @@ def _make_beveled_door_45(
     t: float,
     h: float,
     opening_symbol: Optional[OpeningSymbol] = None,
+    bevel_edge: str = "TOP",
 ) -> PartIR:
     """Tạo cánh/mặt ngăn kéo vát cạnh 45° 3D thật (EXTRUDED_POLY mặt cắt YZ dọc theo chiều rộng X)."""
     bevel = min(14.0, max(6.0, t - 3.0), h * 0.18)
-    outer_2d: List[Tuple[float, float]] = [
-        (0.0, 0.0),
-        (round(t, 4), 0.0),
-        (round(t, 4), round(h - bevel, 4)),
-        (round(t - bevel, 4), round(h, 4)),
-        (0.0, round(h, 4)),
-    ]
+    if str(bevel_edge).upper() == "BOTTOM":
+        outer_2d: List[Tuple[float, float]] = [
+            (0.0, 0.0),
+            (round(t - bevel, 4), 0.0),
+            (round(t, 4), round(bevel, 4)),
+            (round(t, 4), round(h, 4)),
+            (0.0, round(h, 4)),
+        ]
+    else:
+        outer_2d = [
+            (0.0, 0.0),
+            (round(t, 4), 0.0),
+            (round(t, 4), round(h - bevel, 4)),
+            (round(t - bevel, 4), round(h, 4)),
+            (0.0, round(h, 4)),
+        ]
     return PartIR(
         id=part_id,
         module_id=module_id,
@@ -1043,6 +1053,7 @@ class CellPopulator:
         audit_items: Optional[List[AuditItem]] = None,
         bottom_overhang: float = 0.0,
         add_handles: Optional[bool] = None,
+        bevel_edge: str = "TOP",
     ) -> List[PartIR]:
         if count <= 0:
             return []
@@ -1089,6 +1100,7 @@ class CellPopulator:
                         opening_symbol=OpeningSymbol(
                             swing_dir=swing, hinge_side=hinge, door_count=1
                         ),
+                        bevel_edge=bevel_edge,
                     )
                 )
             else:
@@ -1512,34 +1524,97 @@ class CellPopulator:
                 return parts
             if role in {"TV_DRAWER", "DRAWER"}:
                 drw_n = mod.drawer_count if (mod is not None and mod.drawer_count) else 1
-                drw_parts, _ = self.add_drawer_bank(cell, count=drw_n, group=group, outer_fronts=True)
+                drw_parts, _ = self.add_drawer_bank(
+                    cell,
+                    count=drw_n,
+                    group=group,
+                    outer_fronts=True,
+                    beveled_45_front=True,
+                    add_handles=False,
+                )
                 parts.extend(drw_parts)
                 return parts
-            # TV_FLAP / TV_DOOR / mặc định
-            parts.extend(self.add_doors(cell, count=max(1, default_doors), group=group, beveled_45=True))
+            # TV_FLAP / TV_DOOR / mặc định: cánh vát 45° không tay nắm
+            parts.extend(self.add_doors(cell, count=max(1, default_doors), group=group, beveled_45=True, add_handles=False))
             return parts
 
         # ---- Nhánh Tủ Lavabo ----
         if cabinet_type == "vanity":
             if role == "VANITY_BASIN":
-                # Khoang chậu rửa: 2 cánh mở, không đợt giữa để tránh ống xi-phông
-                parts.extend(self.add_doors(cell, count=max(2, default_doors), group=group, beveled_45=True))
+                # Khoang chậu rửa: 2 cánh mở vát 45° không tay nắm, không đợt giữa để tránh ống xi-phông
+                parts.extend(self.add_doors(cell, count=max(2, default_doors), group=group, beveled_45=True, add_handles=False))
+                if self.include_3d_appliances:
+                    ch = float(counter_height or 820.0)
+                    cw = 520.0
+                    cd = 350.0
+                    if mod and mod.cutout:
+                        cw, cd = float(mod.cutout.w), float(mod.cutout.d)
+                    cw = min(cw, max(200.0, cell.inner_w - 24.0))
+                    cd = min(cd, max(180.0, cell.inner_d - 60.0))
+                    bx0 = cell.center_x - 0.5 * cw
+                    by0 = max(cell.y0 + 25.0, (cell.carcass_d - cd) * 0.5)
+                    # Lòng chậu lavabo + vòi rửa inox trên mặt đá (layer 9. Phu kien)
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_APPL_BASIN_BOWL", cell.module_id, group,
+                            "APPLIANCE_SINK", "THIET_BI_INOX",
+                            bx0, by0, ch - 165.0, cw, cd, 150.0,
+                        )
+                    )
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_APPL_BASIN_RIM", cell.module_id, group,
+                            "APPLIANCE_SINK", "THIET_BI_INOX",
+                            bx0 - 12.0, by0 - 12.0, ch, cw + 24.0, cd + 24.0, 8.0,
+                        )
+                    )
+                    fx = cell.center_x - 14.0
+                    fy = max(22.0, by0 - 38.0)
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_APPL_FAUCET_STEM", cell.module_id, group,
+                            "APPLIANCE_FAUCET", "THIET_BI_INOX",
+                            fx, fy, ch + 8.0, 28.0, 28.0, 175.0,
+                        )
+                    )
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_APPL_FAUCET_SPOUT", cell.module_id, group,
+                            "APPLIANCE_FAUCET", "THIET_BI_INOX",
+                            fx + 4.0, fy, ch + 160.0, 20.0, 125.0, 20.0,
+                        )
+                    )
                 return parts
             if role in {"VANITY_DRAWER", "DRAWER"}:
                 drw_n = mod.drawer_count if (mod is not None and mod.drawer_count) else 2
-                drw_parts, _ = self.add_drawer_bank(cell, count=drw_n, group=group, outer_fronts=True)
+                drw_parts, _ = self.add_drawer_bank(
+                    cell,
+                    count=drw_n,
+                    group=group,
+                    outer_fronts=True,
+                    beveled_45_front=True,
+                    add_handles=False,
+                )
                 parts.extend(drw_parts)
                 return parts
             parts.extend(self.add_shelves(cell, count=1, group=group))
-            parts.extend(self.add_doors(cell, count=default_doors, group=group, beveled_45=True))
+            parts.extend(self.add_doors(cell, count=default_doors, group=group, beveled_45=True, add_handles=False))
             return parts
 
         # ---- Nhánh Tủ Áo ----
         if cabinet_type == "wardrobe":
             if cell.tier == "UPPER":
-                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45°
+                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° cạnh dưới
                 parts.extend(
-                    self.add_doors(cell, count=default_doors, group=group, beveled_45=True, audit_items=audit_items)
+                    self.add_doors(
+                        cell,
+                        count=default_doors,
+                        group=group,
+                        beveled_45=True,
+                        audit_items=audit_items,
+                        add_handles=False,
+                        bevel_edge="BOTTOM",
+                    )
                 )
                 return parts
 
@@ -2721,6 +2796,24 @@ def compile_universal(
                 _transform_part_to_segment(pt, (0.0, 0.0), 0.0, y_offset=y_offset)
         parts.extend(base_parts)
 
+        # Thanh đèn LED hắt gầm kệ TV treo (layer ABF_LED7, is_board=False)
+        if spec.overrides.include_3d_appliances and total_w > 200.0:
+            parts.append(
+                _make_box(
+                    part_id="TV_LED_UNDER_CONSOLE",
+                    module_id=None,
+                    group="TV_CONSOLE",
+                    role="LED_STRIP_UNDER",
+                    material_group="LED_GAM_TU",
+                    x=40.0,
+                    y=y_offset + max(30.0, tv_unit_d * 0.45),
+                    z=base_z - 7.0,
+                    w=total_w - 80.0,
+                    d=14.0,
+                    h=7.0,
+                )
+            )
+
         # Khối TV & Soundbar gắn tag 9. Phu kien & is_board=False
         for umod in upper_mods:
             role_u = str(umod.role or "").strip().upper()
@@ -2849,6 +2942,24 @@ def compile_universal(
             force_material_group="WPB_THUNG",
         )
         parts.extend(base_parts)
+
+        # Thanh đèn LED hắt gầm tủ Lavabo treo (layer ABF_LED7, is_board=False)
+        if spec.overrides.include_3d_appliances and total_w > 200.0:
+            parts.append(
+                _make_box(
+                    part_id="VANITY_LED_UNDER",
+                    module_id=None,
+                    group="VANITY_BASE",
+                    role="LED_STRIP_UNDER",
+                    material_group="LED_GAM_TU",
+                    x=30.0,
+                    y=max(30.0, vanity_d * 0.45),
+                    z=vanity_z0 - 7.0,
+                    w=total_w - 60.0,
+                    d=14.0,
+                    h=7.0,
+                )
+            )
 
         stone_parts, stone_mep = _build_countertop_and_backsplash(
             total_w=total_w,

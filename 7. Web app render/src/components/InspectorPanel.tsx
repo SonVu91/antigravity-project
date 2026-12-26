@@ -173,10 +173,15 @@ export function InspectorPanel(props: InspectorPanelProps) {
           <>
             {/* Input Source Type */}
             <div>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9AA3B2]">
+              <label
+                htmlFor="input-source-type-select"
+                className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#9AA3B2]"
+              >
                 Nguồn ảnh đầu vào
               </label>
               <select
+                id="input-source-type-select"
+                name="inputSourceType"
                 value={props.inputSourceType}
                 onChange={(e) =>
                   props.onChangeInputSourceType(e.target.value as InputSourceType)
@@ -202,6 +207,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   <span className="font-semibold text-[#F2EBE1]">{props.sunHour}:00</span>
                 </div>
                 <input
+                  id="relighting-sun-hour"
+                  name="sunHour"
+                  aria-label="Khung giờ nắng"
                   type="range"
                   min={5}
                   max={23}
@@ -381,7 +389,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
             {/* Custom Designer Note + AI Suggest */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#9AA3B2]">
+                <label
+                  htmlFor="custom-designer-prompt"
+                  className="text-[11px] font-semibold uppercase tracking-wider text-[#9AA3B2]"
+                >
                   Yêu cầu bổ sung của KTS
                 </label>
                 <button
@@ -399,6 +410,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </button>
               </div>
               <textarea
+                id="custom-designer-prompt"
+                name="customUserPrompt"
                 rows={2}
                 value={props.customUserPrompt}
                 onChange={(e) => props.onChangeCustomUserPrompt(e.target.value)}
@@ -641,6 +654,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 giả nhựa.
               </p>
               <textarea
+                id="custom-negative-prompt"
+                name="customNegativePrompt"
+                aria-label="Negative Prompt bổ sung"
                 rows={2}
                 value={props.customNegativePrompt}
                 onChange={(e) => props.onChangeCustomNegativePrompt(e.target.value)}
@@ -690,6 +706,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
             {/* Model selector */}
             <div className="flex items-center gap-2">
               <select
+                id="auto-api-model-select"
+                name="autoApiModelId"
                 aria-label="Chọn Model AI"
                 value={
                   props.activeModelId === DEFAULT_IMAGE_MODEL ||
@@ -711,6 +729,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
               </select>
 
               <select
+                id="auto-api-count-select"
+                name="autoApiCount"
                 aria-label="Số lượng phương án"
                 value={props.count}
                 onChange={(e) => props.onChangeCount(Number(e.target.value))}
@@ -744,6 +764,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
               </div>
 
               <select
+                id="auto-api-thinking-select"
+                name="autoApiThinkingLevel"
                 aria-label="Thinking Level"
                 value={props.thinkingLevel}
                 onChange={(e) =>

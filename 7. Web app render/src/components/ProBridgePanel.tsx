@@ -114,6 +114,9 @@ export function ProBridgePanel({
       </div>
 
       <textarea
+        id="pro-bridge-prompt-preview"
+        name="proBridgePrompt"
+        aria-label="Prompt kiến trúc chuẩn"
         rows={4}
         value={promptText}
         onChange={(e) => onPromptTextChange(e.target.value)}

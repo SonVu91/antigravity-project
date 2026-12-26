@@ -74,6 +74,8 @@ export function TopBar({
         {creating ? (
           <form onSubmit={handleSubmitProject} className="flex items-center gap-1.5">
             <input
+              id="new-project-name"
+              name="newProjectName"
               type="text"
               autoFocus
               value={newProjectName}
@@ -98,6 +100,8 @@ export function TopBar({
         ) : (
           <div className="flex items-center gap-1.5 min-w-0">
             <select
+              id="project-selector"
+              name="projectId"
               aria-label="Chọn công trình"
               value={activeProjectId}
               onChange={(e) => onSelectProject(e.target.value)}

@@ -54,11 +54,17 @@ export function ApiKeyModal({ open, settings, onClose, onSave }: ApiKeyModalProp
 
         <form onSubmit={handleSave} className="space-y-4 p-5">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#F2EBE1]">
+            <label
+              htmlFor="gemini-api-key-input"
+              className="mb-1.5 block text-xs font-medium text-[#F2EBE1]"
+            >
               Google AI Studio API Key (BYOK)
             </label>
             <div className="relative">
               <input
+                id="gemini-api-key-input"
+                name="geminiApiKey"
+                autoComplete="new-password"
                 type={showKey ? "text" : "password"}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -82,10 +88,15 @@ export function ApiKeyModal({ open, settings, onClose, onSave }: ApiKeyModalProp
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#F2EBE1]">
+            <label
+              htmlFor="default-image-model-select"
+              className="mb-1.5 block text-xs font-medium text-[#F2EBE1]"
+            >
               Model tạo ảnh mặc định (Auto API)
             </label>
             <select
+              id="default-image-model-select"
+              name="defaultImageModel"
               value={modelId}
               onChange={(e) => setModelId(e.target.value)}
               className="w-full rounded-lg border border-[#262D38] bg-[#0E1013] px-3 py-2 text-xs text-[#F2EBE1] outline-none focus:border-[#C5A059]"
@@ -102,10 +113,15 @@ export function ApiKeyModal({ open, settings, onClose, onSave }: ApiKeyModalProp
 
           {modelId === "custom" && (
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#F2EBE1]">
+              <label
+                htmlFor="custom-model-id-input"
+                className="mb-1.5 block text-xs font-medium text-[#F2EBE1]"
+              >
                 Custom Model ID
               </label>
               <input
+                id="custom-model-id-input"
+                name="customModelId"
                 type="text"
                 value={customModelId}
                 onChange={(e) => setCustomModelId(e.target.value)}
@@ -116,10 +132,15 @@ export function ApiKeyModal({ open, settings, onClose, onSave }: ApiKeyModalProp
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[#F2EBE1]">
+            <label
+              htmlFor="exchange-rate-input"
+              className="mb-1.5 block text-xs font-medium text-[#F2EBE1]"
+            >
               Tỷ giá quy đổi tạm tính (VND / USD)
             </label>
             <input
+              id="exchange-rate-input"
+              name="exchangeRate"
               type="number"
               min={1000}
               step={100}

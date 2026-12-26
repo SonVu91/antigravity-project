@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MỘC Studio v6 — SketchUp Builder</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #162033;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #0ea5e9;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --chip-bg: #273449;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; background: #0b1220; border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    font-weight: 800; font-size: 15px; letter-spacing: 0.6px;
+    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px;
+    background: #1e293b; border: 1px solid var(--border); color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,0.7); }
+
+  .tabs { display: flex; gap: 6px; }
+  .tab-btn {
+    padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--muted); cursor: pointer; font-weight: 600;
+  }
+  .tab-btn.active {
+    background: var(--accent-2); border-color: var(--accent); color: #fff;
+  }
+
+  /* Main content */
+  main { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .tab-pane { display: none; flex-direction: column; gap: 10px; flex: 1; }
+  .tab-pane.active { display: flex; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  input[type="number"], input[type="text"], select {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 5px; padding: 6px 8px; font-size: 12.5px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input[type="number"] { width: 84px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 7px 12px; border-radius: 6px; border: 1px solid var(--border);
+    background: #273449; color: var(--text); font-weight: 600; cursor: pointer;
+    font-size: 12.5px;
+  }
+  .btn:hover { background: #334155; }
+  .btn.primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #0284c7; }
+  .btn.success { background: #16a34a; border-color: #22c55e; color: #fff; }
+  .btn.success:hover { background: #15803d; }
+  .btn.active-pa { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Chips */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    background: var(--chip-bg); border: 1px solid var(--border); color: var(--muted);
+    user-select: none;
+  }
+  .chip.on {
+    background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: #e0f2fe; font-weight: 600;
+  }
+
+  /* Workspace split: 2D Elevation SVG + Inspector */
+  .workspace { display: grid; grid-template-columns: 1fr 310px; gap: 10px; flex: 1; min-height: 310px; }
+  .svg-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .svg-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #svgContainer {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: #0b1220; border-radius: 6px; border: 1px solid #1e293b; overflow: hidden;
+    min-height: 260px;
+  }
+  #svgContainer svg { width: 100%; height: 100%; max-height: 340px; }
+  .bay-rect { cursor: pointer; transition: filter 0.12s; }
+  .bay-rect:hover { filter: brightness(1.18); }
+
+  /* Inspector */
+  .inspector {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 9px;
+  }
+  .inspector h3 { margin: 0; font-size: 13.5px; color: var(--accent); }
+  .audit-box {
+    border-radius: 6px; padding: 8px; font-size: 12px; line-height: 1.45;
+    background: #0f172a; border: 1px solid var(--border); max-height: 120px; overflow-y: auto;
+  }
+  .audit-ok { color: var(--ok); }
+  .audit-warn { color: var(--warn); }
+  .audit-block { color: var(--err); }
+
+  /* Footer action bar */
+  footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; background: #0b1220; border-top: 1px solid var(--border);
+  }
+  .toast { font-size: 12px; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast.ok { color: var(--ok); }
+  .toast.err { color: var(--err); }
+
+  /* Tab 2 placeholder */
+  .render-placeholder {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 10px; border: 1px dashed var(--border); border-radius: 10px;
+    background: var(--panel-2); padding: 30px; color: var(--muted);
+  }
+  .render-placeholder h2 { margin: 0; color: var(--text); font-size: 18px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">MỘC STUDIO v6</div>
+      <div class="status-pill" id="apiStatus">
+        <span class="dot" id="apiDot"></span>
+        <span id="apiText">Đang kiểm tra FastAPI :8000...</span>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="builder">Tab 1: MỘC Builder</button>
+      <button class="tab-btn" data-tab="render">Tab 2: MỘC Render (GĐ 3)</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- TAB 1: MỘC BUILDER -->
+    <section class="tab-pane active" id="pane-builder">
+      <div class="card">
+        <div class="row">
+          <div class="field">
+            <label>Hệ tủ</label>
+            <select id="cabinetType">
+              <option value="kitchen">Tủ Bếp chữ I</option>
+              <option value="wardrobe">Tủ Áo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Rộng (mm)</label>
+            <input type="number" id="inputW" value="3450" min="600" max="12000" step="10" />
+          </div>
+          <div class="field">
+            <label>Sâu (mm)</label>
+            <input type="number" id="inputD" value="600" min="300" max="900" step="10" />
+          </div>
+          <div class="field">
+            <label>Cao (mm)</label>
+            <input type="number" id="inputH" value="2700" min="1800" max="3600" step="10" />
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <button class="btn" id="btnPickSu" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
+          </div>
+          <div class="field">
+            <label>Hãng mặc định</label>
+            <select id="brandSelect">
+              <option value="Eurogold">Eurogold</option>
+              <option value="Garis">Garis</option>
+              <option value="Hafele">Hafele</option>
+              <option value="Bosch">Bosch</option>
+              <option value="Konox">Konox</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1; min-width:200px;">
+            <label>Bộ vật liệu xưởng (Cánh / Chủ đạo)</label>
+            <select id="materialSelect"></select>
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <button class="btn primary" id="btnSolve">⚡ Tự chia phương án</button>
+          </div>
+        </div>
+
+        <div class="chips" id="featureChips">
+          <div class="chip on" data-feat="SINK">Chậu rửa</div>
+          <div class="chip on" data-feat="COOKTOP">Bếp từ</div>
+          <div class="chip" data-feat="DISHWASHER">Máy rửa bát</div>
+          <div class="chip on" data-feat="KNIFE_BOARD">Giá dao thớt</div>
+          <div class="chip on" data-feat="PULLOUT_SPICE">Giá gia vị</div>
+          <div class="chip on" data-feat="RICE_BIN">Thùng gạo</div>
+          <div class="chip" data-feat="TRASH_BIN">Thùng rác</div>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <div class="svg-card">
+          <div class="svg-toolbar">
+            <div class="row">
+              <button class="btn active-pa" id="btnPA1">PA1: Chuẩn công năng</button>
+              <button class="btn" id="btnPA2">PA2: Khoang rộng ít hồi</button>
+            </div>
+            <div id="planMeta" style="font-size:11.5px; color:var(--muted);">Bấm "Tự chia phương án" để khởi tạo sơ đồ 2D</div>
+          </div>
+          <div id="svgContainer">
+            <div style="color:var(--muted); font-size:12.5px;">Chưa có phương án. Hãy bấm ⚡ Tự chia phương án.</div>
+          </div>
+        </div>
+
+        <aside class="inspector">
+          <h3>Chỉnh nhanh khoang đang chọn</h3>
+          <div id="inspectorEmpty" style="color:var(--muted); font-size:12px;">
+            Bấm trực tiếp vào bất kỳ khoang nào trên sơ đồ mặt đứng 2D để đổi chiều rộng, mã phụ kiện hãng, vị trí hoặc khóa 🔒.
+          </div>
+          <div id="inspectorBody" style="display:none; flex-direction:column; gap:8px;">
+            <div class="row" style="justify-content:space-between;">
+              <strong id="selTitle" style="font-size:13px;"></strong>
+              <button class="btn" id="btnToggleLock" style="padding:4px 8px; font-size:11.5px;">🔓 Mở khóa</button>
+            </div>
+
+            <div class="row">
+              <div class="field" style="flex:1;">
+                <label>Chiều rộng khoang (mm)</label>
+                <input type="number" id="selWidth" step="10" style="width:100%;" />
+              </div>
+              <div class="field">
+                <label>&nbsp;</label>
+                <button class="btn primary" id="btnApplyWidth">Áp dụng</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Mã phụ kiện / thiết bị hãng (lọc lắp vừa)</label>
+              <select id="selHardware"></select>
+            </div>
+
+            <div class="row">
+              <input type="text" id="selCustomCode" placeholder="Hoặc nhập mã tùy chỉnh..." style="flex:1;" />
+              <button class="btn" id="btnApplyCustom">Gán</button>
+            </div>
+
+            <div class="row">
+              <button class="btn" id="btnMoveLeft" style="flex:1; justify-content:center;">← Đổi sang trái</button>
+              <button class="btn" id="btnMoveRight" style="flex:1; justify-content:center;">Đổi sang phải →</button>
+            </div>
+          </div>
+
+          <div style="margin-top:auto;">
+            <div style="font-size:11px; color:var(--muted); font-weight:600; margin-bottom:4px;">KIỂM ĐỊNH KỸ THUẬT SỐNG</div>
+            <div class="audit-box" id="auditBox">
+              <span class="audit-ok">● Sẵn sàng kiểm định lọt lòng hãng &amp; ABF.</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: MỘC RENDER (GĐ 3 PLACEHOLDER) -->
+    <section class="tab-pane" id="pane-render">
+      <div class="render-placeholder">
+        <h2>MỘC Render — Đồng bộ Viewport &amp; AI Render (Giai đoạn 3)</h2>
+        <p style="max-width:540px; line-height:1.6;">
+          Khu vực này dành cho <strong>Giai đoạn 3</strong>: Chụp thẳng góc nhìn SketchUp (<code>Sync Viewport</code>),
+          kéo ảnh tham chiếu vật liệu, gọi <strong>Gemini API / Google Flow</strong>, so sánh Before/After và lưu ảnh chốt khách ngay trong dự án.
+        </p>
+        <div class="row">
+          <button class="btn" disabled>📷 Sync Viewport (GĐ 3)</button>
+          <button class="btn" disabled>✨ AI Render chốt khách (GĐ 3)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="toast" id="toastMsg">Sẵn sàng kết nối FastAPI http://127.0.0.1:8000</div>
+    <div class="row">
+      <button class="btn" id="btnOpenLastDir" style="display:none;">📂 Mở thư mục xuất</button>
+      <button class="btn" id="btnExportBom">📊 Xuất BOM Excel/CSV</button>
+      <button class="btn" id="btnExportMep">📐 Xuất Tờ 2D + MEP</button>
+      <button class="btn success" id="btnBuildSu">🔨 Dựng vào SketchUp (1 Ctrl+Z)</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(function() {
+  const API_BASE = "http://127.0.0.1:8000";
+
+  const ROLE_LABELS = {
+    SINK: "Chậu rửa", COOKTOP: "Bếp từ", HOOD: "Hút mùi", DISHWASHER: "Máy rửa bát",
+    DISH_RACK: "Giá bát", POT_DRAWER: "Xoong nồi", KNIFE_BOARD: "Dao thớt",
+    PULLOUT_SPICE: "Gia vị", RICE_BIN: "Thùng gạo", TRASH_BIN: "Thùng rác",
+    PREP: "Sơ chế", BASE_STORAGE: "Khoang dưới", UPPER_STORAGE: "Khoang trên",
+    HANGING_LONG: "Treo dài", HANGING_DOUBLE: "Treo 2 tầng", FOLDING: "Đồ gập",
+    TROUSER_RACK: "Quần âu"
+  };
+
+  const state = {
+    catalogItems: [],
+    materials: [],
+    brands: [],
+    plans: null,
+    activeVariant: "PA1_BALANCED",
+    spec: null,
+    validation: null,
+    auditItems: [],
+    selectedModuleId: null,
+    lockedIds: new Set(),
+    origin: { x: 0, y: 0, z: 0 },
+    lastExportPath: ""
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function setToast(msg, kind = "") {
+    const el = $("toastMsg");
+    el.textContent = msg;
+    el.className = "toast" + (kind ? " " + kind : "");
+  }
+
+  // Tab switching
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      $("pane-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  // Feature chips toggle
+  document.querySelectorAll("#featureChips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => chip.classList.toggle("on"));
+  });
+
+  $("cabinetType").addEventListener("change", () => {
+    const isKitchen = $("cabinetType").value === "kitchen";
+    $("featureChips").style.display = isKitchen ? "flex" : "none";
+    if (!isKitchen) {
+      $("inputW").value = 2400;
+    } else if (Number($("inputW").value) === 2400) {
+      $("inputW").value = 3450;
+    }
+  });
+
+  async function apiFetch(path, options = {}) {
+    const res = await fetch(API_BASE + path, {
+      headers: { "Content-Type": "application/json" },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+      throw new Error(detail || ("HTTP " + res.status));
+    }
+    return data;
+  }
+
+  async function checkHealthAndLoadCatalog() {
+    try {
+      const cat = await apiFetch("/v6/catalog");
+      state.catalogItems = cat.items || [];
+      state.materials = cat.materials || [];
+      state.brands = cat.brands || [];
+
+      $("apiDot").classList.add("ok");
+      $("apiText").textContent = "FastAPI :8000 Online (" + state.catalogItems.length + " mã)";
+
+      // Populate brands
+      if (state.brands.length > 0) {
+        const curBrand = $("brandSelect").value;
+        $("brandSelect").innerHTML = state.brands.map((b) => `<option value="${b}">${b}</option>`).join("");
+        if (state.brands.includes(curBrand)) $("brandSelect").value = curBrand;
+      }
+
+      // Populate workshop materials
+      $("materialSelect").innerHTML = state.materials
+        .map((m) => `<option value="${m.id}">${m.name_vi}</option>`)
+        .join("");
+
+      setToast("Đã nạp Catalog Hãng & Vật liệu xưởng thành công.", "ok");
+    } catch (err) {
+      $("apiDot").classList.remove("ok");
+      $("apiText").textContent = "Mất kết nối FastAPI :8000";
+      setToast("Không kết nối được FastAPI :8000 (" + err.message + ")", "err");
+    }
+  }
+
+  function getSelectedFeatures() {
+    if ($("cabinetType").value !== "kitchen") return [];
+    const feats = [];
+    document.querySelectorAll("#featureChips .chip.on").forEach((c) => feats.push(c.dataset.feat));
+    return feats;
+  }
+
+  function initDefaultLocks(spec) {
+    state.lockedIds.clear();
+    if (!spec || !spec.modules) return;
+    const lockRoles = new Set(["SINK", "COOKTOP", "DISHWASHER", "HOOD", "DISH_RACK"]);
+    spec.modules.forEach((m) => {
+      if (lockRoles.has((m.role || "").toUpperCase())) {
+        state.lockedIds.add(m.id);
+      }
+    });
+  }
+
+  function selectVariant(variant) {
+    if (!state.plans || !state.plans[variant]) return;
+    state.activeVariant = variant;
+    const p = state.plans[variant];
+    state.spec = JSON.parse(JSON.stringify(p.spec));
+    state.validation = p.validation || null;
+    state.auditItems = p.audit_items || [];
+    state.selectedModuleId = null;
+    initDefaultLocks(state.spec);
+
+    $("btnPA1").classList.toggle("active-pa", variant === "PA1_BALANCED");
+    $("btnPA2").classList.toggle("active-pa", variant === "PA2_WIDE_BAYS");
+    renderAll();
+  }
+
+  async function runSolve() {
+    setToast("Đang tự chia 2 phương án cân tim...");
+    try {
+      const body = {
+        cabinet_type: $("cabinetType").value,
+        total_width: Number($("inputW").value),
+        depth: Number($("inputD").value),
+        height: Number($("inputH").value),
+        brand: $("brandSelect").value,
+        required_features: getSelectedFeatures()
+      };
+      const data = await apiFetch("/v6/solve", { method: "POST", body: JSON.stringify(body) });
+      state.plans = data.plans;
+      selectVariant("PA1_BALANCED");
+      setToast("Đã tạo 2 phương án PA1 & PA2. Bấm vào từng khoang trên sơ đồ 2D để chỉnh.", "ok");
+    } catch (err) {
+      setToast("Lỗi chia phương án: " + err.message, "err");
+    }
+  }
+
+  function getModuleSeverity(modId) {
+    const byMod = state.validation && state.validation.by_module ? state.validation.by_module[modId] : [];
+    if (!byMod || !byMod.length) return "OK";
+    if (byMod.some((i) => i.level === "BLOCK")) return "BLOCK";
+    if (byMod.some((i) => i.level === "WARN")) return "WARN";
+    return "OK";
+  }
+
+  function renderElevationSVG() {
+    const container = $("svgContainer");
+    if (!state.spec) {
+      container.innerHTML = '<div style="color:var(--muted);">Chưa có dữ liệu sơ đồ 2D.</div>';
+      return;
+    }
+
+    const totalW = Number(state.spec.placement.segments[0].length);
+    const totalH = Number(state.spec.overrides.total_height || state.spec.ceiling_height || 2700);
+    const isKitchen = state.spec.cabinet_type === "kitchen";
+
+    const baseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL");
+    const upperMods = state.spec.modules.filter((m) => m.tier === "UPPER");
+
+    const svgW = 760, svgH = 310;
+    const padL = 42, padR = 24, padT = 26, padB = 28;
+    const drawW = svgW - padL - padR;
+    const drawH = svgH - padT - padB;
+    const scaleX = drawW / Math.max(totalW, 1000);
+
+    const upperTop = padT + 8;
+    const upperH = isKitchen ? drawH * 0.34 : drawH * 0.24;
+    const gapH = isKitchen ? drawH * 0.20 : 2;
+    const baseTop = upperTop + upperH + gapH;
+    const baseH = drawH - upperH - gapH - 12;
+
+    let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<text x="${padL}" y="16" fill="#94a3b8" font-size="11" font-weight="600">${state.spec.moc_cabinet_id} — Phủ bì ${totalW} × ${totalH} mm</text>`;
+
+    function drawRow(mods, yTop, hRow) {
+      let cx = 0;
+      mods.forEach((m) => {
+        const w = Number(m.width);
+        const xPx = padL + cx * scaleX;
+        const wPx = w * scaleX;
+        cx += w;
+
+        const sev = getModuleSeverity(m.id);
+        const isSel = m.id === state.selectedModuleId;
+        const isLocked = state.lockedIds.has(m.id);
+
+        let stroke = sev === "BLOCK" ? "#ef4444" : (sev === "WARN" ? "#f59e0b" : "#22c55e");
+        if (isSel) stroke = "#38bdf8";
+        const strokeW = isSel ? 2.6 : 1.5;
+
+        let fill = "#1e293b";
+        if (m.role === "SINK") fill = "#0c4a6e";
+        else if (m.role === "DISHWASHER") fill = "#3b0764";
+        else if (m.role === "COOKTOP" || m.role === "HOOD") fill = "#7c2d12";
+        else if (m.role === "DISH_RACK") fill = "#14532d";
+
+        const label = ROLE_LABELS[m.role] || m.role;
+        const lockIcon = isLocked ? "🔒" : "🔓";
+        const midX = xPx + wPx / 2;
+        const midY = yTop + hRow / 2;
+
+        svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
+        svg += `<rect x="${xPx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${hRow.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" />`;
+        svg += `<text x="${midX.toFixed(1)}" y="${(midY - 8).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="10.5" font-weight="700">${label}</text>`;
+        svg += `<text x="${midX.toFixed(1)}" y="${(midY + 6).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${Math.round(w)}mm ${lockIcon}</text>`;
+        if (m.hardware_code) {
+          svg += `<text x="${midX.toFixed(1)}" y="${(midY + 20).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.8">${m.hardware_code}</text>`;
+        }
+        svg += `</g>`;
+      });
+    }
+
+    if (upperMods.length) drawRow(upperMods, upperTop, upperH);
+    if (isKitchen) {
+      svg += `<rect x="${padL}" y="${(upperTop + upperH + 4).toFixed(1)}" width="${drawW}" height="${Math.max(8, gapH - 8).toFixed(1)}" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>`;
+      svg += `<text x="${padL + drawW / 2}" y="${(upperTop + upperH + gapH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="10">Kính ốp bếp + Mặt đá</text>`;
+    }
+    if (baseMods.length) drawRow(baseMods, baseTop, baseH);
+
+    svg += `</svg>`;
+    container.innerHTML = svg;
+
+    container.querySelectorAll(".bay-rect").forEach((g) => {
+      g.addEventListener("click", () => {
+        state.selectedModuleId = g.dataset.modId;
+        renderAll();
+      });
+    });
+
+    const sumBase = baseMods.reduce((s, m) => s + Number(m.width), 0);
+    $("planMeta").textContent = `${baseMods.length} khoang dưới (${Math.round(sumBase)}mm) | ${upperMods.length} khoang trên`;
+  }
+
+  function renderInspector() {
+    const mod = state.spec ? state.spec.modules.find((m) => m.id === state.selectedModuleId) : null;
+    if (!mod) {
+      $("inspectorEmpty").style.display = "block";
+      $("inspectorBody").style.display = "none";
+      return;
+    }
+    $("inspectorEmpty").style.display = "none";
+    $("inspectorBody").style.display = "flex";
+
+    const isLocked = state.lockedIds.has(mod.id);
+    $("selTitle").textContent = `${ROLE_LABELS[mod.role] || mod.role} (${mod.id})`;
+    $("btnToggleLock").textContent = isLocked ? "🔒 Đang khóa" : "🔓 Mở khóa";
+    $("selWidth").value = Math.round(Number(mod.width));
+
+    // Lọc danh sách phụ kiện lắp vừa khoang hiện tại
+    const innerW = Number(mod.width) - 34;
+    const candidates = state.catalogItems.filter((it) => {
+      const sameRole = (it.role || "").toUpperCase() === (mod.role || "").toUpperCase();
+      const effW = (it.mount_type === "FLOOR_CAVITY" || it.mount_type === "WALL_MOUNT") ? Number(mod.width) : innerW;
+      const fitsMin = effW >= (it.inner_w_min || 0);
+      const fitsMax = it.inner_w_max == null || effW <= it.inner_w_max;
+      return sameRole && fitsMin && fitsMax;
+    });
+
+    let opts = `<option value="">-- Không dùng mã hãng --</option>`;
+    candidates.forEach((it) => {
+      const sel = mod.hardware_code === it.code ? "selected" : "";
+      opts += `<option value="${it.code}" ${sel}>${it.brand} ${it.code} — ${it.name_vi}</option>`;
+    });
+    if (mod.hardware_code && !candidates.some((it) => it.code === mod.hardware_code)) {
+      opts += `<option value="${mod.hardware_code}" selected>${mod.hardware_code} (hiện tại)</option>`;
+    }
+    $("selHardware").innerHTML = opts;
+    $("selCustomCode").value = "";
+  }
+
+  function renderAuditBox() {
+    const box = $("auditBox");
+    const issues = [];
+    if (state.validation && state.validation.issues) issues.push(...state.validation.issues);
+    if (state.auditItems) {
+      state.auditItems.forEach((a) => {
+        if (!issues.some((x) => x.code === a.code && x.message === a.message)) issues.push(a);
+      });
+    }
+    if (!issues.length) {
+      box.innerHTML = `<div class="audit-ok">● ĐẠT 100% — Không có lỗi lọt lòng hãng hoặc va chạm 3D.</div>`;
+      return;
+    }
+    box.innerHTML = issues.map((it) => {
+      const cls = it.level === "BLOCK" ? "audit-block" : "audit-warn";
+      return `<div class="${cls}">● [${it.level}] ${it.message}</div>`;
+    }).join("");
+  }
+
+  function renderAll() {
+    renderElevationSVG();
+    renderInspector();
+    renderAuditBox();
+  }
+
+  // Inspector actions
+  $("btnToggleLock").addEventListener("click", () => {
+    if (!state.selectedModuleId) return;
+    if (state.lockedIds.has(state.selectedModuleId)) state.lockedIds.delete(state.selectedModuleId);
+    else state.lockedIds.add(state.selectedModuleId);
+    renderAll();
+  });
+
+  $("btnApplyWidth").addEventListener("click", async () => {
+    if (!state.spec || !state.selectedModuleId) return;
+    const newW = Number($("selWidth").value);
+    setToast("Đang bù trừ kích thước các khoang mở khóa...");
+    try {
+      const data = await apiFetch("/v6/rebalance", {
+        method: "POST",
+        body: JSON.stringify({
+          spec: state.spec,
+          module_id: state.selectedModuleId,
+          new_width: newW,
+          locked_ids: Array.from(state.lockedIds),
+          brand: $("brandSelect").value
+        })
+      });
+      state.spec = data.spec;
+      state.validation = data.validation;
+      state.auditItems = data.audit_items || [];
+      renderAll();
+      setToast("Đã cập nhật chiều rộng & cân tim thành công.", "ok");
+    } catch (err) {
+      setToast("Không thể đổi kích thước: " + err.message, "err");
+    }
+  });
+
+  $("selHardware").addEventListener("change", () => {
+    const mod = state.spec && state.spec.modules.find((m) => m.id === state.selectedModuleId);
+    if (!mod) return;
+    mod.hardware_code = $("selHardware").value || null;
+    renderAll();
+  });
+
+  $("btnApplyCustom").addEventListener("click", () => {
+    const mod = state.spec && state.spec.modules.find((m) => m.id === state.selectedModuleId);
+    const val = $("selCustomCode").value.trim();
+    if (!mod || !val) return;
+    mod.hardware_code = val;
+    renderAll();
+    setToast("Đã gán mã tùy chỉnh: " + val, "ok");
+  });
+
+  function moveSelectedModule(dir) {
+    if (!state.spec || !state.selectedModuleId) return;
+    const mod = state.spec.modules.find((m) => m.id === state.selectedModuleId);
+    if (!mod) return;
+    const sameTierIndices = [];
+    state.spec.modules.forEach((m, idx) => {
+      if (m.tier === mod.tier) sameTierIndices.push(idx);
+    });
+    const pos = sameTierIndices.findIndex((idx) => state.spec.modules[idx].id === mod.id);
+    const targetPos = pos + dir;
+    if (targetPos < 0 || targetPos >= sameTierIndices.length) return;
+    const iA = sameTierIndices[pos];
+    const iB = sameTierIndices[targetPos];
+    const tmp = state.spec.modules[iA];
+    state.spec.modules[iA] = state.spec.modules[iB];
+    state.spec.modules[iB] = tmp;
+    renderAll();
+  }
+
+  $("btnMoveLeft").addEventListener("click", () => moveSelectedModule(-1));
+  $("btnMoveRight").addEventListener("click", () => moveSelectedModule(1));
+
+  // Buttons
+  $("btnSolve").addEventListener("click", runSolve);
+  $("btnPA1").addEventListener("click", () => selectVariant("PA1_BALANCED"));
+  $("btnPA2").addEventListener("click", () => selectVariant("PA2_WIDE_BAYS"));
+
+  $("btnPickSu").addEventListener("click", () => {
+    if (window.sketchup && typeof window.sketchup.get_selection_bounds === "function") {
+      window.sketchup.get_selection_bounds();
+    } else {
+      setToast("Đang chạy ngoài SketchUp (trình duyệt thường).", "err");
+    }
+  });
+
+  $("btnBuildSu").addEventListener("click", async () => {
+    if (!state.spec) { setToast("Hãy bấm Tự chia phương án trước khi dựng.", "err"); return; }
+    setToast("Đang biên dịch ABF & kiểm tra cổng AABB...");
+    try {
+      const payload = await apiFetch("/v6/build_payload", {
+        method: "POST",
+        body: JSON.stringify({
+          spec: state.spec,
+          material_preset_id: $("materialSelect").value || null
+        })
+      });
+      if (window.sketchup && typeof window.sketchup.build_in_sketchup === "function") {
+        window.sketchup.build_in_sketchup(JSON.stringify(payload), JSON.stringify(state.origin));
+      } else {
+        setToast(`Payload sạch (${payload.board_count} tấm ván ABF). Chạy trong SketchUp để dựng 3D.`, "ok");
+      }
+    } catch (err) {
+      setToast("Bị chặn khi dựng: " + err.message, "err");
+    }
+  });
+
+  $("btnExportBom").addEventListener("click", async () => {
+    if (!state.spec) { setToast("Hãy bấm Tự chia phương án trước.", "err"); return; }
+    setToast("Đang xuất BOM Excel/CSV...");
+    try {
+      const res = await apiFetch("/v6/export_bom", {
+        method: "POST",
+        body: JSON.stringify({ spec: state.spec })
+      });
+      state.lastExportPath = res.csv_path;
+      $("btnOpenLastDir").style.display = "inline-flex";
+      setToast(`Đã xuất BOM: ${res.total_board_count} tấm (${res.total_board_area_m2} m2) -> ${res.csv_path}`, "ok");
+    } catch (err) {
+      setToast("Lỗi xuất BOM: " + err.message, "err");
+    }
+  });
+
+  $("btnExportMep").addEventListener("click", async () => {
+    if (!state.spec) { setToast("Hãy bấm Tự chia phương án trước.", "err"); return; }
+    setToast("Đang xuất Tờ chốt 2D + MEP...");
+    try {
+      const res = await apiFetch("/v6/export_mep_2d", {
+        method: "POST",
+        body: JSON.stringify({ spec: state.spec })
+      });
+      state.lastExportPath = res.html_path || res.svg_path;
+      $("btnOpenLastDir").style.display = "inline-flex";
+      setToast(`Đã xuất Tờ 2D + ${res.mep_count} điểm MEP -> ${res.svg_path}`, "ok");
+    } catch (err) {
+      setToast("Lỗi xuất MEP 2D: " + err.message, "err");
+    }
+  });
+
+  $("btnOpenLastDir").addEventListener("click", () => {
+    if (!state.lastExportPath) return;
+    if (window.sketchup && typeof window.sketchup.open_folder === "function") {
+      window.sketchup.open_folder(state.lastExportPath);
+    } else {
+      setToast("Đường dẫn xuất: " + state.lastExportPath, "ok");
+    }
+  });
+
+  // Ruby -> JS callbacks
+  window.onSketchUpBounds = function(res) {
+    if (!res || !res.ok) {
+      setToast("SketchUp: " + (res ? res.error : "Lỗi đọc Selection"), "err");
+      return;
+    }
+    if (res.w > 0) $("inputW").value = Math.round(res.w);
+    if (res.d > 0) $("inputD").value = Math.round(res.d);
+    if (res.h > 0) $("inputH").value = Math.round(res.h);
+    state.origin = { x: res.x || 0, y: res.y || 0, z: res.z || 0 };
+    setToast(`Đã lấy kích thước từ SketchUp: ${res.w}×${res.d}×${res.h} mm tại (${res.x}, ${res.y}, ${res.z})`, "ok");
+  };
+
+  window.onSketchUpBuildResult = function(res) {
+    if (!res || !res.ok) {
+      setToast("Lỗi dựng SketchUp: " + (res ? res.error : "Unknown"), "err");
+      return;
+    }
+    setToast(`Đã dựng xong ${res.cabinet_id} (${res.built_parts} chi tiết, ${res.board_count} tấm ABF) — 1 bước Ctrl+Z!`, "ok");
+  };
+
+  // Boot
+  checkHealthAndLoadCatalog();
+})();
+</script>
+</body>
+</html>

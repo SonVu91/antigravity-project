@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from agents.ai_planner import (
@@ -20,6 +21,7 @@ from agents.cabinet_compiler import compile_cabinet
 from agents.preset_builder import PresetCompileRequest, build_preset, build_wardrobe_preset
 from agents.schemas import CabinetSpec, CompiledCabinet, FactoryProfile
 from agents.skp_exporter import export_skp_abf
+from agents.v6_api import router as v6_router
 
 APP_NAME = "moc_builder"
 APP_VERSION = "5.5.1"
@@ -27,6 +29,13 @@ BASE_DIR = Path(__file__).resolve().parent
 FACTORY_PROFILES_DIR = BASE_DIR / "config" / "factory_profiles"
 
 app = FastAPI(title="MOC 3ds Max 2023 Builder", version=APP_VERSION)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(v6_router)
 
 
 class CompileResponse(BaseModel):

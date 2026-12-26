@@ -345,6 +345,34 @@
           <div class="chip l-only" data-feat="TALL_PANTRY" style="display:none;">Tủ đồ khô</div>
           <div class="chip l-only" data-feat="OVEN_TOWER" style="display:none;">Lò nướng</div>
         </div>
+
+        <div class="row" id="kitchenWorkshopOpts" style="gap:10px; margin-top:4px; padding-top:6px; border-top:1px solid var(--border); flex-wrap:wrap; align-items:center;">
+          <div class="field" style="flex-direction:row; align-items:center; gap:5px;">
+            <label style="white-space:nowrap;">Tầng kịch trần:</label>
+            <select id="ceilingDepthSelect" style="padding:3px 7px; font-size:11.5px;">
+              <option value="auto" selected>Sâu 600mm (phẳng tủ lạnh)</option>
+              <option value="350">Sâu 350mm (bằng tủ trên)</option>
+              <option value="0">Không làm tầng kịch trần</option>
+            </select>
+          </div>
+          <div class="field" style="flex-direction:row; align-items:center; gap:5px;">
+            <label style="white-space:nowrap;">Cánh tủ:</label>
+            <select id="handleModeSelect" style="padding:3px 7px; font-size:11.5px;">
+              <option value="HANDLELESS" selected>Không tay nắm (Vát 45° + Thò đáy 20mm)</option>
+              <option value="HANDLES">Gắn tay nắm inox</option>
+            </select>
+          </div>
+          <div class="field" id="fieldLDirection" style="display:none; flex-direction:row; align-items:center; gap:5px;">
+            <label style="white-space:nowrap;">Hướng chữ L:</label>
+            <select id="lDirectionSelect" style="padding:3px 7px; font-size:11.5px;">
+              <option value="RIGHT" selected>L-Phải</option>
+              <option value="LEFT">L-Trái</option>
+            </select>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text); cursor:pointer;">
+            <input type="checkbox" id="chk3dAppliances" checked /> Thiết bị 3D + LED gầm
+          </label>
+        </div>
       </div>
 
       <div class="workspace">
@@ -619,6 +647,8 @@
     $("fieldW2").style.display = isKitchenL ? "flex" : "none";
     $("labelW").textContent = isKitchenL ? "Cạnh 1 (mm)" : "Rộng (mm)";
     $("featureChips").style.display = isKitchen ? "flex" : "none";
+    $("kitchenWorkshopOpts").style.display = isKitchen ? "flex" : "none";
+    $("fieldLDirection").style.display = isKitchenL ? "flex" : "none";
     document.querySelectorAll("#featureChips .l-only").forEach((el) => {
       el.style.display = isKitchenL ? "inline-flex" : "none";
     });
@@ -725,6 +755,8 @@
       const uiType = $("cabinetType").value;
       const isL = uiType === "kitchen_l";
       const apiType = (uiType === "kitchen_i" || isL) ? "kitchen" : uiType;
+      const ceilVal = $("ceilingDepthSelect").value;
+      const upperCeilingDepth = ceilVal === "auto" ? null : Number(ceilVal);
       const body = {
         cabinet_type: apiType,
         shape: isL ? "L_SHAPE" : "I_SHAPE",
@@ -737,7 +769,11 @@
         tv_code: uiType === "tv_unit" ? $("tvCodeSelect").value : null,
         include_soundbar: uiType === "tv_unit" ? $("chkSoundbar").checked : false,
         basin_code: uiType === "vanity" ? $("basinCodeSelect").value : null,
-        include_mirror: uiType === "vanity" ? $("chkMirror").checked : true
+        include_mirror: uiType === "vanity" ? $("chkMirror").checked : true,
+        l_direction: isL ? $("lDirectionSelect").value : "RIGHT",
+        upper_ceiling_depth: isKitchen ? upperCeilingDepth : null,
+        kitchen_handle_mode: isKitchen ? $("handleModeSelect").value : "HANDLELESS",
+        include_3d_appliances: isKitchen ? $("chk3dAppliances").checked : true
       };
       const data = await apiFetch("/v6/solve", { method: "POST", body: JSON.stringify(body) });
       state.plans = data.plans;
@@ -764,93 +800,186 @@
     }
 
     const segs = state.spec.placement.segments || [];
-    const totalW = segs.reduce((s, seg) => s + Number(seg.length), 0);
+    const isLShape = state.spec.placement.shape === "L_SHAPE" && segs.length >= 2;
+    const baseDepth0 = Number(segs[0] ? segs[0].base_depth : 600);
+    const totalW = isLShape
+      ? Math.max(0, Number(segs[0].length) + Number(segs[1].length) - baseDepth0)
+      : segs.reduce((s, seg) => s + Number(seg.length), 0);
     const totalH = Number(state.spec.overrides.total_height || state.spec.ceiling_height || 2700);
     const ctype = state.spec.cabinet_type;
     const isKitchen = ctype === "kitchen";
+    const ceilDepthOverride = state.spec.overrides ? state.spec.overrides.upper_ceiling_depth : null;
+    const hasCeilingTier = isKitchen && totalH >= 2400 && (ceilDepthOverride === null || ceilDepthOverride === undefined || Number(ceilDepthOverride) > 0);
+    const ceilDepthLabel = ceilDepthOverride ? `${Math.round(Number(ceilDepthOverride))}mm` : `${Math.round(baseDepth0)}mm`;
 
-    const baseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL");
-    const upperMods = state.spec.modules.filter((m) => m.tier === "UPPER");
+    const allBaseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL");
+    const allUpperMods = state.spec.modules.filter((m) => m.tier === "UPPER");
 
-    const svgW = 760, svgH = 310;
-    const padL = 36, padR = 24, padT = 26, padB = 24;
+    const svgW = 760;
+    const padL = 32, padR = 20;
     const drawW = svgW - padL - padR;
-    const drawH = svgH - padT - padB;
-    const sumBaseW = baseMods.reduce((s, m) => s + Number(m.width), 0) || totalW;
-    const scaleX = drawW / Math.max(sumBaseW, 1000);
 
-    const upperTop = padT + 8;
-    const upperH = isKitchen ? drawH * 0.34 : (ctype === "wardrobe" ? drawH * 0.24 : drawH * 0.42);
-    const gapH = isKitchen ? drawH * 0.18 : (ctype === "wardrobe" ? 2 : drawH * 0.12);
-    const baseTop = upperTop + upperH + gapH;
-    const baseH = drawH - upperH - gapH - 10;
+    function buildModuleColor(role) {
+      if (role === "SINK" || role === "VANITY_BASIN") return "#0c4a6e";
+      if (role === "DISHWASHER" || role === "FRIDGE") return "#3b0764";
+      if (role === "COOKTOP" || role === "HOOD" || role === "OVEN_TOWER") return "#7c2d12";
+      if (role === "DISH_RACK" || role === "TALL_PANTRY") return "#14532d";
+      return "#1e293b";
+    }
 
-    let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">`;
-    svg += `<text x="${padL}" y="16" fill="#94a3b8" font-size="11" font-weight="600">${state.spec.moc_cabinet_id} — Phủ bì ${Math.round(totalW)} × ${Math.round(totalH)} mm</text>`;
+    function renderSegmentBlock(seg, segIndex, yOffset, blockH) {
+      const segBase = state.spec.modules.filter((m) => m.segment_id === seg.id && (m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL"));
+      const segUpper = state.spec.modules.filter((m) => m.segment_id === seg.id && m.tier === "UPPER");
+      const segLen = Number(seg.length);
+      const cfBase = Number(state.spec.overrides.corner_filler_base || 60);
+      const cfUpper = Number(state.spec.overrides.corner_filler_upper || 40);
+      const baseStartMm = (isLShape && segIndex > 0) ? (baseDepth0 + cfBase) : 0;
+      const upperStartMm = (isLShape && segIndex > 0) ? (Number(segs[0].upper_depth || 350) + cfUpper) : 0;
+      const scaleX = drawW / Math.max(segLen, 1000);
 
-    function drawRow(mods, yTop, hRow, centerSingle) {
-      let cx = 0;
-      if (centerSingle && mods.length <= 2 && (ctype === "tv_unit" || ctype === "vanity")) {
-        mods.forEach((m) => {
-          const w = Number(m.width);
-          const centerX = m.module_overrides && m.module_overrides.center_x ? Number(m.module_overrides.center_x) : sumBaseW / 2;
-          const xPx = padL + (centerX - w / 2) * scaleX;
-          const wPx = w * scaleX;
-          const label = ROLE_LABELS[m.role] || m.role;
-          svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
-          svg += `<rect x="${xPx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${Math.max(24, wPx).toFixed(1)}" height="${hRow.toFixed(1)}" rx="6" fill="#0f2942" stroke="#38bdf8" stroke-width="1.8" />`;
-          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(yTop + hRow / 2 - 4).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${label}</text>`;
-          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(yTop + hRow / 2 + 12).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${m.hardware_code || Math.round(w) + "mm"}</text>`;
-          svg += `</g>`;
-        });
-        return;
+      const headerY = yOffset + 14;
+      const topY = yOffset + 22;
+      const availH = blockH - 28;
+      let ceilTop = topY, ceilH = 0, upperTop = topY, upperH = 0, gapH = 0, baseTop = topY, baseH = 0;
+
+      if (isKitchen && hasCeilingTier) {
+        ceilH = availH * 0.19;
+        upperTop = ceilTop + ceilH + 2;
+        upperH = availH * 0.28;
+        gapH = availH * 0.16;
+        baseTop = upperTop + upperH + gapH;
+        baseH = availH - ceilH - upperH - gapH - 4;
+      } else if (isKitchen) {
+        upperH = availH * 0.34;
+        gapH = availH * 0.18;
+        baseTop = upperTop + upperH + gapH;
+        baseH = availH - upperH - gapH - 4;
+      } else {
+        upperH = ctype === "wardrobe" ? availH * 0.24 : availH * 0.42;
+        gapH = ctype === "wardrobe" ? 2 : availH * 0.12;
+        baseTop = upperTop + upperH + gapH;
+        baseH = availH - upperH - gapH - 4;
       }
 
-      mods.forEach((m) => {
-        const w = Number(m.width);
-        const xPx = padL + cx * scaleX;
-        const wPx = w * scaleX;
-        cx += w;
+      let out = "";
+      const segTitle = isLShape
+        ? (segIndex === 0 ? `Nhánh 1 (${seg.id} — ${Math.round(segLen)}mm)` : `Nhánh 2 (${seg.id} — ${Math.round(segLen)}mm, trừ góc ${Math.round(baseStartMm)}mm)`)
+        : `${state.spec.moc_cabinet_id} — Phủ bì ${Math.round(totalW)} × ${Math.round(totalH)} mm`;
+      out += `<text x="${padL}" y="${headerY}" fill="#94a3b8" font-size="10.8" font-weight="600">${segTitle}</text>`;
 
+      // Nếu là nhánh 2 chữ L, vẽ vùng góc đã trừ để không gây hiểu nhầm
+      if (isLShape && segIndex > 0) {
+        const cornerWpx = baseStartMm * scaleX;
+        out += `<rect x="${padL}" y="${baseTop.toFixed(1)}" width="${cornerWpx.toFixed(1)}" height="${baseH.toFixed(1)}" rx="3" fill="#0f172a" stroke="#334155" stroke-dasharray="3,3"/>`;
+        out += `<text x="${(padL + cornerWpx / 2).toFixed(1)}" y="${(baseTop + baseH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="9">Góc L</text>`;
+      }
+
+      // 1. Tầng kịch trần (Khối 3) minh họa thẳng mạch với tủ trên
+      if (hasCeilingTier && segUpper.length) {
+        let cx = upperStartMm;
+        segUpper.forEach((m) => {
+          const w = Number(m.width);
+          const xPx = padL + cx * scaleX;
+          const wPx = w * scaleX;
+          cx += w;
+          out += `<rect x="${xPx.toFixed(1)}" y="${ceilTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${ceilH.toFixed(1)}" rx="3" fill="#172554" stroke="#475569" stroke-width="1"/>`;
+          if (wPx >= 42) {
+            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(ceilTop + ceilH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#93c5fd" font-size="8.5">Kịch trần (${ceilDepthLabel})</text>`;
+          }
+        });
+      }
+
+      // 2. Tầng trên (UPPER)
+      if (segUpper.length) {
+        if (segUpper.length <= 2 && (ctype === "tv_unit" || ctype === "vanity")) {
+          segUpper.forEach((m) => {
+            const w = Number(m.width);
+            const centerX = m.module_overrides && m.module_overrides.center_x ? Number(m.module_overrides.center_x) : segLen / 2;
+            const xPx = padL + (centerX - w / 2) * scaleX;
+            const wPx = w * scaleX;
+            const label = ROLE_LABELS[m.role] || m.role;
+            out += `<g class="bay-rect" data-mod-id="${m.id}">`;
+            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${Math.max(24, wPx).toFixed(1)}" height="${upperH.toFixed(1)}" rx="6" fill="#0f2942" stroke="#38bdf8" stroke-width="1.8" />`;
+            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 - 4).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${label}</text>`;
+            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 + 12).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${m.hardware_code || Math.round(w) + "mm"}</text>`;
+            out += `</g>`;
+          });
+        } else {
+          let cx = upperStartMm;
+          segUpper.forEach((m) => {
+            const w = Number(m.width);
+            const xPx = padL + cx * scaleX;
+            const wPx = w * scaleX;
+            cx += w;
+            const sev = getModuleSeverity(m.id);
+            const isSel = m.id === state.selectedModuleId;
+            const isLocked = state.lockedIds.has(m.id);
+            let stroke = sev === "BLOCK" ? "#ef4444" : (sev === "WARN" ? "#f59e0b" : "#22c55e");
+            if (isSel) stroke = "#38bdf8";
+            const label = ROLE_LABELS[m.role] || m.role;
+            const midX = xPx + wPx / 2;
+            const midY = upperTop + upperH / 2;
+            out += `<g class="bay-rect" data-mod-id="${m.id}">`;
+            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${upperH.toFixed(1)}" rx="4" fill="${buildModuleColor(m.role)}" stroke="${stroke}" stroke-width="${isSel ? 2.6 : 1.5}" />`;
+            out += `<text x="${midX.toFixed(1)}" y="${(midY - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">${label}</text>`;
+            out += `<text x="${midX.toFixed(1)}" y="${(midY + 7).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9">${Math.round(w)}mm ${isLocked ? "🔒" : "🔓"}</text>`;
+            out += `</g>`;
+          });
+        }
+      }
+
+      // 3. Dải Kính ốp + Mặt đá (chỉ phủ vùng không có TALL)
+      if (isKitchen) {
+        const nonTallW = segBase.filter((m) => m.tier !== "TALL").reduce((s, m) => s + Number(m.width), 0);
+        const bsX = padL + baseStartMm * scaleX;
+        const bsW = Math.max(0, nonTallW * scaleX);
+        if (bsW > 20) {
+          out += `<rect x="${bsX.toFixed(1)}" y="${(upperTop + upperH + 3).toFixed(1)}" width="${bsW.toFixed(1)}" height="${Math.max(8, gapH - 6).toFixed(1)}" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>`;
+          out += `<text x="${(bsX + bsW / 2).toFixed(1)}" y="${(upperTop + upperH + gapH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="9.5">Kính ốp + Mặt đá</text>`;
+        }
+      }
+
+      // 4. Tầng dưới & Tủ cao (BASE / TALL)
+      let bx = baseStartMm;
+      segBase.forEach((m) => {
+        const w = Number(m.width);
+        const xPx = padL + bx * scaleX;
+        const wPx = w * scaleX;
+        bx += w;
         const sev = getModuleSeverity(m.id);
         const isSel = m.id === state.selectedModuleId;
         const isLocked = state.lockedIds.has(m.id);
-
         let stroke = sev === "BLOCK" ? "#ef4444" : (sev === "WARN" ? "#f59e0b" : "#22c55e");
         if (isSel) stroke = "#38bdf8";
-        const strokeW = isSel ? 2.6 : 1.5;
-
-        let fill = "#1e293b";
-        if (m.role === "SINK" || m.role === "VANITY_BASIN") fill = "#0c4a6e";
-        else if (m.role === "DISHWASHER" || m.role === "FRIDGE") fill = "#3b0764";
-        else if (m.role === "COOKTOP" || m.role === "HOOD" || m.role === "OVEN_TOWER") fill = "#7c2d12";
-        else if (m.role === "DISH_RACK" || m.role === "TALL_PANTRY") fill = "#14532d";
-
         const label = ROLE_LABELS[m.role] || m.role;
-        const lockIcon = isLocked ? "🔒" : "🔓";
+        const isTall = m.tier === "TALL";
+        const rectY = isTall ? topY : baseTop;
+        const rectH = isTall ? (baseTop + baseH - topY) : baseH;
         const midX = xPx + wPx / 2;
-        const midY = yTop + hRow / 2;
-        const rectY = (m.tier === "TALL") ? upperTop : yTop;
-        const rectH = (m.tier === "TALL") ? (baseTop + baseH - upperTop) : hRow;
+        const midY = rectY + rectH / 2;
 
-        svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
-        svg += `<rect x="${xPx.toFixed(1)}" y="${rectY.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${rectH.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" />`;
-        svg += `<text x="${midX.toFixed(1)}" y="${(midY - 8).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="10.2" font-weight="700">${label}</text>`;
-        svg += `<text x="${midX.toFixed(1)}" y="${(midY + 6).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9.8">${Math.round(w)}mm ${lockIcon}</text>`;
+        out += `<g class="bay-rect" data-mod-id="${m.id}">`;
+        out += `<rect x="${xPx.toFixed(1)}" y="${rectY.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${rectH.toFixed(1)}" rx="4" fill="${buildModuleColor(m.role)}" stroke="${stroke}" stroke-width="${isSel ? 2.6 : 1.5}" />`;
+        out += `<text x="${midX.toFixed(1)}" y="${(midY - 7).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="9.8" font-weight="700">${label}</text>`;
+        out += `<text x="${midX.toFixed(1)}" y="${(midY + 7).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9.2">${Math.round(w)}mm ${isLocked ? "🔒" : "🔓"}</text>`;
         if (m.hardware_code) {
-          svg += `<text x="${midX.toFixed(1)}" y="${(midY + 19).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.5">${m.hardware_code}</text>`;
+          out += `<text x="${midX.toFixed(1)}" y="${(midY + 19).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.2">${m.hardware_code}</text>`;
         }
-        svg += `</g>`;
+        out += `</g>`;
       });
+
+      return out;
     }
 
-    if (upperMods.length) drawRow(upperMods, upperTop, upperH, true);
-    if (isKitchen) {
-      svg += `<rect x="${padL}" y="${(upperTop + upperH + 4).toFixed(1)}" width="${drawW}" height="${Math.max(8, gapH - 8).toFixed(1)}" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>`;
-      svg += `<text x="${padL + drawW / 2}" y="${(upperTop + upperH + gapH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="10">Kính ốp bếp + Mặt đá</text>`;
+    const svgH = isLShape ? 460 : 310;
+    let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">`;
+    if (isLShape) {
+      svg += `<text x="${padL}" y="15" fill="#38bdf8" font-size="11" font-weight="700">${state.spec.moc_cabinet_id} — Mét dài thực (trừ góc): ${Math.round(totalW)} × ${Math.round(totalH)} mm${hasCeilingTier ? " | 3 khối kịch trần" : ""}</text>`;
+      svg += renderSegmentBlock(segs[0], 0, 22, 212);
+      svg += renderSegmentBlock(segs[1], 1, 240, 212);
+    } else {
+      svg += renderSegmentBlock(segs[0], 0, 6, 296);
     }
-    if (baseMods.length) drawRow(baseMods, baseTop, baseH, false);
-
     svg += `</svg>`;
     container.innerHTML = svg;
 
@@ -861,7 +990,8 @@
       });
     });
 
-    $("planMeta").textContent = `${baseMods.length} khoang dưới/cao (${Math.round(sumBaseW)}mm) | ${upperMods.length} khoang trên`;
+    const tierInfo = hasCeilingTier ? " | 3 khối kịch trần" : "";
+    $("planMeta").textContent = `${allBaseMods.length} khoang dưới/cao | ${allUpperMods.length} khoang trên${tierInfo} (dài thực ${Math.round(totalW)}mm)`;
   }
 
   function renderInspector() {

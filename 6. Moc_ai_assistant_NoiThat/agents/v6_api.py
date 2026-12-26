@@ -57,6 +57,10 @@ class V6SolveRequest(BaseModel):
     include_soundbar: bool = False
     basin_code: Optional[str] = None
     include_mirror: bool = True
+    l_direction: Literal["RIGHT", "LEFT"] = "RIGHT"
+    upper_ceiling_depth: Optional[float] = None
+    kitchen_handle_mode: Literal["HANDLELESS", "HANDLES"] = "HANDLELESS"
+    include_3d_appliances: bool = True
 
 
 class V6RenderRequest(BaseModel):
@@ -129,7 +133,13 @@ def _validate_spec_modules_fit(spec: CabinetSpec) -> Dict[str, Any]:
             if cat_item is not None:
                 seg = seg_map.get(mod.segment_id, seg0)
                 if cat_item.mount_type in ("FLOOR_CAVITY", "WALL_MOUNT"):
-                    inner_w = float(mod.width)
+                    role_u = str(mod.role or "").strip().upper()
+                    if role_u == "FRIDGE":
+                        inner_w = max(0.0, float(mod.width) - 2.0 * board_t)
+                    elif role_u == "DISHWASHER" and float(mod.width) >= 615.0:
+                        inner_w = max(0.0, float(mod.width) - board_t)
+                    else:
+                        inner_w = float(mod.width)
                 else:
                     inner_w = float(mod.width) - 2.0 * board_t
 
@@ -277,6 +287,10 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             include_soundbar=req.include_soundbar,
             basin_code=req.basin_code,
             include_mirror=req.include_mirror,
+            l_direction=req.l_direction,
+            upper_ceiling_depth=req.upper_ceiling_depth,
+            kitchen_handle_mode=req.kitchen_handle_mode,
+            include_3d_appliances=req.include_3d_appliances,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -369,6 +383,9 @@ def post_v6_build_payload(req: V6BuildPayloadRequest) -> Dict[str, Any]:
         carcass_material_id=req.carcass_material_id,
         door_material_id=req.door_material_id,
     )
+    color_map.setdefault("Thiet Bi Den", {"id": "thiet_bi_den", "name_vi": "Kính đen thiết bị", "rgb": [32, 36, 42], "alpha": 1.0})
+    color_map.setdefault("Thiet Bi Tu Lanh", {"id": "thiet_bi_tu_lanh", "name_vi": "Thép xám tủ lạnh", "rgb": [155, 162, 170], "alpha": 1.0})
+    color_map.setdefault("Den LED Gam Tu", {"id": "den_led_gam_tu", "name_vi": "Đèn LED ấm 3000K", "rgb": [255, 240, 196], "alpha": 1.0})
     payload["material_colors"] = color_map
 
     # Gắn trực tiếp color_rgb / color_alpha & chuẩn hóa tag '9. Phu kien' cho TV/Soundbar/Gương LED

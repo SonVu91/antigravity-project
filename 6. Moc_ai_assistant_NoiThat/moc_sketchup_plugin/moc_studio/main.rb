@@ -21,19 +21,23 @@ module MocStudioV6
     "phao",
     "6. Da mat bep",
     "6. Kinh op bep",
+    "ABF_LED7",
     "9. Phu kien"
   ].freeze
 
   DEFAULT_MATERIAL_SPECS = {
-    "Mdf Thung 17mm" => { color: [242, 240, 235], alpha: 1.0 },
-    "Mdf Canh 17mm"  => { color: [248, 248, 246], alpha: 1.0 },
-    "Mdf Hau 6mm"    => { color: [230, 228, 224], alpha: 1.0 },
-    "Nhua WPB 17mm"  => { color: [235, 240, 245], alpha: 1.0 },
-    "Da Mat Bep"     => { color: [244, 243, 240], alpha: 1.0 },
-    "Kinh Op Bep"    => { color: [232, 240, 238], alpha: 0.92 },
-    "Canh Kinh"      => { color: [160, 210, 235], alpha: 0.35 },
-    "Nhom Khung"     => { color: [55, 60, 68],    alpha: 1.0 },
-    "Inox Phu Kien"  => { color: [185, 190, 195], alpha: 1.0 }
+    "Mdf Thung 17mm"   => { color: [242, 240, 235], alpha: 1.0 },
+    "Mdf Canh 17mm"    => { color: [248, 248, 246], alpha: 1.0 },
+    "Mdf Hau 6mm"      => { color: [230, 228, 224], alpha: 1.0 },
+    "Nhua WPB 17mm"    => { color: [235, 240, 245], alpha: 1.0 },
+    "Da Mat Bep"       => { color: [244, 243, 240], alpha: 1.0 },
+    "Kinh Op Bep"      => { color: [232, 240, 238], alpha: 0.92 },
+    "Canh Kinh"        => { color: [160, 210, 235], alpha: 0.35 },
+    "Nhom Khung"       => { color: [55, 60, 68],    alpha: 1.0 },
+    "Inox Phu Kien"    => { color: [185, 190, 195], alpha: 1.0 },
+    "Thiet Bi Den"     => { color: [32, 36, 42],    alpha: 1.0 },
+    "Thiet Bi Tu Lanh" => { color: [155, 162, 170], alpha: 1.0 },
+    "Den LED Gam Tu"   => { color: [255, 240, 196], alpha: 1.0 }
   }.freeze
 
   EDGE_BAND_SINGLE = [0, "Nẹp đơn", 1.0, "#cc28b4", 0].freeze
@@ -224,7 +228,7 @@ module MocStudioV6
       when "ALL_4_EDGES"
         f.set_attribute("ABF", "edge-band-id", 0)
       when "BEVELED_45"
-        if f.normal.z < -0.9
+        if (f.normal.z > 0.4 && f.normal.y > 0.4) || f.normal.z < -0.9
           f.set_attribute("ABF", "edge-band-id", 1)
         else
           f.set_attribute("ABF", "edge-band-id", 0)

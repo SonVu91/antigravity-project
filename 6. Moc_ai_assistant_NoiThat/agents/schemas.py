@@ -94,6 +94,10 @@ class CabinetOverrides(BaseModel):
     stone_front_overhang: Optional[float] = None
     corner_filler_base: Optional[float] = None
     corner_filler_upper: Optional[float] = None
+    upper_ceiling_depth: Optional[float] = None
+    kitchen_handle_mode: Literal["HANDLELESS", "HANDLES"] = "HANDLELESS"
+    include_3d_appliances: bool = True
+    l_direction: Literal["RIGHT", "LEFT"] = "RIGHT"
     door_type: Optional[Literal["HINGED", "SLIDING"]] = None
     left_exposed: bool = False
     right_exposed: bool = False

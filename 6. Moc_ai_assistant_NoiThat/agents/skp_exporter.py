@@ -52,6 +52,19 @@ _NON_BOARD_ROLES: Set[str] = {
     "DOOR_HANDLE",
     "COUNTERTOP",
     "BACKSPLASH",
+    "TV",
+    "SOUNDBAR",
+    "LED_MIRROR",
+    "APPLIANCE_SINK",
+    "APPLIANCE_FAUCET",
+    "APPLIANCE_COOKTOP",
+    "APPLIANCE_HOOD",
+    "APPLIANCE_DISHWASHER",
+    "APPLIANCE_FRIDGE",
+    "HARDWARE_DISH_RACK",
+    "HARDWARE_POT_RACK",
+    "HARDWARE_CORNER_RACK",
+    "LED_STRIP_UNDER",
 }
 
 _NON_BOARD_MATERIALS: Set[str] = {
@@ -61,6 +74,10 @@ _NON_BOARD_MATERIALS: Set[str] = {
     "INOX_PHU_KIEN",
     "DA_MAT_BEP",
     "KINH_OP_BEP",
+    "THIET_BI_DEN",
+    "THIET_BI_INOX",
+    "THIET_BI_TU_LANH",
+    "LED_GAM_TU",
 }
 
 _WALL_FILLER_ROLES: Set[str] = {
@@ -74,6 +91,18 @@ _WALL_FILLER_ROLES: Set[str] = {
 _LAYER_PHU_KIEN_ROLES: Set[str] = {
     "DOOR_HANDLE",
     "HANGING_ROD",
+    "TV",
+    "SOUNDBAR",
+    "LED_MIRROR",
+    "APPLIANCE_SINK",
+    "APPLIANCE_FAUCET",
+    "APPLIANCE_COOKTOP",
+    "APPLIANCE_HOOD",
+    "APPLIANCE_DISHWASHER",
+    "APPLIANCE_FRIDGE",
+    "HARDWARE_DISH_RACK",
+    "HARDWARE_POT_RACK",
+    "HARDWARE_CORNER_RACK",
 }
 _LAYER_CANH_ROLES: Set[str] = {
     "DOOR_WOOD",
@@ -167,6 +196,8 @@ def _select_export_parts(parts: List[PartIR]) -> List[PartIR]:
 
 def _map_layer_tag(role: str) -> str:
     role_u = str(role or "").strip().upper()
+    if role_u == "LED_STRIP_UNDER":
+        return "ABF_LED7"
     if role_u == "COUNTERTOP":
         return "6. Da mat bep"
     if role_u == "BACKSPLASH":
@@ -191,7 +222,13 @@ def _map_material_name(role: str, material_group: str) -> str:
         return "Da Mat Bep"
     if role_u == "BACKSPLASH" or mat_u == "KINH_OP_BEP":
         return "Kinh Op Bep"
-    if mat_u == "INOX_PHU_KIEN" or role_u == "HANGING_ROD":
+    if mat_u == "THIET_BI_DEN":
+        return "Thiet Bi Den"
+    if mat_u == "THIET_BI_TU_LANH":
+        return "Thiet Bi Tu Lanh"
+    if mat_u == "LED_GAM_TU":
+        return "Den LED Gam Tu"
+    if mat_u in ("INOX_PHU_KIEN", "THIET_BI_INOX") or role_u == "HANGING_ROD":
         return "Inox Phu Kien"
     if role_u in _BACK_ROLES:
         return "Mdf Hau 6mm"
@@ -272,7 +309,14 @@ def validate_abf_payload(payload: Dict[str, Any]) -> List[str]:
                     )
             elif geom_type == "EXTRUDED_POLY":
                 thick = p.get("thickness")
-                if not _is_valid_board_thickness(thick) and role not in _CURVED_SHELL_ROLES:
+                size = p.get("size") or {}
+                min_dim = min(
+                    float(size.get("w", 0.0) or 0.0),
+                    float(size.get("d", 0.0) or 0.0),
+                    float(size.get("h", 0.0) or 0.0),
+                )
+                is_beveled_board = role in {"DOOR_BEVELED_45", "OUTER_DRAWER_BOX"} and _is_valid_board_thickness(min_dim)
+                if not _is_valid_board_thickness(thick) and not is_beveled_board and role not in _CURVED_SHELL_ROLES:
                     errors.append(
                         f"Gate 1 [EXTRUDED_POLY]: {pid} (role={role}) co thickness={thick} "
                         f"khong khop do day van chuan {_VALID_BOARD_THICKNESSES}."
@@ -381,10 +425,14 @@ def build_abf_export_payload(
         layer_tag = _map_layer_tag(role_u)
         material_name = _map_material_name(role_u, mat_u)
         module_role = module_role_map.get(part.module_id) if part.module_id else None
-        edge_band_profile = _map_edge_band_profile(
-            role_u,
-            is_board=is_board,
-            module_role=module_role,
+        edge_band_profile = (
+            "BEVELED_45"
+            if (is_board and role_u == "OUTER_DRAWER_BOX" and str(part.geom_type).strip().upper() == "EXTRUDED_POLY")
+            else _map_edge_band_profile(
+                role_u,
+                is_board=is_board,
+                module_role=module_role,
+            )
         )
 
         part_entry: Dict[str, Any] = {

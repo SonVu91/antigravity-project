@@ -290,7 +290,8 @@ def _plan_kitchen_base(
 
     # Kích thước khởi tạo hợp lý theo tổng dài tường
     compact = total_width < 2600.0
-    dw_w = _w("DISHWASHER", 600.0) if has_dw else 0.0
+    # Máy rửa bát ở đầu hồi ngoài cùng: 620mm (gồm hồi đỡ đá 17mm + hốc lọt 603mm)
+    dw_w = _w("DISHWASHER", 620.0) if has_dw else 0.0
     sink_default = 700.0 if compact else (900.0 if (wide_mode and total_width >= 3200.0) else 800.0)
     cook_default = 700.0 if compact else 800.0
     sink_w = _w("SINK", sink_default)
@@ -428,6 +429,9 @@ def _solve_kitchen(
     locked_widths: Optional[Dict[str, float]],
     custom_items: Optional[Dict[str, str]],
     base_dir: Optional[Path],
+    upper_ceiling_depth: Optional[float] = None,
+    kitchen_handle_mode: str = "HANDLELESS",
+    include_3d_appliances: bool = True,
 ) -> Dict[str, CabinetSpec]:
     features = list(required_features) if required_features else [
         "SINK",
@@ -479,7 +483,12 @@ def _solve_kitchen(
                     )
                 ],
             ),
-            overrides=CabinetOverrides(counter_height=counter_h),
+            overrides=CabinetOverrides(
+                counter_height=counter_h,
+                upper_ceiling_depth=upper_ceiling_depth,
+                kitchen_handle_mode="HANDLES" if str(kitchen_handle_mode).upper() == "HANDLES" else "HANDLELESS",
+                include_3d_appliances=bool(include_3d_appliances),
+            ),
             modules=base_mods + upper_mods,
         )
     return results
@@ -705,6 +714,10 @@ def _solve_kitchen_l_shape(
     locked_widths: Optional[Dict[str, float]],
     custom_items: Optional[Dict[str, str]],
     base_dir: Optional[Path],
+    l_direction: str = "RIGHT",
+    upper_ceiling_depth: Optional[float] = None,
+    kitchen_handle_mode: str = "HANDLELESS",
+    include_3d_appliances: bool = True,
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án Tủ Bếp chữ L: tách Chậu rửa (SEG_1) và Bếp từ (SEG_2), chừa nẹp góc + tủ cao."""
     features = list(required_features) if required_features else [
@@ -716,6 +729,8 @@ def _solve_kitchen_l_shape(
     ]
     feat_set = {f.strip().upper() for f in features}
     locked = {k.strip().upper(): float(v) for k, v in (locked_widths or {}).items()}
+    dir_u = "LEFT" if str(l_direction or "RIGHT").strip().upper() == "LEFT" else "RIGHT"
+    handle_mode = "HANDLES" if str(kitchen_handle_mode).upper() == "HANDLES" else "HANDLELESS"
 
     has_dw = "DISHWASHER" in feat_set
     has_knife = "KNIFE_BOARD" in feat_set
@@ -752,7 +767,8 @@ def _solve_kitchen_l_shape(
         corner_role = "CORNER_LAZY_SUSAN" if ("CORNER_LAZY_SUSAN" in feat_set or "CORNER_UNIT" in feat_set) else "CORNER_BLIND"
         corner_w = locked.get(corner_role, 900.0 if l1 >= 2400.0 else max(800.0, base_depth + 200.0))
         sink_w = locked.get("SINK", 900.0 if (wide_mode and l1 >= 3000.0) else 800.0)
-        dw_w = locked.get("DISHWASHER", 600.0) if has_dw else 0.0
+        # Máy rửa bát nằm biên ngoài cùng: rộng 620mm (gồm hồi đỡ đá 17mm + hốc lọt 603mm)
+        dw_w = locked.get("DISHWASHER", 620.0) if has_dw else 0.0
 
         rem1 -= (corner_w + sink_w + dw_w)
         if has_dw:
@@ -805,7 +821,9 @@ def _solve_kitchen_l_shape(
         if has_pantry:
             tall_candidates.append(("TALL_PANTRY", locked.get("TALL_PANTRY", 450.0)))
         if has_fridge:
-            tall_candidates.append(("FRIDGE", locked.get("FRIDGE", 740.0)))
+            # Tủ lạnh có 2 hồi bao 17mm: 780mm phủ bì -> 746mm lọt lòng (chuẩn FRIDGE-2D-700)
+            default_fridge_w = 780.0 if (l2_base_usable - 780.0 >= 700.0) else 740.0
+            tall_candidates.append(("FRIDGE", locked.get("FRIDGE", default_fridge_w)))
 
         # Đảm bảo chừa ít nhất 700mm cho khoang bếp từ trên nhánh 2
         for t_idx, (t_role, t_w) in enumerate(tall_candidates, start=1):
@@ -866,6 +884,12 @@ def _solve_kitchen_l_shape(
             id_prefix="S2_",
         )
 
+        wall_poly = (
+            [(0.0, l1), (0.0, 0.0), (l2, 0.0)]
+            if dir_u == "LEFT"
+            else [(0.0, 0.0), (l1, 0.0), (l1, l2)]
+        )
+
         results[variant] = CabinetSpec(
             moc_cabinet_id=f"KITCHEN_L_{variant}_{int(round(l1))}x{int(round(l2))}",
             cabinet_type="kitchen",
@@ -873,7 +897,7 @@ def _solve_kitchen_l_shape(
             ceiling_height=float(height),
             placement=PlacementSpec(
                 shape="L_SHAPE",
-                wall_polyline=[(0.0, 0.0), (l1, 0.0), (l1, l2)],
+                wall_polyline=wall_poly,
                 segments=[
                     SegmentSpec(
                         id="SEG_1",
@@ -893,6 +917,10 @@ def _solve_kitchen_l_shape(
                 counter_height=counter_h,
                 corner_filler_base=cf_base,
                 corner_filler_upper=cf_upper,
+                upper_ceiling_depth=upper_ceiling_depth,
+                kitchen_handle_mode=handle_mode,
+                include_3d_appliances=bool(include_3d_appliances),
+                l_direction=dir_u,
             ),
             modules=seg1_base + seg1_upper + seg2_base + tall_mods + seg2_upper,
         )
@@ -1192,6 +1220,10 @@ def solve_layout(
     include_soundbar: bool = False,
     basin_code: Optional[str] = None,
     include_mirror: bool = True,
+    l_direction: str = "RIGHT",
+    upper_ceiling_depth: Optional[float] = None,
+    kitchen_handle_mode: str = "HANDLELESS",
+    include_3d_appliances: bool = True,
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho đủ 4 hệ tủ xưởng."""
     ctype = str(cabinet_type).strip().lower()
@@ -1209,6 +1241,10 @@ def solve_layout(
                 locked_widths=locked_widths,
                 custom_items=custom_items,
                 base_dir=base_dir,
+                l_direction=l_direction,
+                upper_ceiling_depth=upper_ceiling_depth,
+                kitchen_handle_mode=kitchen_handle_mode,
+                include_3d_appliances=include_3d_appliances,
             )
         return _solve_kitchen(
             total_width=float(total_width),
@@ -1220,6 +1256,9 @@ def solve_layout(
             locked_widths=locked_widths,
             custom_items=custom_items,
             base_dir=base_dir,
+            upper_ceiling_depth=upper_ceiling_depth,
+            kitchen_handle_mode=kitchen_handle_mode,
+            include_3d_appliances=include_3d_appliances,
         )
     if ctype == "wardrobe":
         return _solve_wardrobe(
@@ -1327,20 +1366,39 @@ def rebalance_on_width_edit(
                 m.door_count = 2 if m.width >= 550.0 else 1
             _attach_catalog_code(m, brand=brand, base_dir=base_dir)
 
-    total_w = float(new_spec.placement.segments[0].length)
-    seg_id = new_spec.placement.segments[0].id
-
     if new_spec.cabinet_type == "kitchen" and target.tier == "BASE":
-        base_mods = [m for m in new_spec.modules if m.tier == "BASE"]
-        new_upper = _build_aligned_upper_modules(
-            base_modules=base_mods,
-            total_width=total_w,
-            segment_id=seg_id,
+        target_seg_id = target.segment_id
+        seg_obj = next((s for s in new_spec.placement.segments if s.id == target_seg_id), new_spec.placement.segments[0])
+        seg_idx = next((i for i, s in enumerate(new_spec.placement.segments) if s.id == target_seg_id), 0)
+        is_l = new_spec.placement.shape == "L_SHAPE" and len(new_spec.placement.segments) >= 2
+        seg_base_mods = [m for m in new_spec.modules if m.tier == "BASE" and m.segment_id == target_seg_id]
+        seg_tall_w = sum(float(m.width) for m in new_spec.modules if m.tier == "TALL" and m.segment_id == target_seg_id)
+        if is_l and seg_idx > 0:
+            prev_seg = new_spec.placement.segments[seg_idx - 1]
+            cf_b = float(new_spec.overrides.corner_filler_base or 60.0)
+            cf_u = float(new_spec.overrides.corner_filler_upper or 40.0)
+            upper_span = _round_mm(float(seg_obj.length) - float(prev_seg.upper_depth) - cf_u - seg_tall_w)
+            b_off = float(prev_seg.base_depth) + cf_b
+            u_off = float(prev_seg.upper_depth) + cf_u
+            prefix = f"S{seg_idx + 1}_"
+        else:
+            upper_span = _round_mm(float(seg_obj.length) - seg_tall_w)
+            b_off = 0.0
+            u_off = 0.0
+            prefix = f"S{seg_idx + 1}_" if is_l else ""
+        rebuilt_upper = _build_aligned_upper_modules(
+            base_modules=seg_base_mods,
+            total_width=upper_span,
+            segment_id=target_seg_id,
             brand=brand,
             wide_mode=False,
             base_dir=base_dir,
+            base_offset_x=b_off,
+            upper_offset_x=u_off,
+            id_prefix=prefix,
         )
-        new_spec.modules = base_mods + new_upper
+        other_mods = [m for m in new_spec.modules if not (m.tier == "UPPER" and m.segment_id == target_seg_id)]
+        new_spec.modules = other_mods + rebuilt_upper
     elif new_spec.cabinet_type == "wardrobe" and target.tier == "BASE":
         base_mods = [m for m in new_spec.modules if m.tier == "BASE"]
         upper_mods = [m for m in new_spec.modules if m.tier == "UPPER"]

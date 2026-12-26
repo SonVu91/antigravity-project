@@ -1,11 +1,16 @@
-# MỘC Studio v6 — Plugin SketchUp 2023+ (UI::HtmlDialog + 1-Step Ctrl+Z ABF Builder)
+# MỘC Studio v6 — Plugin SketchUp 2023+ (UI::HtmlDialog + 1-Step Ctrl+Z ABF Builder + AI Render)
 # Bridge Ruby <-> JS:
 #   - get_selection_bounds
 #   - build_in_sketchup(payload_json, origin_json)
+#   - capture_viewport(width, height)
+#   - save_render_image(base64_png, filename)
 #   - open_folder(path)
 
 require "sketchup.rb"
 require "json"
+require "base64"
+require "tmpdir"
+require "fileutils"
 
 module MocStudioV6
   LAYER_NAMES = [
@@ -356,6 +361,78 @@ module MocStudioV6
     end
   end
 
+  def capture_viewport(width = 1280, height = 720)
+    model = Sketchup.active_model
+    return { ok: false, error: "Khong co model SketchUp dang mo." } if model.nil?
+
+    view = model.active_view
+    return { ok: false, error: "Khong tim thay active_view trong SketchUp." } if view.nil?
+
+    w = width.to_i
+    h = height.to_i
+    w = 1280 if w < 320 || w > 3840
+    h = 720 if h < 240 || h > 2160
+
+    tmp_png = File.join(Dir.tmpdir, "moc_viewport_#{Time.now.to_i}_#{rand(1000..9999)}.png")
+    begin
+      ok = view.write_image({
+        filename: tmp_png,
+        width: w,
+        height: h,
+        antialias: true,
+        transparent: false
+      })
+      return { ok: false, error: "SketchUp write_image that bai." } unless ok && File.exist?(tmp_png)
+
+      raw_bytes = File.binread(tmp_png)
+      b64 = Base64.strict_encode64(raw_bytes)
+      {
+        ok: true,
+        base64: b64,
+        width: w,
+        height: h
+      }
+    ensure
+      File.delete(tmp_png) if File.exist?(tmp_png)
+    end
+  rescue => e
+    { ok: false, error: "#{e.class}: #{e.message}" }
+  end
+
+  def save_render_image(base64_png, filename = nil)
+    raw = base64_png.to_s.strip
+    return { ok: false, error: "Du lieu anh Base64 rong." } if raw.empty?
+
+    raw = raw.split(",", 2).last if raw.start_with?("data:")
+    bytes = Base64.decode64(raw)
+    return { ok: false, error: "Khong giai ma duoc du lieu PNG." } if bytes.nil? || bytes.empty?
+
+    model = Sketchup.active_model
+    model_path = (model && !model.path.to_s.strip.empty?) ? model.path.to_s : ""
+    target_dir =
+      if !model_path.empty? && File.exist?(model_path)
+        File.join(File.dirname(model_path), "renders")
+      else
+        repo_root = File.expand_path(File.join(File.dirname(__FILE__), "..", ".."))
+        File.join(repo_root, "output", "renders")
+      end
+
+    FileUtils.mkdir_p(target_dir)
+    safe_name = filename.to_s.strip.gsub(/[^A-Za-z0-9._-]+/, "_")
+    safe_name = "moc_render_#{Time.now.strftime('%Y%m%d_%H%M%S')}.png" if safe_name.empty?
+    safe_name = "#{safe_name}.png" unless safe_name.downcase.end_with?(".png")
+
+    out_path = File.join(target_dir, safe_name)
+    File.binwrite(out_path, bytes)
+    {
+      ok: true,
+      path: out_path,
+      dir: target_dir
+    }
+  rescue => e
+    { ok: false, error: "#{e.class}: #{e.message}" }
+  end
+
   def open_folder_native(path_str)
     return if path_str.nil? || path_str.to_s.strip.empty?
 
@@ -401,6 +478,16 @@ module MocStudioV6
         res = { ok: false, error: e.message }
       end
       @dialog.execute_script("window.onSketchUpBuildResult(#{JSON.generate(res)})")
+    end
+
+    @dialog.add_action_callback("capture_viewport") do |_ctx, width, height|
+      res = capture_viewport(width, height)
+      @dialog.execute_script("window.onViewportCaptured(#{JSON.generate(res)})")
+    end
+
+    @dialog.add_action_callback("save_render_image") do |_ctx, base64_png, filename|
+      res = save_render_image(base64_png, filename)
+      @dialog.execute_script("window.onRenderSaved(#{JSON.generate(res)})")
     end
 
     @dialog.add_action_callback("open_folder") do |_ctx, folder_path|

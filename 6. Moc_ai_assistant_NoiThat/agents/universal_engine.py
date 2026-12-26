@@ -49,6 +49,9 @@ _NON_BOARD_ROLES: Set[str] = {
     "DOOR_HANDLE",
     "COUNTERTOP",
     "BACKSPLASH",
+    "TV",
+    "SOUNDBAR",
+    "LED_MIRROR",
 }
 
 
@@ -142,30 +145,82 @@ def _make_box(
 # LỚP 4: Zero-Overlap AABB Gate
 # ---------------------------------------------------------------------------
 
-def check_aabb_overlaps(parts: Sequence[PartIR], eps: float = 0.1) -> List[str]:
-    """Cổng chống va chạm 3D: quét mọi cặp tấm ván `BOX`, trả về danh sách mọi giao cắt > eps (mm)."""
-    boxes: List[Tuple[PartIR, float, float, float, float, float, float]] = []
-    for p in parts:
-        if p.geom_type != "BOX":
-            continue
-        role_u = str(p.role or "").strip().upper()
-        mat_u = str(p.material_group or "").strip().upper()
-        if role_u in _NON_BOARD_ROLES or mat_u in _NON_BOARD_MATERIAL_GROUPS:
-            continue
-        x0 = float(p.origin.x)
-        y0 = float(p.origin.y)
-        z0 = float(p.origin.z)
-        x1 = x0 + float(p.size.w)
-        y1 = y0 + float(p.size.d)
-        z1 = z0 + float(p.size.h)
-        boxes.append((p, x0, x1, y0, y1, z0, z1))
+def _part_world_aabb(p: PartIR) -> Tuple[float, float, float, float, float, float]:
+    """Tính hộp bao AABB trong hệ tọa độ World có xét góc xoay `rotation_z` (độ)."""
+    ox = float(p.origin.x)
+    oy = float(p.origin.y)
+    oz = float(p.origin.z)
+    w = float(p.size.w)
+    d = float(p.size.d)
+    h = float(p.size.h)
+    rot = float(p.rotation_z or 0.0)
+    if abs(rot) <= 1e-6:
+        return (ox, ox + w, oy, oy + d, oz, oz + h)
 
+    rad = math.radians(rot)
+    c = math.cos(rad)
+    s = math.sin(rad)
+    corners = (
+        (0.0, 0.0),
+        (w, 0.0),
+        (w, d),
+        (0.0, d),
+    )
+    xs = [ox + lx * c - ly * s for lx, ly in corners]
+    ys = [oy + lx * s + ly * c for lx, ly in corners]
+    return (min(xs), max(xs), min(ys), max(ys), oz, oz + h)
+
+
+def _transform_part_to_segment(
+    part: PartIR,
+    seg_origin: Tuple[float, float],
+    rot_deg: float,
+    y_offset: float = 0.0,
+) -> PartIR:
+    """Biến đổi `PartIR` từ hệ tọa độ local của đoạn tường sang tọa độ World."""
+    lx = float(part.origin.x)
+    ly = float(part.origin.y) + float(y_offset)
+    if abs(rot_deg) <= 1e-6:
+        nx = seg_origin[0] + lx
+        ny = seg_origin[1] + ly
+    else:
+        rad = math.radians(rot_deg)
+        c = math.cos(rad)
+        s = math.sin(rad)
+        nx = seg_origin[0] + lx * c - ly * s
+        ny = seg_origin[1] + lx * s + ly * c
+    part.origin = Point3D(x=round(nx, 4), y=round(ny, 4), z=part.origin.z)
+    part.rotation_z = round(float(part.rotation_z or 0.0) + float(rot_deg), 4)
+    return part
+
+
+def _transform_point_to_segment(
+    lx: float,
+    ly: float,
+    seg_origin: Tuple[float, float],
+    rot_deg: float,
+) -> Tuple[float, float]:
+    if abs(rot_deg) <= 1e-6:
+        return (round(seg_origin[0] + lx, 2), round(seg_origin[1] + ly, 2))
+    rad = math.radians(rot_deg)
+    c = math.cos(rad)
+    s = math.sin(rad)
+    return (
+        round(seg_origin[0] + lx * c - ly * s, 2),
+        round(seg_origin[1] + lx * s + ly * c, 2),
+    )
+
+
+def _check_group_overlaps(
+    items: List[Tuple[PartIR, float, float, float, float, float, float]],
+    eps: float,
+) -> List[str]:
     overlaps: List[str] = []
-    n = len(boxes)
+    n = len(items)
     for i in range(n):
-        pi, ax0, ax1, ay0, ay1, az0, az1 = boxes[i]
+        pi, ax0, ax1, ay0, ay1, az0, az1 = items[i]
         for j in range(i + 1, n):
-            pj, bx0, bx1, by0, by1, bz0, bz1 = boxes[j]
+            pj, bx0, bx1, by0, by1, bz0, bz1 = items[j]
             ox = min(ax1, bx1) - max(ax0, bx0)
             if ox <= eps:
                 continue
@@ -182,6 +237,34 @@ def check_aabb_overlaps(parts: Sequence[PartIR], eps: float = 0.1) -> List[str]:
                 f"OVERLAP: {pi.id} ({pi.role}) <-> {pj.id} ({pj.role}) | "
                 f"overlap=({ox:.2f}, {oy:.2f}, {oz:.2f})mm at ({ix0:.1f}, {iy0:.1f}, {iz0:.1f})"
             )
+    return overlaps
+
+
+def check_aabb_overlaps(parts: Sequence[PartIR], eps: float = 0.1) -> List[str]:
+    """Cổng chống va chạm 3D: quét mọi cặp tấm ván `BOX` (có xét `rotation_z`) + mặt đá/kính ốp chữ L."""
+    board_boxes: List[Tuple[PartIR, float, float, float, float, float, float]] = []
+    countertop_boxes: List[Tuple[PartIR, float, float, float, float, float, float]] = []
+    backsplash_boxes: List[Tuple[PartIR, float, float, float, float, float, float]] = []
+
+    for p in parts:
+        role_u = str(p.role or "").strip().upper()
+        mat_u = str(p.material_group or "").strip().upper()
+        if role_u == "COUNTERTOP":
+            countertop_boxes.append((p, *_part_world_aabb(p)))
+            continue
+        if role_u == "BACKSPLASH":
+            backsplash_boxes.append((p, *_part_world_aabb(p)))
+            continue
+        if p.geom_type != "BOX":
+            continue
+        if role_u in _NON_BOARD_ROLES or mat_u in _NON_BOARD_MATERIAL_GROUPS:
+            continue
+        board_boxes.append((p, *_part_world_aabb(p)))
+
+    overlaps: List[str] = []
+    overlaps.extend(_check_group_overlaps(board_boxes, eps=eps))
+    overlaps.extend(_check_group_overlaps(countertop_boxes, eps=eps))
+    overlaps.extend(_check_group_overlaps(backsplash_boxes, eps=eps))
     return overlaps
 
 
@@ -254,6 +337,15 @@ class DividerPlanner:
             door_mat = str(pl.module.door_material or "MDF_CANH")
 
             # Hậu tủ 8mm nằm lọt lòng đúng phạm vi Cell (0 giao cắt với hồi/vách/đáy/nóc)
+            # Riêng khoang Lavabo (VANITY_BASIN): chừa hở phần dưới cho ống xi-phông thoát nước
+            mod_role_u = str(pl.module.role or "").strip().upper()
+            if mod_role_u == "VANITY_BASIN":
+                back_h = min(160.0, max(80.0, (z_inner_1 - z_inner_0) * 0.35))
+                back_z0 = z_inner_1 - back_h
+            else:
+                back_h = z_inner_1 - z_inner_0
+                back_z0 = z_inner_0
+
             parts.append(
                 _make_box(
                     part_id=f"{pl.module.id}_BACK",
@@ -263,10 +355,10 @@ class DividerPlanner:
                     material_group="MDF_HAU",
                     x=cell_x0,
                     y=self.back_recess,
-                    z=z_inner_0,
+                    z=back_z0,
                     w=cell_x1 - cell_x0,
                     d=self.back_t,
-                    h=z_inner_1 - z_inner_0,
+                    h=back_h,
                 )
             )
 
@@ -1014,17 +1106,97 @@ class CellPopulator:
                 parts.extend(drw_parts)
                 return parts
 
-            if role in {"SINK", "RICE_BIN", "DISH_RACK", "HOOD"} or rules.get("no_middle_shelf"):
+            if role in {"SINK", "RICE_BIN", "DISH_RACK", "HOOD", "CORNER_BLIND", "CORNER_LAZY_SUSAN", "CORNER_UNIT", "TALL_PANTRY"} or rules.get("no_middle_shelf"):
                 beveled = cell.tier == "UPPER"
-                parts.extend(self.add_doors(cell, count=default_doors, group=group, beveled_45=beveled))
+                parts.extend(self.add_doors(cell, count=default_doors, group=group, beveled_45=beveled, audit_items=audit_items))
                 return parts
 
-            # Khoang tủ bếp thường (BASE_STORAGE / PREP / UPPER_STORAGE)
-            shelf_n = 1 if cell.tier == "BASE" else 2
+            if role == "OVEN_TOWER":
+                # Tháp lò nướng: 2 ngăn kéo dưới -> hộc lò giữa -> cánh mở khoang trên
+                t = self.board_t
+                lower_top = min(cell.z0 + 700.0, cell.z0 + cell.inner_h * 0.35)
+                oven_h = 600.0
+                oven_top = min(lower_top + t + oven_h, cell.z1 - 350.0)
+                shelf_d = max(cell.inner_d - 10.0, 40.0)
+                drw_parts, _ = self.add_drawer_bank(
+                    cell, count=2, group=group, outer_fronts=False, z_top_limit=lower_top
+                )
+                parts.extend(drw_parts)
+                parts.append(
+                    _make_box(
+                        f"{cell.module_id}_OVEN_SHELF_BOT", cell.module_id, group, "SHELF",
+                        cell.material_group, cell.x0, cell.y0, lower_top, cell.inner_w, shelf_d, t,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        f"{cell.module_id}_OVEN_SHELF_TOP", cell.module_id, group, "SHELF",
+                        cell.material_group, cell.x0, cell.y0, oven_top, cell.inner_w, shelf_d, t,
+                    )
+                )
+                # Cánh phần dưới & phần trên (chừa hở mặt lò nướng ở giữa)
+                gap = self.door_gap
+                dy0 = cell.carcass_d + gap
+                fw = cell.module_w - 2.0 * gap
+                dx0 = cell.module_x0 + gap
+                bot_door_h = (lower_top + t - cell.run_z0) - 2.0 * gap
+                if bot_door_h > 100.0:
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_DOOR_BOT", cell.module_id, group, "DOOR_WOOD",
+                            cell.door_material, dx0, dy0, cell.run_z0 + gap, fw, t, bot_door_h,
+                            opening_symbol=OpeningSymbol(swing_dir="LEFT", hinge_side="LEFT", door_count=1),
+                        )
+                    )
+                top_door_z0 = oven_top + t + gap
+                top_door_h = (cell.run_z1 - gap) - top_door_z0
+                if top_door_h > 100.0:
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_DOOR_TOP", cell.module_id, group, "DOOR_WOOD",
+                            cell.door_material, dx0, dy0, top_door_z0, fw, t, top_door_h,
+                            opening_symbol=OpeningSymbol(swing_dir="LEFT", hinge_side="LEFT", door_count=1),
+                        )
+                    )
+                return parts
+
+            # Khoang tủ bếp thường (BASE_STORAGE / PREP / UPPER_STORAGE / FRIDGE_OVER)
+            shelf_n = 1 if cell.tier in ("BASE", "TALL") else 2
+            if role == "FRIDGE_OVER":
+                shelf_n = 0
             parts.extend(self.add_shelves(cell, count=shelf_n, group=group))
             parts.extend(
-                self.add_doors(cell, count=default_doors, group=group, beveled_45=(cell.tier == "UPPER"))
+                self.add_doors(cell, count=default_doors, group=group, beveled_45=(cell.tier == "UPPER"), audit_items=audit_items)
             )
+            return parts
+
+        # ---- Nhánh Kệ TV / Vách TV ----
+        if cabinet_type == "tv_unit":
+            if role in {"TV_MEDIA_OPEN", "OPEN_SHELF"}:
+                parts.extend(self.add_shelves(cell, count=1, group=group))
+                return parts
+            if role in {"TV_DRAWER", "DRAWER"}:
+                drw_n = mod.drawer_count if (mod is not None and mod.drawer_count) else 1
+                drw_parts, _ = self.add_drawer_bank(cell, count=drw_n, group=group, outer_fronts=True)
+                parts.extend(drw_parts)
+                return parts
+            # TV_FLAP / TV_DOOR / mặc định
+            parts.extend(self.add_doors(cell, count=max(1, default_doors), group=group, beveled_45=True))
+            return parts
+
+        # ---- Nhánh Tủ Lavabo ----
+        if cabinet_type == "vanity":
+            if role == "VANITY_BASIN":
+                # Khoang chậu rửa: 2 cánh mở, không đợt giữa để tránh ống xi-phông
+                parts.extend(self.add_doors(cell, count=max(2, default_doors), group=group, beveled_45=True))
+                return parts
+            if role in {"VANITY_DRAWER", "DRAWER"}:
+                drw_n = mod.drawer_count if (mod is not None and mod.drawer_count) else 2
+                drw_parts, _ = self.add_drawer_bank(cell, count=drw_n, group=group, outer_fronts=True)
+                parts.extend(drw_parts)
+                return parts
+            parts.extend(self.add_shelves(cell, count=1, group=group))
+            parts.extend(self.add_doors(cell, count=default_doors, group=group, beveled_45=True))
             return parts
 
         # ---- Nhánh Tủ Áo ----
@@ -1100,11 +1272,13 @@ class CellPopulator:
 def _group_into_runs(
     modules: List[ModuleSpec],
     base_dir: Optional[Path] = None,
+    start_x: float = 0.0,
+    force_material_group: Optional[str] = None,
 ) -> List[List[_ModulePlacement]]:
     """Gom dãy khoang theo trục X thành các dải thùng liên tục (tách riêng khi separate_carcass hoặc floor_cavity)."""
     runs: List[List[_ModulePlacement]] = []
     current_run: List[_ModulePlacement] = []
-    cursor_x = 0.0
+    cursor_x = float(start_x)
 
     for mod in modules:
         x0 = cursor_x
@@ -1126,9 +1300,10 @@ def _group_into_runs(
             or role_u == "SINK"
         )
         mat_group = str(
-            mod.module_overrides.get("material_group")
+            force_material_group
+            or mod.module_overrides.get("material_group")
             or rules.get("material_group")
-            or ("WPB_THUNG" if role_u == "SINK" else "MDF_THUNG")
+            or ("WPB_THUNG" if role_u in {"SINK", "VANITY_BASIN"} else "MDF_THUNG")
         )
 
         pl = _ModulePlacement(
@@ -1166,50 +1341,65 @@ def _build_countertop_and_backsplash(
     stone_overhang: float,
     backsplash_h: float,
     base_cells: List[Cell],
+    stone_x0: float = 0.0,
+    stone_x1: Optional[float] = None,
+    backsplash_x0: float = 0.0,
+    backsplash_x1: Optional[float] = None,
+    id_prefix: str = "KITCHEN",
+    include_backsplash: bool = True,
 ) -> Tuple[List[PartIR], List[MepPoint]]:
     """Tạo mặt đá COUNTERTOP (EXTRUDED_POLY đục lỗ chậu/bếp từ), kính ốp BACKSPLASH và điểm MEP."""
     parts: List[PartIR] = []
     mep_points: List[MepPoint] = []
     stone_d = base_depth + stone_overhang
     stone_z0 = counter_h - stone_t
+    sx0 = float(stone_x0)
+    sx1 = float(stone_x1) if stone_x1 is not None else float(total_w)
+    stone_w = max(0.0, sx1 - sx0)
 
     outer_2d: List[Tuple[float, float]] = [
         (0.0, 0.0),
-        (round(total_w, 4), 0.0),
-        (round(total_w, 4), round(stone_d, 4)),
+        (round(stone_w, 4), 0.0),
+        (round(stone_w, 4), round(stone_d, 4)),
         (0.0, round(stone_d, 4)),
     ]
     holes_2d: List[List[Tuple[float, float]]] = []
 
     for cell in base_cells:
         cx = cell.center_x
-        if cell.role == "SINK":
-            cw = 720.0
-            cd = 420.0
+        if cell.role in {"SINK", "VANITY_BASIN"}:
+            cw = 520.0 if cell.role == "VANITY_BASIN" else 720.0
+            cd = 350.0 if cell.role == "VANITY_BASIN" else 420.0
             if cell.module and cell.module.cutout:
                 cw, cd = float(cell.module.cutout.w), float(cell.module.cutout.d)
             elif cell.catalog_item and cell.catalog_item.cutout_mm:
                 cw, cd = float(cell.catalog_item.cutout_mm.w), float(cell.catalog_item.cutout_mm.d)
-            cw = min(cw, cell.inner_w - 20.0)
-            hx0 = cx - 0.5 * cw
-            hy0 = max(65.0, (stone_d - cd) * 0.5)
-            holes_2d.append(
-                [
-                    (round(hx0, 4), round(hy0, 4)),
-                    (round(hx0 + cw, 4), round(hy0, 4)),
-                    (round(hx0 + cw, 4), round(hy0 + cd, 4)),
-                    (round(hx0, 4), round(hy0 + cd, 4)),
-                ]
-            )
+            cw = min(cw, max(120.0, cell.inner_w - 20.0))
+            cd = min(cd, max(120.0, stone_d - 110.0))
+            hx0 = (cx - sx0) - 0.5 * cw
+            hy0 = max(55.0, (stone_d - cd) * 0.5)
+            if hx0 > 10.0 and hx0 + cw < stone_w - 10.0:
+                holes_2d.append(
+                    [
+                        (round(hx0, 4), round(hy0, 4)),
+                        (round(hx0 + cw, 4), round(hy0, 4)),
+                        (round(hx0 + cw, 4), round(hy0 + cd, 4)),
+                        (round(hx0, 4), round(hy0 + cd, 4)),
+                    ]
+                )
             mep_points.append(
                 MepPoint(
                     type="NUOC",
-                    code="CAP_THOAT_NUOC_CHAU",
+                    code="CAP_THOAT_NUOC_LAVABO" if cell.role == "VANITY_BASIN" else "CAP_THOAT_NUOC_CHAU",
                     x=round(cx, 2),
                     y=0.0,
-                    elevation_z=500.0,
+                    elevation_z=520.0 if cell.role == "VANITY_BASIN" else 500.0,
                     ref_z="FLOOR",
-                    label=f"Cấp/thoát nước chậu rửa ({cell.module_id})",
+                    label=(
+                        f"Cấp/thoát nước Lavabo ({cell.module_id})"
+                        if cell.role == "VANITY_BASIN"
+                        else f"Cấp/thoát nước chậu rửa ({cell.module_id})"
+                    ),
                 )
             )
         elif cell.role == "COOKTOP":
@@ -1219,17 +1409,18 @@ def _build_countertop_and_backsplash(
                 cw, cd = float(cell.module.cutout.w), float(cell.module.cutout.d)
             elif cell.catalog_item and cell.catalog_item.cutout_mm:
                 cw, cd = float(cell.catalog_item.cutout_mm.w), float(cell.catalog_item.cutout_mm.d)
-            cw = min(cw, cell.inner_w - 20.0)
-            hx0 = cx - 0.5 * cw
+            cw = min(cw, max(120.0, cell.inner_w - 20.0))
+            hx0 = (cx - sx0) - 0.5 * cw
             hy0 = max(65.0, (stone_d - cd) * 0.5)
-            holes_2d.append(
-                [
-                    (round(hx0, 4), round(hy0, 4)),
-                    (round(hx0 + cw, 4), round(hy0, 4)),
-                    (round(hx0 + cw, 4), round(hy0 + cd, 4)),
-                    (round(hx0, 4), round(hy0 + cd, 4)),
-                ]
-            )
+            if hx0 > 10.0 and hx0 + cw < stone_w - 10.0:
+                holes_2d.append(
+                    [
+                        (round(hx0, 4), round(hy0, 4)),
+                        (round(hx0 + cw, 4), round(hy0, 4)),
+                        (round(hx0 + cw, 4), round(hy0 + cd, 4)),
+                        (round(hx0, 4), round(hy0 + cd, 4)),
+                    ]
+                )
             mep_points.append(
                 MepPoint(
                     type="DIEN",
@@ -1254,40 +1445,46 @@ def _build_countertop_and_backsplash(
                 )
             )
 
-    parts.append(
-        PartIR(
-            id="KITCHEN_COUNTERTOP",
-            module_id=None,
-            group="COUNTERTOP",
-            role="COUNTERTOP",
-            material_group="DA_MAT_BEP",
-            geom_type="EXTRUDED_POLY",
-            origin=Point3D(x=0.0, y=0.0, z=round(stone_z0, 4)),
-            size=Size3D(w=round(total_w, 4), d=round(stone_d, 4), h=round(stone_t, 4)),
-            extrude_plane="XY",
-            outer_2d=outer_2d,
-            holes_2d=holes_2d,
-            thickness=round(stone_t, 4),
-            skp_export=True,
-            max_only=False,
+    if stone_w > 20.0:
+        parts.append(
+            PartIR(
+                id=f"{id_prefix}_COUNTERTOP",
+                module_id=None,
+                group="COUNTERTOP",
+                role="COUNTERTOP",
+                material_group="DA_MAT_BEP",
+                geom_type="EXTRUDED_POLY",
+                origin=Point3D(x=round(sx0, 4), y=0.0, z=round(stone_z0, 4)),
+                size=Size3D(w=round(stone_w, 4), d=round(stone_d, 4), h=round(stone_t, 4)),
+                extrude_plane="XY",
+                outer_2d=outer_2d,
+                holes_2d=holes_2d,
+                thickness=round(stone_t, 4),
+                skp_export=True,
+                max_only=False,
+            )
         )
-    )
 
-    parts.append(
-        _make_box(
-            part_id="KITCHEN_BACKSPLASH",
-            module_id=None,
-            group="BACKSPLASH",
-            role="BACKSPLASH",
-            material_group="KINH_OP_BEP",
-            x=0.0,
-            y=0.0,
-            z=counter_h,
-            w=total_w,
-            d=8.0,
-            h=backsplash_h,
-        )
-    )
+    if include_backsplash:
+        bx0 = float(backsplash_x0)
+        bx1 = float(backsplash_x1) if backsplash_x1 is not None else float(total_w)
+        bs_w = max(0.0, bx1 - bx0)
+        if bs_w > 20.0:
+            parts.append(
+                _make_box(
+                    part_id=f"{id_prefix}_BACKSPLASH",
+                    module_id=None,
+                    group="BACKSPLASH",
+                    role="BACKSPLASH",
+                    material_group="KINH_OP_BEP",
+                    x=bx0,
+                    y=0.0,
+                    z=counter_h,
+                    w=bs_w,
+                    d=8.0,
+                    h=backsplash_h,
+                )
+            )
 
     return parts, mep_points
 
@@ -1309,16 +1506,24 @@ def _compile_tier(
     populator: CellPopulator,
     audit_items: List[AuditItem],
     base_dir: Optional[Path] = None,
+    start_x: float = 0.0,
+    run_prefix: str = "",
+    force_material_group: Optional[str] = None,
 ) -> Tuple[List[PartIR], List[Cell]]:
     t = shell_builder.board_t
     door_gap = populator.door_gap
     carcass_d = depth - t - door_gap
-    runs = _group_into_runs(modules, base_dir=base_dir)
+    runs = _group_into_runs(
+        modules,
+        base_dir=base_dir,
+        start_x=start_x,
+        force_material_group=force_material_group,
+    )
     all_parts: List[PartIR] = []
     all_cells: List[Cell] = []
 
     for run_idx, run in enumerate(runs, start=1):
-        run_id = f"{tier_name}_RUN_{run_idx}"
+        run_id = f"{run_prefix}{tier_name}_RUN_{run_idx}"
         if len(run) == 1 and run[0].floor_cavity:
             pl = run[0]
             cavity_cell = Cell(
@@ -1424,7 +1629,7 @@ def compile_universal(
     upper_mods = [m for m in spec.modules if m.tier == "UPPER"]
 
     if spec.cabinet_type == "kitchen":
-        has_dishwasher = any(str(m.role).upper() == "DISHWASHER" for m in base_mods)
+        has_dishwasher = any(str(m.role).upper() == "DISHWASHER" for m in spec.modules if m.tier in ("BASE", "FULL"))
         default_ch = (
             float(params.get("counter_height_dishwasher", 850.0))
             if has_dishwasher
@@ -1437,92 +1642,352 @@ def compile_universal(
         plinth_recess = float(params.get("plinth_recess", 50.0))
         backsplash_h = float(params.get("backsplash_height", 620.0))
         top_filler_h = float(params.get("top_filler", 50.0))
+        cf_base = float(
+            spec.overrides.corner_filler_base
+            if spec.overrides.corner_filler_base is not None
+            else 60.0
+        )
+        cf_upper = float(
+            spec.overrides.corner_filler_upper
+            if spec.overrides.corner_filler_upper is not None
+            else 40.0
+        )
 
+        is_l_shape = (
+            spec.placement.shape == "L_SHAPE"
+            and len(spec.placement.segments) >= 2
+            and len(spec.placement.wall_polyline) >= 3
+        )
         base_z0 = plinth_h
         base_z1 = counter_h - stone_t
-        base_parts, base_cells = _compile_tier(
-            tier_name="BASE",
-            group_name="KITCHEN_BASE",
-            modules=base_mods,
-            depth=float(seg0.base_depth),
-            z0=base_z0,
-            z1=base_z1,
-            cabinet_type="kitchen",
-            use_top_rails=True,
-            plinth_h=plinth_h,
-            plinth_recess=plinth_recess,
-            top_filler_h=0.0,
-            counter_height=counter_h,
-            shell_builder=shell_builder,
-            populator=populator,
-            audit_items=audit_items,
-            base_dir=base_dir,
-        )
-        parts.extend(base_parts)
+        upper_z0 = counter_h + backsplash_h
+        upper_z1 = ceiling_h - top_filler_h
 
-        # Mặt đá + Kính ốp bếp + MEP
-        stone_parts, stone_mep = _build_countertop_and_backsplash(
-            total_w=total_w,
-            base_depth=float(seg0.base_depth),
-            counter_h=counter_h,
-            stone_t=stone_t,
-            stone_overhang=stone_overhang,
-            backsplash_h=backsplash_h,
-            base_cells=base_cells,
-        )
-        parts.extend(stone_parts)
-        mep_points.extend(stone_mep)
+        for seg_idx, seg in enumerate(spec.placement.segments):
+            p0 = spec.placement.wall_polyline[seg_idx]
+            p1 = spec.placement.wall_polyline[seg_idx + 1]
+            seg_rot = math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+            seg_prefix = f"{seg.id}_" if is_l_shape else ""
 
-        upper_cells: List[Cell] = []
-        if upper_mods:
-            upper_z0 = counter_h + backsplash_h
-            upper_z1 = ceiling_h - top_filler_h
-            upper_parts, upper_cells = _compile_tier(
-                tier_name="UPPER",
-                group_name="KITCHEN_UPPER",
-                modules=upper_mods,
-                depth=float(seg0.upper_depth),
-                z0=upper_z0,
-                z1=upper_z1,
-                cabinet_type="kitchen",
-                use_top_rails=False,
-                plinth_h=0.0,
-                plinth_recess=0.0,
-                top_filler_h=top_filler_h,
-                counter_height=counter_h,
-                shell_builder=shell_builder,
-                populator=populator,
-                audit_items=audit_items,
-                base_dir=base_dir,
-            )
-            parts.extend(upper_parts)
-            for uc in upper_cells:
-                if uc.role == "HOOD":
-                    mep_points.append(
-                        MepPoint(
-                            type="DIEN",
-                            code="O_CAM_HUT_MUI",
-                            x=round(uc.center_x, 2),
-                            y=0.0,
-                            elevation_z=round(upper_z0 + 250.0, 2),
-                            ref_z="FLOOR",
-                            label=f"Ổ cắm máy hút mùi ({uc.module_id})",
+            seg_mods = [m for m in spec.modules if m.segment_id == seg.id]
+            seg_base_tall = [m for m in seg_mods if m.tier in ("BASE", "FULL", "TALL")]
+            seg_upper = [m for m in seg_mods if m.tier == "UPPER"]
+
+            # Trên nhánh thứ 2 của bếp chữ L: chừa đúng vùng giao góc của nhánh 1 + nẹp góc
+            if is_l_shape and seg_idx > 0:
+                prev_seg = spec.placement.segments[seg_idx - 1]
+                base_start_x = float(prev_seg.base_depth) + cf_base
+                upper_start_x = float(prev_seg.upper_depth) + cf_upper
+            else:
+                base_start_x = 0.0
+                upper_start_x = 0.0
+
+            seg_parts: List[PartIR] = []
+            seg_mep: List[MepPoint] = []
+            seg_base_cells: List[Cell] = []
+            seg_upper_cells: List[Cell] = []
+
+            # Tấm nẹp góc chữ L (CORNER_FILLER dày 17mm) cho nhánh 2
+            if is_l_shape and seg_idx > 0:
+                prev_seg = spec.placement.segments[seg_idx - 1]
+                if cf_base > 0.0:
+                    carcass_d_b = float(seg.base_depth) - board_t - door_gap
+                    seg_parts.append(
+                        _make_box(
+                            part_id=f"{seg_prefix}CORNER_FILLER_BASE",
+                            module_id=None,
+                            group="KITCHEN_BASE",
+                            role="CORNER_FILLER",
+                            material_group="MDF_CANH",
+                            x=float(prev_seg.base_depth),
+                            y=carcass_d_b + door_gap,
+                            z=base_z0,
+                            w=cf_base,
+                            d=board_t,
+                            h=base_z1 - base_z0,
+                        )
+                    )
+                if cf_upper > 0.0 and seg_upper:
+                    carcass_d_u = float(seg.upper_depth) - board_t - door_gap
+                    seg_parts.append(
+                        _make_box(
+                            part_id=f"{seg_prefix}CORNER_FILLER_UPPER",
+                            module_id=None,
+                            group="KITCHEN_UPPER",
+                            role="CORNER_FILLER",
+                            material_group="MDF_CANH",
+                            x=float(prev_seg.upper_depth),
+                            y=carcass_d_u + door_gap,
+                            z=upper_z0,
+                            w=cf_upper,
+                            d=board_t,
+                            h=upper_z1 - upper_z0,
                         )
                     )
 
-        for c in base_cells + upper_cells:
-            elevation_cells.append(
-                {
-                    "module_id": c.module_id,
-                    "tier": c.tier,
-                    "role": c.role,
-                    "x0": round(c.module_x0, 2),
-                    "x1": round(c.module_x1, 2),
-                    "center_x": round(c.center_x, 2),
-                    "inner_w": round(c.inner_w, 2),
-                    "hardware_code": c.module.hardware_code if c.module else None,
-                }
-            )
+            # Phân đoạn theo trục X: nhóm các khoang BASE liên tiếp và các khoang TALL riêng biệt
+            cursor_x = base_start_x
+            base_x_ranges: List[Tuple[float, float]] = []
+            pending_base: List[ModuleSpec] = []
+            pending_base_x0 = cursor_x
+            run_seq = 0
+
+            def _flush_pending_base() -> None:
+                nonlocal pending_base, run_seq
+                if not pending_base:
+                    return
+                run_seq += 1
+                bp, bc = _compile_tier(
+                    tier_name="BASE",
+                    group_name="KITCHEN_BASE",
+                    modules=pending_base,
+                    depth=float(seg.base_depth),
+                    z0=base_z0,
+                    z1=base_z1,
+                    cabinet_type="kitchen",
+                    use_top_rails=True,
+                    plinth_h=plinth_h,
+                    plinth_recess=plinth_recess,
+                    top_filler_h=0.0,
+                    counter_height=counter_h,
+                    shell_builder=shell_builder,
+                    populator=populator,
+                    audit_items=audit_items,
+                    base_dir=base_dir,
+                    start_x=pending_base_x0,
+                    run_prefix=f"{seg_prefix}G{run_seq}_" if (is_l_shape or run_seq > 1) else "",
+                )
+                seg_parts.extend(bp)
+                seg_base_cells.extend(bc)
+                span_w = sum(float(m.width) for m in pending_base)
+                base_x_ranges.append((pending_base_x0, pending_base_x0 + span_w))
+                pending_base = []
+
+            for mod in seg_base_tall:
+                if mod.tier == "TALL":
+                    _flush_pending_base()
+                    role_u = str(mod.role or "").strip().upper()
+                    tall_x0 = cursor_x
+                    tall_w = float(mod.width)
+                    cursor_x += tall_w
+
+                    if role_u == "FRIDGE":
+                        # Hốc tủ lạnh trống dưới sàn + tủ trên tủ lạnh
+                        cat_item = get_item_by_code(mod.hardware_code, base_dir=base_dir) if mod.hardware_code else None
+                        fridge_h = float(cat_item.inner_h_min) if cat_item is not None else 1850.0
+                        fridge_cell = Cell(
+                            module_id=mod.id,
+                            role="FRIDGE",
+                            tier="TALL",
+                            x0=tall_x0,
+                            x1=tall_x0 + tall_w,
+                            y0=0.0,
+                            y1=float(seg.base_depth),
+                            z0=0.0,
+                            z1=fridge_h,
+                            module_x0=tall_x0,
+                            module_x1=tall_x0 + tall_w,
+                            carcass_d=float(seg.base_depth) - board_t - door_gap,
+                            run_z0=0.0,
+                            run_z1=fridge_h,
+                            material_group="MDF_THUNG",
+                            module=mod,
+                            catalog_item=cat_item,
+                            is_floor_cavity=True,
+                            is_separate_carcass=True,
+                        )
+                        seg_base_cells.append(fridge_cell)
+                        if cat_item is not None:
+                            audit_items.extend(
+                                validate_item_fit(
+                                    cat_item,
+                                    inner_w=tall_w,
+                                    inner_d=max(float(seg.base_depth), cat_item.inner_d_min),
+                                    inner_h=fridge_h,
+                                    counter_height=None,
+                                    module_id=mod.id,
+                                )
+                            )
+                        seg_mep.append(
+                            MepPoint(
+                                type="DIEN",
+                                code="O_CAM_TU_LANH",
+                                x=round(tall_x0 + 0.5 * tall_w, 2),
+                                y=0.0,
+                                elevation_z=450.0,
+                                ref_z="FLOOR",
+                                label=f"Ổ cắm tủ lạnh ({mod.id})",
+                            )
+                        )
+                        # Tủ trên tủ lạnh (nếu còn chiều cao >= 300mm)
+                        over_z0 = fridge_h + 30.0
+                        if upper_z1 - over_z0 >= 250.0:
+                            over_mod = ModuleSpec(
+                                id=f"{mod.id}_OVER",
+                                segment_id=seg.id,
+                                tier="UPPER",
+                                role="FRIDGE_OVER",
+                                width=tall_w,
+                                door_count=2 if tall_w >= 550.0 else 1,
+                            )
+                            op, oc = _compile_tier(
+                                tier_name="TALL_OVER",
+                                group_name="KITCHEN_TALL",
+                                modules=[over_mod],
+                                depth=float(seg.base_depth),
+                                z0=over_z0,
+                                z1=upper_z1,
+                                cabinet_type="kitchen",
+                                use_top_rails=False,
+                                plinth_h=0.0,
+                                plinth_recess=0.0,
+                                top_filler_h=top_filler_h,
+                                counter_height=None,
+                                shell_builder=shell_builder,
+                                populator=populator,
+                                audit_items=audit_items,
+                                base_dir=base_dir,
+                                start_x=tall_x0,
+                                run_prefix=f"{seg_prefix}{mod.id}_",
+                            )
+                            seg_parts.extend(op)
+                            seg_upper_cells.extend(oc)
+                    else:
+                        # TALL_PANTRY hoặc OVEN_TOWER
+                        tp, tc = _compile_tier(
+                            tier_name="TALL",
+                            group_name="KITCHEN_TALL",
+                            modules=[mod],
+                            depth=float(seg.base_depth),
+                            z0=base_z0,
+                            z1=upper_z1,
+                            cabinet_type="kitchen",
+                            use_top_rails=False,
+                            plinth_h=plinth_h,
+                            plinth_recess=plinth_recess,
+                            top_filler_h=top_filler_h,
+                            counter_height=None,
+                            shell_builder=shell_builder,
+                            populator=populator,
+                            audit_items=audit_items,
+                            base_dir=base_dir,
+                            start_x=tall_x0,
+                            run_prefix=f"{seg_prefix}{mod.id}_",
+                        )
+                        seg_parts.extend(tp)
+                        seg_base_cells.extend(tc)
+                        if role_u == "OVEN_TOWER":
+                            seg_mep.append(
+                                MepPoint(
+                                    type="DIEN",
+                                    code="CB_LO_NUONG_20A",
+                                    x=round(tall_x0 + 0.5 * tall_w, 2),
+                                    y=0.0,
+                                    elevation_z=1100.0,
+                                    ref_z="FLOOR",
+                                    label=f"Nguồn lò nướng / vi sóng ({mod.id})",
+                                )
+                            )
+                else:
+                    if not pending_base:
+                        pending_base_x0 = cursor_x
+                    pending_base.append(mod)
+                    cursor_x += float(mod.width)
+
+            _flush_pending_base()
+
+            # Mặt đá + Kính ốp cho phạm vi các khoang BASE trên segment này (0 chồng lấn chữ L & không đè tủ cao)
+            if base_x_ranges:
+                stone_x0 = base_x_ranges[0][0]
+                stone_x1 = base_x_ranges[-1][1]
+                bs_x0 = stone_x0
+                bs_x1 = stone_x1
+                if is_l_shape and seg_idx > 0:
+                    prev_seg = spec.placement.segments[seg_idx - 1]
+                    # Khít cạnh mặt đá nhánh 1 (y = prev_base_depth + stone_overhang) & kính nhánh 1 (y = 8.0)
+                    stone_x0 = float(prev_seg.base_depth) + stone_overhang
+                    bs_x0 = 8.0
+                stone_parts, stone_mep = _build_countertop_and_backsplash(
+                    total_w=float(seg.length),
+                    base_depth=float(seg.base_depth),
+                    counter_h=counter_h,
+                    stone_t=stone_t,
+                    stone_overhang=stone_overhang,
+                    backsplash_h=backsplash_h,
+                    base_cells=[c for c in seg_base_cells if c.tier == "BASE"],
+                    stone_x0=stone_x0,
+                    stone_x1=stone_x1,
+                    backsplash_x0=bs_x0,
+                    backsplash_x1=bs_x1,
+                    id_prefix=f"KITCHEN_{seg.id}" if is_l_shape else "KITCHEN",
+                )
+                seg_parts.extend(stone_parts)
+                seg_mep.extend(stone_mep)
+
+            # Tủ bếp trên cho segment này
+            if seg_upper:
+                up, uc = _compile_tier(
+                    tier_name="UPPER",
+                    group_name="KITCHEN_UPPER",
+                    modules=seg_upper,
+                    depth=float(seg.upper_depth),
+                    z0=upper_z0,
+                    z1=upper_z1,
+                    cabinet_type="kitchen",
+                    use_top_rails=False,
+                    plinth_h=0.0,
+                    plinth_recess=0.0,
+                    top_filler_h=top_filler_h,
+                    counter_height=counter_h,
+                    shell_builder=shell_builder,
+                    populator=populator,
+                    audit_items=audit_items,
+                    base_dir=base_dir,
+                    start_x=upper_start_x,
+                    run_prefix=seg_prefix,
+                )
+                seg_parts.extend(up)
+                seg_upper_cells.extend(uc)
+                for ucell in uc:
+                    if ucell.role == "HOOD":
+                        seg_mep.append(
+                            MepPoint(
+                                type="DIEN",
+                                code="O_CAM_HUT_MUI",
+                                x=round(ucell.center_x, 2),
+                                y=0.0,
+                                elevation_z=round(upper_z0 + 250.0, 2),
+                                ref_z="FLOOR",
+                                label=f"Ổ cắm máy hút mùi ({ucell.module_id})",
+                            )
+                        )
+
+            # Biến đổi tọa độ sang World cho nhánh xoay (seg_idx > 0 hoặc polyline không ở gốc 0)
+            if abs(seg_rot) > 1e-6 or abs(p0[0]) > 1e-6 or abs(p0[1]) > 1e-6:
+                for pt in seg_parts:
+                    _transform_part_to_segment(pt, p0, seg_rot)
+                for mp in seg_mep:
+                    wx, wy = _transform_point_to_segment(mp.x, mp.y, p0, seg_rot)
+                    mp.x = wx
+                    mp.y = wy
+
+            parts.extend(seg_parts)
+            mep_points.extend(seg_mep)
+
+            for c in seg_base_cells + seg_upper_cells:
+                elevation_cells.append(
+                    {
+                        "module_id": c.module_id,
+                        "segment_id": seg.id,
+                        "tier": c.tier,
+                        "role": c.role,
+                        "x0": round(c.module_x0, 2),
+                        "x1": round(c.module_x1, 2),
+                        "center_x": round(c.center_x, 2),
+                        "inner_w": round(c.inner_w, 2),
+                        "hardware_code": c.module.hardware_code if c.module else None,
+                    }
+                )
 
     elif spec.cabinet_type == "wardrobe":
         plinth_h = float(params.get("plinth_height", 80.0))
@@ -1589,8 +2054,268 @@ def compile_universal(
                     "hardware_code": c.module.hardware_code if c.module else None,
                 }
             )
+
+    elif spec.cabinet_type == "tv_unit":
+        base_z = float(spec.placement.base_z if spec.placement.base_z > 0 else 220.0)
+        tv_unit_h = float(spec.overrides.counter_height or 320.0)
+        tv_unit_d = float(seg0.base_depth or 380.0)
+        extra_ov = spec.overrides.model_extra or {}
+        include_wall_panel = bool(extra_ov.get("include_wall_panel", True))
+
+        y_offset = 0.0
+        if include_wall_panel:
+            # Tấm vách ốp MDF 17mm phía sau TV (y in [0, 17]), toàn bộ kệ & TV dịch ra +17mm -> 0 va chạm
+            parts.append(
+                _make_box(
+                    part_id="TV_WALL_PANEL",
+                    module_id=None,
+                    group="TV_WALL",
+                    role="WALL_PANEL",
+                    material_group="MDF_CANH",
+                    x=0.0,
+                    y=0.0,
+                    z=0.0,
+                    w=total_w,
+                    d=board_t,
+                    h=ceiling_h,
+                )
+            )
+            y_offset = board_t
+
+        base_parts, base_cells = _compile_tier(
+            tier_name="BASE",
+            group_name="TV_CONSOLE",
+            modules=base_mods,
+            depth=tv_unit_d,
+            z0=base_z,
+            z1=base_z + tv_unit_h,
+            cabinet_type="tv_unit",
+            use_top_rails=False,
+            plinth_h=0.0,
+            plinth_recess=0.0,
+            top_filler_h=0.0,
+            counter_height=None,
+            shell_builder=shell_builder,
+            populator=populator,
+            audit_items=audit_items,
+            base_dir=base_dir,
+        )
+        if y_offset > 0.0:
+            for pt in base_parts:
+                _transform_part_to_segment(pt, (0.0, 0.0), 0.0, y_offset=y_offset)
+        parts.extend(base_parts)
+
+        # Khối TV & Soundbar gắn tag 9. Phu kien & is_board=False
+        for umod in upper_mods:
+            role_u = str(umod.role or "").strip().upper()
+            cat_item = get_item_by_code(umod.hardware_code, base_dir=base_dir) if umod.hardware_code else None
+            rules = cat_item.carcass_rules if cat_item is not None else {}
+            cx = float(umod.module_overrides.get("center_x", total_w * 0.5))
+
+            if role_u == "TV":
+                ow = float(rules.get("outer_w", umod.width or 1450.0))
+                oh = float(rules.get("outer_h", 835.0))
+                od = float(rules.get("outer_d", 65.0))
+                cz = float(umod.module_overrides.get("center_z", 1100.0))
+                tv_z0 = max(base_z + tv_unit_h + 120.0, cz - 0.5 * oh)
+                parts.append(
+                    _make_box(
+                        part_id=f"{umod.id}_TV_FRAME",
+                        module_id=umod.id,
+                        group="TV_WALL",
+                        role="TV",
+                        material_group="NHOM_KHUNG",
+                        x=cx - 0.5 * ow,
+                        y=y_offset + 20.0,
+                        z=tv_z0,
+                        w=ow,
+                        d=od,
+                        h=oh,
+                    )
+                )
+                elevation_cells.append(
+                    {
+                        "module_id": umod.id,
+                        "tier": "UPPER",
+                        "role": "TV",
+                        "x0": round(cx - 0.5 * ow, 2),
+                        "x1": round(cx + 0.5 * ow, 2),
+                        "center_x": round(cx, 2),
+                        "inner_w": round(ow, 2),
+                        "hardware_code": umod.hardware_code,
+                    }
+                )
+            elif role_u == "SOUNDBAR":
+                ow = float(rules.get("outer_w", umod.width or 1000.0))
+                od = float(rules.get("outer_d", 100.0))
+                oh = float(rules.get("outer_h", 70.0))
+                parts.append(
+                    _make_box(
+                        part_id=f"{umod.id}_SOUNDBAR",
+                        module_id=umod.id,
+                        group="TV_WALL",
+                        role="SOUNDBAR",
+                        material_group="INOX_PHU_KIEN",
+                        x=cx - 0.5 * ow,
+                        y=y_offset + max(40.0, tv_unit_d * 0.4),
+                        z=base_z + tv_unit_h + 2.0,
+                        w=ow,
+                        d=od,
+                        h=oh,
+                    )
+                )
+                elevation_cells.append(
+                    {
+                        "module_id": umod.id,
+                        "tier": "UPPER",
+                        "role": "SOUNDBAR",
+                        "x0": round(cx - 0.5 * ow, 2),
+                        "x1": round(cx + 0.5 * ow, 2),
+                        "center_x": round(cx, 2),
+                        "inner_w": round(ow, 2),
+                        "hardware_code": umod.hardware_code,
+                    }
+                )
+
+        mep_points.append(
+            MepPoint(
+                type="DIEN",
+                code="O_CAM_TV_HDMI",
+                x=round(total_w * 0.5, 2),
+                y=0.0,
+                elevation_z=1050.0,
+                ref_z="FLOOR",
+                label="Ổ cắm nguồn TV & ống luồn dây HDMI",
+            )
+        )
+
+        for c in base_cells:
+            elevation_cells.append(
+                {
+                    "module_id": c.module_id,
+                    "tier": c.tier,
+                    "role": c.role,
+                    "x0": round(c.module_x0, 2),
+                    "x1": round(c.module_x1, 2),
+                    "center_x": round(c.center_x, 2),
+                    "inner_w": round(c.inner_w, 2),
+                    "hardware_code": c.module.hardware_code if c.module else None,
+                }
+            )
+
+    elif spec.cabinet_type == "vanity":
+        base_z = float(spec.placement.base_z if spec.placement.base_z > 0 else 280.0)
+        vanity_d = float(seg0.base_depth or 500.0)
+        stone_t = float(params.get("stone_thickness", 20.0))
+        stone_overhang = float(params.get("stone_front_overhang", 15.0))
+        counter_h = float(spec.overrides.counter_height or (base_z + 520.0 + stone_t))
+        vanity_z0 = base_z
+        vanity_z1 = counter_h - stone_t
+
+        # Bắt buộc 100% thùng tủ Lavabo bằng nhựa chống ẩm WPB_THUNG (Nhua WPB 17mm)
+        base_parts, base_cells = _compile_tier(
+            tier_name="BASE",
+            group_name="VANITY_BASE",
+            modules=base_mods,
+            depth=vanity_d,
+            z0=vanity_z0,
+            z1=vanity_z1,
+            cabinet_type="vanity",
+            use_top_rails=True,
+            plinth_h=0.0,
+            plinth_recess=0.0,
+            top_filler_h=0.0,
+            counter_height=counter_h,
+            shell_builder=shell_builder,
+            populator=populator,
+            audit_items=audit_items,
+            base_dir=base_dir,
+            force_material_group="WPB_THUNG",
+        )
+        parts.extend(base_parts)
+
+        stone_parts, stone_mep = _build_countertop_and_backsplash(
+            total_w=total_w,
+            base_depth=vanity_d,
+            counter_h=counter_h,
+            stone_t=stone_t,
+            stone_overhang=stone_overhang,
+            backsplash_h=0.0,
+            base_cells=base_cells,
+            id_prefix="VANITY",
+            include_backsplash=False,
+        )
+        parts.extend(stone_parts)
+        mep_points.extend(stone_mep)
+
+        # Tìm tâm khoang chậu rửa để khóa trùng tim gương LED
+        basin_cell = next((c for c in base_cells if c.role == "VANITY_BASIN"), None)
+        basin_cx = basin_cell.center_x if basin_cell is not None else total_w * 0.5
+
+        for umod in upper_mods:
+            role_u = str(umod.role or "").strip().upper()
+            if role_u == "LED_MIRROR":
+                cat_item = get_item_by_code(umod.hardware_code, base_dir=base_dir) if umod.hardware_code else None
+                rules = cat_item.carcass_rules if cat_item is not None else {}
+                mw = float(rules.get("outer_w", umod.width or 800.0))
+                mh = float(rules.get("outer_h", 700.0))
+                mz0 = counter_h + 230.0
+                parts.append(
+                    _make_box(
+                        part_id=f"{umod.id}_MIRROR",
+                        module_id=umod.id,
+                        group="VANITY_UPPER",
+                        role="LED_MIRROR",
+                        material_group="CANH_KINH",
+                        x=basin_cx - 0.5 * mw,
+                        y=0.0,
+                        z=mz0,
+                        w=mw,
+                        d=35.0,
+                        h=mh,
+                    )
+                )
+                mep_points.append(
+                    MepPoint(
+                        type="DIEN",
+                        code="NGUON_GUONG_LED",
+                        x=round(basin_cx, 2),
+                        y=0.0,
+                        elevation_z=round(mz0 + 0.5 * mh, 2),
+                        ref_z="FLOOR",
+                        label=f"Nguồn điện gương LED ({umod.id})",
+                    )
+                )
+                elevation_cells.append(
+                    {
+                        "module_id": umod.id,
+                        "tier": "UPPER",
+                        "role": "LED_MIRROR",
+                        "x0": round(basin_cx - 0.5 * mw, 2),
+                        "x1": round(basin_cx + 0.5 * mw, 2),
+                        "center_x": round(basin_cx, 2),
+                        "inner_w": round(mw, 2),
+                        "hardware_code": umod.hardware_code,
+                    }
+                )
+
+        for c in base_cells:
+            elevation_cells.append(
+                {
+                    "module_id": c.module_id,
+                    "tier": c.tier,
+                    "role": c.role,
+                    "x0": round(c.module_x0, 2),
+                    "x1": round(c.module_x1, 2),
+                    "center_x": round(c.center_x, 2),
+                    "inner_w": round(c.inner_w, 2),
+                    "hardware_code": c.module.hardware_code if c.module else None,
+                }
+            )
     else:
-        raise ValueError(f"Giai đoạn 1 hỗ trợ cabinet_type='kitchen' và 'wardrobe' (nhận: {spec.cabinet_type!r}).")
+        raise ValueError(
+            f"Hệ tủ không hỗ trợ: {spec.cabinet_type!r} (chỉ hỗ trợ 'kitchen', 'wardrobe', 'tv_unit', 'vanity')."
+        )
 
     # Cổng chống va chạm 3D Zero-Overlap AABB Gate
     overlaps = check_aabb_overlaps(parts, eps=0.1)

@@ -12,11 +12,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from agents.ai_renderer import LIGHTING_PRESETS, RENDER_STYLE_PRESETS, render_viewport
 from agents.auto_solver import rebalance_on_width_edit, solve_layout
 from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
@@ -39,7 +40,7 @@ router = APIRouter(prefix="/v6", tags=["moc-v6"])
 # ---------------------------------------------------------------------------
 
 class V6SolveRequest(BaseModel):
-    cabinet_type: str = Field(..., description="'kitchen' hoặc 'wardrobe'")
+    cabinet_type: str = Field(..., description="'kitchen', 'wardrobe', 'tv_unit', hoặc 'vanity'")
     total_width: float = Field(..., gt=0.0)
     depth: Optional[float] = Field(default=None, gt=0.0)
     height: float = Field(default=2700.0, gt=0.0)
@@ -47,6 +48,24 @@ class V6SolveRequest(BaseModel):
     required_features: Optional[List[str]] = None
     locked_widths: Optional[Dict[str, float]] = None
     custom_items: Optional[Dict[str, str]] = None
+    shape: Literal["I_SHAPE", "L_SHAPE"] = "I_SHAPE"
+    segment2_width: Optional[float] = Field(default=None, gt=0.0)
+    tv_code: Optional[str] = None
+    include_soundbar: bool = False
+    basin_code: Optional[str] = None
+    include_mirror: bool = True
+
+
+class V6RenderRequest(BaseModel):
+    viewport_base64: str = Field(..., min_length=8)
+    reference_base64: Optional[str] = None
+    style_id: str = Field(default="modern_warm")
+    lighting_id: str = Field(default="daylight_natural")
+    mode: Literal["gemini_api", "flow_handoff"] = "gemini_api"
+    user_notes: str = Field(default="")
+    preserve_geometry: bool = True
+    cabinet_summary: str = Field(default="")
+    output_dir: Optional[str] = None
 
 
 class V6RebalanceRequest(BaseModel):
@@ -76,6 +95,7 @@ class V6ExportRequest(BaseModel):
 
 def _validate_spec_modules_fit(spec: CabinetSpec) -> Dict[str, Any]:
     """Chạy `validate_item_fit` trên từng khoang có `hardware_code` và tổng hợp trạng thái."""
+    seg_map = {s.id: s for s in spec.placement.segments}
     seg0 = spec.placement.segments[0]
     board_t = 17.0
     back_recess = 18.0  # 10mm recess + 8mm back
@@ -91,21 +111,35 @@ def _validate_spec_modules_fit(spec: CabinetSpec) -> Dict[str, Any]:
         if mod.hardware_code:
             cat_item = get_item_by_code(mod.hardware_code, base_dir=BASE_DIR)
             if cat_item is not None:
+                seg = seg_map.get(mod.segment_id, seg0)
                 if cat_item.mount_type in ("FLOOR_CAVITY", "WALL_MOUNT"):
                     inner_w = float(mod.width)
                 else:
                     inner_w = float(mod.width) - 2.0 * board_t
 
-                depth = float(seg0.upper_depth if mod.tier == "UPPER" else seg0.base_depth)
-                inner_d = depth if cat_item.mount_type == "FLOOR_CAVITY" else max(0.0, depth - board_t - 2.0 - back_recess)
+                depth = float(seg.upper_depth if mod.tier == "UPPER" else seg.base_depth)
+                if cat_item.mount_type in ("FLOOR_CAVITY", "WALL_MOUNT"):
+                    inner_d = max(depth, cat_item.inner_d_min)
+                else:
+                    inner_d = max(0.0, depth - board_t - 2.0 - back_recess)
 
                 if spec.cabinet_type == "kitchen":
-                    if mod.tier == "UPPER":
+                    if mod.tier == "TALL":
+                        inner_h = max(0.0, total_h - 50.0 - 100.0 - 2.0 * board_t)
+                    elif mod.tier == "UPPER":
                         inner_h = max(0.0, total_h - 50.0 - (counter_h + 620.0) - 2.0 * board_t)
                     elif cat_item.mount_type == "FLOOR_CAVITY":
                         inner_h = counter_h - 20.0
                     else:
                         inner_h = max(0.0, (counter_h - 20.0) - 100.0 - 2.0 * board_t)
+                elif spec.cabinet_type == "vanity":
+                    if mod.tier == "UPPER":
+                        inner_h = max(cat_item.inner_h_min, 700.0)
+                    else:
+                        inner_h = max(0.0, 520.0 - 2.0 * board_t)
+                        inner_d = max(0.0, depth - board_t - 2.0)
+                elif spec.cabinet_type == "tv_unit":
+                    inner_h = max(cat_item.inner_h_min, 600.0)
                 else:
                     inner_h = max(0.0, total_h - 80.0 - 50.0 - 500.0 - 2.0 * board_t)
 
@@ -221,6 +255,12 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             locked_widths=req.locked_widths,
             custom_items=req.custom_items,
             base_dir=BASE_DIR,
+            shape=req.shape,
+            segment2_width=req.segment2_width,
+            tv_code=req.tv_code,
+            include_soundbar=req.include_soundbar,
+            basin_code=req.basin_code,
+            include_mirror=req.include_mirror,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -315,8 +355,13 @@ def post_v6_build_payload(req: V6BuildPayloadRequest) -> Dict[str, Any]:
     )
     payload["material_colors"] = color_map
 
-    # Gắn trực tiếp color_rgb / color_alpha lên từng part để Ruby dùng ngay
+    # Gắn trực tiếp color_rgb / color_alpha & chuẩn hóa tag '9. Phu kien' cho TV/Soundbar/Gương LED
     for part in payload.get("parts", []):
+        role_u = str(part.get("role") or "").strip().upper()
+        if role_u in {"TV", "SOUNDBAR", "LED_MIRROR"}:
+            part["layer_tag"] = "9. Phu kien"
+            part["is_board"] = False
+            part["board_index"] = None
         mname = part.get("material_name")
         if mname in color_map:
             part["color_rgb"] = color_map[mname]["rgb"]
@@ -347,4 +392,33 @@ def post_v6_export_mep_2d(req: V6ExportRequest) -> Dict[str, Any]:
         out_dir = _resolve_export_dir(req.spec, req.output_dir)
         return export_mep_2d_sheet(compiled=compiled, spec=req.spec, out_dir=out_dir)
     except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/render/presets")
+def get_v6_render_presets() -> Dict[str, Any]:
+    """Trả danh sách Phong cách (4 preset) và Ánh sáng (3 preset) cho Tab 2 MỘC Render."""
+    return {
+        "style_presets": RENDER_STYLE_PRESETS,
+        "lighting_presets": LIGHTING_PRESETS,
+    }
+
+
+@router.post("/render")
+def post_v6_render(req: V6RenderRequest) -> Dict[str, Any]:
+    """Nhận ảnh SketchUp Viewport Base64 (+ ảnh tham chiếu) -> gọi Gemini API hoặc Google Flow handoff."""
+    try:
+        return render_viewport(
+            viewport_base64=req.viewport_base64,
+            reference_base64=req.reference_base64,
+            style_id=req.style_id,
+            lighting_id=req.lighting_id,
+            mode=req.mode,
+            user_notes=req.user_notes,
+            preserve_geometry=req.preserve_geometry,
+            cabinet_summary=req.cabinet_summary,
+            output_dir=req.output_dir,
+            base_dir=BASE_DIR,
+        )
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MỘC Studio v6 — SketchUp Builder</title>
+<title>MỘC Studio v6 — SketchUp Builder &amp; AI Render</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -68,11 +68,12 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .field { display: flex; flex-direction: column; gap: 3px; }
   .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
-  input[type="number"], input[type="text"], select {
+  input[type="number"], input[type="text"], select, textarea {
     background: #0f172a; color: var(--text); border: 1px solid var(--border);
     border-radius: 5px; padding: 6px 8px; font-size: 12.5px; outline: none;
+    font-family: inherit;
   }
-  input:focus, select:focus { border-color: var(--accent); }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   input[type="number"] { width: 84px; }
 
   .btn {
@@ -112,7 +113,7 @@
     background: #0b1220; border-radius: 6px; border: 1px solid #1e293b; overflow: hidden;
     min-height: 260px;
   }
-  #svgContainer svg { width: 100%; height: 100%; max-height: 340px; }
+  #svgContainer svg { width: 100%; height: 100%; max-height: 350px; }
   .bay-rect { cursor: pointer; transition: filter 0.12s; }
   .bay-rect:hover { filter: brightness(1.18); }
 
@@ -130,6 +131,58 @@
   .audit-warn { color: var(--warn); }
   .audit-block { color: var(--err); }
 
+  /* Tab 2: MỘC Render */
+  .render-grid { display: grid; grid-template-columns: 330px 1fr; gap: 12px; flex: 1; min-height: 430px; }
+  .render-controls { display: flex; flex-direction: column; gap: 10px; }
+  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mode-btn {
+    padding: 7px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: #0f172a; color: var(--muted); font-weight: 600; cursor: pointer; font-size: 12px;
+  }
+  .mode-btn.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+
+  .dropzone {
+    border: 1px dashed var(--border); border-radius: 6px; padding: 10px;
+    text-align: center; background: #0f172a; color: var(--muted); cursor: pointer;
+    font-size: 12px;
+  }
+  .dropzone.dragover { border-color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+  .ref-preview { max-height: 70px; border-radius: 4px; margin-top: 6px; display: none; }
+
+  .render-stage {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .compare-wrap {
+    position: relative; flex: 1; min-height: 300px; background: #0b1220;
+    border-radius: 6px; border: 1px solid #1e293b; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .compare-wrap img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    user-select: none; pointer-events: none;
+  }
+  #imgAfter { clip-path: inset(0 50% 0 0); }
+  .compare-divider {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: var(--accent); box-shadow: 0 0 6px rgba(56, 189, 248, 0.8);
+    pointer-events: none; display: none;
+  }
+  .compare-badge {
+    position: absolute; top: 8px; padding: 3px 8px; border-radius: 4px;
+    background: rgba(15, 23, 42, 0.82); color: #e2e8f0; font-size: 11px; font-weight: 600;
+    pointer-events: none; display: none;
+  }
+  .compare-badge.left { left: 10px; }
+  .compare-badge.right { right: 10px; }
+  .slider-bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .slider-bar input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .prompt-preview {
+    background: #0b1220; border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 9px; font-size: 11.5px; color: #cbd5e1; max-height: 70px; overflow-y: auto;
+    line-height: 1.4;
+  }
+
   /* Footer action bar */
   footer {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -138,14 +191,6 @@
   .toast { font-size: 12px; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .toast.ok { color: var(--ok); }
   .toast.err { color: var(--err); }
-
-  /* Tab 2 placeholder */
-  .render-placeholder {
-    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    text-align: center; gap: 10px; border: 1px dashed var(--border); border-radius: 10px;
-    background: var(--panel-2); padding: 30px; color: var(--muted);
-  }
-  .render-placeholder h2 { margin: 0; color: var(--text); font-size: 18px; }
 </style>
 </head>
 <body>
@@ -160,7 +205,7 @@
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="builder">Tab 1: MỘC Builder</button>
-      <button class="tab-btn" data-tab="render">Tab 2: MỘC Render (GĐ 3)</button>
+      <button class="tab-btn" data-tab="render">Tab 2: MỘC Render</button>
     </div>
   </header>
 
@@ -172,13 +217,20 @@
           <div class="field">
             <label>Hệ tủ</label>
             <select id="cabinetType">
-              <option value="kitchen">Tủ Bếp chữ I</option>
+              <option value="kitchen_i">Tủ Bếp chữ I</option>
+              <option value="kitchen_l">Tủ Bếp chữ L</option>
               <option value="wardrobe">Tủ Áo</option>
+              <option value="tv_unit">Kệ TV / Vách TV</option>
+              <option value="vanity">Tủ Lavabo</option>
             </select>
           </div>
           <div class="field">
-            <label>Rộng (mm)</label>
+            <label id="labelW">Rộng (mm)</label>
             <input type="number" id="inputW" value="3450" min="600" max="12000" step="10" />
+          </div>
+          <div class="field" id="fieldW2" style="display:none;">
+            <label>Cạnh 2 (mm)</label>
+            <input type="number" id="inputW2" value="2200" min="1400" max="10000" step="10" />
           </div>
           <div class="field">
             <label>Sâu (mm)</label>
@@ -192,7 +244,7 @@
             <label>&nbsp;</label>
             <button class="btn" id="btnPickSu" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
           </div>
-          <div class="field">
+          <div class="field" id="fieldBrand">
             <label>Hãng mặc định</label>
             <select id="brandSelect">
               <option value="Eurogold">Eurogold</option>
@@ -202,7 +254,36 @@
               <option value="Konox">Konox</option>
             </select>
           </div>
-          <div class="field" style="flex:1; min-width:200px;">
+          <div class="field" id="fieldTvOpts" style="display:none;">
+            <label>Kích thước TV</label>
+            <div class="row" style="gap:6px;">
+              <select id="tvCodeSelect">
+                <option value="TV-43">TV 43"</option>
+                <option value="TV-50">TV 50"</option>
+                <option value="TV-55">TV 55"</option>
+                <option value="TV-65" selected>TV 65"</option>
+                <option value="TV-75">TV 75"</option>
+                <option value="TV-85">TV 85"</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
+                <input type="checkbox" id="chkSoundbar" /> Soundbar
+              </label>
+            </div>
+          </div>
+          <div class="field" id="fieldVanityOpts" style="display:none;">
+            <label>Chậu Lavabo &amp; Gương</label>
+            <div class="row" style="gap:6px;">
+              <select id="basinCodeSelect">
+                <option value="TOTO-LT548">TOTO LT548 (Âm bàn)</option>
+                <option value="INAX-AL293V">Inax AL-293V (Dương bàn)</option>
+                <option value="KOHLER-K2214X">Kohler Ladena (Bán âm)</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
+                <input type="checkbox" id="chkMirror" checked /> Gương LED
+              </label>
+            </div>
+          </div>
+          <div class="field" style="flex:1; min-width:190px;">
             <label>Bộ vật liệu xưởng (Cánh / Chủ đạo)</label>
             <select id="materialSelect"></select>
           </div>
@@ -220,6 +301,10 @@
           <div class="chip on" data-feat="PULLOUT_SPICE">Giá gia vị</div>
           <div class="chip on" data-feat="RICE_BIN">Thùng gạo</div>
           <div class="chip" data-feat="TRASH_BIN">Thùng rác</div>
+          <div class="chip l-only" data-feat="CORNER_LAZY_SUSAN" style="display:none;">Giá góc liên hoàn</div>
+          <div class="chip l-only" data-feat="FRIDGE" style="display:none;">Tủ lạnh</div>
+          <div class="chip l-only" data-feat="TALL_PANTRY" style="display:none;">Tủ đồ khô</div>
+          <div class="chip l-only" data-feat="OVEN_TOWER" style="display:none;">Lò nướng</div>
         </div>
       </div>
 
@@ -285,17 +370,82 @@
       </div>
     </section>
 
-    <!-- TAB 2: MỘC RENDER (GĐ 3 PLACEHOLDER) -->
+    <!-- TAB 2: MỘC RENDER -->
     <section class="tab-pane" id="pane-render">
-      <div class="render-placeholder">
-        <h2>MỘC Render — Đồng bộ Viewport &amp; AI Render (Giai đoạn 3)</h2>
-        <p style="max-width:540px; line-height:1.6;">
-          Khu vực này dành cho <strong>Giai đoạn 3</strong>: Chụp thẳng góc nhìn SketchUp (<code>Sync Viewport</code>),
-          kéo ảnh tham chiếu vật liệu, gọi <strong>Gemini API / Google Flow</strong>, so sánh Before/After và lưu ảnh chốt khách ngay trong dự án.
-        </p>
-        <div class="row">
-          <button class="btn" disabled>📷 Sync Viewport (GĐ 3)</button>
-          <button class="btn" disabled>✨ AI Render chốt khách (GĐ 3)</button>
+      <div class="render-grid">
+        <div class="card render-controls">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="color:var(--accent); font-size:13.5px;">Điều khiển AI Render</strong>
+            <button class="btn primary" id="btnSyncViewport">📸 Sync Viewport</button>
+          </div>
+
+          <div class="field">
+            <label>Chế độ xử lý</label>
+            <div class="mode-switch">
+              <button class="mode-btn active" id="btnModeGemini" data-mode="gemini_api">Gemini API</button>
+              <button class="mode-btn" id="btnModeFlow" data-mode="flow_handoff">Google Flow (AI Pro)</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Phong cách nội thất</label>
+            <select id="renderStyleSelect"></select>
+          </div>
+
+          <div class="field">
+            <label>Ánh sáng</label>
+            <select id="renderLightingSelect"></select>
+          </div>
+
+          <div class="field">
+            <label>Ảnh tham chiếu phong cách (tùy chọn)</label>
+            <div class="dropzone" id="refDropzone">
+              Kéo thả hoặc bấm để chọn ảnh tham chiếu (PNG/JPG)
+              <input type="file" id="refFileInput" accept="image/*" style="display:none;" />
+              <div><img id="refPreview" class="ref-preview" alt="Reference" /></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Ghi chú thêm cho AI (vật liệu, decor...)</label>
+            <textarea id="renderNotes" rows="3" placeholder="VD: Mặt đá trắng vân mây, đèn LED ấm gầm tủ bếp, sàn gỗ sồi..."></textarea>
+          </div>
+
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text);">
+            <input type="checkbox" id="chkPreserveGeom" checked /> Khóa 100% bố cục &amp; tỷ lệ từ SketchUp Viewport
+          </label>
+
+          <button class="btn success" id="btnRunRender" style="justify-content:center; padding:9px;">✨ Render AI</button>
+        </div>
+
+        <div class="render-stage">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:13px;">So sánh Before / After (Viewport ↔ AI Render)</strong>
+            <div class="row">
+              <button class="btn" id="btnSaveRender">💾 Lưu ảnh dự án</button>
+              <button class="btn" id="btnCopyFlowPrompt">📋 Copy Prompt Google Flow</button>
+              <button class="btn" id="btnOpenRenderDir">📂 Mở thư mục ảnh</button>
+            </div>
+          </div>
+
+          <div class="compare-wrap" id="compareWrap">
+            <div id="compareEmpty" style="color:var(--muted); text-align:center; padding:20px;">
+              Bấm <strong>📸 Sync Viewport</strong> để chụp góc nhìn hiện tại từ SketchUp 2023.
+            </div>
+            <img id="imgBefore" alt="Before Viewport" style="display:none;" />
+            <img id="imgAfter" alt="After AI Render" style="display:none;" />
+            <div class="compare-divider" id="compareDivider"></div>
+            <span class="compare-badge left" id="badgeAfter">After: AI Render</span>
+            <span class="compare-badge right" id="badgeBefore">Before: SketchUp</span>
+          </div>
+
+          <div class="slider-bar">
+            <span>AI Render</span>
+            <input type="range" id="compareSlider" min="0" max="100" value="50" />
+            <span>Viewport gốc</span>
+          </div>
+
+          <div class="prompt-preview" id="promptPreview">Prompt AI Render sẽ hiển thị tại đây sau khi bấm Render AI.</div>
         </div>
       </div>
     </section>
@@ -321,8 +471,12 @@
     DISH_RACK: "Giá bát", POT_DRAWER: "Xoong nồi", KNIFE_BOARD: "Dao thớt",
     PULLOUT_SPICE: "Gia vị", RICE_BIN: "Thùng gạo", TRASH_BIN: "Thùng rác",
     PREP: "Sơ chế", BASE_STORAGE: "Khoang dưới", UPPER_STORAGE: "Khoang trên",
+    CORNER_LAZY_SUSAN: "Giá góc", CORNER_BLIND: "Góc chữ L", CORNER_UNIT: "Giá góc",
+    FRIDGE: "Tủ lạnh", TALL_PANTRY: "Tủ đồ khô", OVEN_TOWER: "Tháp lò nướng",
     HANGING_LONG: "Treo dài", HANGING_DOUBLE: "Treo 2 tầng", FOLDING: "Đồ gập",
-    TROUSER_RACK: "Quần âu"
+    TROUSER_RACK: "Quần âu",
+    TV: "Smart TV", SOUNDBAR: "Soundbar", TV_DRAWER: "Ngăn kéo", TV_MEDIA_OPEN: "Hộc thiết bị", TV_FLAP: "Cánh lật",
+    VANITY_BASIN: "Chậu Lavabo", VANITY_DRAWER: "Ngăn kéo WPB", LED_MIRROR: "Gương LED"
   };
 
   const state = {
@@ -337,7 +491,14 @@
     selectedModuleId: null,
     lockedIds: new Set(),
     origin: { x: 0, y: 0, z: 0 },
-    lastExportPath: ""
+    lastExportPath: "",
+    // Tab 2 Render state
+    renderMode: "gemini_api",
+    viewportBase64: "",
+    referenceBase64: "",
+    renderedBase64: "",
+    lastPromptUsed: "",
+    lastRenderDir: ""
   };
 
   const $ = (id) => document.getElementById(id);
@@ -363,15 +524,32 @@
     chip.addEventListener("click", () => chip.classList.toggle("on"));
   });
 
-  $("cabinetType").addEventListener("change", () => {
-    const isKitchen = $("cabinetType").value === "kitchen";
+  function syncCabinetTypeUI() {
+    const val = $("cabinetType").value;
+    const isKitchenI = val === "kitchen_i";
+    const isKitchenL = val === "kitchen_l";
+    const isKitchen = isKitchenI || isKitchenL;
+    const isTv = val === "tv_unit";
+    const isVanity = val === "vanity";
+
+    $("fieldW2").style.display = isKitchenL ? "flex" : "none";
+    $("labelW").textContent = isKitchenL ? "Cạnh 1 (mm)" : "Rộng (mm)";
     $("featureChips").style.display = isKitchen ? "flex" : "none";
-    if (!isKitchen) {
-      $("inputW").value = 2400;
-    } else if (Number($("inputW").value) === 2400) {
-      $("inputW").value = 3450;
-    }
-  });
+    document.querySelectorAll("#featureChips .l-only").forEach((el) => {
+      el.style.display = isKitchenL ? "inline-flex" : "none";
+    });
+    $("fieldTvOpts").style.display = isTv ? "flex" : "none";
+    $("fieldVanityOpts").style.display = isVanity ? "flex" : "none";
+    $("fieldBrand").style.display = (isTv || isVanity) ? "none" : "flex";
+
+    if (isKitchenI) { $("inputW").value = 3450; $("inputD").value = 600; $("inputH").value = 2700; }
+    else if (isKitchenL) { $("inputW").value = 3000; $("inputW2").value = 2200; $("inputD").value = 600; $("inputH").value = 2700; }
+    else if (val === "wardrobe") { $("inputW").value = 2400; $("inputD").value = 600; $("inputH").value = 2700; }
+    else if (isTv) { $("inputW").value = 3200; $("inputD").value = 380; $("inputH").value = 2700; }
+    else if (isVanity) { $("inputW").value = 1200; $("inputD").value = 500; $("inputH").value = 2700; }
+  }
+
+  $("cabinetType").addEventListener("change", syncCabinetTypeUI);
 
   async function apiFetch(path, options = {}) {
     const res = await fetch(API_BASE + path, {
@@ -388,7 +566,10 @@
 
   async function checkHealthAndLoadCatalog() {
     try {
-      const cat = await apiFetch("/v6/catalog");
+      const [cat, presets] = await Promise.all([
+        apiFetch("/v6/catalog"),
+        apiFetch("/v6/render/presets")
+      ]);
       state.catalogItems = cat.items || [];
       state.materials = cat.materials || [];
       state.brands = cat.brands || [];
@@ -396,19 +577,21 @@
       $("apiDot").classList.add("ok");
       $("apiText").textContent = "FastAPI :8000 Online (" + state.catalogItems.length + " mã)";
 
-      // Populate brands
       if (state.brands.length > 0) {
         const curBrand = $("brandSelect").value;
         $("brandSelect").innerHTML = state.brands.map((b) => `<option value="${b}">${b}</option>`).join("");
         if (state.brands.includes(curBrand)) $("brandSelect").value = curBrand;
       }
-
-      // Populate workshop materials
       $("materialSelect").innerHTML = state.materials
         .map((m) => `<option value="${m.id}">${m.name_vi}</option>`)
         .join("");
 
-      setToast("Đã nạp Catalog Hãng & Vật liệu xưởng thành công.", "ok");
+      const styles = presets.style_presets || [];
+      const lights = presets.lighting_presets || [];
+      $("renderStyleSelect").innerHTML = styles.map((s) => `<option value="${s.id}">${s.name_vi}</option>`).join("");
+      $("renderLightingSelect").innerHTML = lights.map((l) => `<option value="${l.id}">${l.name_vi}</option>`).join("");
+
+      setToast("Đã nạp Catalog Hãng, Vật liệu xưởng & AI Render Presets.", "ok");
     } catch (err) {
       $("apiDot").classList.remove("ok");
       $("apiText").textContent = "Mất kết nối FastAPI :8000";
@@ -417,16 +600,19 @@
   }
 
   function getSelectedFeatures() {
-    if ($("cabinetType").value !== "kitchen") return [];
+    const val = $("cabinetType").value;
+    if (val !== "kitchen_i" && val !== "kitchen_l") return [];
     const feats = [];
-    document.querySelectorAll("#featureChips .chip.on").forEach((c) => feats.push(c.dataset.feat));
+    document.querySelectorAll("#featureChips .chip.on").forEach((c) => {
+      if (c.style.display !== "none") feats.push(c.dataset.feat);
+    });
     return feats;
   }
 
   function initDefaultLocks(spec) {
     state.lockedIds.clear();
     if (!spec || !spec.modules) return;
-    const lockRoles = new Set(["SINK", "COOKTOP", "DISHWASHER", "HOOD", "DISH_RACK"]);
+    const lockRoles = new Set(["SINK", "COOKTOP", "DISHWASHER", "HOOD", "DISH_RACK", "VANITY_BASIN", "FRIDGE"]);
     spec.modules.forEach((m) => {
       if (lockRoles.has((m.role || "").toUpperCase())) {
         state.lockedIds.add(m.id);
@@ -452,13 +638,22 @@
   async function runSolve() {
     setToast("Đang tự chia 2 phương án cân tim...");
     try {
+      const uiType = $("cabinetType").value;
+      const isL = uiType === "kitchen_l";
+      const apiType = (uiType === "kitchen_i" || isL) ? "kitchen" : uiType;
       const body = {
-        cabinet_type: $("cabinetType").value,
+        cabinet_type: apiType,
+        shape: isL ? "L_SHAPE" : "I_SHAPE",
         total_width: Number($("inputW").value),
+        segment2_width: isL ? Number($("inputW2").value) : null,
         depth: Number($("inputD").value),
         height: Number($("inputH").value),
         brand: $("brandSelect").value,
-        required_features: getSelectedFeatures()
+        required_features: getSelectedFeatures(),
+        tv_code: uiType === "tv_unit" ? $("tvCodeSelect").value : null,
+        include_soundbar: uiType === "tv_unit" ? $("chkSoundbar").checked : false,
+        basin_code: uiType === "vanity" ? $("basinCodeSelect").value : null,
+        include_mirror: uiType === "vanity" ? $("chkMirror").checked : true
       };
       const data = await apiFetch("/v6/solve", { method: "POST", body: JSON.stringify(body) });
       state.plans = data.plans;
@@ -484,30 +679,49 @@
       return;
     }
 
-    const totalW = Number(state.spec.placement.segments[0].length);
+    const segs = state.spec.placement.segments || [];
+    const totalW = segs.reduce((s, seg) => s + Number(seg.length), 0);
     const totalH = Number(state.spec.overrides.total_height || state.spec.ceiling_height || 2700);
-    const isKitchen = state.spec.cabinet_type === "kitchen";
+    const ctype = state.spec.cabinet_type;
+    const isKitchen = ctype === "kitchen";
 
-    const baseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL");
+    const baseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL");
     const upperMods = state.spec.modules.filter((m) => m.tier === "UPPER");
 
     const svgW = 760, svgH = 310;
-    const padL = 42, padR = 24, padT = 26, padB = 28;
+    const padL = 36, padR = 24, padT = 26, padB = 24;
     const drawW = svgW - padL - padR;
     const drawH = svgH - padT - padB;
-    const scaleX = drawW / Math.max(totalW, 1000);
+    const sumBaseW = baseMods.reduce((s, m) => s + Number(m.width), 0) || totalW;
+    const scaleX = drawW / Math.max(sumBaseW, 1000);
 
     const upperTop = padT + 8;
-    const upperH = isKitchen ? drawH * 0.34 : drawH * 0.24;
-    const gapH = isKitchen ? drawH * 0.20 : 2;
+    const upperH = isKitchen ? drawH * 0.34 : (ctype === "wardrobe" ? drawH * 0.24 : drawH * 0.42);
+    const gapH = isKitchen ? drawH * 0.18 : (ctype === "wardrobe" ? 2 : drawH * 0.12);
     const baseTop = upperTop + upperH + gapH;
-    const baseH = drawH - upperH - gapH - 12;
+    const baseH = drawH - upperH - gapH - 10;
 
     let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">`;
-    svg += `<text x="${padL}" y="16" fill="#94a3b8" font-size="11" font-weight="600">${state.spec.moc_cabinet_id} — Phủ bì ${totalW} × ${totalH} mm</text>`;
+    svg += `<text x="${padL}" y="16" fill="#94a3b8" font-size="11" font-weight="600">${state.spec.moc_cabinet_id} — Phủ bì ${Math.round(totalW)} × ${Math.round(totalH)} mm</text>`;
 
-    function drawRow(mods, yTop, hRow) {
+    function drawRow(mods, yTop, hRow, centerSingle) {
       let cx = 0;
+      if (centerSingle && mods.length <= 2 && (ctype === "tv_unit" || ctype === "vanity")) {
+        mods.forEach((m) => {
+          const w = Number(m.width);
+          const centerX = m.module_overrides && m.module_overrides.center_x ? Number(m.module_overrides.center_x) : sumBaseW / 2;
+          const xPx = padL + (centerX - w / 2) * scaleX;
+          const wPx = w * scaleX;
+          const label = ROLE_LABELS[m.role] || m.role;
+          svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
+          svg += `<rect x="${xPx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${Math.max(24, wPx).toFixed(1)}" height="${hRow.toFixed(1)}" rx="6" fill="#0f2942" stroke="#38bdf8" stroke-width="1.8" />`;
+          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(yTop + hRow / 2 - 4).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${label}</text>`;
+          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(yTop + hRow / 2 + 12).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${m.hardware_code || Math.round(w) + "mm"}</text>`;
+          svg += `</g>`;
+        });
+        return;
+      }
+
       mods.forEach((m) => {
         const w = Number(m.width);
         const xPx = padL + cx * scaleX;
@@ -523,33 +737,35 @@
         const strokeW = isSel ? 2.6 : 1.5;
 
         let fill = "#1e293b";
-        if (m.role === "SINK") fill = "#0c4a6e";
-        else if (m.role === "DISHWASHER") fill = "#3b0764";
-        else if (m.role === "COOKTOP" || m.role === "HOOD") fill = "#7c2d12";
-        else if (m.role === "DISH_RACK") fill = "#14532d";
+        if (m.role === "SINK" || m.role === "VANITY_BASIN") fill = "#0c4a6e";
+        else if (m.role === "DISHWASHER" || m.role === "FRIDGE") fill = "#3b0764";
+        else if (m.role === "COOKTOP" || m.role === "HOOD" || m.role === "OVEN_TOWER") fill = "#7c2d12";
+        else if (m.role === "DISH_RACK" || m.role === "TALL_PANTRY") fill = "#14532d";
 
         const label = ROLE_LABELS[m.role] || m.role;
         const lockIcon = isLocked ? "🔒" : "🔓";
         const midX = xPx + wPx / 2;
         const midY = yTop + hRow / 2;
+        const rectY = (m.tier === "TALL") ? upperTop : yTop;
+        const rectH = (m.tier === "TALL") ? (baseTop + baseH - upperTop) : hRow;
 
         svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
-        svg += `<rect x="${xPx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${hRow.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" />`;
-        svg += `<text x="${midX.toFixed(1)}" y="${(midY - 8).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="10.5" font-weight="700">${label}</text>`;
-        svg += `<text x="${midX.toFixed(1)}" y="${(midY + 6).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${Math.round(w)}mm ${lockIcon}</text>`;
+        svg += `<rect x="${xPx.toFixed(1)}" y="${rectY.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${rectH.toFixed(1)}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" />`;
+        svg += `<text x="${midX.toFixed(1)}" y="${(midY - 8).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="10.2" font-weight="700">${label}</text>`;
+        svg += `<text x="${midX.toFixed(1)}" y="${(midY + 6).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9.8">${Math.round(w)}mm ${lockIcon}</text>`;
         if (m.hardware_code) {
-          svg += `<text x="${midX.toFixed(1)}" y="${(midY + 20).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.8">${m.hardware_code}</text>`;
+          svg += `<text x="${midX.toFixed(1)}" y="${(midY + 19).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.5">${m.hardware_code}</text>`;
         }
         svg += `</g>`;
       });
     }
 
-    if (upperMods.length) drawRow(upperMods, upperTop, upperH);
+    if (upperMods.length) drawRow(upperMods, upperTop, upperH, true);
     if (isKitchen) {
       svg += `<rect x="${padL}" y="${(upperTop + upperH + 4).toFixed(1)}" width="${drawW}" height="${Math.max(8, gapH - 8).toFixed(1)}" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>`;
       svg += `<text x="${padL + drawW / 2}" y="${(upperTop + upperH + gapH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="10">Kính ốp bếp + Mặt đá</text>`;
     }
-    if (baseMods.length) drawRow(baseMods, baseTop, baseH);
+    if (baseMods.length) drawRow(baseMods, baseTop, baseH, false);
 
     svg += `</svg>`;
     container.innerHTML = svg;
@@ -561,8 +777,7 @@
       });
     });
 
-    const sumBase = baseMods.reduce((s, m) => s + Number(m.width), 0);
-    $("planMeta").textContent = `${baseMods.length} khoang dưới (${Math.round(sumBase)}mm) | ${upperMods.length} khoang trên`;
+    $("planMeta").textContent = `${baseMods.length} khoang dưới/cao (${Math.round(sumBaseW)}mm) | ${upperMods.length} khoang trên`;
   }
 
   function renderInspector() {
@@ -580,7 +795,6 @@
     $("btnToggleLock").textContent = isLocked ? "🔒 Đang khóa" : "🔓 Mở khóa";
     $("selWidth").value = Math.round(Number(mod.width));
 
-    // Lọc danh sách phụ kiện lắp vừa khoang hiện tại
     const innerW = Number(mod.width) - 34;
     const candidates = state.catalogItems.filter((it) => {
       const sameRole = (it.role || "").toUpperCase() === (mod.role || "").toUpperCase();
@@ -682,7 +896,7 @@
     if (!mod) return;
     const sameTierIndices = [];
     state.spec.modules.forEach((m, idx) => {
-      if (m.tier === mod.tier) sameTierIndices.push(idx);
+      if (m.tier === mod.tier && m.segment_id === mod.segment_id) sameTierIndices.push(idx);
     });
     const pos = sameTierIndices.findIndex((idx) => state.spec.modules[idx].id === mod.id);
     const targetPos = pos + dir;
@@ -698,7 +912,7 @@
   $("btnMoveLeft").addEventListener("click", () => moveSelectedModule(-1));
   $("btnMoveRight").addEventListener("click", () => moveSelectedModule(1));
 
-  // Buttons
+  // Tab 1 main buttons
   $("btnSolve").addEventListener("click", runSolve);
   $("btnPA1").addEventListener("click", () => selectVariant("PA1_BALANCED"));
   $("btnPA2").addEventListener("click", () => selectVariant("PA2_WIDE_BAYS"));
@@ -773,6 +987,129 @@
     }
   });
 
+  // ---------------- TAB 2: MỘC RENDER ----------------
+  function setRenderMode(mode) {
+    state.renderMode = mode;
+    $("btnModeGemini").classList.toggle("active", mode === "gemini_api");
+    $("btnModeFlow").classList.toggle("active", mode === "flow_handoff");
+  }
+  $("btnModeGemini").addEventListener("click", () => setRenderMode("gemini_api"));
+  $("btnModeFlow").addEventListener("click", () => setRenderMode("flow_handoff"));
+
+  function updateCompareSplit(pct) {
+    const v = Math.max(0, Math.min(100, Number(pct)));
+    $("imgAfter").style.clipPath = `inset(0 ${100 - v}% 0 0)`;
+    $("compareDivider").style.left = v + "%";
+  }
+  $("compareSlider").addEventListener("input", (e) => updateCompareSplit(e.target.value));
+
+  // Reference image upload / drag-drop
+  function readRefFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.referenceBase64 = String(reader.result || "");
+      $("refPreview").src = state.referenceBase64;
+      $("refPreview").style.display = "inline-block";
+      setToast("Đã nạp ảnh tham chiếu: " + file.name, "ok");
+    };
+    reader.readAsDataURL(file);
+  }
+  $("refDropzone").addEventListener("click", () => $("refFileInput").click());
+  $("refFileInput").addEventListener("change", (e) => readRefFile(e.target.files[0]));
+  $("refDropzone").addEventListener("dragover", (e) => { e.preventDefault(); $("refDropzone").classList.add("dragover"); });
+  $("refDropzone").addEventListener("dragleave", () => $("refDropzone").classList.remove("dragover"));
+  $("refDropzone").addEventListener("drop", (e) => {
+    e.preventDefault();
+    $("refDropzone").classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      readRefFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  $("btnSyncViewport").addEventListener("click", () => {
+    if (window.sketchup && typeof window.sketchup.capture_viewport === "function") {
+      setToast("Đang chụp ảnh Viewport SketchUp...");
+      window.sketchup.capture_viewport(1280, 720);
+    } else {
+      setToast("Nút Sync Viewport hoạt động trực tiếp bên trong SketchUp 2023.", "err");
+    }
+  });
+
+  $("btnRunRender").addEventListener("click", async () => {
+    if (!state.viewportBase64) {
+      setToast("Hãy bấm '📸 Sync Viewport' trước khi Render AI.", "err");
+      return;
+    }
+    setToast(state.renderMode === "gemini_api" ? "Đang gọi Gemini Image API..." : "Đang xuất ảnh & Prompt cho Google Flow (AI Pro)...");
+    try {
+      const summary = state.spec ? `${state.spec.cabinet_type} ${state.spec.moc_cabinet_id}` : "";
+      const res = await apiFetch("/v6/render", {
+        method: "POST",
+        body: JSON.stringify({
+          viewport_base64: state.viewportBase64,
+          reference_base64: state.referenceBase64 || null,
+          style_id: $("renderStyleSelect").value || "modern_warm",
+          lighting_id: $("renderLightingSelect").value || "daylight_natural",
+          mode: state.renderMode,
+          user_notes: $("renderNotes").value || "",
+          preserve_geometry: $("chkPreserveGeom").checked,
+          cabinet_summary: summary
+        })
+      });
+      state.lastPromptUsed = res.prompt_used || "";
+      state.lastRenderDir = res.output_dir || res.render_path || res.viewport_path || "";
+      $("promptPreview").textContent = state.lastPromptUsed || "Không có prompt.";
+
+      if (res.ok && res.image_base64) {
+        state.renderedBase64 = res.image_base64;
+        $("imgAfter").src = "data:image/png;base64," + res.image_base64;
+        $("imgAfter").style.display = "block";
+        $("compareDivider").style.display = "block";
+        $("badgeAfter").style.display = "block";
+        $("badgeBefore").style.display = "block";
+        updateCompareSplit($("compareSlider").value);
+        setToast(res.message || "AI Render hoàn tất!", "ok");
+      } else if (res.ok && res.mode === "flow_handoff") {
+        setToast("Đã lưu ảnh Viewport & tạo Prompt Google Flow! Bấm 'Copy Prompt' và 'Mở thư mục ảnh'.", "ok");
+      } else {
+        setToast(res.message || ("Lỗi Render: " + res.error_code), "err");
+      }
+    } catch (err) {
+      setToast("Lỗi gọi /v6/render: " + err.message, "err");
+    }
+  });
+
+  $("btnSaveRender").addEventListener("click", () => {
+    const b64 = state.renderedBase64 || state.viewportBase64;
+    if (!b64) { setToast("Chưa có ảnh để lưu.", "err"); return; }
+    const fname = (state.spec ? state.spec.moc_cabinet_id : "moc_render") + ".png";
+    if (window.sketchup && typeof window.sketchup.save_render_image === "function") {
+      window.sketchup.save_render_image(b64, fname);
+    } else {
+      setToast("Chạy trong SketchUp để lưu ảnh vào thư mục dự án.", "err");
+    }
+  });
+
+  $("btnCopyFlowPrompt").addEventListener("click", async () => {
+    if (!state.lastPromptUsed) { setToast("Chưa có Prompt. Hãy bấm Render AI trước.", "err"); return; }
+    try {
+      await navigator.clipboard.writeText(state.lastPromptUsed);
+      setToast("Đã copy Prompt Google Flow vào Clipboard!", "ok");
+    } catch (_e) {
+      setToast("Không copy tự động được — hãy bôi đen Prompt bên dưới.", "err");
+    }
+  });
+
+  $("btnOpenRenderDir").addEventListener("click", () => {
+    if (!state.lastRenderDir) { setToast("Chưa có thư mục ảnh render.", "err"); return; }
+    if (window.sketchup && typeof window.sketchup.open_folder === "function") {
+      window.sketchup.open_folder(state.lastRenderDir);
+    } else {
+      setToast("Thư mục ảnh: " + state.lastRenderDir, "ok");
+    }
+  });
+
   // Ruby -> JS callbacks
   window.onSketchUpBounds = function(res) {
     if (!res || !res.ok) {
@@ -794,7 +1131,30 @@
     setToast(`Đã dựng xong ${res.cabinet_id} (${res.built_parts} chi tiết, ${res.board_count} tấm ABF) — 1 bước Ctrl+Z!`, "ok");
   };
 
+  window.onViewportCaptured = function(res) {
+    if (!res || !res.ok || !res.base64) {
+      setToast("Lỗi Sync Viewport: " + (res ? res.error : "Unknown"), "err");
+      return;
+    }
+    state.viewportBase64 = res.base64;
+    $("compareEmpty").style.display = "none";
+    $("imgBefore").src = "data:image/png;base64," + res.base64;
+    $("imgBefore").style.display = "block";
+    $("badgeBefore").style.display = "block";
+    setToast(`Đã chụp Viewport SketchUp (${res.width}×${res.height}). Sẵn sàng bấm Render AI!`, "ok");
+  };
+
+  window.onRenderSaved = function(res) {
+    if (!res || !res.ok) {
+      setToast("Lỗi lưu ảnh dự án: " + (res ? res.error : "Unknown"), "err");
+      return;
+    }
+    state.lastRenderDir = res.dir || res.path;
+    setToast("Đã lưu ảnh dự án tại: " + res.path, "ok");
+  };
+
   // Boot
+  syncCabinetTypeUI();
   checkHealthAndLoadCatalog();
 })();
 </script>

@@ -15,7 +15,7 @@ import copy
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from agents.catalog_loader import find_best_item
+from agents.catalog_loader import find_best_item, get_item_by_code
 from agents.schemas import (
     CabinetOverrides,
     CabinetSpec,
@@ -48,9 +48,10 @@ def _attach_catalog_code(
         return mod
 
     lookup_role = role_u
-    if role_u == "COOKTOP":
-        # Khoang bếp từ dưới dùng mã bếp từ cho lỗ khoét; phụ kiện dưới là 2 ngăn kéo xoong nồi
-        lookup_role = "COOKTOP"
+    if role_u in {"CORNER_BLIND", "CORNER_LAZY_SUSAN"}:
+        lookup_role = "CORNER_UNIT"
+    elif role_u == "OVEN_TOWER":
+        lookup_role = "OVEN"
 
     if lookup_role in {
         "SINK",
@@ -64,6 +65,14 @@ def _attach_catalog_code(
         "RICE_BIN",
         "TRASH_BIN",
         "TROUSER_RACK",
+        "CORNER_UNIT",
+        "TALL_PANTRY",
+        "OVEN",
+        "FRIDGE",
+        "TV",
+        "SOUNDBAR",
+        "VANITY_BASIN",
+        "LED_MIRROR",
     }:
         item = find_best_item(
             role=lookup_role,
@@ -145,9 +154,12 @@ def _build_aligned_upper_modules(
     wide_mode: bool = False,
     custom_items: Optional[Dict[str, str]] = None,
     base_dir: Optional[Path] = None,
+    base_offset_x: float = 0.0,
+    upper_offset_x: float = 0.0,
+    id_prefix: str = "",
 ) -> List[ModuleSpec]:
     """Sinh dãy bếp trên khóa trùng tim ±0.0mm với SINK (DISH_RACK) và COOKTOP (HOOD)."""
-    cursor = 0.0
+    cursor = float(base_offset_x) - float(upper_offset_x)
     sink_bounds: Optional[Tuple[float, float, ModuleSpec]] = None
     cooktop_bounds: Optional[Tuple[float, float, ModuleSpec]] = None
 
@@ -166,30 +178,26 @@ def _build_aligned_upper_modules(
 
     if sink_bounds is not None:
         sx0, sx1, smod = sink_bounds
-        # Giá bát ưu tiên rộng đúng bằng chậu rửa để thẳng mạch cánh đứng & trùng tim 0.0mm
-        anchors.append((sx0, sx1, "DISH_RACK", smod.id))
+        if sx0 >= -1e-6 and sx1 <= total_width + 1e-6:
+            anchors.append((sx0, sx1, "DISH_RACK", smod.id))
 
     if cooktop_bounds is not None:
         cx0, cx1, cmod = cooktop_bounds
         c_center = 0.5 * (cx0 + cx1)
         c_w = cx1 - cx0
 
-        # Chọn bề rộng khoang hút mùi sao cho: trùng tim c_center, không đụng anchor khác,
-        # và không tạo khe vụn < 200mm ở hai bên.
-        chosen_hx0, chosen_hx1 = cx0, cx1
+        chosen_hx0, chosen_hx1 = max(0.0, cx0), min(total_width, cx1)
         for cand_w in (700.0, c_w, 900.0):
             hx0 = c_center - 0.5 * cand_w
             hx1 = c_center + 0.5 * cand_w
             if hx0 < -1e-6 or hx1 > total_width + 1e-6:
                 continue
-            # Kiểm tra khe trái/phải mép tường
             left_wall_gap = hx0
             right_wall_gap = total_width - hx1
             if (0.0 < left_wall_gap < MIN_KITCHEN_MODULE_W) or (
                 0.0 < right_wall_gap < MIN_KITCHEN_MODULE_W
             ):
                 continue
-            # Kiểm tra va chạm / khe vụn với DISH_RACK
             conflict = False
             for ax0, ax1, _, _ in anchors:
                 if min(hx1, ax1) - max(hx0, ax0) > 1e-6:
@@ -215,11 +223,14 @@ def _build_aligned_upper_modules(
         gap = ax0 - pos
         if gap > 1e-3:
             fillers = _split_upper_span(gap, seq, segment_id=segment_id, wide_mode=wide_mode)
+            if id_prefix:
+                for fm in fillers:
+                    fm.id = f"{id_prefix}{fm.id}"
             upper_mods.extend(fillers)
             seq += len(fillers)
         aw = _round_mm(ax1 - ax0)
         mod = ModuleSpec(
-            id=f"U_{role}_{seq}",
+            id=f"{id_prefix}U_{role}_{seq}",
             segment_id=segment_id,
             tier="UPPER",
             role=role,
@@ -235,9 +246,11 @@ def _build_aligned_upper_modules(
     tail = total_width - pos
     if tail > 1e-3:
         fillers = _split_upper_span(tail, seq, segment_id=segment_id, wide_mode=wide_mode)
+        if id_prefix:
+            for fm in fillers:
+                fm.id = f"{id_prefix}{fm.id}"
         upper_mods.extend(fillers)
 
-    # Khóa chính xác tổng rộng == total_width (0.01mm) trên khoang UPPER_STORAGE gần nhất (không làm lệch tim neo)
     diff = _round_mm(total_width - sum(m.width for m in upper_mods))
     if abs(diff) > 1e-6 and upper_mods:
         for m in reversed(upper_mods):
@@ -597,6 +610,569 @@ def _solve_wardrobe(
 
 
 # ---------------------------------------------------------------------------
+# 2B. Tủ Bếp chữ L — Tách Chậu & Bếp từ 2 nhánh, nẹp góc + tủ cao
+# ---------------------------------------------------------------------------
+
+def _plan_segment_base_generic(
+    usable_width: float,
+    items: List[Tuple[str, float]],
+    locked_widths: Dict[str, float],
+    segment_id: str,
+    brand: str,
+    id_prefix: str,
+    wide_mode: bool,
+    custom_items: Optional[Dict[str, str]] = None,
+    base_dir: Optional[Path] = None,
+) -> List[ModuleSpec]:
+    """Lấp đầy 1 đoạn bếp dưới từ danh sách (role, width) sao cho tổng == usable_width và không vụn < 200mm."""
+    ordered = [(r, float(w)) for r, w in items]
+    used = sum(w for _, w in ordered)
+    rem = _round_mm(usable_width - used)
+
+    if rem >= MIN_KITCHEN_MODULE_W:
+        if not wide_mode and rem > 900.0:
+            w1 = _round_mm(rem / 2.0)
+            w2 = _round_mm(rem - w1)
+            ordered.append(("BASE_STORAGE", w1))
+            ordered.append(("BASE_STORAGE", w2))
+        else:
+            ordered.append(("BASE_STORAGE", rem))
+    elif rem > 1e-3:
+        # Bù phần dư vụn vào khoang mở khóa ưu tiên cuối cùng (không làm lệch khoang khóa)
+        for idx in range(len(ordered) - 1, -1, -1):
+            r_name, r_val = ordered[idx]
+            if r_name not in locked_widths:
+                ordered[idx] = (r_name, _round_mm(r_val + rem))
+                break
+        else:
+            if ordered:
+                r_name, r_val = ordered[-1]
+                ordered[-1] = (r_name, _round_mm(r_val + rem))
+            else:
+                ordered.append(("BASE_STORAGE", _round_mm(usable_width)))
+    elif rem < -1e-3 and ordered:
+        # Co nhẹ khoang mở khóa rộng nhất
+        deficit = -rem
+        for idx in range(len(ordered) - 1, -1, -1):
+            r_name, r_val = ordered[idx]
+            if r_name not in locked_widths and r_val - deficit >= MIN_KITCHEN_MODULE_W:
+                ordered[idx] = (r_name, _round_mm(r_val - deficit))
+                deficit = 0.0
+                break
+        if deficit > 1e-3:
+            r_name, r_val = ordered[-1]
+            ordered[-1] = (r_name, _round_mm(max(MIN_KITCHEN_MODULE_W, r_val - deficit)))
+
+    # Khóa chính xác tổng == usable_width
+    adj = _round_mm(usable_width - sum(w for _, w in ordered))
+    if abs(adj) > 1e-6 and ordered:
+        r_name, r_val = ordered[-1]
+        ordered[-1] = (r_name, _round_mm(r_val + adj))
+
+    mods: List[ModuleSpec] = []
+    for idx, (role, w) in enumerate(ordered, start=1):
+        w_clean = _round_mm(w)
+        mod = ModuleSpec(
+            id=f"{id_prefix}B_{role}_{idx}",
+            segment_id=segment_id,
+            tier="BASE",
+            role=role,
+            width=w_clean,
+            door_count=(
+                0
+                if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE"}
+                else (2 if w_clean >= 550.0 else 1)
+            ),
+            drawer_count=(
+                2
+                if role in {"COOKTOP", "POT_DRAWER"}
+                else (1 if role in {"KNIFE_BOARD", "PULLOUT_SPICE"} else 0)
+            ),
+        )
+        _attach_catalog_code(mod, brand=brand, custom_items=custom_items, base_dir=base_dir)
+        mods.append(mod)
+    return mods
+
+
+def _solve_kitchen_l_shape(
+    seg1_width: float,
+    seg2_width: float,
+    base_depth: float,
+    upper_depth: float,
+    height: float,
+    brand: str,
+    required_features: Optional[List[str]],
+    locked_widths: Optional[Dict[str, float]],
+    custom_items: Optional[Dict[str, str]],
+    base_dir: Optional[Path],
+) -> Dict[str, CabinetSpec]:
+    """Sinh 2 phương án Tủ Bếp chữ L: tách Chậu rửa (SEG_1) và Bếp từ (SEG_2), chừa nẹp góc + tủ cao."""
+    features = list(required_features) if required_features else [
+        "SINK",
+        "COOKTOP",
+        "KNIFE_BOARD",
+        "PULLOUT_SPICE",
+        "CORNER_LAZY_SUSAN",
+    ]
+    feat_set = {f.strip().upper() for f in features}
+    locked = {k.strip().upper(): float(v) for k, v in (locked_widths or {}).items()}
+
+    has_dw = "DISHWASHER" in feat_set
+    has_knife = "KNIFE_BOARD" in feat_set
+    has_spice = "PULLOUT_SPICE" in feat_set
+    has_rice = "RICE_BIN" in feat_set
+    has_trash = "TRASH_BIN" in feat_set
+    has_fridge = "FRIDGE" in feat_set
+    has_pantry = "TALL_PANTRY" in feat_set
+    has_oven = "OVEN_TOWER" in feat_set or "OVEN" in feat_set
+
+    counter_h = 850.0 if has_dw else 820.0
+    cf_base = 60.0
+    cf_upper = 40.0
+
+    l1 = float(seg1_width)
+    l2 = float(seg2_width)
+    if l1 < 1600.0 or l2 < 1400.0:
+        raise ValueError(
+            f"Tủ Bếp chữ L yêu cầu Cạnh 1 >= 1600mm và Cạnh 2 >= 1400mm (nhận L1={l1}, L2={l2})."
+        )
+
+    l2_base_usable = _round_mm(l2 - base_depth - cf_base)
+    l2_upper_usable = _round_mm(l2 - upper_depth - cf_upper)
+    if l2_base_usable < 700.0:
+        raise ValueError(
+            f"Cạnh 2 ({l2}mm) quá ngắn sau khi trừ góc ({base_depth + cf_base}mm); cần >= 1400mm."
+        )
+
+    results: Dict[str, CabinetSpec] = {}
+    for variant, wide_mode in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
+        # ---- NHÁNH 1 (SEG_1): Chậu rửa + Máy rửa bát + Khoang góc ----
+        seg1_items: List[Tuple[str, float]] = []
+        rem1 = l1
+        corner_role = "CORNER_LAZY_SUSAN" if ("CORNER_LAZY_SUSAN" in feat_set or "CORNER_UNIT" in feat_set) else "CORNER_BLIND"
+        corner_w = locked.get(corner_role, 900.0 if l1 >= 2400.0 else max(800.0, base_depth + 200.0))
+        sink_w = locked.get("SINK", 900.0 if (wide_mode and l1 >= 3000.0) else 800.0)
+        dw_w = locked.get("DISHWASHER", 600.0) if has_dw else 0.0
+
+        rem1 -= (corner_w + sink_w + dw_w)
+        if has_dw:
+            seg1_items.append(("DISHWASHER", dw_w))
+        seg1_items.append(("SINK", sink_w))
+        if not wide_mode and has_trash and rem1 >= 300.0:
+            tw = locked.get("TRASH_BIN", 300.0)
+            if rem1 - tw == 0.0 or rem1 - tw >= MIN_KITCHEN_MODULE_W:
+                seg1_items.append(("TRASH_BIN", tw))
+                rem1 -= tw
+        if not wide_mode and has_knife and rem1 >= 350.0:
+            kw = locked.get("KNIFE_BOARD", 350.0)
+            if rem1 - kw == 0.0 or rem1 - kw >= MIN_KITCHEN_MODULE_W:
+                seg1_items.append(("KNIFE_BOARD", kw))
+                rem1 -= kw
+        # Khoang góc luôn nằm cuối SEG_1 (sát góc chữ L)
+        if rem1 >= MIN_KITCHEN_MODULE_W:
+            seg1_items.append(("BASE_STORAGE", _round_mm(rem1)))
+            rem1 = 0.0
+        seg1_items.append((corner_role, corner_w))
+
+        seg1_base = _plan_segment_base_generic(
+            usable_width=l1,
+            items=seg1_items,
+            locked_widths=locked,
+            segment_id="SEG_1",
+            brand=brand,
+            id_prefix="S1_",
+            wide_mode=wide_mode,
+            custom_items=custom_items,
+            base_dir=base_dir,
+        )
+        seg1_upper = _build_aligned_upper_modules(
+            base_modules=seg1_base,
+            total_width=l1,
+            segment_id="SEG_1",
+            brand=brand,
+            wide_mode=wide_mode,
+            custom_items=custom_items,
+            base_dir=base_dir,
+            id_prefix="S1_",
+        )
+
+        # ---- NHÁNH 2 (SEG_2): Bếp từ + Gia vị/Gạo + Khối Tủ Cao (nếu có) ----
+        tall_mods: List[ModuleSpec] = []
+        tall_total_w = 0.0
+        tall_candidates: List[Tuple[str, float]] = []
+        if has_oven:
+            tall_candidates.append(("OVEN_TOWER", locked.get("OVEN_TOWER", 600.0)))
+        if has_pantry:
+            tall_candidates.append(("TALL_PANTRY", locked.get("TALL_PANTRY", 450.0)))
+        if has_fridge:
+            tall_candidates.append(("FRIDGE", locked.get("FRIDGE", 740.0)))
+
+        # Đảm bảo chừa ít nhất 700mm cho khoang bếp từ trên nhánh 2
+        for t_idx, (t_role, t_w) in enumerate(tall_candidates, start=1):
+            if l2_base_usable - (tall_total_w + t_w) >= 700.0:
+                tmod = ModuleSpec(
+                    id=f"S2_T_{t_role}_{t_idx}",
+                    segment_id="SEG_2",
+                    tier="TALL",
+                    role=t_role,
+                    width=_round_mm(t_w),
+                    door_count=0 if t_role == "FRIDGE" else 1,
+                )
+                _attach_catalog_code(tmod, brand=brand, custom_items=custom_items, base_dir=base_dir)
+                tall_mods.append(tmod)
+                tall_total_w += t_w
+
+        seg2_base_span = _round_mm(l2_base_usable - tall_total_w)
+        cook_w = locked.get("COOKTOP", 800.0 if seg2_base_span >= 1100.0 else min(700.0, seg2_base_span))
+        seg2_items: List[Tuple[str, float]] = []
+        rem2 = _round_mm(seg2_base_span - cook_w)
+
+        if not wide_mode and has_spice and rem2 >= 300.0:
+            sw = locked.get("PULLOUT_SPICE", 300.0)
+            if rem2 - sw == 0.0 or rem2 - sw >= MIN_KITCHEN_MODULE_W:
+                seg2_items.append(("PULLOUT_SPICE", sw))
+                rem2 -= sw
+        seg2_items.append(("COOKTOP", cook_w))
+        if not wide_mode and has_rice and rem2 >= 300.0:
+            rw = locked.get("RICE_BIN", 300.0)
+            if rem2 - rw == 0.0 or rem2 - rw >= MIN_KITCHEN_MODULE_W:
+                seg2_items.append(("RICE_BIN", rw))
+                rem2 -= rw
+
+        seg2_base = _plan_segment_base_generic(
+            usable_width=seg2_base_span,
+            items=seg2_items,
+            locked_widths=locked,
+            segment_id="SEG_2",
+            brand=brand,
+            id_prefix="S2_",
+            wide_mode=wide_mode,
+            custom_items=custom_items,
+            base_dir=base_dir,
+        )
+
+        # Tủ bếp trên SEG_2 chỉ phủ phần không có TALL, khóa cân tim HOOD <-> COOKTOP
+        seg2_upper_span = _round_mm(l2_upper_usable - tall_total_w)
+        seg2_upper = _build_aligned_upper_modules(
+            base_modules=seg2_base,
+            total_width=seg2_upper_span,
+            segment_id="SEG_2",
+            brand=brand,
+            wide_mode=wide_mode,
+            custom_items=custom_items,
+            base_dir=base_dir,
+            base_offset_x=base_depth + cf_base,
+            upper_offset_x=upper_depth + cf_upper,
+            id_prefix="S2_",
+        )
+
+        results[variant] = CabinetSpec(
+            moc_cabinet_id=f"KITCHEN_L_{variant}_{int(round(l1))}x{int(round(l2))}",
+            cabinet_type="kitchen",
+            room_name="Phòng Bếp",
+            ceiling_height=float(height),
+            placement=PlacementSpec(
+                shape="L_SHAPE",
+                wall_polyline=[(0.0, 0.0), (l1, 0.0), (l1, l2)],
+                segments=[
+                    SegmentSpec(
+                        id="SEG_1",
+                        length=l1,
+                        base_depth=float(base_depth),
+                        upper_depth=float(upper_depth),
+                    ),
+                    SegmentSpec(
+                        id="SEG_2",
+                        length=l2,
+                        base_depth=float(base_depth),
+                        upper_depth=float(upper_depth),
+                    ),
+                ],
+            ),
+            overrides=CabinetOverrides(
+                counter_height=counter_h,
+                corner_filler_base=cf_base,
+                corner_filler_upper=cf_upper,
+            ),
+            modules=seg1_base + seg1_upper + seg2_base + tall_mods + seg2_upper,
+        )
+    return results
+
+
+# ---------------------------------------------------------------------------
+# 3. Kệ TV / Vách TV — Đối xứng 4/6 khoang cân tim TV 43"–85"
+# ---------------------------------------------------------------------------
+
+def _solve_tv_unit(
+    total_width: float,
+    depth: float,
+    height: float,
+    tv_code: str = "TV-65",
+    include_soundbar: bool = False,
+    base_dir: Optional[Path] = None,
+) -> Dict[str, CabinetSpec]:
+    """Sinh 2 phương án Kệ TV / Vách TV cân tim tuyệt đối qua trục W/2."""
+    w_tot = float(total_width)
+    if w_tot < 1200.0:
+        raise ValueError(f"Kệ TV yêu cầu chiều rộng >= 1200mm (nhận {w_tot}mm).")
+
+    tv_item = get_item_by_code(tv_code, base_dir=base_dir) or get_item_by_code("TV-65", base_dir=base_dir)
+    resolved_tv_code = tv_item.code if tv_item is not None else tv_code
+    tv_outer_w = float(tv_item.carcass_rules.get("outer_w", 1450.0)) if tv_item is not None else 1450.0
+
+    n_bays = 4 if w_tot <= 2600.0 else 6
+    bay_w = _round_mm(w_tot / n_bays)
+    mid_indices = {n_bays // 2, (n_bays // 2) + 1}
+    seg_id = "SEG_1"
+    results: Dict[str, CabinetSpec] = {}
+
+    for variant, wide_mode in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
+        base_mods: List[ModuleSpec] = []
+        acc = 0.0
+        for idx in range(1, n_bays + 1):
+            bw = _round_mm(w_tot - acc) if idx == n_bays else bay_w
+            acc += bw
+            if not wide_mode:
+                role = "TV_MEDIA_OPEN" if idx in mid_indices else "TV_DRAWER"
+                drw = 0 if role == "TV_MEDIA_OPEN" else 1
+                dc = 0
+            else:
+                role = "TV_FLAP"
+                drw = 0
+                dc = 1
+            base_mods.append(
+                ModuleSpec(
+                    id=f"TV_B_{idx}",
+                    segment_id=seg_id,
+                    tier="BASE",
+                    role=role,
+                    width=bw,
+                    door_count=dc,
+                    drawer_count=drw,
+                )
+            )
+
+        upper_mods: List[ModuleSpec] = [
+            ModuleSpec(
+                id="TV_SCREEN_1",
+                segment_id=seg_id,
+                tier="UPPER",
+                role="TV",
+                width=_round_mm(min(tv_outer_w, w_tot)),
+                door_count=0,
+                hardware_code=resolved_tv_code,
+                module_overrides={"center_x": _round_mm(w_tot * 0.5), "center_z": 1100.0},
+            )
+        ]
+        if include_soundbar:
+            sb_item = get_item_by_code("SOUNDBAR-1000", base_dir=base_dir)
+            sb_w = float(sb_item.carcass_rules.get("outer_w", 1000.0)) if sb_item is not None else 1000.0
+            upper_mods.append(
+                ModuleSpec(
+                    id="TV_SOUNDBAR_1",
+                    segment_id=seg_id,
+                    tier="UPPER",
+                    role="SOUNDBAR",
+                    width=_round_mm(min(sb_w, w_tot)),
+                    door_count=0,
+                    hardware_code="SOUNDBAR-1000",
+                    module_overrides={"center_x": _round_mm(w_tot * 0.5)},
+                )
+            )
+
+        results[variant] = CabinetSpec(
+            moc_cabinet_id=f"TV_UNIT_{variant}_{int(round(w_tot))}",
+            cabinet_type="tv_unit",
+            room_name="Phòng Khách",
+            ceiling_height=float(height),
+            placement=PlacementSpec(
+                shape="I_SHAPE",
+                base_z=220.0,
+                wall_polyline=[(0.0, 0.0), (w_tot, 0.0)],
+                segments=[
+                    SegmentSpec(
+                        id=seg_id,
+                        length=w_tot,
+                        base_depth=float(depth),
+                        upper_depth=100.0,
+                    )
+                ],
+            ),
+            overrides=CabinetOverrides(counter_height=320.0, include_wall_panel=True),
+            modules=base_mods + upper_mods,
+        )
+    return results
+
+
+# ---------------------------------------------------------------------------
+# 4. Tủ Lavabo — 100% thùng nhựa WPB, cân tim Chậu rửa <-> Gương LED
+# ---------------------------------------------------------------------------
+
+def _solve_vanity(
+    total_width: float,
+    depth: float,
+    height: float,
+    basin_code: str = "TOTO-LT548",
+    include_mirror: bool = True,
+    base_dir: Optional[Path] = None,
+) -> Dict[str, CabinetSpec]:
+    """Sinh 2 phương án Tủ Lavabo 100% nhựa WPB, chậu đúng tim khoang 2 cánh và gương LED."""
+    w_tot = float(total_width)
+    if w_tot < 650.0:
+        raise ValueError(f"Tủ Lavabo yêu cầu chiều rộng >= 650mm (nhận {w_tot}mm).")
+
+    basin_item = get_item_by_code(basin_code, base_dir=base_dir) or get_item_by_code("TOTO-LT548", base_dir=base_dir)
+    resolved_basin = basin_item.code if basin_item is not None else basin_code
+    cutout = (
+        CutoutSpec(w=basin_item.cutout_mm.w, d=basin_item.cutout_mm.d)
+        if (basin_item is not None and basin_item.cutout_mm is not None)
+        else CutoutSpec(w=520.0, d=350.0)
+    )
+    seg_id = "SEG_1"
+    results: Dict[str, CabinetSpec] = {}
+
+    for variant, asym_mode in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
+        base_mods: List[ModuleSpec] = []
+        if not asym_mode:
+            if w_tot <= 1000.0:
+                base_mods.append(
+                    ModuleSpec(
+                        id="V_BASIN_1",
+                        segment_id=seg_id,
+                        tier="BASE",
+                        role="VANITY_BASIN",
+                        width=_round_mm(w_tot),
+                        door_count=2,
+                        cutout=cutout,
+                        hardware_code=resolved_basin,
+                        module_overrides={"material_group": "WPB_THUNG"},
+                    )
+                )
+            else:
+                basin_w = _round_mm(min(800.0, max(700.0, w_tot - 400.0)))
+                side_w = _round_mm((w_tot - basin_w) * 0.5)
+                right_w = _round_mm(w_tot - basin_w - side_w)
+                base_mods.extend(
+                    [
+                        ModuleSpec(
+                            id="V_DRW_L",
+                            segment_id=seg_id,
+                            tier="BASE",
+                            role="VANITY_DRAWER",
+                            width=side_w,
+                            door_count=0,
+                            drawer_count=2,
+                            module_overrides={"material_group": "WPB_THUNG"},
+                        ),
+                        ModuleSpec(
+                            id="V_BASIN_1",
+                            segment_id=seg_id,
+                            tier="BASE",
+                            role="VANITY_BASIN",
+                            width=basin_w,
+                            door_count=2,
+                            cutout=cutout,
+                            hardware_code=resolved_basin,
+                            module_overrides={"material_group": "WPB_THUNG"},
+                        ),
+                        ModuleSpec(
+                            id="V_DRW_R",
+                            segment_id=seg_id,
+                            tier="BASE",
+                            role="VANITY_DRAWER",
+                            width=right_w,
+                            door_count=0,
+                            drawer_count=2,
+                            module_overrides={"material_group": "WPB_THUNG"},
+                        ),
+                    ]
+                )
+        else:
+            if w_tot >= 1100.0:
+                basin_w = _round_mm(max(700.0, min(800.0, w_tot - 400.0)))
+                drw_w = _round_mm(w_tot - basin_w)
+                base_mods.extend(
+                    [
+                        ModuleSpec(
+                            id="V_BASIN_1",
+                            segment_id=seg_id,
+                            tier="BASE",
+                            role="VANITY_BASIN",
+                            width=basin_w,
+                            door_count=2,
+                            cutout=cutout,
+                            hardware_code=resolved_basin,
+                            module_overrides={"material_group": "WPB_THUNG"},
+                        ),
+                        ModuleSpec(
+                            id="V_DRW_R",
+                            segment_id=seg_id,
+                            tier="BASE",
+                            role="VANITY_DRAWER",
+                            width=drw_w,
+                            door_count=0,
+                            drawer_count=2,
+                            module_overrides={"material_group": "WPB_THUNG"},
+                        ),
+                    ]
+                )
+            else:
+                base_mods.append(
+                    ModuleSpec(
+                        id="V_BASIN_1",
+                        segment_id=seg_id,
+                        tier="BASE",
+                        role="VANITY_BASIN",
+                        width=_round_mm(w_tot),
+                        door_count=2,
+                        cutout=cutout,
+                        hardware_code=resolved_basin,
+                        module_overrides={"material_group": "WPB_THUNG"},
+                    )
+                )
+
+        upper_mods: List[ModuleSpec] = []
+        if include_mirror:
+            mirror_item = get_item_by_code("LED-MIRROR-800", base_dir=base_dir)
+            mw = float(mirror_item.carcass_rules.get("outer_w", 800.0)) if mirror_item is not None else 800.0
+            upper_mods.append(
+                ModuleSpec(
+                    id="V_MIRROR_1",
+                    segment_id=seg_id,
+                    tier="UPPER",
+                    role="LED_MIRROR",
+                    width=_round_mm(min(mw, w_tot)),
+                    door_count=0,
+                    hardware_code="LED-MIRROR-800",
+                    align_to_module_id="V_BASIN_1",
+                )
+            )
+
+        results[variant] = CabinetSpec(
+            moc_cabinet_id=f"VANITY_{variant}_{int(round(w_tot))}",
+            cabinet_type="vanity",
+            room_name="Phòng Tắm",
+            ceiling_height=float(height),
+            placement=PlacementSpec(
+                shape="I_SHAPE",
+                base_z=280.0,
+                wall_polyline=[(0.0, 0.0), (w_tot, 0.0)],
+                segments=[
+                    SegmentSpec(
+                        id=seg_id,
+                        length=w_tot,
+                        base_depth=float(depth),
+                        upper_depth=40.0,
+                    )
+                ],
+            ),
+            overrides=CabinetOverrides(counter_height=820.0),
+            modules=base_mods + upper_mods,
+        )
+    return results
+
+
+# ---------------------------------------------------------------------------
 # API Công khai: solve_layout & rebalance_on_width_edit
 # ---------------------------------------------------------------------------
 
@@ -610,10 +1186,30 @@ def solve_layout(
     locked_widths: Optional[Dict[str, float]] = None,
     custom_items: Optional[Dict[str, str]] = None,
     base_dir: Optional[Path] = None,
+    shape: str = "I_SHAPE",
+    segment2_width: Optional[float] = None,
+    tv_code: Optional[str] = None,
+    include_soundbar: bool = False,
+    basin_code: Optional[str] = None,
+    include_mirror: bool = True,
 ) -> Dict[str, CabinetSpec]:
-    """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho Tủ Bếp hoặc Tủ Áo."""
+    """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho đủ 4 hệ tủ xưởng."""
     ctype = str(cabinet_type).strip().lower()
     if ctype == "kitchen":
+        if str(shape).strip().upper() == "L_SHAPE":
+            seg2_w = float(segment2_width) if segment2_width is not None else max(1800.0, float(total_width) * 0.7)
+            return _solve_kitchen_l_shape(
+                seg1_width=float(total_width),
+                seg2_width=seg2_w,
+                base_depth=float(depth) if depth is not None else 600.0,
+                upper_depth=350.0,
+                height=float(height),
+                brand=brand,
+                required_features=required_features,
+                locked_widths=locked_widths,
+                custom_items=custom_items,
+                base_dir=base_dir,
+            )
         return _solve_kitchen(
             total_width=float(total_width),
             base_depth=float(depth) if depth is not None else 600.0,
@@ -635,7 +1231,27 @@ def solve_layout(
             custom_items=custom_items,
             base_dir=base_dir,
         )
-    raise ValueError(f"Auto-Solver GĐ 1 hỗ trợ 'kitchen' và 'wardrobe' (nhận: {cabinet_type!r}).")
+    if ctype == "tv_unit":
+        return _solve_tv_unit(
+            total_width=float(total_width),
+            depth=float(depth) if depth is not None else 380.0,
+            height=float(height),
+            tv_code=tv_code or "TV-65",
+            include_soundbar=bool(include_soundbar),
+            base_dir=base_dir,
+        )
+    if ctype == "vanity":
+        return _solve_vanity(
+            total_width=float(total_width),
+            depth=float(depth) if depth is not None else 500.0,
+            height=float(height),
+            basin_code=basin_code or "TOTO-LT548",
+            include_mirror=bool(include_mirror),
+            base_dir=base_dir,
+        )
+    raise ValueError(
+        f"Auto-Solver hỗ trợ 'kitchen', 'wardrobe', 'tv_unit', 'vanity' (nhận: {cabinet_type!r})."
+    )
 
 
 def rebalance_on_width_edit(
@@ -661,7 +1277,10 @@ def rebalance_on_width_edit(
         return new_spec
 
     locked_set = set(locked_ids or []) | {module_id}
-    tier_mods = [m for m in new_spec.modules if m.tier == target.tier]
+    tier_mods = [
+        m for m in new_spec.modules
+        if m.tier == target.tier and m.segment_id == target.segment_id
+    ]
     donors = [m for m in tier_mods if m.id not in locked_set]
 
     # Ưu tiên rút/bù từ khoang thường trước, sau đó khoang rộng nhất

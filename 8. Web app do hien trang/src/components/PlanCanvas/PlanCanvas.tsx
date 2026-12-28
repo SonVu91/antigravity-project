@@ -86,7 +86,7 @@ export const PlanCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
 
-  const [size, setSize] = useState({ width: 800, height: 540 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const [scale, setScale] = useState(0.11); // px per mm
   const [stagePos, setStagePos] = useState({ x: 140, y: 120 });
 
@@ -103,23 +103,30 @@ export const PlanCanvas: React.FC = () => {
   // Diagonal 2-vertex picking
   const [diagFirstVertexId, setDiagFirstVertexId] = useState<string | null>(null);
 
-  // Observe container size (handles Samsung Multi-Window & orientation switches)
+  // Observe container size (handles Samsung Multi-Window, rotation, & viewport resize)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = Math.max(240, Math.floor(entry.contentRect.width));
-        const h = Math.max(240, Math.floor(entry.contentRect.height));
-        setSize({ width: w, height: h });
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.floor(rect.width);
+      const h = Math.floor(rect.height);
+      if (w > 0 && h > 0) {
+        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       }
-    });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   const fitToView = useCallback(() => {
-    if (!room || room.vertices.length === 0) return;
+    if (!room || room.vertices.length === 0 || size.width === 0 || size.height === 0) return;
     const box = getBoundingBox(room.vertices);
     const padMm = 1400;
     const totalW = Math.max(1000, box.width + padMm * 2);
@@ -135,11 +142,11 @@ export const PlanCanvas: React.FC = () => {
     });
   }, [room, size.width, size.height]);
 
-  // Fit on initial mount or room change
+  // Fit on initial mount, room change, or viewport resize (rotation / Multi-Window)
   useEffect(() => {
     fitToView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room?.roomId, size.width > 0]);
+  }, [room?.roomId, size.width, size.height]);
 
   const issues = useMemo(() => (room ? validateRoom(room) : []), [room]);
   const errorWallIds = useMemo(
@@ -436,10 +443,10 @@ export const PlanCanvas: React.FC = () => {
   return (
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
       {/* Main Canvas Area */}
-      <div className="relative flex flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Tool Strip */}
         <div
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b px-2 py-1.5"
+          className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-2 py-1.5"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
         >
           {activeLayer === 'architecture' ? (
@@ -618,10 +625,12 @@ export const PlanCanvas: React.FC = () => {
           onPointerUp={handlePointerUp}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="relative flex-1 touch-none"
+          className="relative min-h-0 min-w-0 flex-1 overflow-hidden touch-none"
           style={{ backgroundColor: 'var(--canvas-bg)' }}
         >
-          <Stage
+          {size.width > 0 && size.height > 0 && (
+            <div className="absolute inset-0">
+              <Stage
             ref={stageRef}
             width={size.width}
             height={size.height}
@@ -1150,6 +1159,8 @@ export const PlanCanvas: React.FC = () => {
               )}
             </Layer>
           </Stage>
+            </div>
+          )}
         </div>
       </div>
 

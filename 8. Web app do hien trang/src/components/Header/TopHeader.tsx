@@ -69,7 +69,7 @@ export const TopHeader: React.FC = () => {
 
   return (
     <header
-      className="relative z-30 flex flex-wrap items-center justify-between gap-2 border-b px-2 py-1.5 sm:px-3"
+      className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b px-2 py-1 sm:gap-2 sm:px-3 sm:py-1.5"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-color)',

@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { RoomData, Vertex, Wall } from './schema';
+import type { ColumnItem, RoomData, Vertex, Wall } from './schema';
 
 export interface Point2D {
   x: number;
@@ -363,3 +363,172 @@ export function isPolygonSelfIntersecting(vertices: Point2D[]): boolean {
   }
   return false;
 }
+
+export interface WallDetailSegment {
+  start: number;
+  end: number;
+  length: number;
+  kind: 'wall' | 'door' | 'window' | 'column';
+}
+
+/**
+ * Computes the inner detail dimension chain along a wall (0 -> wallLen),
+ * breaking at every door, window, and column attached to this wall.
+ */
+export function computeWallDetailSegments(room: RoomData, wall: Wall): WallDetailSegment[] {
+  const wallLen = getWallLengthMm(room, wall);
+  if (wallLen <= 0) return [];
+
+  const features: { start: number; end: number; kind: 'door' | 'window' | 'column' }[] = [];
+  for (const op of wall.openings) {
+    const s = Math.max(0, Math.min(wallLen, Math.round(op.offsetFromStart)));
+    const e = Math.max(s, Math.min(wallLen, Math.round(op.offsetFromStart + op.width)));
+    if (e > s) features.push({ start: s, end: e, kind: op.type });
+  }
+  for (const col of room.columns) {
+    if (col.attachedWallId === wall.id && col.offsetFromStart !== undefined) {
+      const s = Math.max(0, Math.min(wallLen, Math.round(col.offsetFromStart)));
+      const e = Math.max(s, Math.min(wallLen, Math.round(col.offsetFromStart + col.width)));
+      if (e > s) features.push({ start: s, end: e, kind: 'column' });
+    }
+  }
+
+  if (features.length === 0) return [];
+
+  features.sort((a, b) => a.start - b.start);
+
+  const segments: WallDetailSegment[] = [];
+  let cursor = 0;
+  for (const f of features) {
+    if (f.start > cursor) {
+      segments.push({ start: cursor, end: f.start, length: f.start - cursor, kind: 'wall' });
+    }
+    const segStart = Math.max(cursor, f.start);
+    if (f.end > segStart) {
+      segments.push({ start: segStart, end: f.end, length: f.end - segStart, kind: f.kind });
+      cursor = f.end;
+    }
+  }
+  if (cursor < wallLen) {
+    segments.push({ start: cursor, end: wallLen, length: wallLen - cursor, kind: 'wall' });
+  }
+  return segments;
+}
+
+export interface WorldRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  corners: Point2D[];
+}
+
+/**
+ * Computes the exact 0mm world rectangle & 4 corners for a column/shaft.
+ * - If attachedWallId is set: col.width = width along wall, col.depth = protrusion into room,
+ *   col.offsetFromStart = distance from wall's start vertex -> always flush 0mm against inner wall face!
+ * - If freestanding: uses col.x, col.y, col.width (X), col.depth (Y) directly.
+ */
+export function getColumnWorldRect(room: RoomData, col: ColumnItem): WorldRect {
+  if (col.attachedWallId) {
+    const wall = room.walls.find((w) => w.id === col.attachedWallId);
+    const ends = wall ? getWallVertices(room, wall) : null;
+    if (wall && ends) {
+      const u = getWallUnitVector(ends.start, ends.end);
+      const outN = getWallOutwardNormal(ends.start, ends.end);
+      const inN = { x: -outN.x, y: -outN.y };
+      const off = col.offsetFromStart ?? 0;
+
+      const p0 = { x: ends.start.x + u.x * off, y: ends.start.y + u.y * off };
+      const p1 = { x: p0.x + u.x * col.width, y: p0.y + u.y * col.width };
+      const p2 = { x: p1.x + inN.x * col.depth, y: p1.y + inN.y * col.depth };
+      const p3 = { x: p0.x + inN.x * col.depth, y: p0.y + inN.y * col.depth };
+      const box = getBoundingBox([p0, p1, p2, p3]);
+      return {
+        x: Math.round(box.minX),
+        y: Math.round(box.minY),
+        w: Math.round(box.width),
+        h: Math.round(box.height),
+        corners: [p0, p1, p2, p3],
+      };
+    }
+  }
+
+  const p0 = { x: col.x, y: col.y };
+  const p1 = { x: col.x + col.width, y: col.y };
+  const p2 = { x: col.x + col.width, y: col.y + col.depth };
+  const p3 = { x: col.x, y: col.y + col.depth };
+  return { x: col.x, y: col.y, w: col.width, h: col.depth, corners: [p0, p1, p2, p3] };
+}
+
+/**
+ * Snaps a column point (center or top-left) to the nearest wall inner face if within thresholdMm.
+ * Returns updated ColumnItem fields (attachedWallId, offsetFromStart, x, y).
+ */
+export function snapColumnToNearestWall(
+  room: RoomData,
+  pointMm: Point2D,
+  colWidth: number,
+  colDepth: number,
+  thresholdMm = 500
+): { attachedWallId?: string; offsetFromStart?: number; x: number; y: number } {
+  let bestWallId: string | undefined;
+  let bestDist = thresholdMm;
+  let bestOffset = 0;
+
+  for (const wall of room.walls) {
+    const ends = getWallVertices(room, wall);
+    if (!ends) continue;
+    const wLen = getWallLengthMm(room, wall);
+    if (wLen < 100) continue;
+
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+    const inN = { x: -outN.x, y: -outN.y };
+
+    const relX = pointMm.x - ends.start.x;
+    const relY = pointMm.y - ends.start.y;
+    const along = relX * u.x + relY * u.y;
+    const inwardDist = relX * inN.x + relY * inN.y;
+
+    if (along >= -200 && along <= wLen + 200 && inwardDist >= -150 && Math.abs(inwardDist) < bestDist) {
+      bestDist = Math.abs(inwardDist);
+      bestWallId = wall.id;
+      let rawOff = Math.round(along - colWidth / 2);
+      // Corner magnetic snap within 250mm
+      if (rawOff < 250) rawOff = 0;
+      else if (wLen - (rawOff + colWidth) < 250) rawOff = Math.max(0, wLen - colWidth);
+      bestOffset = Math.max(0, Math.min(Math.max(0, wLen - colWidth), Math.round(rawOff / 10) * 10));
+    }
+  }
+
+  if (bestWallId) {
+    const tempCol: ColumnItem = {
+      id: 'tmp',
+      kind: 'column',
+      x: 0,
+      y: 0,
+      width: colWidth,
+      depth: colDepth,
+      rotationDeg: 0,
+      attachedWallId: bestWallId,
+      offsetFromStart: bestOffset,
+      label: '',
+    };
+    const rect = getColumnWorldRect(room, tempCol);
+    return {
+      attachedWallId: bestWallId,
+      offsetFromStart: bestOffset,
+      x: rect.x,
+      y: rect.y,
+    };
+  }
+
+  return {
+    attachedWallId: undefined,
+    offsetFromStart: undefined,
+    x: Math.round((pointMm.x - colWidth / 2) / 10) * 10,
+    y: Math.round((pointMm.y - colDepth / 2) / 10) * 10,
+  };
+}
+

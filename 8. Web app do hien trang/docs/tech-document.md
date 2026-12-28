@@ -1,4 +1,4 @@
-# BẢN ĐẶC TẢ KỸ THUẬT: SITE-SURVEY PRO (v1.4)
+# BẢN ĐẶC TẢ KỸ THUẬT: SITE-SURVEY PRO (v1.5)
 
 **Ứng dụng đo đạc hiện trạng nội thất (Offline-First PWA — Tối ưu Điện thoại & Mọi dòng Máy tính bảng: Samsung Galaxy Tab, iPad, Android Tablet)**
 
@@ -10,6 +10,7 @@ Xây dựng ứng dụng web tiến bộ (**PWA**) chuyên dụng cho kỹ sư/t
 * **Đơn vị chuẩn duy nhất:** Milimét (`mm`) cho toàn bộ hệ thống (Canvas, JSON, PDF, DXF, SketchUp).
 * **Hệ tọa độ gốc (Geometry Core):** Đường nối các đỉnh `vertices` luôn là **Mép trong (Lọt lòng / Thông thủy)** khớp trực tiếp số bắn thước laser; thứ tự đỉnh chuẩn **chiều kim đồng hồ (CW)**; độ dày tường (`110/200mm`) luôn đẩy **ra phía ngoài** để thống nhất trái–phải giữa Mặt bằng, Mặt đứng, AutoCAD và SketchUp (không ngược mặt).
 * **Quản lý đa phòng (Multi-Room):** Mỗi phòng trong công trình độc lập với hệ tọa độ riêng `(0, 0)`. Khi xuất PDF sẽ nối tiếp từng phòng; khi xuất DXF / SketchUp cho phép chọn xuất **1 phòng hiện tại** hoặc **toàn bộ dự án** (các phòng tự xếp gọn thành hàng cạnh nhau kèm nhãn tên phòng).
+* **Bố cục hiển thị chuẩn CAD VN (v1.5):** 2 lớp Dim bên ngoài tường (Lớp 1: Dim chi tiết tự chia theo Cửa & Cột áp tường; Lớp 2: Dim tổng có nền che đường dim), vòng tròn nhãn `A, B, C, D` đặt ngoài cùng không chồng lấn; hỗ trợ nhập khoảng cách 2 đầu (`Cách mép trái` / `Cách mép phải`), kéo trượt Cửa/MEP dọc tường, `Chia đôi tường` / `Tạo hốc giật cấp` & kéo đỉnh góc; Cột tự động hít sát tường `0 mm` đồng bộ Mặt bằng → Mặt đứng → DXF/DAE; Keypad 1 tay tự bôi chọn số cũ + nút `Xóa hết` + hỗ trợ bàn phím vật lý; Bottom Inspector Drawer trên điện thoại dọc và PDF A4 tiếng Việt có dấu 100%.
 * **Single Source of Truth:** Mọi góc nhìn (Mặt bằng, Ma trận, Mặt đứng, PDF, CAD, 3D SketchUp) đều sinh ra từ 1 cấu trúc dữ liệu JSON duy nhất.
 * **Triển khai (Hosting):** Deploy lên **Vercel** (domain gốc `/` riêng cho app) nhằm tối ưu Service Worker caching và trải nghiệm cài đặt PWA (Add to Home Screen) trên Samsung Tab, iPad và Điện thoại.
 

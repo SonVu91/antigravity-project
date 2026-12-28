@@ -1,13 +1,17 @@
 import React from 'react';
 import {
   AlertTriangle,
+  CornerDownRight,
   Lock,
+  Magnet,
+  Scissors,
   Trash2,
   Unlock,
+  Unlink,
   Wand2,
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { getWallLengthMm } from '../../core/geometry';
+import { getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
 import { evaluateDiagonal } from '../../core/solver';
 import {
   DOOR_SUBTYPE_LABELS,
@@ -19,6 +23,28 @@ import {
   type WindowSubType,
 } from '../../core/schema';
 
+const NumTile: React.FC<{
+  label: string;
+  value: number | string;
+  unit?: string;
+  accent?: string;
+  testId?: string;
+  onClick: () => void;
+}> = ({ label, value, unit = 'mm', accent = 'text-sky-400', testId, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    data-testid={testId}
+    className="rounded-lg border p-2 text-left transition hover:border-sky-400 active:scale-95"
+    style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+  >
+    <div className="text-[11px] opacity-65">{label}</div>
+    <div className={`font-mono text-sm font-bold ${accent}`}>
+      {value} {unit}
+    </div>
+  </button>
+);
+
 export const InspectorPanel: React.FC = () => {
   const room = useActiveRoom();
   const selected = useSurveyStore((s) => s.selected);
@@ -26,9 +52,13 @@ export const InspectorPanel: React.FC = () => {
   const openKeypad = useSurveyStore((s) => s.openKeypad);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
   const updateWallProps = useSurveyStore((s) => s.updateWallProps);
+  const splitWall = useSurveyStore((s) => s.splitWall);
+  const addWallAlcove = useSurveyStore((s) => s.addWallAlcove);
   const updateOpening = useSurveyStore((s) => s.updateOpening);
   const deleteOpening = useSurveyStore((s) => s.deleteOpening);
   const updateColumn = useSurveyStore((s) => s.updateColumn);
+  const snapColumnToWall = useSurveyStore((s) => s.snapColumnToWall);
+  const detachColumnFromWall = useSurveyStore((s) => s.detachColumnFromWall);
   const deleteColumn = useSurveyStore((s) => s.deleteColumn);
   const updateMepPoint = useSurveyStore((s) => s.updateMepPoint);
   const deleteMepPoint = useSurveyStore((s) => s.deleteMepPoint);
@@ -38,7 +68,6 @@ export const InspectorPanel: React.FC = () => {
   const deleteCurtainBox = useSurveyStore((s) => s.deleteCurtainBox);
   const applyDiagonalToGeometry = useSurveyStore((s) => s.applyDiagonalToGeometry);
   const deleteDiagonal = useSurveyStore((s) => s.deleteDiagonal);
-  const setCeilingHeight = useSurveyStore((s) => s.setCeilingHeight);
 
   if (!room) return null;
 
@@ -47,7 +76,7 @@ export const InspectorPanel: React.FC = () => {
       <div className="space-y-3 p-3 text-xs">
         <div className="font-bold uppercase tracking-wide opacity-60">Thông số phòng</div>
         <div
-          className="rounded-xl border p-3 space-y-2"
+          className="space-y-2 rounded-xl border p-3"
           style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
         >
           <div className="flex items-center justify-between">
@@ -79,13 +108,9 @@ export const InspectorPanel: React.FC = () => {
             <span className="opacity-75">Cột / Hộp KT</span>
             <span className="font-mono font-bold">{room.columns.length}</span>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="opacity-75">Đường chéo đo</span>
-            <span className="font-mono font-bold">{room.diagonals.length}</span>
-          </div>
         </div>
 
-        {/* Diagonals list with quick Apply Skew */}
+        {/* Diagonals list */}
         {room.diagonals.length > 0 && (
           <div className="space-y-2">
             <div className="font-bold uppercase tracking-wide opacity-60">Kiểm tra đường chéo</div>
@@ -94,16 +119,12 @@ export const InspectorPanel: React.FC = () => {
               return (
                 <div
                   key={d.id}
-                  className="rounded-xl border p-2.5 space-y-1.5"
+                  className="space-y-1.5 rounded-xl border p-2.5"
                   style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-bold">Chéo #{idx + 1}</span>
-                    <button
-                      type="button"
-                      onClick={() => deleteDiagonal(d.id)}
-                      className="text-red-400"
-                    >
+                    <button type="button" onClick={() => deleteDiagonal(d.id)} className="text-red-400">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -142,9 +163,7 @@ export const InspectorPanel: React.FC = () => {
                       </button>
                     </div>
                   )}
-                  {d.applied && (
-                    <div className="text-emerald-400 font-semibold">Đã nắn góc xéo theo thực tế</div>
-                  )}
+                  {d.applied && <div className="font-semibold text-emerald-400">Đã nắn góc xéo theo thực tế</div>}
                 </div>
               );
             })}
@@ -174,14 +193,6 @@ export const InspectorPanel: React.FC = () => {
             );
           })}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setCeilingHeight(room.ceilingHeight || 2700)}
-          className="hidden"
-        >
-          sync
-        </button>
       </div>
     );
   }
@@ -197,11 +208,7 @@ export const InspectorPanel: React.FC = () => {
       <div className="space-y-3 p-3 text-xs">
         <div className="flex items-center justify-between">
           <span className="text-sm font-bold">Tường {wall.label}</span>
-          <button
-            type="button"
-            onClick={() => setSelected(null)}
-            className="opacity-70 hover:opacity-100"
-          >
+          <button type="button" onClick={() => setSelected(null)} className="opacity-70 hover:opacity-100">
             Đóng
           </button>
         </div>
@@ -210,10 +217,11 @@ export const InspectorPanel: React.FC = () => {
           className="space-y-2 rounded-xl border p-3"
           style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
         >
-          <div className="flex items-center justify-between">
-            <span>Chiều dài lọt lòng</span>
-            <button
-              type="button"
+          <div className="grid grid-cols-2 gap-2">
+            <NumTile
+              label="Dài lọt lòng"
+              value={geomLen}
+              testId="inspector-wall-length"
               onClick={() =>
                 openKeypad({
                   kind: 'wall_length',
@@ -224,23 +232,10 @@ export const InspectorPanel: React.FC = () => {
                   locked: wall.locked,
                 })
               }
-              className="rounded-lg bg-sky-600 px-3 py-1.5 font-mono font-bold text-white"
-            >
-              {geomLen} mm
-            </button>
-          </div>
-
-          {Math.abs(diff) > 0 && (
-            <div className="rounded-lg bg-red-500/15 px-2.5 py-1.5 font-mono text-red-400">
-              Sai số: {diff > 0 ? '+' : ''}
-              {diff} mm / {geomLen} ({wall.measuredTotal})
-            </div>
-          )}
-
-          <div className="flex items-center justify-between">
-            <span>Độ dày tường (đẩy ngoài)</span>
-            <button
-              type="button"
+            />
+            <NumTile
+              label="Độ dày tường"
+              value={wall.thickness}
               onClick={() =>
                 openKeypad({
                   kind: 'wall_thickness',
@@ -249,12 +244,15 @@ export const InspectorPanel: React.FC = () => {
                   initialValue: wall.thickness,
                 })
               }
-              className="rounded-lg border px-3 py-1 font-mono font-bold"
-              style={{ borderColor: 'var(--border-color)' }}
-            >
-              {wall.thickness} mm
-            </button>
+            />
           </div>
+
+          {Math.abs(diff) > 0 && (
+            <div className="rounded-lg bg-red-500/15 px-2.5 py-1.5 font-mono text-red-400">
+              Sai số: {diff > 0 ? '+' : ''}
+              {diff} mm / {geomLen} ({wall.measuredTotal})
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-1">
             <span>Khóa kích thước (Lock)</span>
@@ -280,52 +278,181 @@ export const InspectorPanel: React.FC = () => {
               className="h-4 w-4 accent-sky-500"
             />
           </label>
+
+          {/* Wall geometry modifiers: Split / Alcove */}
+          <div className="grid grid-cols-2 gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-color)' }}>
+            <button
+              type="button"
+              onClick={() => splitWall(wall.id)}
+              data-testid="split-wall-btn"
+              className="flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-semibold hover:border-sky-400"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+            >
+              <Scissors className="h-3.5 w-3.5 text-sky-400" /> Chia đôi tường
+            </button>
+            <button
+              type="button"
+              onClick={() => addWallAlcove(wall.id)}
+              data-testid="alcove-wall-btn"
+              className="flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-semibold hover:border-sky-400"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+            >
+              <CornerDownRight className="h-3.5 w-3.5 text-emerald-400" /> Tạo hốc tường
+            </button>
+          </div>
         </div>
 
-        {/* Beams & Curtain boxes on this wall */}
+        {/* Editable Beams on this wall */}
         {wall.beams.length > 0 && (
-          <div className="space-y-1">
-            <div className="font-bold opacity-70">Dầm trần ({wall.beams.length})</div>
-            {wall.beams.map((b) => (
+          <div className="space-y-2">
+            <div className="font-bold opacity-75">Dầm trần ({wall.beams.length})</div>
+            {wall.beams.map((b, i) => (
               <div
                 key={b.id}
-                className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
+                className="space-y-2 rounded-xl border p-2.5"
                 style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
               >
-                <span className="font-mono">
-                  Dầm: H={b.dropHeight} × Sâu {b.depth}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => deleteBeam(wall.id, b.id)}
-                  className="text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-purple-400">Dầm #{i + 1}</span>
+                  <button type="button" onClick={() => deleteBeam(wall.id, b.id)} className="text-red-400">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <NumTile
+                    label="Hạ trần (H)"
+                    value={b.dropHeight}
+                    accent="text-purple-400"
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'beam_drop',
+                        wallId: wall.id,
+                        itemId: b.id,
+                        label: `Chiều cao hạ dầm #${i + 1} (mm)`,
+                        initialValue: b.dropHeight,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Nhô vào phòng (Sâu)"
+                    value={b.depth}
+                    accent="text-purple-400"
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'beam_depth',
+                        wallId: wall.id,
+                        itemId: b.id,
+                        label: `Độ sâu dầm #${i + 1} (mm)`,
+                        initialValue: b.depth,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Chiều dài (L)"
+                    value={b.length}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'beam_length',
+                        wallId: wall.id,
+                        itemId: b.id,
+                        label: `Chiều dài dầm #${i + 1} (mm)`,
+                        initialValue: b.length,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Cách mép trái"
+                    value={b.offsetFromStart}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'beam_offset',
+                        wallId: wall.id,
+                        itemId: b.id,
+                        label: `Dầm #${i + 1} cách mép trái (mm)`,
+                        initialValue: b.offsetFromStart,
+                      })
+                    }
+                  />
+                </div>
               </div>
             ))}
           </div>
         )}
 
+        {/* Editable Curtain Boxes on this wall */}
         {wall.curtainBoxes.length > 0 && (
-          <div className="space-y-1">
-            <div className="font-bold opacity-70">Hộp rèm ({wall.curtainBoxes.length})</div>
-            {wall.curtainBoxes.map((cb) => (
+          <div className="space-y-2">
+            <div className="font-bold opacity-75">Hộp rèm ({wall.curtainBoxes.length})</div>
+            {wall.curtainBoxes.map((cb, i) => (
               <div
                 key={cb.id}
-                className="flex items-center justify-between rounded-lg border px-2.5 py-1.5"
+                className="space-y-2 rounded-xl border p-2.5"
                 style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
               >
-                <span className="font-mono">
-                  Rèm: R={cb.width} × Sâu {cb.depth}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => deleteCurtainBox(wall.id, cb.id)}
-                  className="text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-cyan-400">Hộp rèm #{i + 1}</span>
+                  <button type="button" onClick={() => deleteCurtainBox(wall.id, cb.id)} className="text-red-400">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <NumTile
+                    label="Rộng (nhô vào)"
+                    value={cb.width}
+                    accent="text-cyan-400"
+                    testId={`curtain-width-${i}`}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'curtain_width',
+                        wallId: wall.id,
+                        itemId: cb.id,
+                        label: `Rộng hộp rèm #${i + 1} (mm)`,
+                        initialValue: cb.width,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Sâu (hạ trần)"
+                    value={cb.depth}
+                    accent="text-cyan-400"
+                    testId={`curtain-depth-${i}`}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'curtain_depth',
+                        wallId: wall.id,
+                        itemId: cb.id,
+                        label: `Chiều sâu hộp rèm #${i + 1} (mm)`,
+                        initialValue: cb.depth,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Chiều dài (L)"
+                    value={cb.length}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'curtain_length',
+                        wallId: wall.id,
+                        itemId: cb.id,
+                        label: `Chiều dài hộp rèm #${i + 1} (mm)`,
+                        initialValue: cb.length,
+                      })
+                    }
+                  />
+                  <NumTile
+                    label="Cách mép trái"
+                    value={cb.offsetFromStart}
+                    onClick={() =>
+                      openKeypad({
+                        kind: 'curtain_offset',
+                        wallId: wall.id,
+                        itemId: cb.id,
+                        label: `Hộp rèm #${i + 1} cách mép trái (mm)`,
+                        initialValue: cb.offsetFromStart,
+                      })
+                    }
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -339,6 +466,8 @@ export const InspectorPanel: React.FC = () => {
     const wall = room.walls.find((w) => w.id === selected.wallId);
     const op = wall?.openings.find((o) => o.id === selected.id);
     if (!wall || !op) return null;
+    const wallLen = getWallLengthMm(room, wall);
+    const rightOffset = Math.max(0, wallLen - op.offsetFromStart - op.width);
 
     return (
       <div className="space-y-3 p-3 text-xs">
@@ -408,8 +537,9 @@ export const InspectorPanel: React.FC = () => {
           )}
 
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
+            <NumTile
+              label="Cách mép trái"
+              value={op.offsetFromStart}
               onClick={() =>
                 openKeypad({
                   kind: 'opening_offset',
@@ -419,14 +549,23 @@ export const InspectorPanel: React.FC = () => {
                   initialValue: op.offsetFromStart,
                 })
               }
-              className="rounded-lg border p-2 text-left"
-              style={{ borderColor: 'var(--border-color)' }}
-            >
-              <div className="opacity-60">Cách mép trái</div>
-              <div className="font-mono text-sm font-bold text-sky-400">{op.offsetFromStart} mm</div>
-            </button>
-            <button
-              type="button"
+            />
+            <NumTile
+              label="Cách mép phải"
+              value={rightOffset}
+              onClick={() =>
+                openKeypad({
+                  kind: 'opening_offset_right',
+                  wallId: wall.id,
+                  itemId: op.id,
+                  label: 'Cách mép phải tường (mm)',
+                  initialValue: rightOffset,
+                })
+              }
+            />
+            <NumTile
+              label="Rộng (W)"
+              value={op.width}
               onClick={() =>
                 openKeypad({
                   kind: 'opening_width',
@@ -436,33 +575,11 @@ export const InspectorPanel: React.FC = () => {
                   initialValue: op.width,
                 })
               }
-              className="rounded-lg border p-2 text-left"
-              style={{ borderColor: 'var(--border-color)' }}
-            >
-              <div className="opacity-60">Rộng (W)</div>
-              <div className="font-mono text-sm font-bold text-sky-400">{op.width} mm</div>
-            </button>
-            {op.type === 'window' && (
-              <button
-                type="button"
-                onClick={() =>
-                  openKeypad({
-                    kind: 'opening_sill',
-                    wallId: wall.id,
-                    itemId: op.id,
-                    label: 'Cao bệ cửa sổ C1 (mm)',
-                    initialValue: op.sillHeight,
-                  })
-                }
-                className="rounded-lg border p-2 text-left"
-                style={{ borderColor: 'var(--border-color)' }}
-              >
-                <div className="opacity-60">Bệ cửa (C1)</div>
-                <div className="font-mono text-sm font-bold text-amber-400">{op.sillHeight} mm</div>
-              </button>
-            )}
-            <button
-              type="button"
+            />
+            <NumTile
+              label={op.type === 'door' ? 'Cao cửa (C)' : 'Cao cánh (C2)'}
+              value={op.height}
+              accent="text-emerald-400"
               onClick={() =>
                 openKeypad({
                   kind: 'opening_height',
@@ -472,12 +589,23 @@ export const InspectorPanel: React.FC = () => {
                   initialValue: op.height,
                 })
               }
-              className="rounded-lg border p-2 text-left"
-              style={{ borderColor: 'var(--border-color)' }}
-            >
-              <div className="opacity-60">{op.type === 'door' ? 'Cao cửa (C)' : 'Cao cánh (C2)'}</div>
-              <div className="font-mono text-sm font-bold text-emerald-400">{op.height} mm</div>
-            </button>
+            />
+            {op.type === 'window' && (
+              <NumTile
+                label="Bệ cửa (C1)"
+                value={op.sillHeight}
+                accent="text-amber-400"
+                onClick={() =>
+                  openKeypad({
+                    kind: 'opening_sill',
+                    wallId: wall.id,
+                    itemId: op.id,
+                    label: 'Cao bệ cửa sổ C1 (mm)',
+                    initialValue: op.sillHeight,
+                  })
+                }
+              />
+            )}
           </div>
         </div>
       </div>
@@ -488,6 +616,14 @@ export const InspectorPanel: React.FC = () => {
   if (selected.kind === 'column') {
     const col = room.columns.find((c) => c.id === selected.id);
     if (!col) return null;
+    const attachedWall = col.attachedWallId
+      ? room.walls.find((w) => w.id === col.attachedWallId)
+      : undefined;
+    const attachedWallLen = attachedWall ? getWallLengthMm(room, attachedWall) : 0;
+    const colOffsetLeft = col.offsetFromStart ?? 0;
+    const colOffsetRight = attachedWall ? Math.max(0, attachedWallLen - colOffsetLeft - col.width) : 0;
+    const worldRect = getColumnWorldRect(room, col);
+
     return (
       <div className="space-y-3 p-3 text-xs">
         <div className="flex items-center justify-between">
@@ -500,10 +636,35 @@ export const InspectorPanel: React.FC = () => {
             <Trash2 className="h-3.5 w-3.5" /> Xóa
           </button>
         </div>
+
         <div
-          className="space-y-2 rounded-xl border p-3"
+          className="space-y-2.5 rounded-xl border p-3"
           style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
         >
+          {/* Attachment status + 1-tap snap/detach */}
+          <div className="flex items-center justify-between rounded-lg bg-sky-500/10 px-2.5 py-2">
+            <span className="font-semibold text-sky-400">
+              {attachedWall ? `Áp sát Tường ${attachedWall.label} (0 mm)` : 'Đứng độc lập giữa phòng'}
+            </span>
+            {attachedWall ? (
+              <button
+                type="button"
+                onClick={() => detachColumnFromWall(col.id)}
+                className="flex items-center gap-1 rounded-md border border-slate-500 px-2 py-1 text-[11px]"
+              >
+                <Unlink className="h-3 w-3" /> Tách ra
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => snapColumnToWall(col.id)}
+                className="flex items-center gap-1 rounded-md bg-sky-600 px-2 py-1 text-[11px] font-bold text-white"
+              >
+                <Magnet className="h-3 w-3" /> Hít sát tường
+              </button>
+            )}
+          </div>
+
           <label className="block">
             <span className="opacity-70">Phân loại</span>
             <select
@@ -518,32 +679,97 @@ export const InspectorPanel: React.FC = () => {
               <option value="shaft">Hộp kỹ thuật (KT)</option>
             </select>
           </label>
+
+          {/* All dimensions edited via 1-hand Keypad */}
           <div className="grid grid-cols-2 gap-2">
-            <label>
-              <span className="opacity-70">Rộng X (mm)</span>
-              <input
-                type="number"
-                value={col.width}
-                onChange={(e) =>
-                  updateColumn(col.id, { width: Math.max(50, Number(e.target.value) || 200) })
-                }
-                className="mt-1 w-full rounded-lg border px-2 py-1.5 font-mono"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-              />
-            </label>
-            <label>
-              <span className="opacity-70">Sâu Y (mm)</span>
-              <input
-                type="number"
-                value={col.depth}
-                onChange={(e) =>
-                  updateColumn(col.id, { depth: Math.max(50, Number(e.target.value) || 200) })
-                }
-                className="mt-1 w-full rounded-lg border px-2 py-1.5 font-mono"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-              />
-            </label>
+            <NumTile
+              label={attachedWall ? 'Rộng dọc tường' : 'Rộng X'}
+              value={col.width}
+              testId="col-width-btn"
+              onClick={() =>
+                openKeypad({
+                  kind: 'column_width',
+                  itemId: col.id,
+                  label: attachedWall ? `${col.label} — Rộng dọc tường ${attachedWall.label} (mm)` : `${col.label} — Rộng X (mm)`,
+                  initialValue: col.width,
+                })
+              }
+            />
+            <NumTile
+              label={attachedWall ? 'Nhô vào phòng' : 'Sâu Y'}
+              value={col.depth}
+              testId="col-depth-btn"
+              onClick={() =>
+                openKeypad({
+                  kind: 'column_depth',
+                  itemId: col.id,
+                  label: attachedWall ? `${col.label} — Nhô vào phòng (mm)` : `${col.label} — Sâu Y (mm)`,
+                  initialValue: col.depth,
+                })
+              }
+            />
+
+            {attachedWall ? (
+              <>
+                <NumTile
+                  label="Cách mép trái"
+                  value={colOffsetLeft}
+                  accent="text-amber-400"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_offset',
+                      itemId: col.id,
+                      label: `${col.label} cách mép trái tường ${attachedWall.label} (mm)`,
+                      initialValue: colOffsetLeft,
+                    })
+                  }
+                />
+                <NumTile
+                  label="Cách mép phải"
+                  value={colOffsetRight}
+                  accent="text-amber-400"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_offset_right',
+                      itemId: col.id,
+                      label: `${col.label} cách mép phải tường ${attachedWall.label} (mm)`,
+                      initialValue: colOffsetRight,
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <NumTile
+                  label="Cách tường trái (X)"
+                  value={worldRect.x}
+                  accent="text-amber-400"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_x',
+                      itemId: col.id,
+                      label: `${col.label} — Khoảng cách X từ mép trái phòng (mm)`,
+                      initialValue: worldRect.x,
+                    })
+                  }
+                />
+                <NumTile
+                  label="Cách tường trên (Y)"
+                  value={worldRect.y}
+                  accent="text-amber-400"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_y',
+                      itemId: col.id,
+                      label: `${col.label} — Khoảng cách Y từ mép trên phòng (mm)`,
+                      initialValue: worldRect.y,
+                    })
+                  }
+                />
+              </>
+            )}
           </div>
+
           <label className="block">
             <span className="opacity-70">Nhãn</span>
             <input
@@ -564,10 +790,13 @@ export const InspectorPanel: React.FC = () => {
     const wall = room.walls.find((w) => w.id === selected.wallId);
     const pt = wall?.mepPoints.find((m) => m.id === selected.id);
     if (!wall || !pt) return null;
+    const wallLen = getWallLengthMm(room, wall);
+    const rightOff = Math.max(0, wallLen - pt.offsetFromStart);
+
     return (
       <div className="space-y-3 p-3 text-xs">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold">Điểm Điện Nước — Tường {wall.label}</span>
+          <span className="text-sm font-bold">Điện nước — Tường {wall.label}</span>
           <button
             type="button"
             onClick={() => deleteMepPoint(wall.id, pt.id)}
@@ -598,30 +827,46 @@ export const InspectorPanel: React.FC = () => {
             </select>
           </label>
           <div className="grid grid-cols-2 gap-2">
-            <label>
-              <span className="opacity-70">Cách mép trái (mm)</span>
-              <input
-                type="number"
-                value={pt.offsetFromStart}
-                onChange={(e) =>
-                  updateMepPoint(wall.id, pt.id, { offsetFromStart: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="mt-1 w-full rounded-lg border px-2 py-1.5 font-mono"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-              />
-            </label>
-            <label>
-              <span className="opacity-70">Cao độ sàn Z (mm)</span>
-              <input
-                type="number"
-                value={pt.elevationZ}
-                onChange={(e) =>
-                  updateMepPoint(wall.id, pt.id, { elevationZ: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="mt-1 w-full rounded-lg border px-2 py-1.5 font-mono"
-                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-              />
-            </label>
+            <NumTile
+              label="Cách mép trái"
+              value={pt.offsetFromStart}
+              onClick={() =>
+                openKeypad({
+                  kind: 'mep_offset',
+                  wallId: wall.id,
+                  itemId: pt.id,
+                  label: 'MEP cách mép trái tường (mm)',
+                  initialValue: pt.offsetFromStart,
+                })
+              }
+            />
+            <NumTile
+              label="Cách mép phải"
+              value={rightOff}
+              onClick={() =>
+                openKeypad({
+                  kind: 'mep_offset_right',
+                  wallId: wall.id,
+                  itemId: pt.id,
+                  label: 'MEP cách mép phải tường (mm)',
+                  initialValue: rightOff,
+                })
+              }
+            />
+            <NumTile
+              label="Cao độ sàn (Z)"
+              value={pt.elevationZ}
+              accent="text-emerald-400"
+              onClick={() =>
+                openKeypad({
+                  kind: 'mep_z',
+                  wallId: wall.id,
+                  itemId: pt.id,
+                  label: 'Cao độ cách mặt sàn Z (mm)',
+                  initialValue: pt.elevationZ,
+                })
+              }
+            />
           </div>
           <label className="block">
             <span className="opacity-70">Ghi chú</span>
@@ -658,20 +903,20 @@ export const InspectorPanel: React.FC = () => {
           className="space-y-2 rounded-xl border p-3"
           style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
         >
-          <label className="block">
-            <span className="opacity-70">Cao độ chênh (mm, VD: -30, 0, +15)</span>
-            <input
-              type="number"
-              value={fl.value}
-              onChange={(e) => {
-                const v = Number(e.target.value) || 0;
-                const label = v === 0 ? 'Cos ±0.000' : `Cos ${v > 0 ? '+' : ''}${(v / 1000).toFixed(3)}`;
-                updateFloorLevel(fl.id, { value: v, label });
-              }}
-              className="mt-1 w-full rounded-lg border px-2 py-1.5 font-mono"
-              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-            />
-          </label>
+          <NumTile
+            label="Chênh cốt sàn (VD: -30, 0, +15)"
+            value={fl.value}
+            accent="text-emerald-400"
+            onClick={() =>
+              openKeypad({
+                kind: 'cos_value',
+                itemId: fl.id,
+                label: 'Chênh cốt sàn Cos (mm, nhập dấu - nếu hạ nền)',
+                initialValue: fl.value,
+                allowNegative: true,
+              })
+            }
+          />
           <label className="block">
             <span className="opacity-70">Nhãn hiển thị</span>
             <input

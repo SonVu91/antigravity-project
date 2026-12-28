@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   computeOuterWallQuad,
   computeRoomNetAreaM2,
+  computeWallDetailSegments,
   ensureClockwise,
   freehandToPolygon,
+  getColumnWorldRect,
   getWallOutwardNormal,
   isPolygonSelfIntersecting,
   signedAreaScreen,
+  snapColumnToNearestWall,
 } from '../geometry';
 import { createLShapeRoom, createRectRoom } from '../schema';
 
@@ -105,5 +108,34 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     ];
     expect(isPolygonSelfIntersecting(bowtie)).toBe(true);
     expect(isPolygonSelfIntersecting(createRectRoom().vertices)).toBe(false);
+  });
+
+  it('snaps a column flush (0mm) to the nearest wall and breaks wall detail dimensions cleanly', () => {
+    const room = createRectRoom('SnapTest', 4000, 4200);
+    // Wall D is left wall: (0, 4200) -> (0, 0). Click near x=180, y=2100 -> should snap flush to x=0!
+    const snapped = snapColumnToNearestWall(room, { x: 180, y: 2100 }, 400, 220, 500);
+    expect(snapped.attachedWallId).toBe(room.walls[3].id);
+    expect(snapped.x).toBe(0); // Flush 0mm against Wall D!
+
+    room.columns.push({
+      id: 'c-snap',
+      kind: 'column',
+      width: 400,
+      depth: 220,
+      rotationDeg: 0,
+      label: 'Cột 1',
+      ...snapped,
+    });
+
+    const worldRect = getColumnWorldRect(room, room.columns[0]);
+    expect(worldRect.x).toBe(0); // 0mm gap
+    expect(worldRect.w).toBe(220); // Protrusion into room along +X
+    expect(worldRect.h).toBe(400); // Width along Wall D
+
+    const detailSegs = computeWallDetailSegments(room, room.walls[3]);
+    expect(detailSegs.length).toBe(3);
+    expect(detailSegs.reduce((acc, s) => acc + s.length, 0)).toBe(4200);
+    expect(detailSegs[1].kind).toBe('column');
+    expect(detailSegs[1].length).toBe(400);
   });
 });

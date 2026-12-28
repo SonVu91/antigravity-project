@@ -4,6 +4,7 @@ import {
   computeOuterWallQuad,
   computeRoomNetAreaM2,
   getBoundingBox,
+  getColumnWorldRect,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
@@ -12,10 +13,6 @@ import {
 import { loadBlobFromDb } from '../core/storage';
 import { renderAnnotatedPhotoDataUrl } from '../core/media';
 
-/**
- * Strips Vietnamese diacritics for built-in jsPDF Helvetica fallback
- * while keeping crisp, readable technical labels (100% offline, zero font corruption).
- */
 function toAsciiSafe(str: string): string {
   return str
     .normalize('NFD')
@@ -33,15 +30,51 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/**
+ * Renders crisp Vietnamese text (100% full diacritics, 300 DPI) onto an offscreen canvas
+ * and embeds it at exact mm coordinates in jsPDF. Falls back cleanly to ASCII in headless jsdom tests.
+ */
+function renderVietnameseBlock(
+  doc: jsPDF,
+  xMm: number,
+  yMm: number,
+  wMm: number,
+  hMm: number,
+  drawFn: (ctx: CanvasRenderingContext2D, pxW: number, pxH: number, pxPerMm: number) => void,
+  fallbackFn?: () => void
+) {
+  try {
+    if (typeof document !== 'undefined') {
+      const pxPerMm = 10; // ~254 DPI crisp print quality
+      const pxW = Math.max(10, Math.round(wMm * pxPerMm));
+      const pxH = Math.max(10, Math.round(hMm * pxPerMm));
+      const canvas = document.createElement('canvas');
+      canvas.width = pxW;
+      canvas.height = pxH;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        drawFn(ctx, pxW, pxH, pxPerMm);
+        const dataUrl = canvas.toDataURL('image/png');
+        if (dataUrl.startsWith('data:image/png')) {
+          doc.addImage(dataUrl, 'PNG', xMm, yMm, wMm, hMm);
+          return;
+        }
+      }
+    }
+  } catch {
+    // Fallback in non-canvas test environment
+  }
+  fallbackFn?.();
+}
+
 function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w: number, h: number) {
-  // Border box
   doc.setDrawColor(180, 180, 180);
   doc.setLineWidth(0.3);
   doc.rect(x, y, w, h);
 
   if (room.vertices.length < 3) return;
   const box = getBoundingBox(room.vertices);
-  const padMm = 900;
+  const padMm = 950;
   const scale = Math.min(w / Math.max(1000, box.width + padMm * 2), h / Math.max(1000, box.height + padMm * 2));
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
@@ -50,7 +83,6 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     y: y + h / 2 + (py - cy) * scale,
   });
 
-  // Walls (filled dark gray, crisp vector lines)
   room.walls.forEach((wall, idx) => {
     const ends = getWallVertices(room, wall);
     if (!ends) return;
@@ -75,7 +107,6 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     const outN = getWallOutwardNormal(ends.start, ends.end);
     const u = getWallUnitVector(ends.start, ends.end);
 
-    // Openings
     for (const op of wall.openings) {
       const ox1 = ends.start.x + u.x * op.offsetFromStart;
       const oy1 = ends.start.y + u.y * op.offsetFromStart;
@@ -88,26 +119,25 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
       doc.line(p1.x, p1.y, p2.x, p2.y);
     }
 
-    // Dim text outside wall
     const dMid = toPdf(
-      (ends.start.x + ends.end.x) / 2 + outN.x * (wall.thickness + 380),
-      (ends.start.y + ends.end.y) / 2 + outN.y * (wall.thickness + 380)
+      (ends.start.x + ends.end.x) / 2 + outN.x * (wall.thickness + 420),
+      (ends.start.y + ends.end.y) / 2 + outN.y * (wall.thickness + 420)
     );
     doc.setFontSize(7);
     doc.setTextColor(30, 30, 30);
     doc.text(`${wall.label}: ${geomLen}`, dMid.x, dMid.y, { align: 'center' });
   });
 
-  // Columns
+  // Columns using exact 0mm world rect
   for (const col of room.columns) {
-    const tl = toPdf(col.x, col.y);
+    const rect = getColumnWorldRect(room, col);
+    const tl = toPdf(rect.x, rect.y);
     doc.setFillColor(100, 116, 139);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.3);
-    doc.rect(tl.x, tl.y, col.width * scale, col.depth * scale, 'FD');
+    doc.rect(tl.x, tl.y, rect.w * scale, rect.h * scale, 'FD');
   }
 
-  // Ceiling height in center
   doc.setFontSize(8);
   doc.setTextColor(0, 0, 0);
   doc.text(`Tran: ${room.ceilingHeight} mm`, x + w / 2, y + h / 2, { align: 'center' });
@@ -134,10 +164,46 @@ export async function exportProjectToPdf(
   for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
     const room = rooms[rIdx];
     if (rIdx > 0) doc.addPage();
+    const area = computeRoomNetAreaM2(room);
 
-    // Header Title Block
-    doc.setFillColor(15, 23, 42);
-    doc.rect(10, 10, 190, 22, 'F');
+    // Header Title Block (Full Vietnamese Unicode!)
+    renderVietnameseBlock(
+      doc,
+      10,
+      10,
+      190,
+      22,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        const textX = logoDataUrl ? 250 : 40;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 42px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(companyProfile.companyName || 'SITE-SURVEY PRO', textX, 75);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '30px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(
+          `PHIẾU KHẢO SÁT HIỆN TRẠNG NỘI THẤT (Đơn vị: mm)  ${companyProfile.phone ? '• ' + companyProfile.phone : ''}`,
+          textX,
+          132
+        );
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '26px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(
+          `Ngày: ${project.meta.date}  |  Kỹ thuật viên: ${project.meta.surveyor}${companyProfile.website ? '  |  ' + companyProfile.website : ''}`,
+          textX,
+          184
+        );
+      },
+      () => {
+        doc.setFillColor(15, 23, 42);
+        doc.rect(10, 10, 190, 22, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(11);
+        doc.text(toAsciiSafe(companyProfile.companyName || 'SITE-SURVEY PRO'), 14, 18);
+      }
+    );
+
     if (logoDataUrl) {
       try {
         doc.addImage(logoDataUrl, 'PNG', 13, 12, 18, 18);
@@ -145,81 +211,113 @@ export async function exportProjectToPdf(
         // Ignore invalid logo format
       }
     }
-    const textX = logoDataUrl ? 35 : 14;
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(11);
-    doc.text(toAsciiSafe(companyProfile.companyName || 'SITE-SURVEY PRO'), textX, 18);
-    doc.setFontSize(8);
-    doc.text(
-      toAsciiSafe(
-        `PHIEU KHAO SAT HIEN TRANG (Don vi: mm) | ${companyProfile.phone || ''} ${companyProfile.website || ''}`
-      ),
-      textX,
-      24
-    );
-    doc.text(toAsciiSafe(`Ngay: ${project.meta.date} | KTV: ${project.meta.surveyor}`), textX, 29);
 
-    // Project & Room Meta Box
-    doc.setTextColor(15, 23, 42);
-    doc.setDrawColor(200, 200, 200);
-    doc.rect(10, 35, 190, 18);
-    doc.setFontSize(9);
-    doc.text(toAsciiSafe(`Cong trinh: ${project.meta.name}`), 13, 41);
-    doc.text(toAsciiSafe(`Khach hang: ${project.meta.client || '-'}`), 115, 41);
-    doc.text(toAsciiSafe(`Dia chi: ${project.meta.address || '-'}`), 13, 47);
-    const area = computeRoomNetAreaM2(room);
-    doc.text(
-      toAsciiSafe(`Phong: ${room.name} | Dien tich lot long: ${area.toFixed(2)} m2 | Tran: ${room.ceilingHeight} mm`),
-      13,
-      51.5
+    // Project & Room Meta Box (Full Vietnamese Unicode!)
+    renderVietnameseBlock(
+      doc,
+      10,
+      35,
+      190,
+      18,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(2, 2, w - 4, h - 4);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 31px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(`Công trình: ${project.meta.name}`, 30, 52);
+        ctx.fillText(`Khách hàng: ${project.meta.client || '—'}`, 1050, 52);
+        ctx.font = '29px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(`Địa chỉ: ${project.meta.address || '—'}`, 30, 105);
+        ctx.fillStyle = '#0369a1';
+        ctx.font = 'bold 30px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText(
+          `Phòng: ${room.name}   |   Diện tích lọt lòng: ${area.toFixed(2)} m²   |   Chiều cao trần: ${room.ceilingHeight} mm`,
+          30,
+          156
+        );
+      },
+      () => {
+        doc.setTextColor(15, 23, 42);
+        doc.rect(10, 35, 190, 18);
+        doc.setFontSize(9);
+        doc.text(toAsciiSafe(`Cong trinh: ${project.meta.name} | Phong: ${room.name}`), 13, 44);
+      }
     );
 
     // 2D Floor Plan Vector
-    drawPlanVectorOnPdf(doc, room, 10, 56, 190, 112);
+    drawPlanVectorOnPdf(doc, room, 10, 56, 190, 110);
 
-    // Wall Summary Table
-    let y = 174;
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text('BANG TONG HOP KICH THUOC TUONG & CUA (mm)', 10, y);
-    y += 4;
-    doc.setFillColor(241, 245, 249);
-    doc.rect(10, y, 190, 6, 'F');
-    doc.setFontSize(7.5);
-    doc.text('Tuong', 12, y + 4.2);
-    doc.text('Dai (mm)', 28, y + 4.2);
-    doc.text('Day', 50, y + 4.2);
-    doc.text('Cua di / Cua so (W x C / C1-C2)', 65, y + 4.2);
-    doc.text('MEP / Dam / Rem', 148, y + 4.2);
-    y += 6;
+    // Wall Summary Table (Full Vietnamese Unicode!)
+    const rowH = 7;
+    const tableH = Math.min(115, 14 + room.walls.length * rowH);
+    renderVietnameseBlock(
+      doc,
+      10,
+      170,
+      190,
+      tableH,
+      (ctx, w, h, pxPerMm) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 32px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText('BẢNG TỔNG HỢP KÍCH THƯỚC TƯỜNG, CỬA & KỸ THUẬT (mm)', 0, 40);
 
-    for (const w of room.walls) {
-      if (y > 275) {
-        doc.addPage();
-        y = 18;
+        const yHead = 6 * pxPerMm;
+        const rPx = rowH * pxPerMm;
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(0, yHead, w, rPx);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, yHead, w - 2, rPx);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 26px "Segoe UI", Roboto, Arial, sans-serif';
+        ctx.fillText('Tường', 20, yHead + 46);
+        ctx.fillText('Dài (mm)', 180, yHead + 46);
+        ctx.fillText('Dày', 390, yHead + 46);
+        ctx.fillText('Cửa đi / Cửa sổ (W × C / C1–C2)', 540, yHead + 46);
+        ctx.fillText('MEP / Dầm / Rèm', 1420, yHead + 46);
+
+        ctx.font = '25px "Segoe UI", Roboto, Arial, sans-serif';
+        room.walls.forEach((wall, idx) => {
+          const ry = yHead + (idx + 1) * rPx;
+          if (ry + rPx > h) return;
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.strokeRect(1, ry, w - 2, rPx);
+          const len = getWallLengthMm(room, wall);
+          const opText =
+            wall.openings
+              .map((o) =>
+                o.type === 'door'
+                  ? `CĐ ${o.width}×${o.height}`
+                  : `CS ${o.width} (C1:${o.sillHeight}/C2:${o.height})`
+              )
+              .join(', ') || '—';
+          const extra = `MEP:${wall.mepPoints.length} • Dầm:${wall.beams.length} • Rèm:${wall.curtainBoxes.length}`;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(wall.label, 35, ry + 46);
+          ctx.fillText(String(len), 180, ry + 46);
+          ctx.fillText(String(wall.thickness), 390, ry + 46);
+          ctx.fillText(opText.slice(0, 44), 540, ry + 46);
+          ctx.fillText(extra, 1420, ry + 46);
+        });
+      },
+      () => {
+        doc.setFontSize(8);
+        doc.text('BANG TONG HOP KICH THUOC TUONG (mm)', 10, 175);
       }
-      const len = getWallLengthMm(room, w);
-      const opText =
-        w.openings
-          .map((o) =>
-            o.type === 'door'
-              ? `CD ${o.width}x${o.height}`
-              : `CS ${o.width} (C1:${o.sillHeight}/C2:${o.height})`
-          )
-          .join(', ') || '-';
-      const extraText = `MEP:${w.mepPoints.length} Dam:${w.beams.length} Rem:${w.curtainBoxes.length}`;
-      doc.setDrawColor(226, 232, 240);
-      doc.rect(10, y, 190, 6);
-      doc.text(w.label, 14, y + 4.2);
-      doc.text(String(len), 28, y + 4.2);
-      doc.text(String(w.thickness), 50, y + 4.2);
-      doc.text(toAsciiSafe(opText).slice(0, 48), 65, y + 4.2);
-      doc.text(extraText, 148, y + 4.2);
-      y += 6;
-    }
+    );
 
     // Annotated Site Photos Page (if any wall has photos)
-    const wallPhotos: { wallLabel: string; blobKey: string; annotations: typeof room.walls[0]['photos'][0]['annotations'] }[] = [];
+    const wallPhotos: {
+      wallLabel: string;
+      blobKey: string;
+      annotations: typeof room.walls[0]['photos'][0]['annotations'];
+    }[] = [];
     for (const w of room.walls) {
       for (const p of w.photos) {
         wallPhotos.push({ wallLabel: w.label, blobKey: p.blobKey, annotations: p.annotations });
@@ -228,11 +326,27 @@ export async function exportProjectToPdf(
 
     if (wallPhotos.length > 0) {
       doc.addPage();
-      doc.setFontSize(10);
-      doc.setTextColor(15, 23, 42);
-      doc.text(toAsciiSafe(`ANH HIEN TRANG THUC TE — ${room.name}`), 10, 16);
+      renderVietnameseBlock(
+        doc,
+        10,
+        10,
+        190,
+        10,
+        (ctx, w, h) => {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 36px "Segoe UI", Roboto, Arial, sans-serif';
+          ctx.fillText(`ẢNH HIỆN TRẠNG THỰC TẾ — ${room.name}`, 0, 62);
+        },
+        () => {
+          doc.setFontSize(10);
+          doc.text(toAsciiSafe(`ANH HIEN TRANG — ${room.name}`), 10, 16);
+        }
+      );
+
       let px = 10;
-      let py = 22;
+      let py = 24;
       const cellW = 92;
       const cellH = 68;
       for (const item of wallPhotos) {

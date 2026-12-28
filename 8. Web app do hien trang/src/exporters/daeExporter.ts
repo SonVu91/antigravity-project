@@ -2,6 +2,7 @@ import type { ProjectData, RoomData } from '../core/schema';
 import {
   computeOuterWallQuad,
   getBoundingBox,
+  getColumnWorldRect,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
@@ -187,15 +188,16 @@ function buildRoomGeometries(room: RoomData, offsetX: number) {
     }
   });
 
-  // 03_Cot
+  // 03_Cot (using exact 0mm world rect for both attached and freestanding columns)
   for (const col of room.columns) {
+    const rect = getColumnWorldRect(room, col);
     addPrism(
       colMesh,
       [
-        to3D(col.x, col.y),
-        to3D(col.x + col.width, col.y),
-        to3D(col.x + col.width, col.y + col.depth),
-        to3D(col.x, col.y + col.depth),
+        to3D(rect.x, rect.y),
+        to3D(rect.x + rect.w, rect.y),
+        to3D(rect.x + rect.w, rect.y + rect.h),
+        to3D(rect.x, rect.y + rect.h),
       ],
       0,
       ceilH

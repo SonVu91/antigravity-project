@@ -41,7 +41,15 @@ import {
   saveProjectToDb,
   saveUiSetting,
 } from '../core/storage';
-import { getWallLengthMm } from '../core/geometry';
+import {
+  getColumnWorldRect,
+  getWallLengthMm,
+  getWallOutwardNormal,
+  getWallUnitVector,
+  getWallVertices,
+  snapColumnToNearestWall,
+} from '../core/geometry';
+import { wallLabelForIndex } from '../core/schema';
 
 export type ActiveTab = 'plan' | 'matrix' | 'elevation' | 'export';
 export type ActiveLayer = 'architecture' | 'mep';
@@ -65,15 +73,35 @@ export interface KeypadTarget {
     | 'ceiling_height'
     | 'opening_width'
     | 'opening_offset'
+    | 'opening_offset_right'
     | 'opening_height'
     | 'opening_sill'
-    | 'diagonal_length';
+    | 'diagonal_length'
+    | 'beam_drop'
+    | 'beam_depth'
+    | 'beam_length'
+    | 'beam_offset'
+    | 'curtain_width'
+    | 'curtain_depth'
+    | 'curtain_length'
+    | 'curtain_offset'
+    | 'column_width'
+    | 'column_depth'
+    | 'column_offset'
+    | 'column_offset_right'
+    | 'column_x'
+    | 'column_y'
+    | 'mep_offset'
+    | 'mep_offset_right'
+    | 'mep_z'
+    | 'cos_value';
   wallId?: string;
   itemId?: string;
   label: string;
   initialValue: number;
   allowLock?: boolean;
   locked?: boolean;
+  allowNegative?: boolean;
 }
 
 export interface SelectedElement {
@@ -138,6 +166,9 @@ interface SurveyState {
   setWallThickness: (wallId: string, thicknessMm: number) => void;
   toggleWallLock: (wallId: string) => void;
   updateWallProps: (wallId: string, patch: Partial<Pick<Wall, 'label' | 'thickness' | 'isFacade' | 'locked'>>) => void;
+  splitWall: (wallId: string) => void;
+  addWallAlcove: (wallId: string, alcoveWidth?: number, alcoveDepth?: number) => void;
+  moveVertex: (vertexId: string, x: number, y: number) => void;
 
   // Openings (Door / Window)
   addOpening: (wallId: string, opening: Omit<Opening, 'id'>) => string;
@@ -147,6 +178,8 @@ interface SurveyState {
   // Columns / Shafts
   addColumn: (col: Omit<ColumnItem, 'id'>) => string;
   updateColumn: (colId: string, patch: Partial<ColumnItem>) => void;
+  snapColumnToWall: (colId: string) => void;
+  detachColumnFromWall: (colId: string) => void;
   deleteColumn: (colId: string) => void;
 
   // Beams & Curtain boxes
@@ -476,6 +509,149 @@ export const useSurveyStore = create<SurveyState>()(
         );
       },
 
+      splitWall: (wallId) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => {
+            const wIdx = room.walls.findIndex((w) => w.id === wallId);
+            if (wIdx === -1) return room;
+            const wall = room.walls[wIdx];
+            const ends = getWallVertices(room, wall);
+            if (!ends) return room;
+
+            const midV: Vertex = {
+              id: uuidv4(),
+              x: Math.round((ends.start.x + ends.end.x) / 2),
+              y: Math.round((ends.start.y + ends.end.y) / 2),
+            };
+            const startVIdx = room.vertices.findIndex((v) => v.id === wall.startVertexId);
+            const nextVertices = [...room.vertices];
+            nextVertices.splice(startVIdx + 1, 0, midV);
+
+            const halfLen = Math.round(getWallLengthMm(room, wall) / 2);
+            const w1: Wall = {
+              ...wall,
+              endVertexId: midV.id,
+              measuredTotal: halfLen,
+              locked: false,
+            };
+            const w2: Wall = {
+              id: uuidv4(),
+              label: '',
+              startVertexId: midV.id,
+              endVertexId: wall.endVertexId,
+              thickness: wall.thickness,
+              isFacade: wall.isFacade,
+              measuredTotal: halfLen,
+              locked: false,
+              openings: [],
+              beams: [],
+              curtainBoxes: [],
+              mepPoints: [],
+              photos: [],
+              voiceNotes: [],
+            };
+            const nextWalls = [...room.walls];
+            nextWalls.splice(wIdx, 1, w1, w2);
+            const relabeled = nextWalls.map((w, i) => ({ ...w, label: wallLabelForIndex(i) }));
+            return { ...room, vertices: nextVertices, walls: relabeled };
+          })
+        );
+      },
+
+      addWallAlcove: (wallId, alcoveWidth = 1000, alcoveDepth = 500) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => {
+            const wIdx = room.walls.findIndex((w) => w.id === wallId);
+            if (wIdx === -1) return room;
+            const wall = room.walls[wIdx];
+            const ends = getWallVertices(room, wall);
+            if (!ends) return room;
+            const wLen = getWallLengthMm(room, wall);
+            if (wLen < 600) return room;
+
+            const aw = Math.min(alcoveWidth, Math.round(wLen * 0.5));
+            const ad = alcoveDepth;
+            const sOff = Math.round((wLen - aw) / 2);
+            const eOff = sOff + aw;
+            const u = getWallUnitVector(ends.start, ends.end);
+            const outN = getWallOutwardNormal(ends.start, ends.end);
+
+            // 4 new vertices forming an outward recess (hốc tủ âm tường)
+            const vA: Vertex = {
+              id: uuidv4(),
+              x: Math.round(ends.start.x + u.x * sOff),
+              y: Math.round(ends.start.y + u.y * sOff),
+            };
+            const vB: Vertex = {
+              id: uuidv4(),
+              x: Math.round(vA.x + outN.x * ad),
+              y: Math.round(vA.y + outN.y * ad),
+            };
+            const vC: Vertex = {
+              id: uuidv4(),
+              x: Math.round(ends.start.x + u.x * eOff + outN.x * ad),
+              y: Math.round(ends.start.y + u.y * eOff + outN.y * ad),
+            };
+            const vD: Vertex = {
+              id: uuidv4(),
+              x: Math.round(ends.start.x + u.x * eOff),
+              y: Math.round(ends.start.y + u.y * eOff),
+            };
+
+            const startVIdx = room.vertices.findIndex((v) => v.id === wall.startVertexId);
+            const nextVertices = [...room.vertices];
+            nextVertices.splice(startVIdx + 1, 0, vA, vB, vC, vD);
+
+            const makeWall = (sv: string, ev: string, len: number): Wall => ({
+              id: uuidv4(),
+              label: '',
+              startVertexId: sv,
+              endVertexId: ev,
+              thickness: wall.thickness,
+              isFacade: wall.isFacade,
+              measuredTotal: len,
+              locked: false,
+              openings: [],
+              beams: [],
+              curtainBoxes: [],
+              mepPoints: [],
+              photos: [],
+              voiceNotes: [],
+            });
+
+            const newWalls = [
+              { ...wall, endVertexId: vA.id, measuredTotal: sOff, locked: false },
+              makeWall(vA.id, vB.id, ad),
+              makeWall(vB.id, vC.id, aw),
+              makeWall(vC.id, vD.id, ad),
+              makeWall(vD.id, wall.endVertexId, wLen - eOff),
+            ];
+            const nextWalls = [...room.walls];
+            nextWalls.splice(wIdx, 1, ...newWalls);
+            const relabeled = nextWalls.map((w, i) => ({ ...w, label: wallLabelForIndex(i) }));
+            return { ...room, vertices: nextVertices, walls: relabeled };
+          })
+        );
+      },
+
+      moveVertex: (vertexId, x, y) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => {
+            const nextVertices = room.vertices.map((v) =>
+              v.id === vertexId ? { ...v, x: Math.round(x), y: Math.round(y) } : v
+            );
+            const baseRoom = { ...room, vertices: nextVertices };
+            const nextWalls = room.walls.map((w) => {
+              if (w.startVertexId === vertexId || w.endVertexId === vertexId) {
+                return { ...w, measuredTotal: getWallLengthMm(baseRoom, w) };
+              }
+              return w;
+            });
+            return { ...baseRoom, walls: nextWalls };
+          })
+        );
+      },
+
       addOpening: (wallId, opening) => {
         const id = uuidv4();
         set((state) =>
@@ -542,7 +718,62 @@ export const useSurveyStore = create<SurveyState>()(
         set((state) =>
           mapActiveRoom(state, (room) => ({
             ...room,
-            columns: room.columns.map((c) => (c.id === colId ? { ...c, ...patch } : c)),
+            columns: room.columns.map((c) => {
+              if (c.id !== colId) return c;
+              const merged = { ...c, ...patch };
+              // Keep x, y synced with exact 0mm flush wall rect if attached to a wall
+              if (merged.attachedWallId) {
+                const wall = room.walls.find((w) => w.id === merged.attachedWallId);
+                if (wall) {
+                  const wLen = getWallLengthMm(room, wall);
+                  const clampedOff = Math.max(
+                    0,
+                    Math.min(Math.max(0, wLen - merged.width), merged.offsetFromStart ?? 0)
+                  );
+                  merged.offsetFromStart = Math.round(clampedOff);
+                  const rect = getColumnWorldRect(room, merged);
+                  merged.x = rect.x;
+                  merged.y = rect.y;
+                }
+              }
+              return merged;
+            }),
+          }))
+        );
+      },
+
+      snapColumnToWall: (colId) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            columns: room.columns.map((c) => {
+              if (c.id !== colId) return c;
+              const rect = getColumnWorldRect(room, c);
+              const center = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+              const snapped = snapColumnToNearestWall(room, center, c.width, c.depth, 5000);
+              return { ...c, ...snapped };
+            }),
+          }))
+        );
+      },
+
+      detachColumnFromWall: (colId) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            columns: room.columns.map((c) => {
+              if (c.id !== colId) return c;
+              const rect = getColumnWorldRect(room, c);
+              return {
+                ...c,
+                attachedWallId: undefined,
+                offsetFromStart: undefined,
+                x: rect.x,
+                y: rect.y,
+                width: rect.w,
+                depth: rect.h,
+              };
+            }),
           }))
         );
       },

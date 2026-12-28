@@ -145,6 +145,7 @@ export const ColumnItemSchema = z.object({
   depth: z.number().positive(),
   rotationDeg: z.number().default(0),
   attachedWallId: z.string().optional(),
+  offsetFromStart: z.number().min(0).optional(),
   label: z.string().default('Cột'),
 });
 export type ColumnItem = z.infer<typeof ColumnItemSchema>;

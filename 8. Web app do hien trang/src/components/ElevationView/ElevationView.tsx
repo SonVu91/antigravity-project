@@ -239,6 +239,33 @@ export const ElevationView: React.FC = () => {
           </g>
         ))}
 
+        {/* Attached Columns / Shafts on this wall */}
+        {room.columns
+          .filter((c) => c.attachedWallId === wall.id && c.offsetFromStart !== undefined)
+          .map((c) => (
+            <g key={c.id}>
+              <rect
+                x={padX + (c.offsetFromStart ?? 0)}
+                y={padTop}
+                width={c.width}
+                height={ceilH}
+                fill="rgba(245,158,11,0.22)"
+                stroke="#f59e0b"
+                strokeWidth={18}
+              />
+              <text
+                x={padX + (c.offsetFromStart ?? 0) + c.width / 2}
+                y={padTop + ceilH / 2}
+                textAnchor="middle"
+                fontSize={115}
+                fill="#fbbf24"
+                fontWeight="bold"
+              >
+                {c.label} ({c.width})
+              </text>
+            </g>
+          ))}
+
         {/* Doors & Windows */}
         {wall.openings.map((op) => {
           const x = padX + op.offsetFromStart;

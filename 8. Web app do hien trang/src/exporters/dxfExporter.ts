@@ -3,6 +3,7 @@ import {
   computeOuterWallQuad,
   computeRoomNetAreaM2,
   getBoundingBox,
+  getColumnWorldRect,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
@@ -239,13 +240,14 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, room: RoomData, originX: number, o
     }
   });
 
-  // 2. Columns / Shafts (02_COT_HOPKT)
+  // 2. Columns / Shafts (02_COT_HOPKT) using exact 0mm world rect
   for (const col of room.columns) {
+    const rect = getColumnWorldRect(room, col);
     const pts = [
-      toCad(col.x, col.y),
-      toCad(col.x + col.width, col.y),
-      toCad(col.x + col.width, col.y + col.depth),
-      toCad(col.x, col.y + col.depth),
+      toCad(rect.x, rect.y),
+      toCad(rect.x + rect.w, rect.y),
+      toCad(rect.x + rect.w, rect.y + rect.h),
+      toCad(rect.x, rect.y + rect.h),
     ];
     dxf.addPolyline('02_COT_HOPKT', pts, true);
     // Cross diagonal hatch lines
@@ -305,6 +307,23 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, room: RoomData, originX: number, o
 
     for (const pt of wall.mepPoints) {
       dxf.addCircle('06_MEP_DIEN_NUOC', elevX + pt.offsetFromStart, elevY + pt.elevationZ, 55);
+    }
+
+    // Attached columns projected onto wall elevation (02_COT_HOPKT)
+    for (const col of room.columns) {
+      if (col.attachedWallId === wall.id && col.offsetFromStart !== undefined) {
+        const cx1 = elevX + col.offsetFromStart;
+        dxf.addPolyline(
+          '02_COT_HOPKT',
+          [
+            { x: cx1, y: elevY },
+            { x: cx1 + col.width, y: elevY },
+            { x: cx1 + col.width, y: elevY + ceilH },
+            { x: cx1, y: elevY + ceilH },
+          ],
+          true
+        );
+      }
     }
 
     elevX += wLen + 1200;

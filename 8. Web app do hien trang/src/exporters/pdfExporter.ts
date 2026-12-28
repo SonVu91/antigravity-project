@@ -2,14 +2,18 @@ import { jsPDF } from 'jspdf';
 import { MEP_LABELS, type CompanyProfile, type ProjectData, type RoomData } from '../core/schema';
 import {
   computeColumnFourWayRays,
-  computeOuterWallQuad,
+  computeOuterWallPolygon,
   computeRoomNetAreaM2,
   getBoundingBox,
   getColumnWorldRect,
+  getPointOnWall,
+  getRoomInnerContourPoints,
+  getWallArcGeometry,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
 } from '../core/geometry';
 import {
   formatDimValue,
@@ -82,7 +86,8 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
   doc.rect(x, y, w, h);
 
   if (room.vertices.length < 3) return;
-  const box = getBoundingBox(room.vertices);
+  const contourPts = getRoomInnerContourPoints(room, 16);
+  const box = getBoundingBox(contourPts.length >= 3 ? contourPts : room.vertices);
   const padMm = 950;
   const scale = Math.min(w / Math.max(1000, box.width + padMm * 2), h / Math.max(1000, box.height + padMm * 2));
   const cx = (box.minX + box.maxX) / 2;
@@ -95,32 +100,30 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
   room.walls.forEach((wall, idx) => {
     const ends = getWallVertices(room, wall);
     if (!ends) return;
-    const quad = computeOuterWallQuad(room, idx).map((p) => toPdf(p.x, p.y));
-    doc.setFillColor(70, 85, 105);
-    doc.setDrawColor(20, 20, 20);
-    doc.setLineWidth(0.3);
-    doc.lines(
-      [
-        [quad[1].x - quad[0].x, quad[1].y - quad[0].y],
-        [quad[2].x - quad[1].x, quad[2].y - quad[1].y],
-        [quad[3].x - quad[2].x, quad[3].y - quad[2].y],
-      ],
-      quad[0].x,
-      quad[0].y,
-      [1, 1],
-      'FD',
-      true
-    );
+    const poly = computeOuterWallPolygon(room, idx, 16).map((p) => toPdf(p.x, p.y));
+    if (poly.length >= 3) {
+      doc.setFillColor(70, 85, 105);
+      doc.setDrawColor(20, 20, 20);
+      doc.setLineWidth(0.3);
+      const segs: [number, number][] = [];
+      for (let i = 1; i < poly.length; i++) {
+        segs.push([poly[i].x - poly[i - 1].x, poly[i].y - poly[i - 1].y]);
+      }
+      doc.lines(segs, poly[0].x, poly[0].y, [1, 1], 'FD', true);
+    }
 
     const geomLen = getWallLengthMm(room, wall);
     const outN = getWallOutwardNormal(ends.start, ends.end);
     const u = getWallUnitVector(ends.start, ends.end);
+    const arc = isWallCurved(wall) ? getWallArcGeometry(room, wall) : null;
 
     for (const op of wall.openings) {
-      const ox1 = ends.start.x + u.x * op.offsetFromStart;
-      const oy1 = ends.start.y + u.y * op.offsetFromStart;
-      const ox2 = ox1 + u.x * op.width;
-      const oy2 = oy1 + u.y * op.width;
+      const p1Info = getPointOnWall(room, wall, op.offsetFromStart);
+      const p2Info = getPointOnWall(room, wall, op.offsetFromStart + op.width);
+      const ox1 = p1Info ? p1Info.point.x : ends.start.x + u.x * op.offsetFromStart;
+      const oy1 = p1Info ? p1Info.point.y : ends.start.y + u.y * op.offsetFromStart;
+      const ox2 = p2Info ? p2Info.point.x : ox1 + u.x * op.width;
+      const oy2 = p2Info ? p2Info.point.y : oy1 + u.y * op.width;
       const p1 = toPdf(ox1, oy1);
       const p2 = toPdf(ox2, oy2);
       doc.setDrawColor(op.type === 'door' ? 37 : 6, op.type === 'door' ? 99 : 182, op.type === 'door' ? 235 : 212);
@@ -128,21 +131,32 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
       doc.line(p1.x, p1.y, p2.x, p2.y);
     }
 
-    const dMid = toPdf(
-      (ends.start.x + ends.end.x) / 2 + outN.x * (wall.thickness + 420),
-      (ends.start.y + ends.end.y) / 2 + outN.y * (wall.thickness + 420)
-    );
+    const dMid = arc
+      ? toPdf(
+          arc.midPoint.x + outN.x * ((arc.sagitta > 0 ? wall.thickness : 0) + 420),
+          arc.midPoint.y + outN.y * ((arc.sagitta > 0 ? wall.thickness : 0) + 420)
+        )
+      : toPdf(
+          (ends.start.x + ends.end.x) / 2 + outN.x * (wall.thickness + 420),
+          (ends.start.y + ends.end.y) / 2 + outN.y * (wall.thickness + 420)
+        );
     const wallM = isWallLengthMeasured(wall);
     doc.setFontSize(7);
     doc.setTextColor(wallM ? 30 : 135, wallM ? 30 : 145, wallM ? 30 : 160);
-    doc.text(`${wall.label}: ${formatDimValue(geomLen, wallM)}`, dMid.x, dMid.y, { align: 'center' });
+    const wallLbl = arc
+      ? `${wall.label}: R${Math.round(arc.radius)} S=${formatDimValue(geomLen, wallM)}`
+      : `${wall.label}: ${formatDimValue(geomLen, wallM)}`;
+    doc.text(wallLbl, dMid.x, dMid.y, { align: 'center' });
 
-    // Wall-mounted MEP points
+    // Wall-mounted MEP points (straight or curved)
     for (const pt of wall.mepPoints) {
-      const mp = toPdf(
-        ends.start.x + u.x * pt.offsetFromStart - outN.x * 90,
-        ends.start.y + u.y * pt.offsetFromStart - outN.y * 90
-      );
+      const ptInfo = getPointOnWall(room, wall, pt.offsetFromStart);
+      const mp = ptInfo
+        ? toPdf(ptInfo.point.x - ptInfo.outwardNormal.x * 90, ptInfo.point.y - ptInfo.outwardNormal.y * 90)
+        : toPdf(
+            ends.start.x + u.x * pt.offsetFromStart - outN.x * 90,
+            ends.start.y + u.y * pt.offsetFromStart - outN.y * 90
+          );
       const zM = isMepFieldMeasured(pt, 'elevationZ');
       doc.setFillColor(239, 68, 68);
       doc.setDrawColor(15, 23, 42);
@@ -177,14 +191,23 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     );
   }
 
-  // Columns using exact 0mm world rect + 4-way rays for freestanding columns
+  // Columns using exact 0mm world rect (rect or round circle) + 4-way rays for freestanding columns
   for (const col of room.columns) {
     const rect = getColumnWorldRect(room, col);
     const tl = toPdf(rect.x, rect.y);
     doc.setFillColor(100, 116, 139);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.3);
-    doc.rect(tl.x, tl.y, rect.w * scale, rect.h * scale, 'FD');
+    if (col.shape === 'round') {
+      const rPdf = (col.width / 2) * scale;
+      const centerPdf = toPdf(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      doc.circle(centerPdf.x, centerPdf.y, rPdf, 'FD');
+      doc.setFontSize(5.5);
+      doc.setTextColor(30, 30, 30);
+      doc.text(`D${col.width}`, centerPdf.x, centerPdf.y + rPdf + 2.2, { align: 'center' });
+    } else {
+      doc.rect(tl.x, tl.y, rect.w * scale, rect.h * scale, 'FD');
+    }
 
     if (!col.attachedWallId) {
       const rays = computeColumnFourWayRays(room, col);

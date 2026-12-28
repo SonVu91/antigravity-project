@@ -5,10 +5,14 @@ import {
   computeSafeInnerRect90,
   getBoundingBox,
   getColumnWorldRect,
+  getPointOnWall,
+  getRoomInnerContourPoints,
+  getWallArcGeometry,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
 } from '../core/geometry';
 
 interface Vec3 {
@@ -63,6 +67,54 @@ function addPrism(
   for (let i = 0; i < 4; i++) {
     const next = (i + 1) % 4;
     addQuadOutward(mesh, b[i], b[next], t[next], t[i]);
+  }
+}
+
+/**
+ * Adds a clean closed 3D cylinder (24 segments by default, matching SketchUp native circles,
+ * outward-facing normals so 0 reversed faces occur).
+ */
+function addCylinder(
+  mesh: MeshAccumulator,
+  cx: number,
+  cy: number,
+  radius: number,
+  zBottom: number,
+  zTop: number,
+  segments = 24
+) {
+  if (radius <= 0 || zTop <= zBottom || segments < 8) return;
+  const ring: { x: number; y: number }[] = [];
+  for (let i = 0; i < segments; i++) {
+    const ang = (i / segments) * Math.PI * 2;
+    ring.push({ x: cx + Math.cos(ang) * radius, y: cy + Math.sin(ang) * radius });
+  }
+  // Top cap (+Z)
+  const topCenter = mesh.positions.length / 3;
+  mesh.positions.push(cx, cy, zTop);
+  const topRingBase = mesh.positions.length / 3;
+  for (const p of ring) mesh.positions.push(p.x, p.y, zTop);
+  for (let i = 0; i < segments; i++) {
+    mesh.triangles.push(topCenter, topRingBase + i, topRingBase + ((i + 1) % segments));
+  }
+  // Bottom cap (-Z)
+  const botCenter = mesh.positions.length / 3;
+  mesh.positions.push(cx, cy, zBottom);
+  const botRingBase = mesh.positions.length / 3;
+  for (const p of ring) mesh.positions.push(p.x, p.y, zBottom);
+  for (let i = 0; i < segments; i++) {
+    mesh.triangles.push(botCenter, botRingBase + ((i + 1) % segments), botRingBase + i);
+  }
+  // Side faces
+  for (let i = 0; i < segments; i++) {
+    const next = (i + 1) % segments;
+    addQuadOutward(
+      mesh,
+      { x: ring[i].x, y: ring[i].y, z: zBottom },
+      { x: ring[next].x, y: ring[next].y, z: zBottom },
+      { x: ring[next].x, y: ring[next].y, z: zTop },
+      { x: ring[i].x, y: ring[i].y, z: zTop }
+    );
   }
 }
 
@@ -129,28 +181,63 @@ function buildRoomGeometries(rawRoom: RoomData, offsetX: number) {
     addPrism(safeBoxMesh, [to3D(x + w - t, y), to3D(x + w, y), to3D(x + w, y + h), to3D(x + w - t, y + h)], 0, 10);
   }
 
-  // 01_San
+  // 01_San (traces curved walls smoothly)
+  const floorContour = getRoomInnerContourPoints(room, 16);
   addFloorPolygon(
     floorMesh,
-    room.vertices.map((v) => to3D(v.x, v.y)),
+    (floorContour.length >= 3 ? floorContour : room.vertices).map((v) => to3D(v.x, v.y)),
     120
   );
 
-  // 02_Tuong (with clean cutouts for openings!)
+  // 02_Tuong (straight & curved walls with clean cutouts for openings!)
   room.walls.forEach((wall, idx) => {
     const ends = getWallVertices(room, wall);
     if (!ends) return;
     const wLen = getWallLengthMm(room, wall);
     const u = getWallUnitVector(ends.start, ends.end);
     const outN = getWallOutwardNormal(ends.start, ends.end);
+    const arc = isWallCurved(wall) ? getWallArcGeometry(room, wall) : null;
+
+    const addCurvedWallSpan = (sOff: number, eOff: number, z0: number, z1: number) => {
+      if (!arc || eOff <= sOff || z1 <= z0) return;
+      const fracSpan = (eOff - sOff) / Math.max(1, arc.arcLength);
+      const totalSegs = Math.max(12, Math.min(36, Math.round((arc.sweepRad / Math.PI) * 24)));
+      const subSegs = Math.max(2, Math.round(totalSegs * fracSpan));
+      for (let i = 0; i < subSegs; i++) {
+        const d0 = sOff + ((eOff - sOff) * i) / subSegs;
+        const d1 = sOff + ((eOff - sOff) * (i + 1)) / subSegs;
+        const p0Info = getPointOnWall(room, wall, d0);
+        const p1Info = getPointOnWall(room, wall, d1);
+        if (!p0Info || !p1Info) continue;
+        const p0 = p0Info.point;
+        const p1 = p1Info.point;
+        const p2 = {
+          x: p1.x + p1Info.outwardNormal.x * wall.thickness,
+          y: p1.y + p1Info.outwardNormal.y * wall.thickness,
+        };
+        const p3 = {
+          x: p0.x + p0Info.outwardNormal.x * wall.thickness,
+          y: p0.y + p0Info.outwardNormal.y * wall.thickness,
+        };
+        addPrism(wallMesh, [to3D(p0.x, p0.y), to3D(p1.x, p1.y), to3D(p2.x, p2.y), to3D(p3.x, p3.y)], z0, z1);
+      }
+    };
 
     if (wall.openings.length === 0) {
-      const quad = computeOuterWallQuad(room, idx).map((p) => to3D(p.x, p.y));
-      addPrism(wallMesh, quad, 0, ceilH);
+      if (arc) {
+        addCurvedWallSpan(0, wLen, 0, ceilH);
+      } else {
+        const quad = computeOuterWallQuad(room, idx).map((p) => to3D(p.x, p.y));
+        addPrism(wallMesh, quad, 0, ceilH);
+      }
     } else {
       const sorted = [...wall.openings].sort((a, b) => a.offsetFromStart - b.offsetFromStart);
       const makeSegment = (sOff: number, eOff: number, z0: number, z1: number) => {
         if (eOff <= sOff || z1 <= z0) return;
+        if (arc) {
+          addCurvedWallSpan(sOff, eOff, z0, z1);
+          return;
+        }
         const p0 = { x: ends.start.x + u.x * sOff, y: ends.start.y + u.y * sOff };
         const p1 = { x: ends.start.x + u.x * eOff, y: ends.start.y + u.y * eOff };
         const p2 = { x: p1.x + outN.x * wall.thickness, y: p1.y + outN.y * wall.thickness };
@@ -191,10 +278,15 @@ function buildRoomGeometries(rawRoom: RoomData, offsetX: number) {
       addPrism(curtainMesh, [to3D(p0.x, p0.y), to3D(p1.x, p1.y), to3D(p2.x, p2.y), to3D(p3.x, p3.y)], ceilH - cb.depth, ceilH);
     }
 
-    // 06_MEP_Markers (small 80x80x40mm boxes on wall face)
+    // 06_MEP_Markers (small 80x80x40mm boxes on wall face — straight or curved)
     for (const pt of wall.mepPoints) {
-      const cx = ends.start.x + u.x * pt.offsetFromStart - outN.x * 20;
-      const cy = ends.start.y + u.y * pt.offsetFromStart - outN.y * 20;
+      const ptInfo = getPointOnWall(room, wall, pt.offsetFromStart);
+      const cx = ptInfo
+        ? ptInfo.point.x - ptInfo.outwardNormal.x * 20
+        : ends.start.x + u.x * pt.offsetFromStart - outN.x * 20;
+      const cy = ptInfo
+        ? ptInfo.point.y - ptInfo.outwardNormal.y * 20
+        : ends.start.y + u.y * pt.offsetFromStart - outN.y * 20;
       addPrism(
         mepMesh,
         [to3D(cx - 40, cy - 40), to3D(cx + 40, cy - 40), to3D(cx + 40, cy + 40), to3D(cx - 40, cy + 40)],
@@ -216,20 +308,25 @@ function buildRoomGeometries(rawRoom: RoomData, offsetX: number) {
     );
   }
 
-  // 03_Cot (using exact 0mm world rect for both attached and freestanding columns)
+  // 03_Cot (rectangular prisms or 24-segment cylinders for round columns)
   for (const col of room.columns) {
     const rect = getColumnWorldRect(room, col);
-    addPrism(
-      colMesh,
-      [
-        to3D(rect.x, rect.y),
-        to3D(rect.x + rect.w, rect.y),
-        to3D(rect.x + rect.w, rect.y + rect.h),
-        to3D(rect.x, rect.y + rect.h),
-      ],
-      0,
-      ceilH
-    );
+    if (col.shape === 'round') {
+      const center = to3D(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      addCylinder(colMesh, center.x, center.y, col.width / 2, 0, ceilH, 24);
+    } else {
+      addPrism(
+        colMesh,
+        [
+          to3D(rect.x, rect.y),
+          to3D(rect.x + rect.w, rect.y),
+          to3D(rect.x + rect.w, rect.y + rect.h),
+          to3D(rect.x, rect.y + rect.h),
+        ],
+        0,
+        ceilH
+      );
+    }
   }
 
   return [

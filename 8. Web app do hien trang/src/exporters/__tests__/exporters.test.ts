@@ -117,4 +117,49 @@ describe('Exporters — DXF (1:1 mm), DAE 3D, PDF A4 & ZIP', () => {
     );
     expect(pdfBlob.size).toBeGreaterThan(1000);
   });
+
+  it('exports curved walls (Native DXF ARC + segmented 3D DAE) and round columns (Native DXF CIRCLE + 24-seg cylinder)', async () => {
+    const proj = createDefaultProject();
+    const room = proj.rooms[0];
+    // Curve top wall A (3600mm chord, +500mm outward sagitta)
+    room.walls[0].arcSagitta = 500;
+    room.walls[0].arcMeasured = true;
+    // Add round column Ø500 in room center
+    room.columns.push({
+      id: 'rc-exp',
+      kind: 'column',
+      shape: 'round',
+      x: 1550,
+      y: 1850,
+      width: 500,
+      depth: 500,
+      rotationDeg: 0,
+      label: 'Cột tròn',
+    });
+
+    const dxf = exportRoomsToDxf(proj, 'room', room.roomId);
+    // Native AutoCAD ARC for curved wall & Native CIRCLE for round column
+    expect(dxf).toContain('0\r\nARC\r\n8\r\n01_TUONG');
+    expect(dxf).toContain('0\r\nCIRCLE\r\n8\r\n02_COT_HOPKT');
+    expect(dxf).toContain('R');
+    expect(dxf).toContain('D500');
+
+    const dae = exportRoomsToDae(proj, 'room', room.roomId);
+    expect(dae).toContain('02_Tuong');
+    expect(dae).toContain('03_Cot');
+    expect(dae.length).toBeGreaterThan(5000);
+
+    const pdfBlob = await exportProjectToPdf(
+      proj,
+      {
+        companyName: 'CONG TY NOI THAT TEST',
+        phone: '',
+        website: '',
+        defaultSurveyor: 'KTV',
+      },
+      'room',
+      room.roomId
+    );
+    expect(pdfBlob.size).toBeGreaterThan(1000);
+  });
 });

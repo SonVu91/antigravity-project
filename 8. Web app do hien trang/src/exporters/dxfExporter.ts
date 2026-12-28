@@ -7,10 +7,14 @@ import {
   computeSafeInnerRect90,
   getBoundingBox,
   getColumnWorldRect,
+  getPointOnWall,
+  getRoomInnerContourPoints,
+  getWallArcGeometry,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
 } from '../core/geometry';
 import { buildAlignedCadDimChains } from '../core/cadDims';
 
@@ -64,6 +68,29 @@ class SimpleDxfBuilder {
     this.push(20, cy.toFixed(2));
     this.push(30, '0.0');
     this.push(40, r.toFixed(2));
+  }
+
+  addArc(
+    layer: string,
+    cx: number,
+    cy: number,
+    r: number,
+    startAngleDeg: number,
+    endAngleDeg: number
+  ) {
+    const norm = (deg: number) => {
+      let a = deg % 360;
+      if (a < 0) a += 360;
+      return a;
+    };
+    this.push(0, 'ARC');
+    this.push(8, layer);
+    this.push(10, cx.toFixed(2));
+    this.push(20, cy.toFixed(2));
+    this.push(30, '0.0');
+    this.push(40, r.toFixed(2));
+    this.push(50, norm(startAngleDeg).toFixed(3));
+    this.push(51, norm(endAngleDeg).toFixed(3));
   }
 
   addText(layer: string, x: number, y: number, height: number, text: string) {
@@ -150,11 +177,12 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
   // Screen Y is down; CAD Y is up => yCad = originY - yScreen
   const toCad = (x: number, y: number) => ({ x: originX + x, y: originY - y });
 
-  const box = getBoundingBox(room.vertices);
+  const contourPts = getRoomInnerContourPoints(room, 16);
+  const box = getBoundingBox(contourPts.length > 0 ? contourPts : room.vertices);
   const area = computeRoomNetAreaM2(room);
 
   // 0. Safe 90° Inscribed Box (00_KHUNG_VUONG_90)
-  const safeBox = computeSafeInnerRect90(room.vertices);
+  const safeBox = computeSafeInnerRect90(contourPts.length >= 3 ? contourPts : room.vertices);
   if (safeBox) {
     dxf.addPolyline(
       '00_KHUNG_VUONG_90',
@@ -181,33 +209,102 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
   room.walls.forEach((wall, idx) => {
     const ends = getWallVertices(room, wall);
     if (!ends) return;
-    const quad = computeOuterWallQuad(room, idx).map((p) => toCad(p.x, p.y));
-    dxf.addPolyline('01_TUONG', quad, true);
-
+    const arc = isWallCurved(wall) ? getWallArcGeometry(room, wall) : null;
     const geomLen = getWallLengthMm(room, wall);
     const outN = getWallOutwardNormal(ends.start, ends.end);
     const u = getWallUnitVector(ends.start, ends.end);
 
-    // Wall label
-    const lp = toCad(
-      (ends.start.x + ends.end.x) / 2 - outN.x * 220,
-      (ends.start.y + ends.end.y) / 2 - outN.y * 220
-    );
-    dxf.addText('08_TEXT', lp.x, lp.y, 130, wall.label);
+    if (arc) {
+      // Native AutoCAD ARC for inner & outer faces of curved wall + end caps
+      const cCad = toCad(arc.center.x, arc.center.y);
+      const sCadDeg = (-arc.startAngleRad * 180) / Math.PI;
+      const eCadDeg = (-arc.endAngleRad * 180) / Math.PI;
+      const ccwStart = arc.angleDir === 1 ? eCadDeg : sCadDeg;
+      const ccwEnd = arc.angleDir === 1 ? sCadDeg : eCadDeg;
+      const outerR =
+        arc.sagitta > 0 ? arc.radius + wall.thickness : Math.max(20, arc.radius - wall.thickness);
 
-    // Openings
+      dxf.addArc('01_TUONG', cCad.x, cCad.y, arc.radius, ccwStart, ccwEnd);
+      dxf.addArc('01_TUONG', cCad.x, cCad.y, outerR, ccwStart, ccwEnd);
+
+      // End-cap lines connecting inner arc endpoints to outer arc endpoints
+      const sInfo = getPointOnWall(room, wall, 0);
+      const eInfo = getPointOnWall(room, wall, arc.arcLength);
+      if (sInfo && eInfo) {
+        const sIn = toCad(sInfo.point.x, sInfo.point.y);
+        const sOut = toCad(
+          sInfo.point.x + sInfo.outwardNormal.x * wall.thickness,
+          sInfo.point.y + sInfo.outwardNormal.y * wall.thickness
+        );
+        const eIn = toCad(eInfo.point.x, eInfo.point.y);
+        const eOut = toCad(
+          eInfo.point.x + eInfo.outwardNormal.x * wall.thickness,
+          eInfo.point.y + eInfo.outwardNormal.y * wall.thickness
+        );
+        dxf.addLine('01_TUONG', sIn.x, sIn.y, sOut.x, sOut.y);
+        dxf.addLine('01_TUONG', eIn.x, eIn.y, eOut.x, eOut.y);
+      }
+
+      // Curved wall radial dim + R & S labels on 07_DIM
+      const midCad = toCad(arc.midPoint.x, arc.midPoint.y);
+      const dirToCenterX = (arc.center.x - arc.midPoint.x) / arc.radius;
+      const dirToCenterY = (arc.center.y - arc.midPoint.y) / arc.radius;
+      const leaderLen = Math.min(arc.radius, Math.max(450, arc.chordLength * 0.35));
+      const rEndCad = toCad(
+        arc.midPoint.x + dirToCenterX * leaderLen,
+        arc.midPoint.y + dirToCenterY * leaderLen
+      );
+      dxf.addLine('07_DIM', midCad.x, midCad.y, rEndCad.x, rEndCad.y);
+      dxf.addText(
+        '07_DIM',
+        (midCad.x + rEndCad.x) / 2,
+        (midCad.y + rEndCad.y) / 2 + 40,
+        110,
+        `R${Math.round(arc.radius)}`
+      );
+      const sPosCad = toCad(
+        arc.midPoint.x + outN.x * ((arc.sagitta > 0 ? wall.thickness : 0) + 220),
+        arc.midPoint.y + outN.y * ((arc.sagitta > 0 ? wall.thickness : 0) + 220)
+      );
+      dxf.addText('07_DIM', sPosCad.x, sPosCad.y, 110, `S=${geomLen}`);
+
+      // Wall label
+      const lp = toCad(arc.midPoint.x - outN.x * 220, arc.midPoint.y - outN.y * 220);
+      dxf.addText('08_TEXT', lp.x, lp.y, 130, wall.label);
+    } else {
+      const quad = computeOuterWallQuad(room, idx).map((p) => toCad(p.x, p.y));
+      dxf.addPolyline('01_TUONG', quad, true);
+
+      // Wall label
+      const lp = toCad(
+        (ends.start.x + ends.end.x) / 2 - outN.x * 220,
+        (ends.start.y + ends.end.y) / 2 - outN.y * 220
+      );
+      dxf.addText('08_TEXT', lp.x, lp.y, 130, wall.label);
+    }
+
+    // Openings (supports both straight and curved walls!)
     for (const op of wall.openings) {
       const layer = op.type === 'door' ? '03_CUA_DI' : '04_CUA_SO';
-      const ox1 = ends.start.x + u.x * op.offsetFromStart;
-      const oy1 = ends.start.y + u.y * op.offsetFromStart;
-      const ox2 = ox1 + u.x * op.width;
-      const oy2 = oy1 + u.y * op.width;
-      const ox3 = ox2 + outN.x * wall.thickness;
-      const oy3 = oy2 + outN.y * wall.thickness;
-      const ox4 = ox1 + outN.x * wall.thickness;
-      const oy4 = oy1 + outN.y * wall.thickness;
+      const p1Info = getPointOnWall(room, wall, op.offsetFromStart);
+      const p2Info = getPointOnWall(room, wall, op.offsetFromStart + op.width);
+      const midInfo = getPointOnWall(room, wall, op.offsetFromStart + op.width / 2);
+      const ox1 = p1Info ? p1Info.point.x : ends.start.x + u.x * op.offsetFromStart;
+      const oy1 = p1Info ? p1Info.point.y : ends.start.y + u.y * op.offsetFromStart;
+      const ox2 = p2Info ? p2Info.point.x : ox1 + u.x * op.width;
+      const oy2 = p2Info ? p2Info.point.y : oy1 + u.y * op.width;
+      const localN1 = p1Info ? p1Info.outwardNormal : outN;
+      const localN2 = p2Info ? p2Info.outwardNormal : outN;
+      const localMidN = midInfo ? midInfo.outwardNormal : outN;
+      const ox3 = ox2 + localN2.x * wall.thickness;
+      const oy3 = oy2 + localN2.y * wall.thickness;
+      const ox4 = ox1 + localN1.x * wall.thickness;
+      const oy4 = oy1 + localN1.y * wall.thickness;
       dxf.addPolyline(layer, [toCad(ox1, oy1), toCad(ox2, oy2), toCad(ox3, oy3), toCad(ox4, oy4)], true);
-      const mid = toCad((ox1 + ox2) / 2 - outN.x * 260, (oy1 + oy2) / 2 - outN.y * 260);
+      const mid = toCad(
+        (midInfo ? midInfo.point.x : (ox1 + ox2) / 2) - localMidN.x * 260,
+        (midInfo ? midInfo.point.y : (oy1 + oy2) / 2) - localMidN.y * 260
+      );
       const label =
         op.type === 'door'
           ? `${op.width} C:${op.height}`
@@ -244,12 +341,15 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
       );
     }
 
-    // MEP Points (Wall-mounted)
+    // MEP Points (Wall-mounted — straight or curved)
     for (const pt of wall.mepPoints) {
-      const mp = toCad(
-        ends.start.x + u.x * pt.offsetFromStart - outN.x * 80,
-        ends.start.y + u.y * pt.offsetFromStart - outN.y * 80
-      );
+      const ptInfo = getPointOnWall(room, wall, pt.offsetFromStart);
+      const mp = ptInfo
+        ? toCad(ptInfo.point.x - ptInfo.outwardNormal.x * 80, ptInfo.point.y - ptInfo.outwardNormal.y * 80)
+        : toCad(
+            ends.start.x + u.x * pt.offsetFromStart - outN.x * 80,
+            ends.start.y + u.y * pt.offsetFromStart - outN.y * 80
+          );
       dxf.addCircle('06_MEP_DIEN_NUOC', mp.x, mp.y, 65);
       dxf.addText('06_MEP_DIEN_NUOC', mp.x + 80, mp.y, 85, `${pt.category.toUpperCase()} Z+${pt.elevationZ}`);
     }
@@ -280,19 +380,29 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
     dxf.addText('07_DIM', (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 + 45, 110, cleanLbl);
   }
 
-  // 2. Columns / Shafts (02_COT_HOPKT) using exact 0mm world rect
+  // 2. Columns / Shafts (02_COT_HOPKT) using exact 0mm world rect or Native CIRCLE for round columns
   for (const col of room.columns) {
     const rect = getColumnWorldRect(room, col);
-    const pts = [
-      toCad(rect.x, rect.y),
-      toCad(rect.x + rect.w, rect.y),
-      toCad(rect.x + rect.w, rect.y + rect.h),
-      toCad(rect.x, rect.y + rect.h),
-    ];
-    dxf.addPolyline('02_COT_HOPKT', pts, true);
-    // Cross diagonal hatch lines
-    dxf.addLine('02_COT_HOPKT', pts[0].x, pts[0].y, pts[2].x, pts[2].y);
-    dxf.addLine('02_COT_HOPKT', pts[1].x, pts[1].y, pts[3].x, pts[3].y);
+    if (col.shape === 'round') {
+      const center = toCad(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      const r = col.width / 2;
+      dxf.addCircle('02_COT_HOPKT', center.x, center.y, r);
+      // Crosshair lines inside round column
+      dxf.addLine('02_COT_HOPKT', center.x - r * 0.7, center.y, center.x + r * 0.7, center.y);
+      dxf.addLine('02_COT_HOPKT', center.x, center.y - r * 0.7, center.x, center.y + r * 0.7);
+      dxf.addText('08_TEXT', center.x + r + 60, center.y, 95, `D${col.width}`);
+    } else {
+      const pts = [
+        toCad(rect.x, rect.y),
+        toCad(rect.x + rect.w, rect.y),
+        toCad(rect.x + rect.w, rect.y + rect.h),
+        toCad(rect.x, rect.y + rect.h),
+      ];
+      dxf.addPolyline('02_COT_HOPKT', pts, true);
+      // Cross diagonal hatch lines
+      dxf.addLine('02_COT_HOPKT', pts[0].x, pts[0].y, pts[2].x, pts[2].y);
+      dxf.addLine('02_COT_HOPKT', pts[1].x, pts[1].y, pts[3].x, pts[3].y);
+    }
 
     // 4-way laser dim rays for freestanding columns
     if (!col.attachedWallId) {

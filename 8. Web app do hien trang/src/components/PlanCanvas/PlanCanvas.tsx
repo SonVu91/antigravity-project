@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Arc, Circle, Group, Layer, Line, Rect, Stage, Text } from 'react-konva';
-import type Konva from 'konva';
+import Konva from 'konva';
+
+// Increase Konva drag threshold from 3px to 12px so Samsung S-Pen / Apple Pencil micro-jitter on glass
+// never accidentally cancels taps/clicks on walls, doors, or dimension labels!
+Konva.dragDistance = 12;
+Konva.hitOnDragEnabled = true;
 import {
   Box,
   Check,
@@ -161,8 +166,11 @@ export const PlanCanvas: React.FC = () => {
     drawFeedbackTimerRef.current = setTimeout(() => setDrawFeedback(null), 3200);
   }, []);
 
-  // S-Pen hover preview & side-button pan
-  const [penHoverMm, setPenHoverMm] = useState<Point2D | null>(null);
+  // S-Pen hover preview (imperative Konva refs -> 0 React re-renders at 120-240Hz S-Pen Air Hover!)
+  const penHoverGroupRef = useRef<Konva.Group>(null);
+  const penHoverTextRef = useRef<Konva.Text>(null);
+  const lastPolyHoverKeyRef = useRef<string>('');
+  const lastPointerTypeRef = useRef<string>('mouse');
   const isPanningRef = useRef(false);
   const lastPanPosRef = useRef<Point2D | null>(null);
   const lastPinchDistRef = useRef<number | null>(null);
@@ -371,7 +379,7 @@ export const PlanCanvas: React.FC = () => {
   const handleStageTap = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     if (!room) return;
     if (activeLayer !== 'mep') return;
-    if (palmRejection && 'pointerType' in e.evt && (e.evt as unknown as PointerEvent).pointerType === 'touch') {
+    if (palmRejection && lastPointerTypeRef.current === 'touch') {
       return;
     }
 
@@ -422,6 +430,7 @@ export const PlanCanvas: React.FC = () => {
 
   const handleWallTap = (wallId: string, wallIdx: number, evt: Konva.KonvaEventObject<MouseEvent | TouchEvent | Event>) => {
     if (!room) return;
+    if (palmRejection && lastPointerTypeRef.current === 'touch') return;
     evt.cancelBubble = true;
     const wall = room.walls[wallIdx];
     const stage = stageRef.current;
@@ -514,10 +523,12 @@ export const PlanCanvas: React.FC = () => {
 
   // W3C Pointer Events on canvas wrapper
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    lastPointerTypeRef.current = e.pointerType;
     if (palmRejection && e.pointerType === 'touch') return;
 
-    // S-Pen side button (buttons === 32 or button === 5) or middle mouse -> Pan
-    if (e.buttons === 32 || e.button === 5 || e.button === 1) {
+    // S-Pen side button (buttons === 32 / 2 or button === 5 / 2) or middle mouse -> Pan
+    if (e.buttons === 32 || e.button === 5 || e.button === 1 || (e.pointerType === 'pen' && (e.buttons === 2 || e.button === 2))) {
+      e.preventDefault();
       isPanningRef.current = true;
       lastPanPosRef.current = { x: e.clientX, y: e.clientY };
       return;
@@ -525,6 +536,7 @@ export const PlanCanvas: React.FC = () => {
 
     if (activeTool === 'freehand') {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'pen') e.preventDefault();
 
       if (drawSubMode === 'polyline') {
         const rawPt = screenToWorldMm(e.clientX, e.clientY);
@@ -630,10 +642,19 @@ export const PlanCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Update S-Pen Air Hover reticle imperatively on Konva layer (0 React re-renders!)
     if (e.pointerType === 'pen') {
-      setPenHoverMm(screenToWorldMm(e.clientX, e.clientY));
-    } else if (penHoverMm) {
-      setPenHoverMm(null);
+      const hoverPt = screenToWorldMm(e.clientX, e.clientY);
+      const grp = penHoverGroupRef.current;
+      if (grp) {
+        grp.position({ x: hoverPt.x, y: hoverPt.y });
+        grp.visible(true);
+        penHoverTextRef.current?.text(`${hoverPt.x}, ${hoverPt.y}`);
+        grp.getLayer()?.batchDraw();
+      }
+    } else if (penHoverGroupRef.current?.visible()) {
+      penHoverGroupRef.current.visible(false);
+      penHoverGroupRef.current.getLayer()?.batchDraw();
     }
 
     if (isPanningRef.current && lastPanPosRef.current) {
@@ -647,12 +668,13 @@ export const PlanCanvas: React.FC = () => {
     if (activeTool === 'freehand' && drawSubMode === 'polyline') {
       if (palmRejection && e.pointerType === 'touch') return;
       const rawPt = screenToWorldMm(e.clientX, e.clientY);
+      let nextHover: { point: Point2D; alignedAxis?: 'x' | 'y'; nearClose: boolean };
       if (polyPts.length > 0) {
         const nearClose =
           polyPts.length >= 3 &&
           Math.hypot(rawPt.x - polyPts[0].x, rawPt.y - polyPts[0].y) * scale <= 24;
         if (nearClose) {
-          setPolyHover({ point: polyPts[0], nearClose: true });
+          nextHover = { point: polyPts[0], nearClose: true };
         } else {
           const prev = polyPts[polyPts.length - 1];
           const first = polyPts.length >= 2 ? polyPts[0] : null;
@@ -662,10 +684,15 @@ export const PlanCanvas: React.FC = () => {
             roundGridMm: 50,
             alignTolMm,
           });
-          setPolyHover({ ...snapped, nearClose: false });
+          nextHover = { ...snapped, nearClose: false };
         }
       } else {
-        setPolyHover({ point: snapPolylinePoint(null, rawPt).point, nearClose: false });
+        nextHover = { point: snapPolylinePoint(null, rawPt).point, nearClose: false };
+      }
+      const hoverKey = `${nextHover.point.x},${nextHover.point.y},${nextHover.alignedAxis ?? ''},${nextHover.nearClose}`;
+      if (hoverKey !== lastPolyHoverKeyRef.current) {
+        lastPolyHoverKeyRef.current = hoverKey;
+        setPolyHover(nextHover);
       }
       return;
     }
@@ -1352,7 +1379,15 @@ export const PlanCanvas: React.FC = () => {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerCancel}
-            onPointerLeave={() => setPolyHover(null)}
+            onPointerLeave={() => {
+              setPolyHover(null);
+              lastPolyHoverKeyRef.current = '';
+              if (penHoverGroupRef.current?.visible()) {
+                penHoverGroupRef.current.visible(false);
+                penHoverGroupRef.current.getLayer()?.batchDraw();
+              }
+            }}
+            onContextMenu={(e) => e.preventDefault()}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             className={`relative h-full w-full min-h-0 min-w-0 flex-1 overflow-hidden touch-none ${
@@ -3032,23 +3067,22 @@ export const PlanCanvas: React.FC = () => {
                     </Group>
                   )}
 
-                  {/* S-Pen / Apple Pencil Hover Preview Reticle */}
-                  {penHoverMm && (
-                    <Group x={penHoverMm.x} y={penHoverMm.y}>
-                      <Circle
-                        radius={Math.max(70, 8 / scale)}
-                        stroke={previewBlueCol}
-                        strokeWidth={Math.max(10, 1.2 / scale)}
-                      />
-                      <Text
-                        x={100}
-                        y={-80}
-                        text={`${penHoverMm.x}, ${penHoverMm.y}`}
-                        fontSize={Math.max(95, 10 / scale)}
-                        fill={previewBlueCol}
-                      />
-                    </Group>
-                  )}
+                  {/* S-Pen / Apple Pencil Hover Preview Reticle (imperative, 0 React re-renders!) */}
+                  <Group ref={penHoverGroupRef} visible={false} listening={false}>
+                    <Circle
+                      radius={Math.max(70, 8 / scale)}
+                      stroke={previewBlueCol}
+                      strokeWidth={Math.max(10, 1.2 / scale)}
+                    />
+                    <Text
+                      ref={penHoverTextRef}
+                      x={100}
+                      y={-80}
+                      text=""
+                      fontSize={Math.max(95, 10 / scale)}
+                      fill={previewBlueCol}
+                    />
+                  </Group>
                 </Layer>
               </Stage>
             </div>

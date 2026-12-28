@@ -26,11 +26,9 @@ import {
   computeRoomCentroid,
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
-  computeWallDetailSegments,
   distanceMm,
   freehandToPolygon,
   getBoundingBox,
-  getCadDimTextRotationDeg,
   getColumnWorldRect,
   getRoomForDisplayMode,
   getWallLengthMm,
@@ -40,6 +38,7 @@ import {
   snapColumnToNearestWall,
   type Point2D,
 } from '../../core/geometry';
+import { buildAlignedCadDimChains } from '../../core/cadDims';
 import { resolveLabelCollisions, type LabelBoxInput } from '../../core/labelLayout';
 import { validateRoom } from '../../core/validator';
 import { evaluateDiagonal } from '../../core/solver';
@@ -153,8 +152,8 @@ export const PlanCanvas: React.FC = () => {
   const fitToView = useCallback(() => {
     if (!room || room.vertices.length === 0 || size.width === 0 || size.height === 0) return;
     const box = getBoundingBox(room.vertices);
-    // Extra padding for 2-layer dims + outer A,B,C,D badges
-    const padMm = 1650;
+    // Padding for 3-tier aligned CAD dims + outer A,B,C,D badges
+    const padMm = 1750;
     const totalW = Math.max(1200, box.width + padMm * 2);
     const totalH = Math.max(1200, box.height + padMm * 2);
     const s = Math.min(size.width / totalW, size.height / totalH);
@@ -475,24 +474,13 @@ export const PlanCanvas: React.FC = () => {
     () => (room && hasNonOrthoCorner ? computeSafeInnerRect90(room.vertices) : null),
     [room, hasNonOrthoCorner]
   );
+  const cadDims = useMemo(() => (room ? buildAlignedCadDimChains(room) : null), [room]);
 
-  // Two-pass Deterministic Auto-Repel Label Layout:
-  // Pass 1: Interior labels (stay inside room, repel from columns)
-  // Pass 2: Outer dims, wall badges & CAD Leader Callouts (Room BBox is a HARD FORBIDDEN ZONE -> never enters room!)
-  const { resolvedLabels, leaderWallIds } = useMemo(() => {
-    if (!room) {
-      return {
-        resolvedLabels: {} as Record<string, { x: number; y: number }>,
-        leaderWallIds: new Set<string>(),
-      };
-    }
-
+  // Deterministic Auto-Repel Label Layout for Interior Labels (repels from columns & springs back to Home Position)
+  const resolvedLabels = useMemo(() => {
+    if (!room) return {} as Record<string, { x: number; y: number }>;
     const innerItems: LabelBoxInput[] = [];
-    const outerItems: LabelBoxInput[] = [];
-    const leaders = new Set<string>();
-    const roomBox = getBoundingBox(room.vertices);
 
-    // --- PASS 1: INTERIOR LABELS ---
     for (const col of room.columns) {
       const r = getColumnWorldRect(room, col);
       innerItems.push({
@@ -592,137 +580,7 @@ export const PlanCanvas: React.FC = () => {
       }
     }
 
-    // --- PASS 2: OUTER LABELS (with HARD FORBIDDEN ZONE covering the entire room interior!) ---
-    if (room.vertices.length >= 3) {
-      outerItems.push({
-        id: 'forbidden-room-interior',
-        x: (roomBox.minX + roomBox.maxX) / 2,
-        y: (roomBox.minY + roomBox.maxY) / 2,
-        width: roomBox.width + 260,
-        height: roomBox.height + 260,
-        priority: 200,
-        fixed: true,
-      });
-    }
-
-    for (const wall of room.walls) {
-      const ends = getWallVertices(room, wall);
-      if (!ends) continue;
-      const geomLen = getWallLengthMm(room, wall);
-      const outN = getWallOutwardNormal(ends.start, ends.end);
-      const u = getWallUnitVector(ends.start, ends.end);
-      const rotRad = (getCadDimTextRotationDeg(u.x, u.y) * Math.PI) / 180;
-      const absCos = Math.abs(Math.cos(rotRad));
-      const absSin = Math.abs(Math.sin(rotRad));
-
-      const detailSegs = computeWallDetailSegments(room, wall);
-      const hasDetail = detailSegs.length > 1;
-      const dimDetailOff = wall.thickness + 300;
-      const dimTotalOff = wall.thickness + (hasDetail ? 660 : 380);
-      const labelOuterOff = dimTotalOff + 340;
-
-      const diff = (wall.measuredTotal ?? geomLen) - geomLen;
-      const totalStr =
-        diff !== 0
-          ? `${geomLen} [Đo: ${wall.measuredTotal} | ${diff > 0 ? '+' : ''}${diff}]`
-          : `${geomLen}`;
-      const rawW = Math.max(380, totalStr.length * 75);
-      const rawH = 175;
-      const dMidX = (ends.start.x + ends.end.x) / 2 + outN.x * dimTotalOff;
-      const dMidY = (ends.start.y + ends.end.y) / 2 + outN.y * dimTotalOff;
-
-      // Detect cramped or recessed alcove walls -> pull out with a clean CAD Leader Callout!
-      const isInsideBBox =
-        dMidX > roomBox.minX - 60 &&
-        dMidX < roomBox.maxX + 60 &&
-        dMidY > roomBox.minY - 60 &&
-        dMidY < roomBox.maxY + 60;
-      const tooLongForWall = rawW > geomLen * 0.92;
-
-      if (isInsideBBox || tooLongForWall) {
-        leaders.add(wall.id);
-        // Project landing point cleanly outside the nearest exterior side of roomBox
-        const distTop = Math.abs(dMidY - roomBox.minY);
-        const distBot = Math.abs(roomBox.maxY - dMidY);
-        const distLeft = Math.abs(dMidX - roomBox.minX);
-        const distRight = Math.abs(roomBox.maxX - dMidX);
-        const minSide = Math.min(distTop, distBot, distLeft, distRight);
-
-        const leaderText = `[${wall.label}] ${totalStr}`;
-        const lw = Math.max(460, leaderText.length * 74);
-        const lh = 190;
-        let lx = dMidX;
-        let ly = dMidY;
-        const padOut = 920;
-
-        if (minSide === distRight) {
-          lx = roomBox.maxX + padOut + lw / 2;
-          ly = dMidY;
-        } else if (minSide === distLeft) {
-          lx = roomBox.minX - padOut - lw / 2;
-          ly = dMidY;
-        } else if (minSide === distBot) {
-          lx = dMidX;
-          ly = roomBox.maxY + padOut;
-        } else {
-          lx = dMidX;
-          ly = roomBox.minY - padOut;
-        }
-
-        outerItems.push({
-          id: `leader-${wall.id}`,
-          x: lx,
-          y: ly,
-          width: lw,
-          height: lh,
-          priority: 72,
-        });
-      } else {
-        const aabbW = rawW * absCos + rawH * absSin;
-        const aabbH = rawW * absSin + rawH * absCos;
-        outerItems.push({
-          id: `dim-tot-${wall.id}`,
-          x: dMidX,
-          y: dMidY,
-          width: aabbW,
-          height: aabbH,
-          priority: 85,
-        });
-
-        outerItems.push({
-          id: `wbadge-${wall.id}`,
-          x: (ends.start.x + ends.end.x) / 2 + outN.x * labelOuterOff,
-          y: (ends.start.y + ends.end.y) / 2 + outN.y * labelOuterOff,
-          width: 260,
-          height: 260,
-          priority: 65,
-        });
-      }
-
-      if (hasDetail) {
-        detailSegs.forEach((seg, sIdx) => {
-          const mx = ends.start.x + u.x * ((seg.start + seg.end) / 2) + outN.x * dimDetailOff;
-          const my = ends.start.y + u.y * ((seg.start + seg.end) / 2) + outN.y * dimDetailOff;
-          const dw = Math.max(200, String(seg.length).length * 68);
-          const dh = 140;
-          outerItems.push({
-            id: `dim-det-${wall.id}-${sIdx}`,
-            x: mx,
-            y: my,
-            width: dw * absCos + dh * absSin,
-            height: dw * absSin + dh * absCos,
-            priority: 78,
-          });
-        });
-      }
-    }
-
-    const innerResolved = resolveLabelCollisions(innerItems, 40);
-    const outerResolved = resolveLabelCollisions(outerItems, 50);
-    return {
-      resolvedLabels: { ...innerResolved, ...outerResolved },
-      leaderWallIds: leaders,
-    };
+    return resolveLabelCollisions(innerItems, 40);
   }, [room, centroid, vertexAngles]);
 
   if (!room) return null;
@@ -1073,47 +931,6 @@ export const PlanCanvas: React.FC = () => {
                       const u = getWallUnitVector(ends.start, ends.end);
                       const isSel = selected?.kind === 'wall' && selected.id === wall.id;
                       const hasErr = errorWallIds.has(wall.id);
-                      const diff = (wall.measuredTotal ?? geomLen) - geomLen;
-
-                      // Detail dim chain (breaks at doors, windows, attached columns)
-                      const detailSegs = computeWallDetailSegments(room, wall);
-                      const hasDetail = detailSegs.length > 1;
-
-                      // 2-Layer Dim Offsets OUTSIDE the wall:
-                      // Layer 1 (Detail): wall.thickness + 300
-                      // Layer 2 (Total):  wall.thickness + (hasDetail ? 660 : 380)
-                      // Wall Label (A,B,C,D): placed cleanly OUTSIDE Layer 2 (+340) -> ZERO OVERLAP!
-                      const dimDetailOff = wall.thickness + 300;
-                      const dimTotalOff = wall.thickness + (hasDetail ? 660 : 380);
-                      const labelOuterOff = dimTotalOff + 340;
-
-                      const dStart = {
-                        x: ends.start.x + outN.x * dimTotalOff,
-                        y: ends.start.y + outN.y * dimTotalOff,
-                      };
-                      const dEnd = {
-                        x: ends.end.x + outN.x * dimTotalOff,
-                        y: ends.end.y + outN.y * dimTotalOff,
-                      };
-                      const dMid = { x: (dStart.x + dEnd.x) / 2, y: (dStart.y + dEnd.y) / 2 };
-
-                      const labelPos = {
-                        x: (ends.start.x + ends.end.x) / 2 + outN.x * labelOuterOff,
-                        y: (ends.start.y + ends.end.y) / 2 + outN.y * labelOuterOff,
-                      };
-
-                      const totalLabelStr =
-                        diff !== 0
-                          ? `${geomLen} [Đo: ${wall.measuredTotal} | ${diff > 0 ? '+' : ''}${diff}]`
-                          : `${geomLen}${wall.locked ? ' 🔒' : ''}`;
-                      const fontSizeTotal = Math.max(110, 12.5 / scale);
-                      const totalMaskW = Math.max(420, totalLabelStr.length * fontSizeTotal * 0.62);
-                      const totalMaskH = fontSizeTotal * 1.45;
-                      const isDatumWall = wall.id === datumWallId;
-                      // TCVN / ISO AutoCAD standard angle in [-90°, +90°): vertical walls read bottom-to-top (-90°), slanted walls follow wall angle
-                      const dimTextRot = getCadDimTextRotationDeg(u.x, u.y);
-                      const resolvedTotalPos = resolvedLabels[`dim-tot-${wall.id}`] ?? dMid;
-                      const resolvedBadgePos = resolvedLabels[`wbadge-${wall.id}`] ?? labelPos;
 
                       return (
                         <Group key={wall.id}>
@@ -1309,306 +1126,202 @@ export const PlanCanvas: React.FC = () => {
                               </Group>
                             );
                           })}
-
-                          {/* LAYER 1: Inner Detail Dimension Chain (when openings or attached columns exist) */}
-                          {hasDetail && (
-                            <Group>
-                              <Line
-                                points={[
-                                  ends.start.x + outN.x * dimDetailOff,
-                                  ends.start.y + outN.y * dimDetailOff,
-                                  ends.end.x + outN.x * dimDetailOff,
-                                  ends.end.y + outN.y * dimDetailOff,
-                                ]}
-                                stroke={dimLineCol}
-                                strokeWidth={Math.max(6, 0.9 / scale)}
-                              />
-                              {detailSegs.map((seg, sIdx) => {
-                                const sx = ends.start.x + u.x * seg.start + outN.x * dimDetailOff;
-                                const sy = ends.start.y + u.y * seg.start + outN.y * dimDetailOff;
-                                const ex = ends.start.x + u.x * seg.end + outN.x * dimDetailOff;
-                                const ey = ends.start.y + u.y * seg.end + outN.y * dimDetailOff;
-                                const detPos = resolvedLabels[`dim-det-${wall.id}-${sIdx}`] ?? { x: (sx + ex) / 2, y: (sy + ey) / 2 };
-                                const mx = detPos.x;
-                                const my = detPos.y;
-                                const fs = Math.max(85, 10 / scale);
-                                const txt = String(seg.length);
-                                const mw = Math.max(200, txt.length * fs * 0.72);
-                                const mh = fs * 1.35;
-                                return (
-                                  <Group key={`${wall.id}-det-${sIdx}`}>
-                                    {/* Tick mark at segment start */}
-                                    <Line
-                                      points={[
-                                        sx - outN.x * 70,
-                                        sy - outN.y * 70,
-                                        sx + outN.x * 70,
-                                        sy + outN.y * 70,
-                                      ]}
-                                      stroke={dimLineCol}
-                                      strokeWidth={Math.max(8, 1.1 / scale)}
-                                    />
-                                    {/* Rotated CAD-standard Detail Dim Pill — CLICKABLE to edit opening/column/gap directly! */}
-                                    <Group
-                                      x={mx}
-                                      y={my}
-                                      rotation={dimTextRot}
-                                      onClick={(e) => {
-                                        e.cancelBubble = true;
-                                        if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
-                                          setSelected({ kind: 'opening', id: seg.itemId, wallId: wall.id });
-                                          openKeypad({
-                                            kind: 'opening_width',
-                                            wallId: wall.id,
-                                            itemId: seg.itemId,
-                                            label: `Chiều rộng ${seg.kind === 'door' ? 'Cửa đi' : 'Cửa sổ'} — Tường ${wall.label} (mm)`,
-                                            initialValue: seg.length,
-                                          });
-                                        } else if (seg.kind === 'column' && seg.itemId) {
-                                          setSelected({ kind: 'column', id: seg.itemId });
-                                          openKeypad({
-                                            kind: 'column_width',
-                                            itemId: seg.itemId,
-                                            label: `Rộng cột dọc Tường ${wall.label} (mm)`,
-                                            initialValue: seg.length,
-                                          });
-                                        } else if (seg.kind === 'wall' && seg.adjacentItemId) {
-                                          if (seg.adjacentItemKind === 'column') {
-                                            setSelected({ kind: 'column', id: seg.adjacentItemId });
-                                            openKeypad({
-                                              kind: seg.adjacentSide === 'before_item' ? 'column_offset' : 'column_offset_right',
-                                              itemId: seg.adjacentItemId,
-                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cột — Tường ${wall.label} (mm)`,
-                                              initialValue: seg.length,
-                                            });
-                                          } else {
-                                            setSelected({ kind: 'opening', id: seg.adjacentItemId, wallId: wall.id });
-                                            openKeypad({
-                                              kind: seg.adjacentSide === 'before_item' ? 'opening_offset' : 'opening_offset_right',
-                                              wallId: wall.id,
-                                              itemId: seg.adjacentItemId,
-                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cửa — Tường ${wall.label} (mm)`,
-                                              initialValue: seg.length,
-                                            });
-                                          }
-                                        }
-                                      }}
-                                      onTap={(e) => {
-                                        e.cancelBubble = true;
-                                        if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
-                                          setSelected({ kind: 'opening', id: seg.itemId, wallId: wall.id });
-                                          openKeypad({
-                                            kind: 'opening_width',
-                                            wallId: wall.id,
-                                            itemId: seg.itemId,
-                                            label: `Chiều rộng ${seg.kind === 'door' ? 'Cửa đi' : 'Cửa sổ'} — Tường ${wall.label} (mm)`,
-                                            initialValue: seg.length,
-                                          });
-                                        } else if (seg.kind === 'column' && seg.itemId) {
-                                          setSelected({ kind: 'column', id: seg.itemId });
-                                          openKeypad({
-                                            kind: 'column_width',
-                                            itemId: seg.itemId,
-                                            label: `Rộng cột dọc Tường ${wall.label} (mm)`,
-                                            initialValue: seg.length,
-                                          });
-                                        } else if (seg.kind === 'wall' && seg.adjacentItemId) {
-                                          if (seg.adjacentItemKind === 'column') {
-                                            setSelected({ kind: 'column', id: seg.adjacentItemId });
-                                            openKeypad({
-                                              kind: seg.adjacentSide === 'before_item' ? 'column_offset' : 'column_offset_right',
-                                              itemId: seg.adjacentItemId,
-                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cột — Tường ${wall.label} (mm)`,
-                                              initialValue: seg.length,
-                                            });
-                                          } else {
-                                            setSelected({ kind: 'opening', id: seg.adjacentItemId, wallId: wall.id });
-                                            openKeypad({
-                                              kind: seg.adjacentSide === 'before_item' ? 'opening_offset' : 'opening_offset_right',
-                                              wallId: wall.id,
-                                              itemId: seg.adjacentItemId,
-                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cửa — Tường ${wall.label} (mm)`,
-                                              initialValue: seg.length,
-                                            });
-                                          }
-                                        }
-                                      }}
-                                    >
-                                      <Rect
-                                        x={-mw / 2}
-                                        y={-mh / 2}
-                                        width={mw}
-                                        height={mh}
-                                        fill={canvasBg}
-                                        cornerRadius={25}
-                                      />
-                                      <Text
-                                        x={-mw / 2}
-                                        y={-fs * 0.52}
-                                        width={mw}
-                                        align="center"
-                                        text={txt}
-                                        fontSize={fs}
-                                        fontStyle="bold"
-                                        fill={
-                                          seg.kind === 'column'
-                                            ? '#fbbf24'
-                                            : seg.kind === 'wall'
-                                              ? detailDimText
-                                              : '#38bdf8'
-                                        }
-                                      />
-                                    </Group>
-                                  </Group>
-                                );
-                              })}
-                            </Group>
-                          )}
-
-                          {/* LAYER 2: Outer Total Dimension Line + Masked Text */}
-                          <Line
-                            points={[dStart.x, dStart.y, dEnd.x, dEnd.y]}
-                            stroke={Math.abs(diff) > 5 ? '#ef4444' : dimLineCol}
-                            strokeWidth={Math.max(8, 1.2 / scale)}
-                          />
-                          <Line
-                            points={[
-                              ends.start.x + outN.x * wall.thickness,
-                              ends.start.y + outN.y * wall.thickness,
-                              dStart.x + outN.x * 60,
-                              dStart.y + outN.y * 60,
-                            ]}
-                            stroke={dimLineCol}
-                            strokeWidth={Math.max(6, 0.8 / scale)}
-                            opacity={0.55}
-                          />
-                          <Line
-                            points={[
-                              ends.end.x + outN.x * wall.thickness,
-                              ends.end.y + outN.y * wall.thickness,
-                              dEnd.x + outN.x * 60,
-                              dEnd.y + outN.y * 60,
-                            ]}
-                            stroke={dimLineCol}
-                            strokeWidth={Math.max(6, 0.8 / scale)}
-                            opacity={0.55}
-                          />
-                          {/* LAYER 2: Either CAD Leader Callout (for short/alcove walls) OR Inline Rotated Dim + Badge */}
-                          {leaderWallIds.has(wall.id) ? (
-                            (() => {
-                              const leaderPos = resolvedLabels[`leader-${wall.id}`] ?? dMid;
-                              const leaderText = `[${isDatumWall ? `${wall.label}★` : wall.label}] ${totalLabelStr}`;
-                              const lw = Math.max(460, leaderText.length * fontSizeTotal * 0.62);
-                              const lh = fontSizeTotal * 1.5;
-                              const accentStroke = Math.abs(diff) > 5 ? '#ef4444' : isDatumWall ? '#f59e0b' : '#38bdf8';
-                              return (
-                                <Group
-                                  onClick={(e) => handleWallTap(wall.id, idx, e)}
-                                  onTap={(e) => handleWallTap(wall.id, idx, e)}
-                                >
-                                  {/* Origin dot on dim line */}
-                                  <Circle
-                                    x={dMid.x}
-                                    y={dMid.y}
-                                    radius={Math.max(28, 3.2 / scale)}
-                                    fill={accentStroke}
-                                  />
-                                  {/* Leader line from dim midpoint out to clear exterior landing */}
-                                  <Line
-                                    points={[dMid.x, dMid.y, leaderPos.x, leaderPos.y]}
-                                    stroke={accentStroke}
-                                    strokeWidth={Math.max(8, 1.1 / scale)}
-                                    dash={[45, 30]}
-                                  />
-                                  {/* Horizontal readable callout pill outside the room */}
-                                  <Rect
-                                    x={leaderPos.x - lw / 2}
-                                    y={leaderPos.y - lh / 2}
-                                    width={lw}
-                                    height={lh}
-                                    fill={canvasBg}
-                                    stroke={accentStroke}
-                                    strokeWidth={Math.max(10, 1.3 / scale)}
-                                    cornerRadius={35}
-                                  />
-                                  <Text
-                                    x={leaderPos.x - lw / 2}
-                                    y={leaderPos.y - fontSizeTotal * 0.52}
-                                    width={lw}
-                                    align="center"
-                                    text={leaderText}
-                                    fontSize={fontSizeTotal}
-                                    fontStyle="bold"
-                                    fill={Math.abs(diff) > 5 ? '#ef4444' : dimText}
-                                  />
-                                </Group>
-                              );
-                            })()
-                          ) : (
-                            <>
-                              {/* Rotated TCVN CAD Total Dim Pill (Auto-Repel positioned) */}
-                              <Group
-                                x={resolvedTotalPos.x}
-                                y={resolvedTotalPos.y}
-                                rotation={dimTextRot}
-                                onClick={(e) => handleWallTap(wall.id, idx, e)}
-                                onTap={(e) => handleWallTap(wall.id, idx, e)}
-                              >
-                                <Rect
-                                  x={-totalMaskW / 2}
-                                  y={-totalMaskH / 2}
-                                  width={totalMaskW}
-                                  height={totalMaskH}
-                                  fill={canvasBg}
-                                  cornerRadius={30}
-                                />
-                                <Text
-                                  x={-totalMaskW / 2}
-                                  y={-fontSizeTotal * 0.52}
-                                  width={totalMaskW}
-                                  align="center"
-                                  text={totalLabelStr}
-                                  fontSize={fontSizeTotal}
-                                  fontStyle="bold"
-                                  fill={Math.abs(diff) > 5 ? '#ef4444' : dimText}
-                                />
-                              </Group>
-
-                              {/* Wall Label Badge (A, B, C, D) OUTSIDE Total Dim */}
-                              <Group
-                                onClick={(e) => {
-                                  e.cancelBubble = true;
-                                  setSelected({ kind: 'wall', id: wall.id });
-                                }}
-                                onTap={(e) => {
-                                  e.cancelBubble = true;
-                                  setSelected({ kind: 'wall', id: wall.id });
-                                }}
-                              >
-                                <Circle
-                                  x={resolvedBadgePos.x}
-                                  y={resolvedBadgePos.y}
-                                  radius={Math.max(115, 13 / scale)}
-                                  fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
-                                  stroke={isDatumWall ? '#f59e0b' : wallStroke}
-                                  strokeWidth={Math.max(isDatumWall ? 16 : 8, (isDatumWall ? 2.2 : 1.2) / scale)}
-                                />
-                                <Text
-                                  x={resolvedBadgePos.x - 100}
-                                  y={resolvedBadgePos.y - Math.max(62, 6.8 / scale)}
-                                  width={200}
-                                  align="center"
-                                  text={isDatumWall ? `${wall.label}★` : wall.label}
-                                  fontSize={Math.max(105, 11.5 / scale)}
-                                  fontStyle="bold"
-                                  fill={isDatumWall ? '#fde68a' : '#ffffff'}
-                                />
-                              </Group>
-                            </>
-                          )}
                         </Group>
                       );
                     })}
+
+                    {/* BẰNG DIM + CẮT DIM CHUẨN TCVN (3-Tier Aligned Exterior Dims + 45° Architectural Ticks) */}
+                    {cadDims &&
+                      cadDims.segments.map((seg) => {
+                        const midX = (seg.p1.x + seg.p2.x) / 2;
+                        const midY = (seg.p1.y + seg.p2.y) / 2;
+                        const extIn = 110;
+                        const extOut = 65;
+                        const tickHalf = 48;
+                        // Unit vector along dim segment for 45° architectural ticks
+                        const segDx = seg.p2.x - seg.p1.x;
+                        const segDy = seg.p2.y - seg.p1.y;
+                        const segLen = Math.hypot(segDx, segDy) || 1;
+                        const sux = segDx / segLen;
+                        const suy = segDy / segLen;
+                        // 45° tick direction = normalize(u + outN)
+                        const tx = (sux + seg.outN.x) * 0.7071 * tickHalf;
+                        const ty = (suy + seg.outN.y) * 0.7071 * tickHalf;
+
+                        const isDetail = seg.tier === 'detail';
+                        const isOverall = seg.tier === 'overall';
+                        const fs = isDetail
+                          ? Math.max(86, 10 / scale)
+                          : isOverall
+                            ? Math.max(114, 13 / scale)
+                            : Math.max(102, 11.5 / scale);
+                        const lineColor = seg.isError ? '#ef4444' : dimLineCol;
+                        const textColor = seg.isError
+                          ? '#ef4444'
+                          : isDetail
+                            ? seg.detailKind === 'column'
+                              ? '#fbbf24'
+                              : seg.detailKind === 'wall'
+                                ? detailDimText
+                                : '#38bdf8'
+                            : isOverall
+                              ? isSunlight
+                                ? '#000000'
+                                : '#f8fafc'
+                              : dimText;
+
+                        const handleDimClick = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+                          e.cancelBubble = true;
+                          if (seg.tier === 'detail' && seg.wallId) {
+                            if ((seg.detailKind === 'door' || seg.detailKind === 'window') && seg.itemId) {
+                              setSelected({ kind: 'opening', id: seg.itemId, wallId: seg.wallId });
+                              openKeypad({
+                                kind: 'opening_width',
+                                wallId: seg.wallId,
+                                itemId: seg.itemId,
+                                label: `Chiều rộng ${seg.detailKind === 'door' ? 'Cửa đi' : 'Cửa sổ'} — Tường ${seg.wallLabel} (mm)`,
+                                initialValue: seg.lengthMm,
+                              });
+                            } else if (seg.detailKind === 'column' && seg.itemId) {
+                              setSelected({ kind: 'column', id: seg.itemId });
+                              openKeypad({
+                                kind: 'column_width',
+                                itemId: seg.itemId,
+                                label: `Rộng cột dọc Tường ${seg.wallLabel} (mm)`,
+                                initialValue: seg.lengthMm,
+                              });
+                            } else if (seg.detailKind === 'wall' && seg.adjacentItemId) {
+                              if (seg.adjacentItemKind === 'column') {
+                                setSelected({ kind: 'column', id: seg.adjacentItemId });
+                                openKeypad({
+                                  kind: seg.adjacentSide === 'before_item' ? 'column_offset' : 'column_offset_right',
+                                  itemId: seg.adjacentItemId,
+                                  label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cột — Tường ${seg.wallLabel} (mm)`,
+                                  initialValue: seg.lengthMm,
+                                });
+                              } else {
+                                setSelected({ kind: 'opening', id: seg.adjacentItemId, wallId: seg.wallId });
+                                openKeypad({
+                                  kind: seg.adjacentSide === 'before_item' ? 'opening_offset' : 'opening_offset_right',
+                                  wallId: seg.wallId,
+                                  itemId: seg.adjacentItemId,
+                                  label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cửa — Tường ${seg.wallLabel} (mm)`,
+                                  initialValue: seg.lengthMm,
+                                });
+                              }
+                            }
+                          } else if (seg.tier === 'wall' && seg.wallId) {
+                            const w = room.walls.find((x) => x.id === seg.wallId);
+                            if (w) {
+                              setSelected({ kind: 'wall', id: w.id });
+                              openKeypad({
+                                kind: 'wall_length',
+                                wallId: w.id,
+                                label: `Chiều dài Tường ${w.label} (mm)`,
+                                initialValue: w.measuredTotal ?? seg.lengthMm,
+                                allowLock: true,
+                                locked: w.locked,
+                              });
+                            }
+                          }
+                        };
+
+                        return (
+                          <Group key={seg.id} onClick={handleDimClick} onTap={handleDimClick}>
+                            {/* Main dim line */}
+                            <Line
+                              points={[seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y]}
+                              stroke={lineColor}
+                              strokeWidth={Math.max(7, (isOverall ? 1.3 : 1.0) / scale)}
+                            />
+                            {/* Uniform Cut Extension Lines ("Cắt dim") at p1 & p2 */}
+                            <Line
+                              points={[
+                                seg.p1.x - seg.outN.x * extIn,
+                                seg.p1.y - seg.outN.y * extIn,
+                                seg.p1.x + seg.outN.x * extOut,
+                                seg.p1.y + seg.outN.y * extOut,
+                              ]}
+                              stroke={lineColor}
+                              strokeWidth={Math.max(6, 0.85 / scale)}
+                              opacity={0.75}
+                            />
+                            <Line
+                              points={[
+                                seg.p2.x - seg.outN.x * extIn,
+                                seg.p2.y - seg.outN.y * extIn,
+                                seg.p2.x + seg.outN.x * extOut,
+                                seg.p2.y + seg.outN.y * extOut,
+                              ]}
+                              stroke={lineColor}
+                              strokeWidth={Math.max(6, 0.85 / scale)}
+                              opacity={0.75}
+                            />
+                            {/* Crisp 45° Architectural Ticks ("Gạch chéo 45°") */}
+                            <Line
+                              points={[seg.p1.x - tx, seg.p1.y - ty, seg.p1.x + tx, seg.p1.y + ty]}
+                              stroke={textColor}
+                              strokeWidth={Math.max(12, 1.8 / scale)}
+                            />
+                            <Line
+                              points={[seg.p2.x - tx, seg.p2.y - ty, seg.p2.x + tx, seg.p2.y + ty]}
+                              stroke={textColor}
+                              strokeWidth={Math.max(12, 1.8 / scale)}
+                            />
+                            {/* TCVN Text cleanly ABOVE the dim line (no box clutter!) */}
+                            <Group x={midX} y={midY} rotation={seg.textRot}>
+                              <Text
+                                x={-600}
+                                y={-fs * 1.18}
+                                width={1200}
+                                align="center"
+                                text={seg.label}
+                                fontSize={fs}
+                                fontStyle="bold"
+                                fill={textColor}
+                              />
+                            </Group>
+                          </Group>
+                        );
+                      })}
+
+                    {/* Aligned Wall Label Badges (A★, B, C, D...) cleanly outside the outermost dim tier */}
+                    {cadDims &&
+                      cadDims.badges.map((b) => {
+                        const isSel = selected?.kind === 'wall' && selected.id === b.wallId;
+                        return (
+                          <Group
+                            key={`badge-${b.wallId}`}
+                            onClick={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'wall', id: b.wallId });
+                            }}
+                            onTap={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'wall', id: b.wallId });
+                            }}
+                          >
+                            <Circle
+                              x={b.x}
+                              y={b.y}
+                              radius={Math.max(110, 12.5 / scale)}
+                              fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
+                              stroke={b.isDatum ? '#f59e0b' : wallStroke}
+                              strokeWidth={Math.max(b.isDatum ? 16 : 8, (b.isDatum ? 2.2 : 1.2) / scale)}
+                            />
+                            <Text
+                              x={b.x - 100}
+                              y={b.y - Math.max(60, 6.5 / scale)}
+                              width={200}
+                              align="center"
+                              text={b.isDatum ? `${b.label}★` : b.label}
+                              fontSize={Math.max(102, 11 / scale)}
+                              fontStyle="bold"
+                              fill={b.isDatum ? '#fde68a' : '#ffffff'}
+                            />
+                          </Group>
+                        );
+                      })}
 
                     {/* Columns / Utility Shafts (Auto-snap flush 0mm on drag + 4-way laser rays when freestanding) */}
                     {room.columns.map((col) => {

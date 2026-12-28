@@ -58,7 +58,7 @@
 
 ---
 
-## 3. HỢP ĐỒNG KỸ THUẬT GIAI ĐOẠN A (ĐANG TRIỂN KHAI)
+## 3. HỢP ĐỒNG KỸ THUẬT MỘC v6.5 (ĐÃ HOÀN THÀNH & KIỂM THỬ SỐNG SKETCHUP 2023)
 
 ### 3.1. Endpoints `/v6/bridge/*` (`agents/bridge_hub.py`)
 | Method & Path | Vai trò |
@@ -129,3 +129,4 @@ Các lệnh chuẩn:
 | **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | **Hoàn thành (231/231 pytest PASS)** |
 | **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | **Hoàn thành (238/238 pytest PASS)** |
 | **GĐ D** | Cửa sổ nổi `MỘC Agent` (`390 × 660`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | **Hoàn thành (241/241 pytest PASS)** |
+| **QA Live v6.5** | Kiểm thử sống trên SketchUp 2023 (`scripts/qa_v65_live_sketchup.py`), vá `LiveBridge` GC, `extrude_polygon_z`, `wall_with_openings`, thay thế Tầng 1 ABF tại chỗ, tự tách tham số Skill & chụp đủ 4 `preview.png` | **Hoàn thành (244/244 pytest + 6/6 Live SketchUp PASS)** |

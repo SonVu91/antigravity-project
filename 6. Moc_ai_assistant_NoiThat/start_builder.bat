@@ -33,7 +33,7 @@ if "%CHECK_CODE%"=="2" (
     exit /b 1
 )
 
-echo [MOC] Khoi dong MOC 3ds Max 2023 Builder API tren http://127.0.0.1:8000 ...
+echo [MOC] Khoi dong MOC Studio v6.5 Builder API tren http://127.0.0.1:8000 ...
 cd /d "%PROJECT_DIR%"
 "%VENV_UVICORN%" main:app --host 127.0.0.1 --port 8000
 set "RUN_CODE=%ERRORLEVEL%"

@@ -91,6 +91,10 @@
     background: var(--panel); border: 1px solid var(--border); border-radius: 7px;
     padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
   }
+  .skill-thumb {
+    width: 100%; height: 92px; object-fit: cover; border-radius: 5px;
+    border: 1px solid var(--border); display: block; background: #0f172a;
+  }
   .skill-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   .skill-name { font-weight: 700; font-size: 12px; color: var(--text); }
   .skill-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
@@ -419,15 +423,36 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
     }
   }
 
+  let _pendingSelResolvers = [];
+
   function requestSelectionContext() {
     if (hasSketchUp() && window.sketchup.get_selection_context) {
       window.sketchup.get_selection_context();
     }
   }
 
+  function requestSelectionContextAsync(timeoutMs = 700) {
+    if (!hasSketchUp() || !window.sketchup.get_selection_context) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      _pendingSelResolvers.push(done);
+      window.sketchup.get_selection_context();
+      setTimeout(() => done(null), timeoutMs);
+    });
+  }
+
   window.onSketchUpSelectionContext = function (res) {
     state.selectionContext = res;
     renderSelectionChip(res);
+    const resolvers = _pendingSelResolvers.splice(0, _pendingSelResolvers.length);
+    resolvers.forEach((fn) => fn(res));
   };
 
   window.onMocBridgeStatus = function (st) {
@@ -537,11 +562,15 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
           const val = p.default !== undefined && p.default !== null ? p.default : "";
           return `<label class="skill-param">${escapeHtml(p.name)}:<input data-pname="${escapeHtml(p.name)}" value="${escapeHtml(val)}" /></label>`;
         }).join("");
+        const thumbHtml = sk.has_preview
+          ? `<img class="skill-thumb" src="${API_BASE}/v6/skills/${encodeURIComponent(sk.skill_id)}/preview.png" alt="${escapeHtml(sk.name_vi)}" loading="lazy" />`
+          : "";
         card.innerHTML = `
           <div class="skill-top">
             <span class="skill-name">${escapeHtml(sk.name_vi)}</span>
             <button class="act-btn primary">▶ Dựng</button>
           </div>
+          ${thumbHtml}
           <div class="skill-desc">${escapeHtml(sk.description)}</div>
           <div class="skill-params">${paramsHtml}</div>
         `;
@@ -593,7 +622,7 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
     appendUserMsg(text, refImg ? `data:image/png;base64,${refImg}` : null);
     clearAttachment();
 
-    requestSelectionContext();
+    const freshSel = await requestSelectionContextAsync(700);
     state.busy = true;
     el("btnSend").disabled = true;
     const loadingMsg = appendAiMsg({
@@ -609,7 +638,7 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: text,
-          selection_context: state.selectionContext,
+          selection_context: freshSel,
           reference_image_base64: refImg,
           brain_mode: state.brainMode,
           prefer_skill: state.preferSkill,
@@ -641,12 +670,14 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
     if (data.route === "tier1_abf_protected") {
       badges.push({ cls: "abf", text: "🔒 Tầng 1 Bảo vệ ABF" });
       if (data.build_payload) {
+        const isReplace = Boolean(data.replace_in_place);
+        const originJson = data.replace_origin ? JSON.stringify(data.replace_origin) : "";
         actions.push({
-          label: "🏗 Dựng chuẩn ABF vào SketchUp",
+          label: isReplace ? "🔄 Thay thế tủ ABF tại chỗ (1 Ctrl+Z)" : "🏗 Dựng chuẩn ABF vào SketchUp",
           cls: "primary",
           onClick: () => {
             if (hasSketchUp() && window.sketchup.build_in_sketchup) {
-              window.sketchup.build_in_sketchup(JSON.stringify(data.build_payload), "");
+              window.sketchup.build_in_sketchup(JSON.stringify(data.build_payload), originJson, isReplace ? "1" : "0");
             }
           }
         });
@@ -739,16 +770,18 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
           parameters: [],
           ruby_code: state.pendingSave.rubyCode,
           preview_base64: state.pendingSave.viewportB64 || null,
-          source: "user_saved"
+          source: "user_saved",
+          auto_extract_params: true
         })
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.detail || "Không lưu được skill");
       el("saveModal").classList.remove("open");
       state.pendingSave = null;
+      const pCount = (data.skill.parameters || []).length;
       appendAiMsg({
         badges: [{ cls: "skill", text: "⭐ Đã lưu Hàm Xưởng" }],
-        text: `Đã lưu "${data.skill.name_vi}" (${data.skill.skill_id}) vào library/ruby_skills/. Lần sau sẽ gọi lại trong <1s!`
+        text: `Đã lưu "${data.skill.name_vi}" (${data.skill.skill_id}, tự tách ${pCount} tham số) vào library/ruby_skills/. Lần sau sẽ gọi lại trong <1s!`
       });
       loadSkills();
     } catch (err) {

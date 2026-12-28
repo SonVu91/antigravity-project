@@ -281,7 +281,7 @@ module MocStudioV6
     { ok: false, error: e.message }
   end
 
-  def build_in_sketchup(payload, origin = nil)
+  def build_in_sketchup(payload, origin = nil, replace_selected_tier1 = false)
     model = Sketchup.active_model
     raise "Khong co model SketchUp dang mo." if model.nil?
 
@@ -289,9 +289,37 @@ module MocStudioV6
     layers_map = ensure_layers(model)
     mats_map = ensure_materials(model, payload["material_colors"])
 
-    # BẮT BUỘC bọc trong 1 operation duy nhất để 1 lần dựng = đúng 1 bước Ctrl+Z!
-    model.start_operation("MOC Studio Build", true)
+    # Nếu thay thế tại chỗ tủ Tầng 1 đang chọn: lấy tọa độ gốc từ tủ cũ (nếu chưa truyền) và xóa sạch trong CÙNG 1 operation Ctrl+Z
+    tier1_to_replace = []
+    if replace_selected_tier1
+      model.selection.each do |ent|
+        next unless ent.valid? && ent.respond_to?(:get_attribute)
+
+        if ent.get_attribute("MOC_V6", "tier").to_i == 1 || ent.get_attribute("MOC_V6", "is_abf_protected") == true
+          tier1_to_replace << ent
+        end
+      end
+      if origin.nil? && !tier1_to_replace.empty?
+        bb = Geom::BoundingBox.new
+        tier1_to_replace.each { |ent| bb.add(ent.bounds) if ent.respond_to?(:bounds) }
+        unless bb.empty?
+          origin = {
+            "x" => bb.min.x.to_mm.round(2),
+            "y" => bb.min.y.to_mm.round(2),
+            "z" => bb.min.z.to_mm.round(2)
+          }
+        end
+      end
+    end
+
+    op_label = tier1_to_replace.empty? ? "MOC Studio Build" : "MOC Studio Replace ABF"
+    # BẮT BUỘC bọc trong 1 operation duy nhất để 1 lần dựng/thay thế = đúng 1 bước Ctrl+Z!
+    model.start_operation(op_label, true)
     begin
+      unless tier1_to_replace.empty?
+        tier1_to_replace.each { |ent| ent.erase! if ent.valid? }
+      end
+
       root_grp = model.active_entities.add_group
       root_grp.name = payload["cabinet_id"].to_s
 
@@ -379,7 +407,8 @@ module MocStudioV6
         ok: true,
         cabinet_id: payload["cabinet_id"].to_s,
         built_parts: built_count,
-        board_count: payload["board_count"].to_i
+        board_count: payload["board_count"].to_i,
+        replaced_count: tier1_to_replace.length
       }
     rescue => e
       model.abort_operation
@@ -581,11 +610,12 @@ module MocStudioV6
       @agent_dialog.execute_script("window.onSandboxExecResult && window.onSandboxExecResult(#{JSON.generate(res)})")
     end
 
-    @agent_dialog.add_action_callback("build_in_sketchup") do |_ctx, payload_json, origin_json|
+    @agent_dialog.add_action_callback("build_in_sketchup") do |_ctx, payload_json, origin_json, replace_flag = nil|
       begin
         payload = JSON.parse(payload_json.to_s)
         origin = (origin_json && !origin_json.to_s.strip.empty?) ? JSON.parse(origin_json.to_s) : nil
-        res = build_in_sketchup(payload, origin)
+        replace_tier1 = (replace_flag.to_s == "1" || replace_flag == true || replace_flag.to_s.downcase == "true")
+        res = build_in_sketchup(payload, origin, replace_tier1)
       rescue => e
         res = { ok: false, error: e.message }
       end
@@ -637,8 +667,8 @@ module MocStudioV6
     toolbar.add_item(cmd_bridge)
     toolbar.restore
 
-    # Tự động khởi chạy Live Bridge bất đồng bộ ở chế độ im lặng (tự lùi nhịp 3s nếu FastAPI chưa bật)
-    MocStudioV6::LiveBridge.start
+    # Tự động khởi chạy Live Bridge bất đồng bộ sau khi event loop SketchUp sẵn sàng (tự lùi nhịp 3s nếu FastAPI chưa bật)
+    UI.start_timer(1.0, false) { MocStudioV6::LiveBridge.start }
 
     file_loaded(__FILE__)
   end

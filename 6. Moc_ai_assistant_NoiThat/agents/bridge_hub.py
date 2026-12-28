@@ -99,7 +99,7 @@ def _utc_now_iso() -> str:
 class BridgeHeartbeatRequest(BaseModel):
     session_id: str = Field(default=DEFAULT_SESSION_ID, min_length=1, max_length=64)
     sketchup_version: str = Field(default="")
-    plugin_version: str = Field(default="6.5.0-alpha")
+    plugin_version: str = Field(default="6.5.0")
     model_title: str = Field(default="")
     model_path: str = Field(default="")
     units: str = Field(default="mm")

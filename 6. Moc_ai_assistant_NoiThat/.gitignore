@@ -18,6 +18,7 @@ __pycache__/
 *.skp
 *.skb
 *.bak
+library/production_samples/raw_skp/
 
 # Logs & runtime exports
 logs/

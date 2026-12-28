@@ -71,6 +71,72 @@ class SaveSkillRequest(BaseModel):
     ruby_code: str = Field(..., min_length=4)
     preview_base64: Optional[str] = None
     source: SkillSource = "user_saved"
+    auto_extract_params: bool = True
+
+
+_AUTO_PARAM_SPECS: Dict[str, Tuple[SkillParamType, str, str]] = {
+    "width_mm": ("float", "mm", "Chiều rộng (mm)"),
+    "height_mm": ("float", "mm", "Chiều cao (mm)"),
+    "depth_mm": ("float", "mm", "Chiều sâu (mm)"),
+    "length_mm": ("float", "mm", "Chiều dài (mm)"),
+    "thickness_mm": ("float", "mm", "Độ dày (mm)"),
+    "radius_mm": ("float", "mm", "Bán kính bo cong (mm)"),
+    "radii_mm": ("float", "mm", "Bán kính bo góc (mm)"),
+    "drop_mm": ("float", "mm", "Độ giật cấp (mm)"),
+    "border_width_mm": ("float", "mm", "Bản rộng viền (mm)"),
+    "ceiling_z_mm": ("float", "mm", "Cao độ trần (mm)"),
+    "total_height_mm": ("float", "mm", "Tổng chiều cao (mm)"),
+    "room_w_mm": ("float", "mm", "Rộng phòng (mm)"),
+    "room_d_mm": ("float", "mm", "Sâu phòng (mm)"),
+    "tread_mm": ("float", "mm", "Mặt bậc (mm)"),
+    "slat_width_mm": ("float", "mm", "Bản rộng lam (mm)"),
+    "slat_depth_mm": ("float", "mm", "Chiều sâu lam (mm)"),
+    "slat_gap_mm": ("float", "mm", "Khoảng hở lam (mm)"),
+    "step_count": ("int", "bậc", "Số bậc"),
+    "slat_count": ("int", "thanh", "Số thanh lam"),
+}
+
+
+def auto_parameterize_ruby(ruby_code: str) -> Tuple[str, List[SkillParameter]]:
+    """Tự động tách tham số số phổ biến (keyword args `key: 2700.0`) thành `params["key"]`."""
+    if not ruby_code or 'params[' in ruby_code or "params['" in ruby_code:
+        return ruby_code, []
+
+    found_params: List[SkillParameter] = []
+    seen_names: set[str] = set()
+    transformed = ruby_code
+
+    for param_name, (ptype, unit, desc) in _AUTO_PARAM_SPECS.items():
+        if param_name in seen_names:
+            continue
+        # Chỉ thay thế dạng keyword argument an toàn: `height_mm: 2700.0` (không nằm trong chuỗi)
+        pattern = re.compile(rf"(\b{re.escape(param_name)}\s*:\s*)(-?\d+(?:\.\d+)?)\b")
+        m = pattern.search(transformed)
+        if not m:
+            continue
+        raw_num = m.group(2)
+        default_val: Any = int(round(float(raw_num))) if ptype == "int" else float(raw_num)
+        cast = "to_i" if ptype == "int" else "to_f"
+        replacement = f'{m.group(1)}(params["{param_name}"] || {default_val}).{cast}'
+        transformed = transformed[: m.start()] + replacement + transformed[m.end() :]
+        found_params.append(
+            SkillParameter(
+                name=param_name,
+                type=ptype,
+                default=default_val,
+                unit=unit,
+                description=desc,
+            )
+        )
+        seen_names.add(param_name)
+
+    return transformed, found_params
+
+
+def get_skill_preview_path(skill_id: str, skills_dir: Optional[Path] = None) -> Optional[Path]:
+    safe_id = slugify_skill_id(skill_id)
+    preview_file = _skills_root(skills_dir) / safe_id / "preview.png"
+    return preview_file if preview_file.exists() else None
 
 
 def _utc_now_iso() -> str:
@@ -219,19 +285,27 @@ def save_skill(
     if not keywords:
         keywords = [normalize_vi_text(req.name_vi)]
 
+    final_ruby = req.ruby_code
+    final_params = list(req.parameters)
+    if not final_params and req.auto_extract_params:
+        transformed_ruby, auto_params = auto_parameterize_ruby(final_ruby)
+        if auto_params and not validate_ruby_code_safety(transformed_ruby):
+            final_ruby = transformed_ruby
+            final_params = auto_params
+
     meta = SkillMetadata(
         skill_id=safe_id,
         name_vi=req.name_vi.strip(),
         category=req.category,
         description=req.description.strip(),
         keywords=keywords,
-        parameters=req.parameters,
+        parameters=final_params,
         source=req.source,
         created_at=created_at,
         updated_at=now,
     )
     meta_file.write_text(json.dumps(meta.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
-    (folder / "script.rb").write_text(req.ruby_code.rstrip() + "\n", encoding="utf-8")
+    (folder / "script.rb").write_text(final_ruby.rstrip() + "\n", encoding="utf-8")
 
     if req.preview_base64:
         raw = req.preview_base64.split(",", 1)[-1] if req.preview_base64.startswith("data:") else req.preview_base64

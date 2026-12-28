@@ -40,10 +40,15 @@ module MocStudioV6
         end
       end
 
-      def point_inside_opening?(pt_3d, op)
-        u = pt_3d.x.to_mm
-        z = pt_3d.z.to_mm
-        u > (op[:u0] + 0.5) && u < (op[:u1] - 0.5) && z > (op[:z0] + 0.5) && z < (op[:z1] - 0.5)
+      def face_inside_opening?(face, op)
+        bb = face.bounds
+        u_min = bb.min.x.to_mm
+        u_max = bb.max.x.to_mm
+        z_min = bb.min.z.to_mm
+        z_max = bb.max.z.to_mm
+        tol = 1.5
+        u_min >= (op[:u0] - tol) && u_max <= (op[:u1] + tol) &&
+          z_min >= (op[:z0] - tol) && z_max <= (op[:z1] + tol)
       end
 
       def wall_with_openings(
@@ -106,13 +111,12 @@ module MocStudioV6
           clean_openings << { u0: u0, u1: u0 + ow, z0: sill, z1: sill + oh }
         end
 
-        # Xóa đúng các mặt nằm bên trong vùng lỗ cửa
+        # Xóa đúng các mặt có toàn bộ bounding box nằm gọn trong vùng lỗ cửa (không bao giờ xóa nhầm mặt tường bao ngoài)
         unless clean_openings.empty?
           faces_to_erase = grp.entities.grep(Sketchup::Face).select do |f|
             next false unless f.valid?
 
-            c = f.bounds.center
-            clean_openings.any? { |op| point_inside_opening?(c, op) }
+            clean_openings.any? { |op| face_inside_opening?(f, op) }
           end
           faces_to_erase.each { |f| f.erase! if f.valid? }
         end

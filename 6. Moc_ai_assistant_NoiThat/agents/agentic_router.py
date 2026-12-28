@@ -359,27 +359,81 @@ def _handle_tier1_abf_route(
     """Xử lý an toàn qua lõi Tầng 1 MỘC v6 (100% chuẩn ABF + AABB Gate, 0 đụng chạm Ruby thô)."""
     parsed = parse_vietnamese_command(prompt, use_ai=False, base_dir=BASE_DIR)
 
-    # Nếu đang chọn tủ Tầng 1 có spec ẩn, giữ nguyên cabinet_type & kích thước gốc cho các trường user không nói đổi
+    # Nếu đang chọn tủ Tầng 1 có spec ẩn, giữ nguyên cabinet_type & các thông số gốc mà user không yêu cầu đổi
     tier1_meta = (selection_context or {}).get("moc_tier1") if isinstance(selection_context, dict) else None
     existing_spec = tier1_meta.get("spec") if isinstance(tier1_meta, dict) else None
+    replace_in_place = isinstance(tier1_meta, dict) and bool(tier1_meta.get("is_abf_protected", True))
+    replace_origin: Optional[Dict[str, float]] = None
+    if replace_in_place and isinstance(selection_context, dict):
+        b = selection_context.get("bounds")
+        if isinstance(b, dict) and all(k in b for k in ("x", "y", "z")):
+            replace_origin = {"x": float(b["x"]), "y": float(b["y"]), "z": float(b["z"])}
+
     total_width = float(parsed.get("width") or parsed.get("total_width") or 3200.0)
+    depth = parsed.get("depth")
+    height = float(parsed.get("height") or 2700.0)
+    brand = parsed.get("brand", "Eurogold")
+    shape = parsed.get("shape", "I_SHAPE")
+    segment2_width = parsed.get("segment2_width")
+    req_features = list(parsed.get("features") or parsed.get("required_features") or [])
+
     if isinstance(existing_spec, dict):
         norm = normalize_vi_text(prompt)
         if not any(kw in norm for kw in _TIER1_CABINET_KEYWORDS):
             parsed["cabinet_type"] = existing_spec.get("cabinet_type", parsed["cabinet_type"])
-        segs = ((existing_spec.get("placement") or {}).get("segments") or [])
-        if segs and not re.search(r"\b\d+\s*m\s*\d*|\b\d{3,5}\s*mm|\b(?:dai|rong)\s*\d", norm):
+
+        placement = existing_spec.get("placement") or {}
+        segs = placement.get("segments") or []
+        has_explicit_width = bool(re.search(r"\b(?:dai|rong|ngang)\s*(?:len|xuong|thanh|la|khoang)?\s*\d", norm))
+        height_match = re.search(r"\b(?:cao|tran)\s*(?:len|xuong|thanh|la|khoang)?\s*(\d+\s*m\s*\d{1,3}|\d+(?:[.,]\d+)?\s*m\b|\d{3,5}\s*mm\b|\d{3,5}\b)", norm)
+        depth_match = re.search(r"\b(?:sau)\s*(?:len|xuong|thanh|la|khoang)?\s*(\d+\s*m\s*\d{1,3}|\d+(?:[.,]\d+)?\s*m\b|\d{3,5}\s*mm\b|\d{3,5}\b)", norm)
+
+        if segs and (not has_explicit_width) and (height_match or depth_match or not re.search(r"\b\d+\s*m\s*\d+|\b\d{3,5}\s*mm", norm)):
             total_width = float(segs[0].get("length", total_width))
+        if len(segs) >= 2 and segment2_width is None and not re.search(r"chu\s*i\b", norm):
+            shape = placement.get("shape") or "L_SHAPE"
+            segment2_width = float(segs[1].get("length", 0.0)) or None
+
+        existing_h = existing_spec.get("total_height") or existing_spec.get("height")
+        if height_match:
+            from agents.ruby_skill_store import _parse_dim_mm
+            parsed_h = _parse_dim_mm(height_match.group(1))
+            if parsed_h and parsed_h >= 600.0:
+                height = parsed_h
+        elif existing_h:
+            height = float(existing_h)
+
+        existing_d = existing_spec.get("depth")
+        if depth_match:
+            from agents.ruby_skill_store import _parse_dim_mm
+            parsed_d = _parse_dim_mm(depth_match.group(1))
+            if parsed_d and parsed_d >= 200.0:
+                depth = parsed_d
+        elif existing_d and depth is None:
+            depth = float(existing_d)
+
+        existing_brand = existing_spec.get("hardware_brand") or existing_spec.get("brand")
+        if existing_brand and not any(b_kw in norm for b_kw in ("eurogold", "hafele", "blum", "cariny", "gariss")):
+            brand = str(existing_brand)
+
+        # Hợp nhất danh sách tính năng cũ + tính năng mới người dùng vừa yêu cầu thêm
+        existing_feats = existing_spec.get("required_features") or []
+        if isinstance(existing_feats, list):
+            merged = list(existing_feats)
+            for f in req_features:
+                if f not in merged:
+                    merged.append(f)
+            req_features = merged
 
     plans = solve_layout(
         cabinet_type=parsed["cabinet_type"],
         total_width=total_width,
-        depth=parsed.get("depth"),
-        height=parsed.get("height", 2700.0),
-        brand=parsed.get("brand", "Eurogold"),
-        required_features=parsed.get("features") or parsed.get("required_features"),
-        shape=parsed.get("shape", "I_SHAPE"),
-        segment2_width=parsed.get("segment2_width"),
+        depth=depth,
+        height=height,
+        brand=brand,
+        required_features=req_features or None,
+        shape=shape,
+        segment2_width=segment2_width,
         tv_code=parsed.get("tv_code"),
         include_soundbar=bool(parsed.get("include_soundbar", False)),
         basin_code=parsed.get("basin_code"),
@@ -393,13 +447,20 @@ def _handle_tier1_abf_route(
     abf_errors = validate_abf_payload(payload)
     payload["moc_v6_spec"] = pa1_spec.model_dump(mode="json")
 
+    mode_note = (
+        f"Sẵn sàng thay thế tại chỗ tủ cũ tại ({replace_origin['x']:.0f}, {replace_origin['y']:.0f}, {replace_origin['z']:.0f}) trong 1 bước Ctrl+Z."
+        if replace_in_place and replace_origin
+        else "Sẵn sàng dựng mới chuẩn ABF vào SketchUp."
+    )
     return {
         "ok": len(overlaps) == 0 and len(abf_errors) == 0,
         "route": "tier1_abf_protected",
         "tier1_protected": True,
+        "replace_in_place": replace_in_place,
+        "replace_origin": replace_origin,
         "explanation_vi": (
-            f"Đã định tuyến qua Lõi Tầng 1 MỘC v6 ({parsed['cabinet_type']}, rộng {total_width:.0f}mm) "
-            f"— giữ nguyên 100% chuẩn ABF CNC ({payload.get('board_count', 0)} tấm ván, 0 giao cắt)."
+            f"Đã định tuyến qua Lõi Tầng 1 MỘC v6 ({parsed['cabinet_type']}, rộng {total_width:.0f}mm, cao {height:.0f}mm) "
+            f"— giữ nguyên 100% chuẩn ABF CNC ({payload.get('board_count', 0)} tấm ván, 0 giao cắt). {mode_note}"
         ),
         "parsed_intent": parsed,
         "spec": pa1_spec.model_dump(mode="json"),

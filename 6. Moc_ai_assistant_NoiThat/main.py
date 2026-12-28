@@ -26,11 +26,11 @@ from agents.bridge_hub import bridge_router
 from agents.v6_api import router as v6_router
 
 APP_NAME = "moc_builder"
-APP_VERSION = "5.5.1"
+APP_VERSION = "6.5.0"
 BASE_DIR = Path(__file__).resolve().parent
 FACTORY_PROFILES_DIR = BASE_DIR / "config" / "factory_profiles"
 
-app = FastAPI(title="MOC 3ds Max 2023 Builder", version=APP_VERSION)
+app = FastAPI(title="MOC Studio v6.5 — Hybrid Architectural & Agentic Builder", version=APP_VERSION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

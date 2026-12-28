@@ -7,7 +7,7 @@ require "json"
 
 module MocStudioV6
   module LiveBridge
-    PLUGIN_VERSION = "6.5.0-alpha".freeze
+    PLUGIN_VERSION = "6.5.0".freeze
     ACTIVE_INTERVAL_S = 0.8
     OFFLINE_BACKOFF_S = 3.0
 
@@ -15,6 +15,9 @@ module MocStudioV6
     @running = false
     @connected = false
     @in_flight = false
+    @in_flight_since = nil
+    @active_poll_req = nil
+    @pending_report_reqs = []
     @current_interval = ACTIVE_INTERVAL_S
     @session_id = "default"
     @last_error = nil
@@ -106,9 +109,18 @@ module MocStudioV6
 
     def poll_once
       return unless @running
-      return if @in_flight
+      if @in_flight
+        if @in_flight_since && (Time.now - @in_flight_since) > 10.0
+          @in_flight = false
+          @active_poll_req = nil
+          @last_error = "Heartbeat request timeout (>10s)"
+        else
+          return
+        end
+      end
 
       @in_flight = true
+      @in_flight_since = Time.now
       model = Sketchup.active_model
       payload = {
         "session_id" => @session_id,
@@ -123,9 +135,12 @@ module MocStudioV6
       req = Sketchup::Http::Request.new("#{resolve_base_url}/v6/bridge/heartbeat", Sketchup::Http::POST)
       req.headers = { "Content-Type" => "application/json" }
       req.body = JSON.generate(payload)
+      @active_poll_req = req
 
-      req.start do |_request, response|
+      started = req.start do |_request, response|
         @in_flight = false
+        @in_flight_since = nil
+        @active_poll_req = nil
         if response && response.status_code == 200
           was_connected = @connected
           @connected = true
@@ -138,8 +153,17 @@ module MocStudioV6
           schedule_timer(OFFLINE_BACKOFF_S) if @current_interval != OFFLINE_BACKOFF_S
         end
       end
+      unless started
+        @in_flight = false
+        @in_flight_since = nil
+        @active_poll_req = nil
+        @connected = false
+        @last_error = "Http::Request.start returned false"
+      end
     rescue => e
       @in_flight = false
+      @in_flight_since = nil
+      @active_poll_req = nil
       @connected = false
       @last_error = e.message
       schedule_timer(OFFLINE_BACKOFF_S) if @running && @current_interval != OFFLINE_BACKOFF_S
@@ -236,9 +260,12 @@ module MocStudioV6
       req = Sketchup::Http::Request.new("#{resolve_base_url}/v6/bridge/commands/#{cmd_id}/result", Sketchup::Http::POST)
       req.headers = { "Content-Type" => "application/json" }
       req.body = JSON.generate(body)
-      req.start do |_request, _response|
-        # Kết quả đã gửi về Hub
+      @pending_report_reqs ||= []
+      @pending_report_reqs << req
+      started = req.start do |_request, _response|
+        @pending_report_reqs.delete(req)
       end
+      @pending_report_reqs.delete(req) unless started
     rescue => e
       @last_error = "Report result error: #{e.message}"
     end

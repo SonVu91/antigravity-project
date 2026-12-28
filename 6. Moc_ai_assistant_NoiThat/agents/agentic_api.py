@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from agents.agentic_router import BrainMode, classify_route, handle_agent_chat
@@ -13,6 +14,7 @@ from agents.ruby_skill_store import (
     SaveSkillRequest,
     delete_skill,
     get_skill,
+    get_skill_preview_path,
     list_skills,
     render_skill_ruby,
     save_skill,
@@ -61,6 +63,17 @@ def get_v6_skills(category: Optional[str] = None) -> Dict[str, Any]:
         "total": len(items),
         "items": items,
     }
+
+
+@agentic_router.get("/skills/{skill_id}/preview.png")
+def get_v6_skill_preview(skill_id: str) -> FileResponse:
+    try:
+        preview_path = get_skill_preview_path(skill_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if preview_path is None:
+        raise HTTPException(status_code=404, detail=f"Skill '{skill_id}' chua co anh preview.")
+    return FileResponse(preview_path, media_type="image/png")
 
 
 @agentic_router.get("/skills/{skill_id}")

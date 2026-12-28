@@ -246,14 +246,18 @@ module MocStudioV6
             )
             lip_wall_outer = PathUtils.offset_polyline_2d(lip_inner, -15.0, closed: true)
             if lip_wall_outer.length >= 3
+              lip_wall_grp = lip_grp.entities.add_group
+              lip_wall_grp.name = "Go_Chan_Den"
+              lip_wall_grp.layer = MocGeo.ensure_layer(model, layer_name)
               PathUtils.extrude_polygon_z(
-                lip_grp.entities,
+                lip_wall_grp.entities,
                 lip_wall_outer,
                 z_drop + 15.0,
                 [cove_lip_h_mm.to_f - 15.0, 15.0].max,
                 holes_2d_mm: [lip_inner],
                 material: mat
               )
+              lip_wall_grp.material = mat if mat
             end
             lip_grp.material = mat if mat
 

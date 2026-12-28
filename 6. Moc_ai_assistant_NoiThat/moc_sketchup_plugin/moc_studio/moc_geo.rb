@@ -344,7 +344,9 @@ module MocStudioV6
         outer_pts = dedupe_2d_mm(outer_2d_mm).map { |p| Geom::Point3d.new(p[0].mm, p[1].mm, z0.mm) }
         return nil if outer_pts.length < 3
 
-        face = add_clean_face(entities, outer_pts, desired_normal: [0, 0, h >= 0 ? 1 : -1])
+        desired_nz = h >= 0 ? 1.0 : -1.0
+        before_faces = entities.grep(Sketchup::Face)
+        face = add_clean_face(entities, outer_pts, desired_normal: [0, 0, desired_nz])
         return nil if face.nil?
 
         holes_2d_mm.each do |hole|
@@ -352,9 +354,20 @@ module MocStudioV6
           next if h_pts.length < 3
 
           h_face = entities.add_face(h_pts)
-          h_face.erase! if h_face && h_face.valid?
+          if h_face && h_face.valid? && h_face != face
+            h_face.erase!
+          end
         end
 
+        # SketchUp có thể tái tạo handle face ngoài sau khi khoét lỗ -> truy tìm lại face hợp lệ
+        unless face.valid?
+          candidates = (entities.grep(Sketchup::Face) - before_faces).select(&:valid?)
+          candidates = entities.grep(Sketchup::Face).select(&:valid?) if candidates.empty?
+          face = candidates.max_by(&:area)
+        end
+        return nil if face.nil? || !face.valid?
+
+        face.reverse! if face.normal.z * desired_nz < 0.0
         face.material = material if material
         face.back_material = material if material
         face.pushpull(h.abs.mm)

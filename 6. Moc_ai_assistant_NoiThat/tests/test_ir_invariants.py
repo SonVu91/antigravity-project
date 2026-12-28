@@ -140,5 +140,5 @@ def test_health_endpoint_contract() -> None:
     assert resp.status_code == 200
     payload = resp.json()
     assert payload["app"] == "moc_builder"
-    assert payload["version"] == "5.5.1"
+    assert payload["version"] == "6.5.0"
     assert "xuong_mac_dinh" in payload["factory_profiles"]

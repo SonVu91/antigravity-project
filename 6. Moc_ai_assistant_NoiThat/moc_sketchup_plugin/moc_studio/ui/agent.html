@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MỘC Agent v6.5</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #162033;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #0ea5e9;
+    --user-bg: #1d4ed8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --purple: #8b5cf6;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 12.5px;
+  }
+  .shell { display: flex; flex-direction: column; height: 100vh; position: relative; }
+
+  /* Top Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; background: #0b1220; border-bottom: 1px solid var(--border);
+    gap: 6px;
+  }
+  .top-left, .top-right { display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+  .icon-btn:hover { background: #334155; border-color: var(--accent); }
+  .icon-btn.active { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  .brand-title {
+    font-weight: 800; font-size: 13.5px; letter-spacing: 0.3px;
+    background: linear-gradient(90deg, #38bdf8, #a78bfa);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .bridge-dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--err);
+    cursor: pointer; border: none; padding: 0;
+  }
+  .bridge-dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,0.8); }
+  .bridge-dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(245,158,11,0.7); }
+
+  /* Selection Context Bar */
+  .sel-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .sel-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px; border-radius: 999px; background: #263349;
+    border: 1px solid var(--border); color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 265px;
+  }
+  .sel-chip.tier1 { border-color: var(--ok); background: rgba(34,197,94,0.14); color: #86efac; }
+  .sel-chip.geo { border-color: var(--accent); background: rgba(56,189,248,0.14); color: #bae6fd; }
+  .mini-btn {
+    padding: 3px 7px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--muted); cursor: pointer; font-size: 11px;
+    font-weight: 600;
+  }
+  .mini-btn:hover { color: var(--text); border-color: var(--accent); }
+
+  /* Skill Drawer */
+  .drawer {
+    display: none; flex-direction: column; gap: 6px;
+    max-height: 250px; overflow-y: auto; padding: 8px 10px;
+    background: #111b2e; border-bottom: 1px solid var(--border);
+  }
+  .drawer.open { display: flex; }
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 700; color: var(--accent);
+  }
+  .skill-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 7px;
+    padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .skill-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .skill-name { font-weight: 700; font-size: 12px; color: var(--text); }
+  .skill-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  .skill-params { display: flex; flex-wrap: wrap; gap: 5px; }
+  .skill-param {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--muted);
+  }
+  .skill-param input {
+    width: 62px; padding: 2px 4px; background: #0f172a; color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; font-size: 11px;
+  }
+
+  /* Chat Feed */
+  .chat-feed {
+    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 9px;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 92%; gap: 4px; }
+  .msg.user { align-self: flex-end; align-items: flex-end; }
+  .msg.ai { align-self: flex-start; align-items: flex-start; }
+
+  .bubble {
+    padding: 8px 10px; border-radius: 12px; line-height: 1.42; word-break: break-word;
+    white-space: pre-wrap;
+  }
+  .msg.user .bubble {
+    background: var(--user-bg); color: #fff; border-bottom-right-radius: 4px;
+  }
+  .msg.ai .bubble {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+  }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  }
+  .badge.abf { background: rgba(34,197,94,0.18); color: #86efac; border: 1px solid rgba(34,197,94,0.45); }
+  .badge.skill { background: rgba(245,158,11,0.18); color: #fde68a; border: 1px solid rgba(245,158,11,0.45); }
+  .badge.ai { background: rgba(56,189,248,0.18); color: #bae6fd; border: 1px solid rgba(56,189,248,0.45); }
+  .badge.bridge { background: rgba(139,92,246,0.2); color: #ddd6fe; border: 1px solid rgba(139,92,246,0.45); }
+  .badge.err { background: rgba(239,68,68,0.2); color: #fecaca; border: 1px solid rgba(239,68,68,0.45); }
+
+  .vp-thumb {
+    width: 100%; max-height: 165px; object-fit: cover; border-radius: 7px;
+    border: 1px solid var(--border); margin-top: 5px; display: block;
+  }
+  .msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .act-btn {
+    padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: #273449; color: var(--text); cursor: pointer; font-size: 11px; font-weight: 600;
+  }
+  .act-btn:hover { background: #334155; border-color: var(--accent); }
+  .act-btn.primary { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+  .act-btn.star { background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.55); color: #fde68a; }
+
+  .quick-prompts {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;
+  }
+  .qp-chip {
+    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--accent); cursor: pointer; font-size: 11px;
+  }
+  .qp-chip:hover { background: #263349; border-color: var(--accent); }
+
+  /* Composer Footer */
+  .composer {
+    background: #0b1220; border-top: 1px solid var(--border);
+    padding: 7px 9px 9px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .toggles {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap;
+  }
+  .tgl {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px;
+    border-radius: 999px; border: 1px solid var(--border); background: var(--panel);
+    color: var(--muted); cursor: pointer; font-size: 10.5px; font-weight: 600;
+    user-select: none;
+  }
+  .tgl.on { border-color: var(--accent); color: #e0f2fe; background: rgba(14,165,233,0.22); }
+  .tgl.rev-on { border-color: var(--warn); color: #fef08a; background: rgba(245,158,11,0.2); }
+  .tgl.anti-on { border-color: var(--purple); color: #ede9fe; background: rgba(139,92,246,0.24); }
+
+  .attach-preview {
+    display: none; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px dashed var(--accent); border-radius: 7px; padding: 4px 7px;
+  }
+  .attach-preview.show { display: flex; }
+  .attach-preview img { width: 38px; height: 38px; object-fit: cover; border-radius: 5px; }
+  .attach-name { flex: 1; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .input-row { display: flex; align-items: flex-end; gap: 6px; }
+  .input-row textarea {
+    flex: 1; resize: none; min-height: 36px; max-height: 92px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 8px 9px; font-size: 12.5px; font-family: inherit; outline: none;
+  }
+  .input-row textarea:focus { border-color: var(--accent); }
+  .send-btn {
+    height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--accent);
+    background: var(--accent-2); color: #fff; font-weight: 700; cursor: pointer; font-size: 12px;
+  }
+  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Save Skill Modal */
+  .modal-bg {
+    display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.75);
+    align-items: center; justify-content: center; padding: 12px; z-index: 50;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .modal h4 { margin: 0; font-size: 13.5px; color: #fde68a; }
+  .modal label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  .modal input, .modal select {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="shell" id="dropZone">
+  <!-- Header -->
+  <div class="topbar">
+    <div class="top-left">
+      <button class="icon-btn" id="btnSkills" title="Mở Kho Hàm Xưởng (0 tốn token)">📚</button>
+      <span class="brand-title">MỘC Agent v6.5</span>
+    </div>
+    <div class="top-right">
+      <button class="mini-btn" id="btnOpenStudio" title="Mở cửa sổ MỘC Studio rộng (Sơ đồ 2D & AI Render)">Studio 2D</button>
+      <button class="bridge-dot" id="bridgeDot" title="Trạng thái Live Bridge (bấm để bật/tắt)"></button>
+    </div>
+  </div>
+
+  <!-- Live Selection Context Bar -->
+  <div class="sel-bar">
+    <div class="sel-chip" id="selChip">Chưa đọc Selection</div>
+    <button class="mini-btn" id="btnRefreshSel" title="Đọc lại đối tượng đang chọn trong SketchUp">⟳ Đọc chọn</button>
+  </div>
+
+  <!-- Skill Library Drawer -->
+  <div class="drawer" id="skillsDrawer">
+    <div class="drawer-head">
+      <span>⚡ Kho Hàm Xưởng (chạy &lt;1s, 0 token)</span>
+      <button class="mini-btn" id="btnReloadSkills">Tải lại</button>
+    </div>
+    <div id="skillsList">Đang tải...</div>
+  </div>
+
+  <!-- Chat Feed -->
+  <div class="chat-feed" id="chatFeed">
+    <div class="msg ai">
+      <div class="bubble">
+        <div class="badge-row">
+          <span class="badge abf">🔒 Tầng 1 ABF</span>
+          <span class="badge skill">⚡ Kho Hàm</span>
+          <span class="badge ai">🧠 MocGeo SDK</span>
+        </div>
+Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D hoặc tủ MỘC trong SketchUp rồi nhắn yêu cầu (hoặc kéo thả ảnh mẫu vào đây).
+        <div class="quick-prompts">
+          <button class="qp-chip" data-q="Làm vách bo cong 3 lớp giật cấp rộng 3m6 cao 2m7 kèm lam gỗ và khe LED">Vách bo cong + lam + LED</button>
+          <button class="qp-chip" data-q="Dựng trần giật cấp bo góc 4m5 x 3m8 cao 2m85 có khe LED">Trần giật cấp bo góc</button>
+          <button class="qp-chip" data-q="Dựng cầu thang chữ L cao 3m6 lan can kính tay vịn gỗ">Cầu thang chữ L kính</button>
+          <button class="qp-chip" data-q="Dựng tủ bếp chữ I dài 3m4 cao 2m7 có máy rửa bát hãng Eurogold">Tủ bếp 3m4 chuẩn ABF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Composer -->
+  <div class="composer">
+    <div class="toggles">
+      <span class="tgl on" id="tglBrain" title="Chuyển giữa Gemini API và Antigravity Live Bridge">🧠 Gemini</span>
+      <span class="tgl" id="tglRev" title="Bật tự soi ảnh viewport và tinh chỉnh REV.02">👁 Tự soi REV.02</span>
+      <span class="tgl on" id="tglSkill" title="Ưu tiên gọi hàm xưởng có sẵn trước khi gọi AI">⚡ Ưu tiên Kho</span>
+    </div>
+
+    <div class="attach-preview" id="attachPreview">
+      <img id="attachImg" alt="Ảnh tham chiếu" />
+      <span class="attach-name" id="attachName"></span>
+      <button class="mini-btn" id="btnRemoveAttach">×</button>
+    </div>
+
+    <div class="input-row">
+      <input type="file" id="fileInput" accept="image/*" style="display:none" />
+      <button class="icon-btn" id="btnAttach" title="Đính kèm ảnh mẫu / mặt bằng">+</button>
+      <textarea id="promptInput" rows="1" placeholder="Nhập yêu cầu dựng/sửa trong SketchUp..."></textarea>
+      <button class="send-btn" id="btnSend">Gửi</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Lưu thành Hàm Xưởng -->
+<div class="modal-bg" id="saveModal">
+  <div class="modal">
+    <h4>⭐ Lưu thành Hàm Xưởng (library/ruby_skills/)</h4>
+    <label>
+      Tên hàm tiếng Việt
+      <input type="text" id="saveSkillName" placeholder="VD: Vách đầu giường bo cong 2 lớp" />
+    </label>
+    <label>
+      Phân loại
+      <select id="saveSkillCat">
+        <option value="curved_walls">Vách bo cong / Lam gỗ</option>
+        <option value="moldings_ceiling">Phào chỉ / Trần giật cấp</option>
+        <option value="walls_openings">Tường xây / Ô cửa</option>
+        <option value="staircase">Cầu thang / Lan can</option>
+        <option value="decor">Đồ nội thất / Trang trí khác</option>
+      </select>
+    </label>
+    <label>
+      Từ khóa nhận diện (phân tách bằng dấu phẩy)
+      <input type="text" id="saveSkillKeywords" placeholder="vach dau giuong, bo cong 2 lop" />
+    </label>
+    <div class="modal-actions">
+      <button class="mini-btn" id="btnCancelSave">Hủy</button>
+      <button class="act-btn primary" id="btnConfirmSave">Lưu Hàm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_BASE = "http://127.0.0.1:8000";
+  const state = {
+    brainMode: "gemini_api",
+    visualReview: false,
+    preferSkill: true,
+    selectionContext: null,
+    attachBase64: null,
+    attachName: "",
+    busy: false,
+    pendingSave: null,
+    skills: []
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function hasSketchUp() {
+    return typeof window.sketchup === "object" && window.sketchup !== null;
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+  }
+
+  function scrollBottom() {
+    const f = el("chatFeed");
+    f.scrollTop = f.scrollHeight;
+  }
+
+  function appendUserMsg(text, imgSrc) {
+    const div = document.createElement("div");
+    div.className = "msg user";
+    let html = `<div class="bubble">${escapeHtml(text)}`;
+    if (imgSrc) {
+      html += `<img class="vp-thumb" src="${imgSrc}" alt="Ảnh gửi" />`;
+    }
+    html += `</div>`;
+    div.innerHTML = html;
+    el("chatFeed").appendChild(div);
+    scrollBottom();
+  }
+
+  function appendAiMsg(opts) {
+    const div = document.createElement("div");
+    div.className = "msg ai";
+    const badges = (opts.badges || []).map((b) => `<span class="badge ${b.cls}">${escapeHtml(b.text)}</span>`).join("");
+    const bRow = badges ? `<div class="badge-row">${badges}</div>` : "";
+    let body = `<div class="bubble">${bRow}${escapeHtml(opts.text || "")}`;
+    if (opts.viewportBase64) {
+      const src = opts.viewportBase64.startsWith("data:") ? opts.viewportBase64 : `data:image/png;base64,${opts.viewportBase64}`;
+      body += `<img class="vp-thumb" src="${src}" alt="Viewport SketchUp" />`;
+    }
+    body += `<div class="msg-actions"></div></div>`;
+    div.innerHTML = body;
+
+    const actWrap = div.querySelector(".msg-actions");
+    (opts.actions || []).forEach((a) => {
+      const btn = document.createElement("button");
+      btn.className = `act-btn ${a.cls || ""}`;
+      btn.textContent = a.label;
+      btn.onclick = a.onClick;
+      actWrap.appendChild(btn);
+    });
+    if (!opts.actions || opts.actions.length === 0) {
+      actWrap.remove();
+    }
+
+    el("chatFeed").appendChild(div);
+    scrollBottom();
+    return div;
+  }
+
+  // ---- Selection Context & Bridge Status ----
+  function renderSelectionChip(ctx) {
+    const chip = el("selChip");
+    chip.className = "sel-chip";
+    if (!ctx || !ctx.ok || ctx.selection_kind === "empty") {
+      chip.textContent = "Chưa chọn đối tượng trong SketchUp";
+      return;
+    }
+    const kind = ctx.selection_kind;
+    if (kind === "moc_tier1_cabinet") {
+      chip.classList.add("tier1");
+      const cid = (ctx.moc_tier1 && ctx.moc_tier1.cabinet_id) || "Tủ MỘC";
+      chip.textContent = `🔒 Tủ MỘC Tầng 1: ${cid} (Bảo vệ ABF)`;
+    } else if (kind === "face" && ctx.faces && ctx.faces[0]) {
+      chip.classList.add("geo");
+      const f = ctx.faces[0];
+      chip.textContent = `🧱 Mặt ${f.plane_orientation}: ${f.width_mm}×${f.height_mm}mm`;
+    } else if (kind === "curve_path" && ctx.paths && ctx.paths[0]) {
+      chip.classList.add("geo");
+      const p = ctx.paths[0];
+      chip.textContent = `➰ Đường dẫn (${p.point_count} điểm, L=${p.length_mm}mm)`;
+    } else if (kind === "cad_2d_group" && ctx.groups && ctx.groups[0]) {
+      chip.classList.add("geo");
+      const g = ctx.groups[0];
+      chip.textContent = `📐 CAD 2D: ${g.edge_count} nét (${g.bounds_mm.w}×${g.bounds_mm.d}mm)`;
+    } else if (ctx.bounds) {
+      chip.classList.add("geo");
+      chip.textContent = `📦 Đang chọn (${ctx.selection_count}): ${ctx.bounds.w}×${ctx.bounds.d}×${ctx.bounds.h}mm`;
+    } else {
+      chip.textContent = `Đang chọn ${ctx.selection_count} đối tượng`;
+    }
+  }
+
+  function requestSelectionContext() {
+    if (hasSketchUp() && window.sketchup.get_selection_context) {
+      window.sketchup.get_selection_context();
+    }
+  }
+
+  window.onSketchUpSelectionContext = function (res) {
+    state.selectionContext = res;
+    renderSelectionChip(res);
+  };
+
+  window.onMocBridgeStatus = function (st) {
+    updateBridgeDot(Boolean(st && st.running), Boolean(st && st.connected));
+  };
+
+  window.onSketchUpBuildResult = function (res) {
+    if (res && res.ok) {
+      appendAiMsg({
+        badges: [{ cls: "abf", text: "🔒 Dựng ABF thành công" }],
+        text: `Đã dựng ${res.cabinet_id} (${res.built_parts} chi tiết, ${res.board_count} tấm ván chuẩn ABF) — 1 bước Ctrl+Z.`,
+        actions: [{ label: "↩ Undo", onClick: triggerUndo }]
+      });
+    } else {
+      appendAiMsg({
+        badges: [{ cls: "err", text: "Lỗi dựng ABF" }],
+        text: (res && res.error) || "Không dựng được trong SketchUp."
+      });
+    }
+  };
+
+  window.onSandboxExecResult = function (res) {
+    if (res && res.ok) {
+      const op = (res.result && res.result.operation_name) || "MOC Build";
+      const logs = (res.result && res.result.logs) || [];
+      appendAiMsg({
+        badges: [{ cls: "ai", text: "✓ Đã chạy Sandbox" }],
+        text: `Đã thực thi "${op}" thành công (1 bước Ctrl+Z).${logs.length ? "\n" + logs.join("\n") : ""}`,
+        viewportBase64: res.viewport_base64 || null,
+        actions: [{ label: "↩ Undo", onClick: triggerUndo }]
+      });
+    } else {
+      appendAiMsg({
+        badges: [{ cls: "err", text: "Lỗi Ruby Sandbox" }],
+        text: (res && res.error) || "Thực thi Ruby thất bại."
+      });
+    }
+  };
+
+  window.onSketchUpUndoResult = function (res) {
+    appendAiMsg({
+      badges: [{ cls: "ai", text: "↩ Ctrl+Z" }],
+      text: res && res.ok ? "Đã hoàn tác 1 bước trong SketchUp." : "Không thể hoàn tác."
+    });
+  };
+
+  function updateBridgeDot(running, connected) {
+    const dot = el("bridgeDot");
+    dot.className = "bridge-dot";
+    if (connected) {
+      dot.classList.add("ok");
+      dot.title = "Live Bridge: ĐÃ KẾT NỐI FastAPI :8000 (bấm để tạm dừng)";
+    } else if (running) {
+      dot.classList.add("warn");
+      dot.title = "Live Bridge: Đang chờ FastAPI :8000 (bấm để tạm dừng)";
+    } else {
+      dot.title = "Live Bridge: ĐANG TẮT (bấm để bật)";
+    }
+  }
+
+  async function pollBackendStatus() {
+    try {
+      const r = await fetch(`${API_BASE}/v6/bridge/status`);
+      if (r.ok) {
+        const data = await r.json();
+        updateBridgeDot(true, Boolean(data.connected));
+      } else {
+        updateBridgeDot(false, false);
+      }
+    } catch (_e) {
+      updateBridgeDot(false, false);
+    }
+    if (hasSketchUp() && window.sketchup.get_bridge_status) {
+      window.sketchup.get_bridge_status();
+    }
+  }
+
+  function triggerUndo() {
+    if (hasSketchUp() && window.sketchup.undo_last) {
+      window.sketchup.undo_last();
+    }
+  }
+
+  function runRubyLocal(code, opName, captureAfter) {
+    if (hasSketchUp() && window.sketchup.exec_ruby_sandbox) {
+      window.sketchup.exec_ruby_sandbox(code, opName || "MOC Agent Build", captureAfter ? "1" : "0");
+    }
+  }
+
+  // ---- Skill Library Drawer ----
+  async function loadSkills() {
+    const listEl = el("skillsList");
+    listEl.textContent = "Đang tải Kho Hàm Xưởng...";
+    try {
+      const r = await fetch(`${API_BASE}/v6/skills`);
+      const data = await r.json();
+      state.skills = data.items || [];
+      if (state.skills.length === 0) {
+        listEl.textContent = "Chưa có hàm nào trong library/ruby_skills/.";
+        return;
+      }
+      listEl.innerHTML = "";
+      state.skills.forEach((sk) => {
+        const card = document.createElement("div");
+        card.className = "skill-card";
+        const paramsHtml = (sk.parameters || []).slice(0, 4).map((p) => {
+          const val = p.default !== undefined && p.default !== null ? p.default : "";
+          return `<label class="skill-param">${escapeHtml(p.name)}:<input data-pname="${escapeHtml(p.name)}" value="${escapeHtml(val)}" /></label>`;
+        }).join("");
+        card.innerHTML = `
+          <div class="skill-top">
+            <span class="skill-name">${escapeHtml(sk.name_vi)}</span>
+            <button class="act-btn primary">▶ Dựng</button>
+          </div>
+          <div class="skill-desc">${escapeHtml(sk.description)}</div>
+          <div class="skill-params">${paramsHtml}</div>
+        `;
+        card.querySelector("button").onclick = async () => {
+          const overrides = {};
+          card.querySelectorAll("input[data-pname]").forEach((inp) => {
+            overrides[inp.dataset.pname] = inp.value;
+          });
+          await runSkillById(sk.skill_id, sk.name_vi, overrides);
+        };
+        listEl.appendChild(card);
+      });
+    } catch (err) {
+      listEl.textContent = `Không kết nối được FastAPI :8000 (${err.message}).`;
+    }
+  }
+
+  async function runSkillById(skillId, nameVi, params) {
+    try {
+      const r = await fetch(`${API_BASE}/v6/skills/${encodeURIComponent(skillId)}/render`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ params, execute_in_sketchup: false })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "Lỗi render skill");
+      const code = data.rendered.ruby_code;
+      if (hasSketchUp() && window.sketchup.exec_ruby_sandbox) {
+        runRubyLocal(code, `MOC Skill: ${nameVi}`, true);
+      } else {
+        appendAiMsg({
+          badges: [{ cls: "skill", text: `⚡ Skill: ${skillId}` }],
+          text: `Đã kết xuất hàm xưởng (0 token):\n${JSON.stringify(data.rendered.resolved_params)}`
+        });
+      }
+    } catch (err) {
+      appendAiMsg({ badges: [{ cls: "err", text: "Lỗi Skill" }], text: err.message });
+    }
+  }
+
+  // ---- Send Chat Request ----
+  async function sendChat(customPrompt) {
+    if (state.busy) return;
+    const text = (customPrompt !== undefined ? customPrompt : el("promptInput").value).trim();
+    if (!text) return;
+
+    if (customPrompt === undefined) el("promptInput").value = "";
+    const refImg = state.attachBase64;
+    appendUserMsg(text, refImg ? `data:image/png;base64,${refImg}` : null);
+    clearAttachment();
+
+    requestSelectionContext();
+    state.busy = true;
+    el("btnSend").disabled = true;
+    const loadingMsg = appendAiMsg({
+      badges: [{ cls: "ai", text: "Đang xử lý..." }],
+      text: state.visualReview
+        ? "MỘC đang phân luồng & dựng hình (đã bật Tự soi ảnh REV.02)..."
+        : "MỘC đang phân luồng & xử lý yêu cầu..."
+    });
+
+    try {
+      const res = await fetch(`${API_BASE}/v6/agent/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: text,
+          selection_context: state.selectionContext,
+          reference_image_base64: refImg,
+          brain_mode: state.brainMode,
+          prefer_skill: state.preferSkill,
+          visual_review: state.visualReview,
+          execute_in_sketchup: true
+        })
+      });
+      const data = await res.json();
+      loadingMsg.remove();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+      renderAgentResponse(data, text);
+    } catch (err) {
+      loadingMsg.remove();
+      appendAiMsg({
+        badges: [{ cls: "err", text: "Lỗi kết nối" }],
+        text: `Không gọi được MỘC Backend (:8000): ${err.message}\nAnh kiểm tra đã bật start_builder.bat chưa nhé.`
+      });
+    } finally {
+      state.busy = false;
+      el("btnSend").disabled = false;
+    }
+  }
+
+  function renderAgentResponse(data, originalPrompt) {
+    const badges = [];
+    const actions = [];
+
+    if (data.route === "tier1_abf_protected") {
+      badges.push({ cls: "abf", text: "🔒 Tầng 1 Bảo vệ ABF" });
+      if (data.build_payload) {
+        actions.push({
+          label: "🏗 Dựng chuẩn ABF vào SketchUp",
+          cls: "primary",
+          onClick: () => {
+            if (hasSketchUp() && window.sketchup.build_in_sketchup) {
+              window.sketchup.build_in_sketchup(JSON.stringify(data.build_payload), "");
+            }
+          }
+        });
+        actions.push({
+          label: "📐 Mở Sơ đồ 2D",
+          onClick: () => {
+            if (hasSketchUp() && window.sketchup.open_studio_dialog) {
+              window.sketchup.open_studio_dialog();
+            }
+          }
+        });
+      }
+    } else if (data.route === "skill_library") {
+      badges.push({ cls: "skill", text: `⚡ Hàm Xưởng (0 token)` });
+      if (data.ruby_code && !data.executed_in_sketchup && hasSketchUp()) {
+        runRubyLocal(data.ruby_code, `MOC Skill: ${data.skill_id}`, true);
+      }
+      if (data.ruby_code) {
+        actions.push({ label: "▶ Chạy lại", onClick: () => runRubyLocal(data.ruby_code, `MOC Skill: ${data.skill_id}`, true) });
+        actions.push({ label: "↩ Undo", onClick: triggerUndo });
+      }
+    } else if (data.brain_mode === "antigravity_bridge") {
+      badges.push({ cls: "bridge", text: "🔌 Antigravity Live Bridge" });
+      if (data.handoff_brief) {
+        actions.push({
+          label: "📋 Copy Brief cho Antigravity",
+          cls: "primary",
+          onClick: () => {
+            const txt = `Yêu cầu dựng SketchUp qua scripts/su_bridge.py:\n${data.handoff_brief.prompt}\nSelection: ${JSON.stringify(data.handoff_brief.selection_context || {})}`;
+            if (navigator.clipboard) navigator.clipboard.writeText(txt);
+          }
+        });
+      }
+    } else {
+      badges.push({ cls: data.ok ? "ai" : "err", text: data.ok ? "🧠 Gemini + MocGeo" : "Lỗi dựng hình" });
+      (data.revisions || []).forEach((r) => {
+        badges.push({ cls: r.ok ? "ai" : "err", text: r.rev });
+      });
+      if (data.ruby_code && !data.executed_in_sketchup && data.ok && hasSketchUp()) {
+        runRubyLocal(data.ruby_code, data.operation_name || "MOC Agent Build", true);
+      }
+      if (data.ruby_code) {
+        actions.push({ label: "▶ Chạy lại", onClick: () => runRubyLocal(data.ruby_code, data.operation_name, true) });
+        actions.push({ label: "↩ Undo", onClick: triggerUndo });
+      }
+      if (data.can_save_as_skill && data.ruby_code) {
+        actions.push({
+          label: "⭐ Lưu thành Hàm Xưởng",
+          cls: "star",
+          onClick: () => openSaveSkillModal(originalPrompt, data.ruby_code, data.viewport_base64)
+        });
+      }
+    }
+
+    let summary = data.explanation_vi || data.route_reason || "Đã hoàn tất.";
+    if (data.visual_critique_vi) {
+      summary += `\n\n👁 Tự soi REV.02: ${data.visual_critique_vi}`;
+    }
+    appendAiMsg({
+      badges,
+      text: summary,
+      viewportBase64: data.viewport_base64 || null,
+      actions
+    });
+  }
+
+  // ---- Save Skill Modal ----
+  function openSaveSkillModal(promptText, rubyCode, viewportB64) {
+    state.pendingSave = { rubyCode, viewportB64 };
+    el("saveSkillName").value = (promptText || "").slice(0, 60);
+    el("saveSkillKeywords").value = "";
+    el("saveModal").classList.add("open");
+  }
+
+  async function confirmSaveSkill() {
+    if (!state.pendingSave) return;
+    const nameVi = el("saveSkillName").value.trim();
+    if (nameVi.length < 2) return;
+    const kwRaw = el("saveSkillKeywords").value.trim();
+    const keywords = kwRaw ? kwRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
+    try {
+      const r = await fetch(`${API_BASE}/v6/skills`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name_vi: nameVi,
+          category: el("saveSkillCat").value,
+          description: `Hàm xưởng lưu từ MỘC Agent: ${nameVi}`,
+          keywords,
+          parameters: [],
+          ruby_code: state.pendingSave.rubyCode,
+          preview_base64: state.pendingSave.viewportB64 || null,
+          source: "user_saved"
+        })
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "Không lưu được skill");
+      el("saveModal").classList.remove("open");
+      state.pendingSave = null;
+      appendAiMsg({
+        badges: [{ cls: "skill", text: "⭐ Đã lưu Hàm Xưởng" }],
+        text: `Đã lưu "${data.skill.name_vi}" (${data.skill.skill_id}) vào library/ruby_skills/. Lần sau sẽ gọi lại trong <1s!`
+      });
+      loadSkills();
+    } catch (err) {
+      appendAiMsg({ badges: [{ cls: "err", text: "Lỗi lưu Skill" }], text: err.message });
+    }
+  }
+
+  // ---- Image Attachment (Click or Drag & Drop) ----
+  function loadImageFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      state.attachBase64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : dataUrl;
+      state.attachName = file.name || "anh_mau.png";
+      el("attachImg").src = dataUrl;
+      el("attachName").textContent = state.attachName;
+      el("attachPreview").classList.add("show");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearAttachment() {
+    state.attachBase64 = null;
+    state.attachName = "";
+    el("attachPreview").classList.remove("show");
+    el("fileInput").value = "";
+  }
+
+  // ---- Wire Events ----
+  el("btnSkills").onclick = () => {
+    const dr = el("skillsDrawer");
+    const opening = !dr.classList.contains("open");
+    dr.classList.toggle("open");
+    el("btnSkills").classList.toggle("active", opening);
+    if (opening) loadSkills();
+  };
+  el("btnReloadSkills").onclick = loadSkills;
+  el("btnRefreshSel").onclick = requestSelectionContext;
+  el("btnOpenStudio").onclick = () => {
+    if (hasSketchUp() && window.sketchup.open_studio_dialog) window.sketchup.open_studio_dialog();
+  };
+  el("bridgeDot").onclick = () => {
+    if (hasSketchUp() && window.sketchup.toggle_live_bridge) window.sketchup.toggle_live_bridge();
+  };
+
+  el("tglBrain").onclick = () => {
+    if (state.brainMode === "gemini_api") {
+      state.brainMode = "antigravity_bridge";
+      el("tglBrain").textContent = "🔌 Anti Bridge";
+      el("tglBrain").className = "tgl anti-on";
+    } else {
+      state.brainMode = "gemini_api";
+      el("tglBrain").textContent = "🧠 Gemini";
+      el("tglBrain").className = "tgl on";
+    }
+  };
+  el("tglRev").onclick = () => {
+    state.visualReview = !state.visualReview;
+    el("tglRev").className = state.visualReview ? "tgl rev-on" : "tgl";
+  };
+  el("tglSkill").onclick = () => {
+    state.preferSkill = !state.preferSkill;
+    el("tglSkill").className = state.preferSkill ? "tgl on" : "tgl";
+  };
+
+  el("btnAttach").onclick = () => el("fileInput").click();
+  el("fileInput").onchange = (e) => loadImageFile(e.target.files[0]);
+  el("btnRemoveAttach").onclick = clearAttachment;
+
+  el("dropZone").addEventListener("dragover", (e) => e.preventDefault());
+  el("dropZone").addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      loadImageFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  el("btnSend").onclick = () => sendChat();
+  el("promptInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendChat();
+    }
+  });
+
+  document.querySelectorAll(".qp-chip").forEach((chip) => {
+    chip.onclick = () => sendChat(chip.dataset.q);
+  });
+
+  el("btnCancelSave").onclick = () => el("saveModal").classList.remove("open");
+  el("btnConfirmSave").onclick = confirmSaveSkill;
+
+  // Khởi tạo trạng thái ban đầu
+  requestSelectionContext();
+  pollBackendStatus();
+  setInterval(pollBackendStatus, 5000);
+</script>
+</body>
+</html>

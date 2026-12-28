@@ -115,6 +115,10 @@ Các lệnh chuẩn:
   3. `tier2_agentic_ruby`: Hỗ trợ Dual-Brain (`gemini_api` mặc định có vòng lặp tự vá lỗi ≤ 2 lần + công tắc `visual_review` `REV.01 → undo_last → REV.02`; hoặc `antigravity_bridge` handoff 0 tốn Gemini API).
 - **API Endpoints (`agents/agentic_api.py`):** `GET/POST/DELETE /v6/skills`, `POST /v6/skills/{id}/render`, `POST /v6/agent/route`, `POST /v6/agent/chat`.
 
+### 3.7. Cửa sổ nổi `MỘC Agent` trong SketchUp 2023 (GĐ D)
+- **Giao diện nổi góc phải (`moc_sketchup_plugin/moc_studio/ui/agent.html` — `390 × 660`):** Khung chat gọn, chip hiển thị Selection sống (nhận diện rõ Tủ MỘC Tầng 1 bảo vệ ABF / Face / Đường cong / CAD 2D), ngăn kéo **📚 Kho Hàm Xưởng** dựng `< 1s`, kéo thả / đính kèm ảnh mẫu, công tắc chuyển **Dual-Brain (`Gemini` / `Anti Bridge`)**, công tắc **`Tự soi REV.02`**, nút **`⭐ Lưu thành Hàm Xưởng`**, nút **`🏗 Dựng chuẩn ABF`** & **`Studio 2D`**, và đèn trạng thái **Live Bridge**.
+- **Toolbar & Menu SketchUp (`main.rb` & `moc_studio.rb` v`6.5.0`):** Gồm đủ 3 nút độc lập (`MOC Studio`, `MOC Agent`, `MOC Live Bridge`) cùng đầy đủ 8 callback trực tiếp giữa `agent.html` và SketchUp Ruby.
+
 ---
 
 ## 4. LỘ TRÌNH 4 GIAI ĐOẠN & TRẠNG THÁI
@@ -124,4 +128,4 @@ Các lệnh chuẩn:
 | **GĐ A** | Live Bridge Hub (`/v6/bridge/*`), Ruby Sandbox 2 lớp, Deep Selection Reader, Lưu Spec Tầng 1 (`MOC_V6`), CLI `scripts/su_bridge.py` | **Hoàn thành (226/226 pytest PASS)** |
 | **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | **Hoàn thành (231/231 pytest PASS)** |
 | **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | **Hoàn thành (238/238 pytest PASS)** |
-| **GĐ D** | Cửa sổ nổi `MỘC Agent` (`380 × 640`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | Kế hoạch |
+| **GĐ D** | Cửa sổ nổi `MỘC Agent` (`390 × 660`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | **Hoàn thành (241/241 pytest PASS)** |

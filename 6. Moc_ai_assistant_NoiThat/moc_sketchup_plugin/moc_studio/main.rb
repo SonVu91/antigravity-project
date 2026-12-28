@@ -51,11 +51,16 @@ module MocStudioV6
   EDGE_BAND_BEVELED = [0, "Nẹp đơn", 1.0, "#cc28b4", 0, 1, "VÁT CẠNH", 0.0, "#6a9c61", 0].freeze
 
   @dialog = nil
+  @agent_dialog = nil
 
   module_function
 
   def ui_html_path
     File.join(File.dirname(__FILE__), "ui", "index.html")
+  end
+
+  def agent_ui_html_path
+    File.join(File.dirname(__FILE__), "ui", "agent.html")
   end
 
   def configure_mm_units(model)
@@ -529,11 +534,92 @@ module MocStudioV6
     @dialog.show
   end
 
+  def show_agent_dialog
+    if @agent_dialog && @agent_dialog.visible?
+      @agent_dialog.bring_to_front
+      return
+    end
+
+    @agent_dialog = UI::HtmlDialog.new(
+      dialog_title: "MỘC Agent v6.5",
+      preferences_key: "com.mocstudio.v65.agent",
+      scrollable: false,
+      resizable: true,
+      width: 390,
+      height: 660,
+      left: 960,
+      top: 80,
+      style: UI::HtmlDialog::STYLE_DIALOG
+    )
+
+    @agent_dialog.add_action_callback("get_selection_context") do |_ctx|
+      res = MocStudioV6::SelectionReader.read_context(Sketchup.active_model)
+      @agent_dialog.execute_script("window.onSketchUpSelectionContext && window.onSketchUpSelectionContext(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("get_bridge_status") do |_ctx|
+      res = MocStudioV6::LiveBridge.status_summary
+      @agent_dialog.execute_script("window.onMocBridgeStatus && window.onMocBridgeStatus(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("toggle_live_bridge") do |_ctx|
+      if MocStudioV6::LiveBridge.running?
+        MocStudioV6::LiveBridge.stop
+      else
+        MocStudioV6::LiveBridge.start
+      end
+      res = MocStudioV6::LiveBridge.status_summary
+      @agent_dialog.execute_script("window.onMocBridgeStatus && window.onMocBridgeStatus(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("exec_ruby_sandbox") do |_ctx, code, op_name, capture_flag|
+      res = MocStudioV6::RubySandbox.execute(
+        code.to_s,
+        operation_name: op_name.to_s,
+        capture_after: capture_flag.to_s == "1" || capture_flag == true
+      )
+      @agent_dialog.execute_script("window.onSandboxExecResult && window.onSandboxExecResult(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("build_in_sketchup") do |_ctx, payload_json, origin_json|
+      begin
+        payload = JSON.parse(payload_json.to_s)
+        origin = (origin_json && !origin_json.to_s.strip.empty?) ? JSON.parse(origin_json.to_s) : nil
+        res = build_in_sketchup(payload, origin)
+      rescue => e
+        res = { ok: false, error: e.message }
+      end
+      @agent_dialog.execute_script("window.onSketchUpBuildResult && window.onSketchUpBuildResult(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("undo_last") do |_ctx|
+      Sketchup.undo
+      @agent_dialog.execute_script("window.onSketchUpUndoResult && window.onSketchUpUndoResult({\"ok\":true})")
+    end
+
+    @agent_dialog.add_action_callback("capture_viewport") do |_ctx, width, height|
+      res = capture_viewport(width || 1024, height || 640)
+      @agent_dialog.execute_script("window.onViewportCaptured && window.onViewportCaptured(#{JSON.generate(res)})")
+    end
+
+    @agent_dialog.add_action_callback("open_studio_dialog") do |_ctx|
+      show_dialog
+    end
+
+    @agent_dialog.set_file(agent_ui_html_path)
+    @agent_dialog.show
+  end
+
   unless file_loaded?(__FILE__)
     cmd = UI::Command.new("MOC Studio") { MocStudioV6.show_dialog }
     cmd.tooltip = "Mo bang dieu khien MOC Studio v6"
     cmd.status_bar_text = "MOC Studio v6 — Tu dong chia khoang, chuan ABF, BOM & MEP 2D"
     cmd.menu_text = "MOC Studio"
+
+    cmd_agent = UI::Command.new("MOC Agent") { MocStudioV6.show_agent_dialog }
+    cmd_agent.tooltip = "Mo cua so chat noi gon MOC Agent v6.5 (390x660 goc phai)"
+    cmd_agent.status_bar_text = "MOC Agent v6.5 — Chat dung vach cong, phao chi, cau thang, Kho Ham & Bao ve ABF"
+    cmd_agent.menu_text = "MOC Agent (Chat Noi)"
 
     cmd_bridge = UI::Command.new("MOC Live Bridge") { MocStudioV6::LiveBridge.toggle }
     cmd_bridge.tooltip = "Bat/tat cau noi Antigravity Live Bridge (:8000)"
@@ -542,10 +628,12 @@ module MocStudioV6
 
     ext_menu = UI.menu("Extensions")
     ext_menu.add_item(cmd)
+    ext_menu.add_item(cmd_agent)
     ext_menu.add_item(cmd_bridge)
 
     toolbar = UI::Toolbar.new("MOC Studio v6")
     toolbar.add_item(cmd)
+    toolbar.add_item(cmd_agent)
     toolbar.add_item(cmd_bridge)
     toolbar.restore
 

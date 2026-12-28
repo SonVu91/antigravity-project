@@ -78,6 +78,8 @@ export const ReportPreview: React.FC = () => {
       const blob = await exportProjectToPdf(exportProject, companyProfile, scope, activeRoom.roomId);
       const res = await shareOrDownloadFile(blob, `${safeSlug}.pdf`, 'application/pdf');
       setStatusMsg(res === 'shared' ? 'Đã chia sẻ file PDF A4.' : 'Đã tải xuống file PDF A4.');
+    } catch (err) {
+      setStatusMsg(`Lỗi xuất PDF A4: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -90,26 +92,36 @@ export const ReportPreview: React.FC = () => {
       const blob = new Blob([dxfStr], { type: 'application/dxf' });
       const res = await shareOrDownloadFile(blob, `${safeSlug}.dxf`, 'application/dxf');
       setStatusMsg(res === 'shared' ? 'Đã chia sẻ file AutoCAD .dxf (1:1 mm).' : 'Đã tải xuống AutoCAD .dxf (1:1 mm).');
+    } catch (err) {
+      setStatusMsg(`Lỗi xuất AutoCAD .dxf: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
   };
 
   const handleExportJson = async () => {
-    const payload =
-      scope === 'project'
-        ? exportProject
-        : { ...exportProject, rooms: [activeRoom] };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    await shareOrDownloadFile(blob, `${safeSlug}.survey.json`, 'application/json');
-    setStatusMsg('Đã xuất dữ liệu SketchUp Plugin (.survey.json).');
+    try {
+      const payload =
+        scope === 'project'
+          ? exportProject
+          : { ...exportProject, rooms: [activeRoom] };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      await shareOrDownloadFile(blob, `${safeSlug}.survey.json`, 'application/json');
+      setStatusMsg('Đã xuất dữ liệu SketchUp Plugin (.survey.json).');
+    } catch (err) {
+      setStatusMsg(`Lỗi xuất .survey.json: ${(err as Error).message}`);
+    }
   };
 
   const handleExportDae = async () => {
-    const daeStr = exportRoomsToDae(exportProject, scope, activeRoom.roomId);
-    const blob = new Blob([daeStr], { type: 'model/vnd.collada+xml' });
-    await shareOrDownloadFile(blob, `${safeSlug}.dae`, 'model/vnd.collada+xml');
-    setStatusMsg('Đã xuất mô hình 3D trực tiếp (.dae — millimeter).');
+    try {
+      const daeStr = exportRoomsToDae(exportProject, scope, activeRoom.roomId);
+      const blob = new Blob([daeStr], { type: 'model/vnd.collada+xml' });
+      await shareOrDownloadFile(blob, `${safeSlug}.dae`, 'model/vnd.collada+xml');
+      setStatusMsg('Đã xuất mô hình 3D trực tiếp (.dae — millimeter).');
+    } catch (err) {
+      setStatusMsg(`Lỗi xuất .dae: ${(err as Error).message}`);
+    }
   };
 
   const handleExportZip = async () => {
@@ -119,6 +131,8 @@ export const ReportPreview: React.FC = () => {
       const blob = await exportProjectToZip(project);
       await shareOrDownloadFile(blob, `${safeSlug}.survey.zip`, 'application/zip');
       setStatusMsg('Đã đóng gói .survey.zip thành công (gửi Zalo / Quick Share / AirDrop).');
+    } catch (err) {
+      setStatusMsg(`Lỗi đóng gói .survey.zip: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }

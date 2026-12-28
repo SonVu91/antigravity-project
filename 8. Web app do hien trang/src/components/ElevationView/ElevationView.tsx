@@ -195,8 +195,12 @@ export const ElevationView: React.FC = () => {
         style={{
           backgroundColor: isSunlight ? '#ffffff' : '#0b1120',
           borderColor: 'var(--border-color)',
+          colorScheme: isSunlight ? 'only light' : 'dark',
         }}
       >
+        {/* Explicit SVG backdrop to defeat mobile Force Dark */}
+        <rect x={0} y={0} width={vbW} height={vbH} fill={isSunlight ? '#ffffff' : '#0b1120'} />
+
         {/* Wall Outer Frame */}
         <rect
           x={padX}

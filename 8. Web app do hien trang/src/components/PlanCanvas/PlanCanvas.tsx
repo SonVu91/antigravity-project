@@ -1416,6 +1416,17 @@ export const PlanCanvas: React.FC = () => {
                 onWheel={handleWheel}
               >
                 <Layer>
+                  {/* Solid canvas backdrop painted directly onto <canvas> to defeat mobile Force Dark (Samsung Internet / Chrome Auto-Dark) */}
+                  <Rect
+                    x={-stagePos.x / Math.max(scale, 0.001) - (size.width * 4) / Math.max(scale, 0.001)}
+                    y={-stagePos.y / Math.max(scale, 0.001) - (size.height * 4) / Math.max(scale, 0.001)}
+                    width={(size.width * 9) / Math.max(scale, 0.001)}
+                    height={(size.height * 9) / Math.max(scale, 0.001)}
+                    fill={canvasBg}
+                    listening={false}
+                    perfectDrawEnabled={false}
+                  />
+
                   {/* Room Interior Floor Polygon */}
                   {room.vertices.length >= 3 && (
                     <Line

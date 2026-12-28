@@ -27,9 +27,27 @@ export default function App() {
     hydrateFromDb();
   }, [hydrateFromDb]);
 
-  // Apply Dark / High-Contrast Sunlight theme
+  // Apply Dark / High-Contrast Sunlight theme & opt-out mobile Force Dark (Samsung Internet / Chrome Auto-Dark)
   useEffect(() => {
+    const isSunlight = theme === 'sunlight';
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.colorScheme = isSunlight ? 'only light' : 'dark';
+
+    let colorSchemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (!colorSchemeMeta) {
+      colorSchemeMeta = document.createElement('meta');
+      colorSchemeMeta.name = 'color-scheme';
+      document.head.appendChild(colorSchemeMeta);
+    }
+    colorSchemeMeta.content = isSunlight ? 'only light' : 'dark';
+
+    let themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeColorMeta) {
+      themeColorMeta = document.createElement('meta');
+      themeColorMeta.name = 'theme-color';
+      document.head.appendChild(themeColorMeta);
+    }
+    themeColorMeta.content = isSunlight ? '#f1f5f9' : '#0f172a';
   }, [theme]);
 
   // Keep screen awake on Mobile / Samsung Tab / iPad while measuring

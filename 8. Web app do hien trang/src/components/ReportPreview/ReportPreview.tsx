@@ -488,7 +488,7 @@ export const ReportPreview: React.FC = () => {
 
         {/* Right Column: Live A4 Survey Sheet Preview */}
         <div className="lg:col-span-7">
-          <div className="mx-auto max-w-[680px] rounded-xl bg-white p-5 text-slate-900 shadow-2xl">
+          <div className="force-light-surface mx-auto max-w-[680px] rounded-xl bg-white p-5 text-slate-900 shadow-2xl">
             <div className="flex items-center gap-3 rounded-lg bg-slate-900 p-3 text-white">
               {logoUrl && (
                 <img src={logoUrl} alt="Logo" className="h-12 w-12 rounded bg-white object-contain p-1" />

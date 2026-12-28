@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --bg-app: #0f172a;
   --bg-surface: #1e293b;
   --bg-elevated: #334155;
@@ -36,7 +37,16 @@
   --danger: #b91c1c;
   --warning: #b45309;
   --success: #047857;
-  color-scheme: light;
+  color-scheme: only light;
+  forced-color-adjust: none;
+}
+
+html[data-theme="sunlight"],
+html[data-theme="sunlight"] body,
+html[data-theme="sunlight"] #root,
+.force-light-surface {
+  color-scheme: only light;
+  forced-color-adjust: none;
 }
 
 /* High-Contrast Sunlight CAD overrides for dark-mode pastel utility classes */

@@ -1,5 +1,13 @@
 import type { DiagonalCheck, RoomData } from './schema';
-import { distanceFloat, distanceMm, getWallUnitVector, getWallVertices } from './geometry';
+import {
+  clampArcSagitta,
+  computeWallArcGeometry,
+  distanceFloat,
+  distanceMm,
+  getWallUnitVector,
+  getWallVertices,
+  isWallCurved,
+} from './geometry';
 
 /**
  * Safely evaluates simple laser addition/subtraction expressions like "2450 + 1150 - 100".
@@ -115,6 +123,17 @@ export function updateWallLength(
       if (sMoves !== eMoves && !w.locked) {
         const wEnds = getWallVertices(nextRoomBase, w);
         if (wEnds) {
+          if (isWallCurved(w)) {
+            const chord = distanceFloat(wEnds.start, wEnds.end);
+            const clampedSag = clampArcSagitta(chord, w.arcSagitta ?? 0);
+            const arc = computeWallArcGeometry(wEnds.start, wEnds.end, clampedSag);
+            return {
+              ...w,
+              arcSagitta: clampedSag,
+              measuredTotal: arc ? Math.round(arc.arcLength) : distanceMm(wEnds.start, wEnds.end),
+              lengthMeasured: false,
+            };
+          }
           return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end), lengthMeasured: false };
         }
       }

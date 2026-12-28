@@ -1,13 +1,15 @@
 import type { RoomData, Wall } from './schema';
 import {
-  computeOuterWallQuad,
+  computeOuterWallPolygon,
   computeWallDetailSegments,
   getBoundingBox,
   getCadDimTextRotationDeg,
+  getWallArcGeometry,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
   type Point2D,
 } from './geometry';
 
@@ -65,8 +67,8 @@ export interface CadDimLayout {
 function getRoomOuterBox(room: RoomData) {
   const allPts: Point2D[] = [];
   room.walls.forEach((_, idx) => {
-    const q = computeOuterWallQuad(room, idx);
-    allPts.push(...q);
+    const poly = computeOuterWallPolygon(room, idx);
+    allPts.push(...poly);
   });
   return getBoundingBox(allPts.length > 0 ? allPts : room.vertices);
 }
@@ -108,6 +110,24 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
     if (!ends) continue;
     const wallLen = getWallLengthMm(room, wall);
     if (wallLen < 1) continue;
+
+    // Curved walls have dedicated radial R + arc S dims; emit only their outer badge here
+    if (isWallCurved(wall)) {
+      const arc = getWallArcGeometry(room, wall);
+      if (arc) {
+        const outN = getWallOutwardNormal(ends.start, ends.end);
+        const badgeDist = (arc.sagitta > 0 ? wall.thickness : 0) + 460;
+        badges.push({
+          wallId: wall.id,
+          label: wall.label,
+          isDatum: wall.id === datumWallId,
+          x: Math.round(arc.midPoint.x + outN.x * badgeDist),
+          y: Math.round(arc.midPoint.y + outN.y * badgeDist),
+        });
+      }
+      continue;
+    }
+
     const outN = getWallOutwardNormal(ends.start, ends.end);
 
     if (outN.y < -0.98) {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { getWallLengthMm } from '../../core/geometry';
+import { getWallArcGeometry, getWallLengthMm, isWallCurved } from '../../core/geometry';
 import {
   isCeilingMeasured,
   isMepFieldMeasured,
@@ -22,6 +22,8 @@ export const MatrixView: React.FC = () => {
   const setCeilingHeight = useSurveyStore((s) => s.setCeilingHeight);
   const setWallLength = useSurveyStore((s) => s.setWallLength);
   const setWallThickness = useSurveyStore((s) => s.setWallThickness);
+  const setWallArcSagitta = useSurveyStore((s) => s.setWallArcSagitta);
+  const setWallArcRadius = useSurveyStore((s) => s.setWallArcRadius);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
   const addOpening = useSurveyStore((s) => s.addOpening);
   const updateOpening = useSurveyStore((s) => s.updateOpening);
@@ -146,6 +148,47 @@ export const MatrixView: React.FC = () => {
                           {diff}]
                         </div>
                       )}
+                      {isWallCurved(w) && (() => {
+                        const arc = getWallArcGeometry(room, w);
+                        if (!arc) return null;
+                        return (
+                          <div className="mt-1.5 space-y-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-1.5 text-[10px]">
+                            <div className="font-bold text-cyan-400">
+                              ⌒ Cung tròn ({arc.sagitta > 0 ? 'Lồi' : 'Lõm'}) • L={Math.round(arc.chordLength)}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="opacity-75">h:</span>
+                              <input
+                                type="number"
+                                defaultValue={Math.round(arc.absSagitta)}
+                                key={`${w.id}-sag-${Math.round(arc.absSagitta)}`}
+                                onBlur={(e) => {
+                                  const v = Number(e.target.value);
+                                  if (Number.isFinite(v) && v >= 0) {
+                                    setWallArcSagitta(w.id, v * (arc.sagitta >= 0 ? 1 : -1), true);
+                                  }
+                                }}
+                                className="w-14 rounded border px-1 py-0.5 font-mono"
+                                style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                              />
+                              <span className="opacity-75">R:</span>
+                              <input
+                                type="number"
+                                defaultValue={Math.round(arc.radius)}
+                                key={`${w.id}-rad-${Math.round(arc.radius)}`}
+                                onBlur={(e) => {
+                                  const v = Number(e.target.value);
+                                  if (Number.isFinite(v) && v >= 50) {
+                                    setWallArcRadius(w.id, v, arc.sagitta >= 0 ? 1 : -1, true);
+                                  }
+                                }}
+                                className="w-16 rounded border px-1 py-0.5 font-mono"
+                                style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="p-2.5">

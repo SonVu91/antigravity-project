@@ -33,6 +33,9 @@ export const KeypadSheet: React.FC = () => {
   const setWallLength = useSurveyStore((s) => s.setWallLength);
   const setWallMeasuredTotal = useSurveyStore((s) => s.setWallMeasuredTotal);
   const setWallThickness = useSurveyStore((s) => s.setWallThickness);
+  const setWallArcSagitta = useSurveyStore((s) => s.setWallArcSagitta);
+  const setWallArcRadius = useSurveyStore((s) => s.setWallArcRadius);
+  const filletVertex = useSurveyStore((s) => s.filletVertex);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
   const setCeilingHeight = useSurveyStore((s) => s.setCeilingHeight);
   const updateOpening = useSurveyStore((s) => s.updateOpening);
@@ -105,6 +108,27 @@ export const KeypadSheet: React.FC = () => {
         break;
       case 'wall_thickness':
         if (target.wallId && evaluated >= 20) setWallThickness(target.wallId, evaluated);
+        break;
+      case 'wall_arc_sagitta':
+        if (target.wallId) {
+          const sign = (wall?.arcSagitta ?? 1) < 0 ? -1 : 1;
+          setWallArcSagitta(
+            target.wallId,
+            target.allowNegative ? evaluated : Math.abs(evaluated) * sign,
+            true
+          );
+        }
+        break;
+      case 'wall_arc_radius':
+        if (target.wallId && evaluated >= 50) {
+          const sign: 1 | -1 = (wall?.arcSagitta ?? 1) < 0 ? -1 : 1;
+          setWallArcRadius(target.wallId, evaluated, sign, true);
+        }
+        break;
+      case 'vertex_fillet_radius':
+        if (target.itemId && evaluated >= 50) {
+          filletVertex(target.itemId, evaluated);
+        }
         break;
       case 'ceiling_height':
         setCeilingHeight(evaluated);
@@ -203,6 +227,17 @@ export const KeypadSheet: React.FC = () => {
       case 'column_depth':
         if (target.itemId && evaluated >= 50)
           updateColumn(target.itemId, { depth: evaluated, measuredFields: { depth: true } });
+        break;
+      case 'column_circumference':
+        if (target.itemId && evaluated >= 150) {
+          const diameter = Math.max(50, Math.round(evaluated / Math.PI));
+          updateColumn(target.itemId, {
+            shape: 'round',
+            width: diameter,
+            depth: diameter,
+            measuredFields: { width: true, depth: true },
+          });
+        }
         break;
       case 'column_offset':
         if (target.itemId)
@@ -362,6 +397,9 @@ export const KeypadSheet: React.FC = () => {
     setWallLength,
     setWallMeasuredTotal,
     setWallThickness,
+    setWallArcSagitta,
+    setWallArcRadius,
+    filletVertex,
     setCeilingHeight,
     updateOpening,
     updateDiagonalLength,

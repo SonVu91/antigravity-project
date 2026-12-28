@@ -16,7 +16,10 @@ import {
   computeColumnFourWayRays,
   computePointFourWayRays,
   getColumnWorldRect,
+  getWallArcGeometry,
+  getWallChordLengthMm,
   getWallLengthMm,
+  isWallCurved,
   snapMepToNearestWall,
 } from '../../core/geometry';
 import { evaluateDiagonal } from '../../core/solver';
@@ -63,6 +66,7 @@ export const InspectorPanel: React.FC = () => {
   const updateWallProps = useSurveyStore((s) => s.updateWallProps);
   const splitWall = useSurveyStore((s) => s.splitWall);
   const addWallAlcove = useSurveyStore((s) => s.addWallAlcove);
+  const setWallArcSagitta = useSurveyStore((s) => s.setWallArcSagitta);
   const updateOpening = useSurveyStore((s) => s.updateOpening);
   const deleteOpening = useSurveyStore((s) => s.deleteOpening);
   const updateColumn = useSurveyStore((s) => s.updateColumn);
@@ -424,6 +428,141 @@ export const InspectorPanel: React.FC = () => {
               <CornerDownRight className="h-3.5 w-3.5 text-emerald-400" /> Tạo hốc tường
             </button>
           </div>
+
+          {/* Curved wall & Corner Fillet R controls */}
+          {(() => {
+            const curved = isWallCurved(wall);
+            const arc = getWallArcGeometry(room, wall);
+            const chord = getWallChordLengthMm(room, wall);
+            const isOutward = (wall.arcSagitta ?? 0) >= 0;
+            return (
+              <div
+                className="space-y-2 rounded-lg border p-2.5"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-cyan-400">
+                    {curved ? '⌒ Tường cong (Cung tròn)' : '⌒ Uốn cong & Bo góc R'}
+                  </span>
+                  {curved ? (
+                    <button
+                      type="button"
+                      data-testid="straighten-wall-btn"
+                      onClick={() => setWallArcSagitta(wall.id, 0, true)}
+                      className="rounded-md border border-slate-500 px-2 py-0.5 text-[10px] font-semibold hover:border-red-400 hover:text-red-400"
+                    >
+                      Duỗi thẳng
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="curve-wall-btn"
+                      onClick={() =>
+                        setWallArcSagitta(wall.id, Math.max(100, Math.min(400, Math.round(chord / 6))), false)
+                      }
+                      className="rounded-md bg-cyan-600 px-2.5 py-1 text-[10px] font-bold text-white"
+                    >
+                      + Uốn cong tường
+                    </button>
+                  )}
+                </div>
+
+                {curved && arc ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setWallArcSagitta(wall.id, Math.abs(wall.arcSagitta ?? 200), true)}
+                        className={`rounded-md py-1 text-[11px] font-bold ${
+                          isOutward ? 'bg-cyan-600 text-white' : 'border border-slate-500 opacity-75'
+                        }`}
+                      >
+                        Lồi ra ngoài (+)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWallArcSagitta(wall.id, -Math.abs(wall.arcSagitta ?? 200), true)}
+                        className={`rounded-md py-1 text-[11px] font-bold ${
+                          !isOutward ? 'bg-cyan-600 text-white' : 'border border-slate-500 opacity-75'
+                        }`}
+                      >
+                        Lõm vào trong (-)
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <NumTile
+                        label="Độ võng h (giữa cung)"
+                        value={Math.round(arc.absSagitta)}
+                        accent="text-cyan-400"
+                        testId="wall-arc-sagitta-btn"
+                        onClick={() =>
+                          openKeypad({
+                            kind: 'wall_arc_sagitta',
+                            wallId: wall.id,
+                            label: `Độ võng h — Tường ${wall.label} (mm)`,
+                            initialValue: Math.round(arc.absSagitta),
+                          })
+                        }
+                      />
+                      <NumTile
+                        label="Bán kính R"
+                        value={Math.round(arc.radius)}
+                        accent="text-amber-400"
+                        testId="wall-arc-radius-btn"
+                        onClick={() =>
+                          openKeypad({
+                            kind: 'wall_arc_radius',
+                            wallId: wall.id,
+                            label: `Bán kính R — Tường ${wall.label} (mm)`,
+                            initialValue: Math.round(arc.radius),
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between rounded bg-cyan-500/10 px-2 py-1 font-mono text-[10px] text-cyan-300">
+                      <span>Dây cung L: {Math.round(arc.chordLength)}</span>
+                      <span>Cung S: {Math.round(arc.arcLength)} mm</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="fillet-start-btn"
+                      onClick={() =>
+                        openKeypad({
+                          kind: 'vertex_fillet_radius',
+                          itemId: wall.startVertexId,
+                          label: `Bo góc R tại đầu Tường ${wall.label} (mm)`,
+                          initialValue: 300,
+                        })
+                      }
+                      className="rounded-lg border px-2 py-1.5 text-[10px] font-semibold hover:border-cyan-400"
+                      style={{ borderColor: 'var(--border-color)' }}
+                    >
+                      Bo góc đầu (R)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="fillet-end-btn"
+                      onClick={() =>
+                        openKeypad({
+                          kind: 'vertex_fillet_radius',
+                          itemId: wall.endVertexId,
+                          label: `Bo góc R tại cuối Tường ${wall.label} (mm)`,
+                          initialValue: 300,
+                        })
+                      }
+                      className="rounded-lg border px-2 py-1.5 text-[10px] font-semibold hover:border-cyan-400"
+                      style={{ borderColor: 'var(--border-color)' }}
+                    >
+                      Bo góc cuối (R)
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Editable Beams on this wall */}
@@ -805,34 +944,95 @@ export const InspectorPanel: React.FC = () => {
             </select>
           </label>
 
+          {/* Shape toggle: Rectangular vs Round (Ø) */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="col-shape-rect"
+              onClick={() => updateColumn(col.id, { shape: 'rect' })}
+              className={`rounded-lg py-1.5 text-[11px] font-bold ${
+                col.shape !== 'round' ? 'bg-sky-600 text-white' : 'border border-slate-500 opacity-75'
+              }`}
+            >
+              ⬜ Vuông / CN
+            </button>
+            <button
+              type="button"
+              data-testid="col-shape-round"
+              onClick={() =>
+                updateColumn(col.id, { shape: 'round', width: col.width, depth: col.width })
+              }
+              className={`rounded-lg py-1.5 text-[11px] font-bold ${
+                col.shape === 'round' ? 'bg-cyan-600 text-white' : 'border border-slate-500 opacity-75'
+              }`}
+            >
+              ◯ Cột tròn (Ø)
+            </button>
+          </div>
+
           {/* All dimensions edited via 1-hand Keypad */}
           <div className="grid grid-cols-2 gap-2">
-            <NumTile
-              label={attachedWall ? 'Rộng dọc tường' : 'Rộng X'}
-              value={col.width}
-              testId="col-width-btn"
-              onClick={() =>
-                openKeypad({
-                  kind: 'column_width',
-                  itemId: col.id,
-                  label: attachedWall ? `${col.label} — Rộng dọc tường ${attachedWall.label} (mm)` : `${col.label} — Rộng X (mm)`,
-                  initialValue: col.width,
-                })
-              }
-            />
-            <NumTile
-              label={attachedWall ? 'Nhô vào phòng' : 'Sâu Y'}
-              value={col.depth}
-              testId="col-depth-btn"
-              onClick={() =>
-                openKeypad({
-                  kind: 'column_depth',
-                  itemId: col.id,
-                  label: attachedWall ? `${col.label} — Nhô vào phòng (mm)` : `${col.label} — Sâu Y (mm)`,
-                  initialValue: col.depth,
-                })
-              }
-            />
+            {col.shape === 'round' ? (
+              <>
+                <NumTile
+                  label={`Đường kính Ø (R=${Math.round(col.width / 2)})`}
+                  value={col.width}
+                  accent="text-cyan-400"
+                  testId="col-width-btn"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_width',
+                      itemId: col.id,
+                      label: `${col.label} — Đường kính Ø (mm)`,
+                      initialValue: col.width,
+                    })
+                  }
+                />
+                <NumTile
+                  label="Nhập từ Chu vi C"
+                  value={Math.round(col.width * Math.PI)}
+                  accent="text-amber-400"
+                  testId="col-circumference-btn"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_circumference',
+                      itemId: col.id,
+                      label: `${col.label} — Chu vi C (tự chia π ra Ø, mm)`,
+                      initialValue: Math.round(col.width * Math.PI),
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <NumTile
+                  label={attachedWall ? 'Rộng dọc tường' : 'Rộng X'}
+                  value={col.width}
+                  testId="col-width-btn"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_width',
+                      itemId: col.id,
+                      label: attachedWall ? `${col.label} — Rộng dọc tường ${attachedWall.label} (mm)` : `${col.label} — Rộng X (mm)`,
+                      initialValue: col.width,
+                    })
+                  }
+                />
+                <NumTile
+                  label={attachedWall ? 'Nhô vào phòng' : 'Sâu Y'}
+                  value={col.depth}
+                  testId="col-depth-btn"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_depth',
+                      itemId: col.id,
+                      label: attachedWall ? `${col.label} — Nhô vào phòng (mm)` : `${col.label} — Sâu Y (mm)`,
+                      initialValue: col.depth,
+                    })
+                  }
+                />
+              </>
+            )}
 
             {attachedWall ? (
               <>

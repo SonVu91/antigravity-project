@@ -44,11 +44,17 @@ import {
   saveUiSetting,
 } from '../core/storage';
 import {
+  clampArcSagitta,
+  computeWallArcGeometry,
+  filletRoomCorner,
   getColumnWorldRect,
+  getWallChordLengthMm,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
+  sagittaFromRadius,
   snapColumnToNearestWall,
   type GeometryDisplayMode,
 } from '../core/geometry';
@@ -75,6 +81,9 @@ export interface KeypadTarget {
     | 'wall_length'
     | 'wall_measured_total'
     | 'wall_thickness'
+    | 'wall_arc_sagitta'
+    | 'wall_arc_radius'
+    | 'vertex_fillet_radius'
     | 'ceiling_height'
     | 'opening_width'
     | 'opening_offset'
@@ -92,6 +101,7 @@ export interface KeypadTarget {
     | 'curtain_offset'
     | 'column_width'
     | 'column_depth'
+    | 'column_circumference'
     | 'column_offset'
     | 'column_offset_right'
     | 'column_x'
@@ -178,12 +188,15 @@ interface SurveyState {
   renameRoom: (roomId: string, name: string) => void;
   deleteRoom: (roomId: string) => void;
   applyRoomTemplate: (template: 'rect' | 'L' | 'U') => void;
-  replaceRoomPolygon: (vertices: Vertex[]) => void;
+  replaceRoomPolygon: (vertices: Vertex[], wallSagittas?: number[]) => void;
   setCeilingHeight: (heightMm: number) => void;
 
   // Wall operations
   setWallLength: (wallId: string, lengthMm: number) => void;
   setWallMeasuredTotal: (wallId: string, measuredMm: number) => void;
+  setWallArcSagitta: (wallId: string, sagittaMm: number, measured?: boolean) => void;
+  setWallArcRadius: (wallId: string, radiusMm: number, direction?: 1 | -1, measured?: boolean) => void;
+  filletVertex: (vertexId: string, radiusMm: number) => void;
   applyWallSkew: (wallId: string) => void;
   setDatumWall: (wallId: string) => void;
   setWallThickness: (wallId: string, thicknessMm: number) => void;
@@ -503,15 +516,33 @@ export const useSurveyStore = create<SurveyState>()(
         );
       },
 
-      replaceRoomPolygon: (vertices) => {
+      replaceRoomPolygon: (vertices, wallSagittas) => {
         set((state) =>
-          mapActiveRoom(state, (room) => ({
-            ...room,
-            vertices,
-            walls: buildWallsFromVertices(vertices, room.defaultWallThickness || 110),
-            columns: [],
-            diagonals: [],
-          }))
+          mapActiveRoom(state, (room) => {
+            const baseWalls = buildWallsFromVertices(vertices, room.defaultWallThickness || 110);
+            const walls = baseWalls.map((w, idx) => {
+              const rawSag = wallSagittas?.[idx] ?? 0;
+              if (Math.abs(rawSag) < 1) return w;
+              const start = vertices[idx];
+              const end = vertices[(idx + 1) % vertices.length];
+              const chord = Math.hypot(end.x - start.x, end.y - start.y);
+              const clamped = clampArcSagitta(chord, rawSag);
+              const arc = computeWallArcGeometry(start, end, clamped);
+              return {
+                ...w,
+                arcSagitta: clamped,
+                arcMeasured: false,
+                measuredTotal: arc ? Math.round(arc.arcLength) : w.measuredTotal,
+              };
+            });
+            return {
+              ...room,
+              vertices,
+              walls,
+              columns: [],
+              diagonals: [],
+            };
+          })
         );
       },
 
@@ -820,6 +851,12 @@ export const useSurveyStore = create<SurveyState>()(
             const baseRoom = { ...room, vertices: nextVertices };
             const nextWalls = room.walls.map((w) => {
               if (w.startVertexId === vertexId || w.endVertexId === vertexId) {
+                if (isWallCurved(w)) {
+                  const chord = getWallChordLengthMm(baseRoom, w);
+                  const clamped = clampArcSagitta(chord, w.arcSagitta ?? 0);
+                  const nextW = { ...w, arcSagitta: clamped, arcMeasured: false };
+                  return { ...nextW, measuredTotal: getWallLengthMm(baseRoom, nextW), lengthMeasured: false };
+                }
                 return { ...w, measuredTotal: getWallLengthMm(baseRoom, w), lengthMeasured: false };
               }
               return w;
@@ -827,6 +864,83 @@ export const useSurveyStore = create<SurveyState>()(
             return { ...baseRoom, walls: nextWalls };
           })
         );
+      },
+
+      setWallArcSagitta: (wallId, sagittaMm, measured = true) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => {
+            const walls = room.walls.map((w) => {
+              if (w.id !== wallId) return w;
+              const chord = getWallChordLengthMm(room, w);
+              const clamped = clampArcSagitta(chord, sagittaMm);
+              const nextW: Wall = {
+                ...w,
+                arcSagitta: clamped === 0 ? undefined : clamped,
+                arcMeasured: clamped === 0 ? undefined : measured,
+              };
+              const newLen = getWallLengthMm(room, nextW);
+              return {
+                ...nextW,
+                measuredTotal: newLen,
+              };
+            });
+            return { ...room, walls };
+          })
+        );
+      },
+
+      setWallArcRadius: (wallId, radiusMm, direction, measured = true) => {
+        let warning: string | null = null;
+        set((state) => {
+          const res = mapActiveRoom(state, (room) => {
+            const wall = room.walls.find((w) => w.id === wallId);
+            if (!wall) return room;
+            const chord = getWallChordLengthMm(room, wall);
+            const dir: 1 | -1 = direction ?? ((wall.arcSagitta ?? 1) < 0 ? -1 : 1);
+            const sag = sagittaFromRadius(chord, radiusMm, dir);
+            if (sag === null) {
+              warning = `Bán kính R${Math.round(radiusMm)} nhỏ hơn nửa dây cung (${Math.ceil(chord / 2)} mm).`;
+              return room;
+            }
+            const walls = room.walls.map((w) => {
+              if (w.id !== wallId) return w;
+              const nextW: Wall = {
+                ...w,
+                arcSagitta: sag === 0 ? undefined : sag,
+                arcMeasured: sag === 0 ? undefined : measured,
+              };
+              return {
+                ...nextW,
+                measuredTotal: getWallLengthMm(room, nextW),
+              };
+            });
+            return { ...room, walls };
+          });
+          return { ...res, lastSolverWarning: warning };
+        });
+      },
+
+      filletVertex: (vertexId, radiusMm) => {
+        let warning: string | null = null;
+        let createdWallId: string | undefined;
+        set((state) => {
+          const res = mapActiveRoom(state, (room) => {
+            const filleted = filletRoomCorner(room, vertexId, radiusMm);
+            if (filleted.error) {
+              warning = filleted.error;
+              return room;
+            }
+            createdWallId = filleted.newWallId;
+            return filleted.room;
+          });
+          return {
+            ...res,
+            lastSolverWarning: warning,
+            ...(createdWallId
+              ? { selected: { kind: 'wall' as const, id: createdWallId } }
+              : {}),
+          };
+        });
       },
 
       addOpening: (wallId, opening) => {
@@ -936,6 +1050,12 @@ export const useSurveyStore = create<SurveyState>()(
                 ...patch,
                 ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}),
               };
+              // Round columns always keep depth synced with width (diameter Ø)
+              if (merged.shape === 'round') {
+                const diameter = patch.width ?? patch.depth ?? merged.width;
+                merged.width = diameter;
+                merged.depth = diameter;
+              }
               // Keep x, y synced with exact 0mm flush wall rect if attached to a wall
               if (merged.attachedWallId) {
                 const wall = room.walls.find((w) => w.id === merged.attachedWallId);

@@ -169,6 +169,10 @@ export const WallSchema = z.object({
   isFacade: z.boolean().default(false),
   measuredTotal: z.number().positive().optional(),
   lengthMeasured: z.boolean().optional(),
+  /** Signed arc sagitta in mm (>0 bulges outward, <0 curves inward, 0/undefined = straight wall) */
+  arcSagitta: z.number().optional(),
+  /** Whether arc sagitta / radius has been laser-measured / confirmed */
+  arcMeasured: z.boolean().optional(),
   locked: z.boolean().default(false),
   openings: z.array(OpeningSchema).default([]),
   beams: z.array(BeamSchema).default([]),
@@ -188,9 +192,13 @@ export const ColumnMeasuredFieldsSchema = z.object({
 });
 export type ColumnMeasuredFields = z.infer<typeof ColumnMeasuredFieldsSchema>;
 
+export const ColumnShapeSchema = z.enum(['rect', 'round']);
+export type ColumnShape = z.infer<typeof ColumnShapeSchema>;
+
 export const ColumnItemSchema = z.object({
   id: z.string(),
   kind: z.enum(['column', 'shaft']).default('column'),
+  shape: ColumnShapeSchema.default('rect').optional(),
   x: z.number(),
   y: z.number(),
   width: z.number().positive(),

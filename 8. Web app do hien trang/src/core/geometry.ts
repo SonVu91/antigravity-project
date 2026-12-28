@@ -46,10 +46,282 @@ export function getWallVertices(room: RoomData, wall: Wall): { start: Vertex; en
   return { start, end };
 }
 
-export function getWallLengthMm(room: RoomData, wall: Wall): number {
+export function getWallChordLengthMm(room: RoomData, wall: Wall): number {
   const ends = getWallVertices(room, wall);
   if (!ends) return 0;
   return distanceMm(ends.start, ends.end);
+}
+
+export function isWallCurved(wall: Pick<Wall, 'arcSagitta'>): boolean {
+  return Math.abs(wall.arcSagitta ?? 0) >= 1;
+}
+
+export interface ArcGeometry {
+  chordLength: number;
+  sagitta: number;
+  absSagitta: number;
+  radius: number;
+  sweepRad: number;
+  arcLength: number;
+  center: Point2D;
+  startAngleRad: number;
+  endAngleRad: number;
+  angleDir: 1 | -1;
+  midPoint: Point2D;
+  chordMidPoint: Point2D;
+  bulgeDir: Point2D;
+}
+
+function normalizeAnglePi(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function clampArcSagitta(chordLength: number, sagitta: number): number {
+  if (!Number.isFinite(sagitta) || Math.abs(sagitta) < 1 || chordLength < 10) return 0;
+  const maxAbs = Math.max(0, chordLength / 2 - 0.5);
+  if (maxAbs < 1) return 0;
+  const sign = Math.sign(sagitta);
+  const clamped = Math.min(Math.abs(sagitta), maxAbs);
+  return sign * (Math.round(clamped * 100) / 100);
+}
+
+export function radiusFromSagitta(chordLength: number, absSagitta: number): number {
+  if (absSagitta <= 0.5 || chordLength <= 0) return Infinity;
+  return (chordLength * chordLength) / (8 * absSagitta) + absSagitta / 2;
+}
+
+export function sagittaFromRadius(
+  chordLength: number,
+  radius: number,
+  direction: 1 | -1 = 1
+): number | null {
+  if (!Number.isFinite(radius) || radius <= 0 || chordLength < 10) return null;
+  const halfChord = chordLength / 2;
+  if (radius < halfChord - 0.5) return null;
+  const under = Math.max(0, radius * radius - halfChord * halfChord);
+  const h = radius - Math.sqrt(under);
+  return clampArcSagitta(chordLength, h * direction);
+}
+
+/**
+ * Computes full circular arc geometry for a wall in screen coords (+X right, +Y down, CW room).
+ * sagitta > 0 bulges outward (along outward normal), sagitta < 0 curves inward (into room).
+ * Sweep angle is always in (0, PI] so h <-> R is a 1-to-1 bijection.
+ */
+export function computeWallArcGeometry(
+  start: Point2D,
+  end: Point2D,
+  sagitta?: number
+): ArcGeometry | null {
+  if (sagitta === undefined || Math.abs(sagitta) < 1) return null;
+  const chordLength = distanceFloat(start, end);
+  if (chordLength < 10) return null;
+
+  const dir: 1 | -1 = sagitta >= 0 ? 1 : -1;
+  const absSagitta = Math.min(Math.abs(sagitta), chordLength / 2 - 0.5);
+  if (absSagitta < 0.5) return null;
+
+  const signedSagitta = dir * absSagitta;
+  const radius = radiusFromSagitta(chordLength, absSagitta);
+  const outN = getWallOutwardNormal(start, end);
+  const bulgeDir = { x: outN.x * dir, y: outN.y * dir };
+  const chordMidPoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  const midPoint = {
+    x: chordMidPoint.x + bulgeDir.x * absSagitta,
+    y: chordMidPoint.y + bulgeDir.y * absSagitta,
+  };
+  const center = {
+    x: chordMidPoint.x - bulgeDir.x * (radius - absSagitta),
+    y: chordMidPoint.y - bulgeDir.y * (radius - absSagitta),
+  };
+
+  const startAngleRad = Math.atan2(start.y - center.y, start.x - center.x);
+  const midAngleRad = Math.atan2(midPoint.y - center.y, midPoint.x - center.x);
+  const endAngleRad = Math.atan2(end.y - center.y, end.x - center.x);
+  const deltaMid = normalizeAnglePi(midAngleRad - startAngleRad);
+  const angleDir: 1 | -1 = deltaMid >= 0 ? 1 : -1;
+  const sweepRad = 2 * Math.abs(deltaMid);
+  const arcLength = radius * sweepRad;
+
+  return {
+    chordLength,
+    sagitta: signedSagitta,
+    absSagitta,
+    radius,
+    sweepRad,
+    arcLength,
+    center,
+    startAngleRad,
+    endAngleRad,
+    angleDir,
+    midPoint,
+    chordMidPoint,
+    bulgeDir,
+  };
+}
+
+export function getWallArcGeometry(room: RoomData, wall: Wall): ArcGeometry | null {
+  if (!isWallCurved(wall)) return null;
+  const ends = getWallVertices(room, wall);
+  if (!ends) return null;
+  return computeWallArcGeometry(ends.start, ends.end, wall.arcSagitta);
+}
+
+/**
+ * Returns wall length in mm: exact arc length S for curved walls, chord/straight length for straight walls.
+ */
+export function getWallLengthMm(room: RoomData, wall: Wall): number {
+  const ends = getWallVertices(room, wall);
+  if (!ends) return 0;
+  if (isWallCurved(wall)) {
+    const arc = computeWallArcGeometry(ends.start, ends.end, wall.arcSagitta);
+    if (arc) return Math.round(arc.arcLength);
+  }
+  return distanceMm(ends.start, ends.end);
+}
+
+/**
+ * Samples points along a wall's inner face (straight: 2 points; curved: segments+1 points).
+ */
+export function sampleWallArcPoints(
+  start: Point2D,
+  end: Point2D,
+  sagitta?: number,
+  segments?: number
+): Point2D[] {
+  const arc = computeWallArcGeometry(start, end, sagitta);
+  if (!arc) return [{ ...start }, { ...end }];
+  const segCount =
+    segments ?? Math.max(12, Math.min(36, Math.round((arc.sweepRad / Math.PI) * 24)));
+  const pts: Point2D[] = [];
+  for (let i = 0; i <= segCount; i++) {
+    const t = i / segCount;
+    const ang = arc.startAngleRad + arc.angleDir * arc.sweepRad * t;
+    pts.push({
+      x: arc.center.x + Math.cos(ang) * arc.radius,
+      y: arc.center.y + Math.sin(ang) * arc.radius,
+    });
+  }
+  pts[0] = { ...start };
+  pts[pts.length - 1] = { ...end };
+  return pts;
+}
+
+/**
+ * Returns point, unit tangent (start->end), and outward unit normal at arc-distance `distAlongMm`
+ * on ANY wall (straight or curved).
+ */
+export function getPointOnWall(
+  room: RoomData,
+  wall: Wall,
+  distAlongMm: number
+): { point: Point2D; tangent: Point2D; outwardNormal: Point2D } | null {
+  const ends = getWallVertices(room, wall);
+  if (!ends) return null;
+  const arc = isWallCurved(wall)
+    ? computeWallArcGeometry(ends.start, ends.end, wall.arcSagitta)
+    : null;
+  if (!arc) {
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+    return {
+      point: {
+        x: ends.start.x + u.x * distAlongMm,
+        y: ends.start.y + u.y * distAlongMm,
+      },
+      tangent: u,
+      outwardNormal: outN,
+    };
+  }
+  const t = arc.arcLength > 1e-3 ? distAlongMm / arc.arcLength : 0;
+  const ang = arc.startAngleRad + arc.angleDir * arc.sweepRad * t;
+  const cos = Math.cos(ang);
+  const sin = Math.sin(ang);
+  const tangent = { x: -arc.angleDir * sin, y: arc.angleDir * cos };
+  const outwardNormal = { x: tangent.y, y: -tangent.x };
+  return {
+    point: {
+      x: arc.center.x + cos * arc.radius,
+      y: arc.center.y + sin * arc.radius,
+    },
+    tangent,
+    outwardNormal,
+  };
+}
+
+/**
+ * Projects a world point onto ANY wall (straight or curved), returning arc-distance from start,
+ * signed inward distance (>0 inside room, <0 outside into wall), and closest point on wall.
+ */
+export function projectPointOntoWall(
+  room: RoomData,
+  wall: Wall,
+  pt: Point2D
+): { alongMm: number; inwardDistMm: number; closestPoint: Point2D; wallLengthMm: number } | null {
+  const ends = getWallVertices(room, wall);
+  if (!ends) return null;
+  const arc = isWallCurved(wall)
+    ? computeWallArcGeometry(ends.start, ends.end, wall.arcSagitta)
+    : null;
+  if (!arc) {
+    const wLen = distanceFloat(ends.start, ends.end);
+    if (wLen < 1) return null;
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+    const relX = pt.x - ends.start.x;
+    const relY = pt.y - ends.start.y;
+    const alongMm = relX * u.x + relY * u.y;
+    const inwardDistMm = relX * -outN.x + relY * -outN.y;
+    const clamped = Math.max(0, Math.min(wLen, alongMm));
+    return {
+      alongMm,
+      inwardDistMm,
+      closestPoint: { x: ends.start.x + u.x * clamped, y: ends.start.y + u.y * clamped },
+      wallLengthMm: wLen,
+    };
+  }
+  const ang = Math.atan2(pt.y - arc.center.y, pt.x - arc.center.x);
+  let delta = normalizeAnglePi(ang - arc.startAngleRad) * arc.angleDir;
+  if (delta < -Math.PI / 2) delta += Math.PI * 2;
+  const clampedDelta = Math.max(0, Math.min(arc.sweepRad, delta));
+  const alongMm = delta * arc.radius;
+  const clampedAng = arc.startAngleRad + arc.angleDir * clampedDelta;
+  const closestPoint = {
+    x: arc.center.x + Math.cos(clampedAng) * arc.radius,
+    y: arc.center.y + Math.sin(clampedAng) * arc.radius,
+  };
+  const radialDist = distanceFloat(pt, arc.center);
+  // If sagitta > 0 (outward bulge), center is inside room -> inward = radius - radialDist
+  // If sagitta < 0 (inward bulge), center is outside room -> inward = radialDist - radius
+  const inwardDistMm =
+    arc.sagitta > 0 ? arc.radius - radialDist : radialDist - arc.radius;
+  return {
+    alongMm,
+    inwardDistMm,
+    closestPoint,
+    wallLengthMm: arc.arcLength,
+  };
+}
+
+/**
+ * Returns the dense inner room boundary polygon (tracing curved walls smoothly)
+ * for floor fills, bounding boxes, and safe inner rect computation.
+ */
+export function getRoomInnerContourPoints(room: RoomData, segmentsPerArc = 16): Point2D[] {
+  if (room.walls.length === 0) return room.vertices.map((v) => ({ x: v.x, y: v.y }));
+  const pts: Point2D[] = [];
+  for (const wall of room.walls) {
+    const ends = getWallVertices(room, wall);
+    if (!ends) continue;
+    const sampled = sampleWallArcPoints(ends.start, ends.end, wall.arcSagitta, segmentsPerArc);
+    for (let i = 0; i < sampled.length - 1; i++) {
+      pts.push(sampled[i]);
+    }
+  }
+  return pts;
 }
 
 /**
@@ -141,13 +413,75 @@ export function computeOuterWallQuad(room: RoomData, wallIndex: number): Point2D
 }
 
 /**
- * Net interior area in square meters (m²), subtracting columns/shafts inside the room.
+ * Computes the closed outer-pushed wall polygon (in mm) for ANY wall (straight or curved).
+ * Straight walls reuse `computeOuterWallQuad`; curved walls trace the inner arc and concentric outer arc.
+ */
+export function computeOuterWallPolygon(
+  room: RoomData,
+  wallIndex: number,
+  segments?: number
+): Point2D[] {
+  const wall = room.walls[wallIndex];
+  if (!wall) return [];
+  if (!isWallCurved(wall)) {
+    return computeOuterWallQuad(room, wallIndex);
+  }
+  const ends = getWallVertices(room, wall);
+  if (!ends) return [];
+  const arc = computeWallArcGeometry(ends.start, ends.end, wall.arcSagitta);
+  if (!arc) return computeOuterWallQuad(room, wallIndex);
+
+  const segCount =
+    segments ?? Math.max(12, Math.min(36, Math.round((arc.sweepRad / Math.PI) * 24)));
+  const innerPts: Point2D[] = [];
+  const outerPts: Point2D[] = [];
+  // Outward offset: if sagitta > 0 (center inside), outer arc has radius R + thickness;
+  // if sagitta < 0 (center outside), outer arc has radius max(20, R - thickness).
+  const outerR =
+    arc.sagitta > 0
+      ? arc.radius + wall.thickness
+      : Math.max(20, arc.radius - wall.thickness);
+
+  for (let i = 0; i <= segCount; i++) {
+    const t = i / segCount;
+    const ang = arc.startAngleRad + arc.angleDir * arc.sweepRad * t;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    innerPts.push({
+      x: arc.center.x + cos * arc.radius,
+      y: arc.center.y + sin * arc.radius,
+    });
+    outerPts.push({
+      x: arc.center.x + cos * outerR,
+      y: arc.center.y + sin * outerR,
+    });
+  }
+  innerPts[0] = { ...ends.start };
+  innerPts[innerPts.length - 1] = { ...ends.end };
+  return [...innerPts, ...outerPts.reverse()];
+}
+
+/**
+ * Net interior area in square meters (m²), accounting for curved walls (circular segments)
+ * and subtracting rectangular or round columns/shafts inside the room.
  */
 export function computeRoomNetAreaM2(room: RoomData): number {
-  const grossMm2 = Math.abs(signedAreaScreen(room.vertices));
+  let grossMm2 = Math.abs(signedAreaScreen(room.vertices));
+  for (const wall of room.walls) {
+    if (!isWallCurved(wall)) continue;
+    const arc = getWallArcGeometry(room, wall);
+    if (!arc) continue;
+    const segArea = 0.5 * arc.radius * arc.radius * (arc.sweepRad - Math.sin(arc.sweepRad));
+    grossMm2 += arc.sagitta > 0 ? segArea : -segArea;
+  }
   let columnDeductionMm2 = 0;
   for (const col of room.columns) {
-    columnDeductionMm2 += col.width * col.depth;
+    if (col.shape === 'round') {
+      const r = col.width / 2;
+      columnDeductionMm2 += Math.PI * r * r;
+    } else {
+      columnDeductionMm2 += col.width * col.depth;
+    }
   }
   const netMm2 = Math.max(0, grossMm2 - columnDeductionMm2);
   return Math.round((netMm2 / 1_000_000) * 100) / 100;
@@ -600,15 +934,36 @@ export function getColumnWorldRect(room: RoomData, col: ColumnItem): WorldRect {
     const wall = room.walls.find((w) => w.id === col.attachedWallId);
     const ends = wall ? getWallVertices(room, wall) : null;
     if (wall && ends) {
+      const off = col.offsetFromStart ?? 0;
+      const depth = col.shape === 'round' ? col.width : col.depth;
+      if (isWallCurved(wall)) {
+        const midInfo = getPointOnWall(room, wall, off + col.width / 2);
+        if (midInfo) {
+          const u = midInfo.tangent;
+          const inN = { x: -midInfo.outwardNormal.x, y: -midInfo.outwardNormal.y };
+          const halfW = col.width / 2;
+          const p0 = { x: midInfo.point.x - u.x * halfW, y: midInfo.point.y - u.y * halfW };
+          const p1 = { x: midInfo.point.x + u.x * halfW, y: midInfo.point.y + u.y * halfW };
+          const p2 = { x: p1.x + inN.x * depth, y: p1.y + inN.y * depth };
+          const p3 = { x: p0.x + inN.x * depth, y: p0.y + inN.y * depth };
+          const box = getBoundingBox([p0, p1, p2, p3]);
+          return {
+            x: Math.round(box.minX),
+            y: Math.round(box.minY),
+            w: Math.round(box.width),
+            h: Math.round(box.height),
+            corners: [p0, p1, p2, p3],
+          };
+        }
+      }
       const u = getWallUnitVector(ends.start, ends.end);
       const outN = getWallOutwardNormal(ends.start, ends.end);
       const inN = { x: -outN.x, y: -outN.y };
-      const off = col.offsetFromStart ?? 0;
 
       const p0 = { x: ends.start.x + u.x * off, y: ends.start.y + u.y * off };
       const p1 = { x: p0.x + u.x * col.width, y: p0.y + u.y * col.width };
-      const p2 = { x: p1.x + inN.x * col.depth, y: p1.y + inN.y * col.depth };
-      const p3 = { x: p0.x + inN.x * col.depth, y: p0.y + inN.y * col.depth };
+      const p2 = { x: p1.x + inN.x * depth, y: p1.y + inN.y * depth };
+      const p3 = { x: p0.x + inN.x * depth, y: p0.y + inN.y * depth };
       const box = getBoundingBox([p0, p1, p2, p3]);
       return {
         x: Math.round(box.minX),
@@ -620,11 +975,12 @@ export function getColumnWorldRect(room: RoomData, col: ColumnItem): WorldRect {
     }
   }
 
+  const depth = col.shape === 'round' ? col.width : col.depth;
   const p0 = { x: col.x, y: col.y };
   const p1 = { x: col.x + col.width, y: col.y };
-  const p2 = { x: col.x + col.width, y: col.y + col.depth };
-  const p3 = { x: col.x, y: col.y + col.depth };
-  return { x: col.x, y: col.y, w: col.width, h: col.depth, corners: [p0, p1, p2, p3] };
+  const p2 = { x: col.x + col.width, y: col.y + depth };
+  const p3 = { x: col.x, y: col.y + depth };
+  return { x: col.x, y: col.y, w: col.width, h: depth, corners: [p0, p1, p2, p3] };
 }
 
 /**
@@ -643,24 +999,19 @@ export function snapColumnToNearestWall(
   let bestOffset = 0;
 
   for (const wall of room.walls) {
-    const ends = getWallVertices(room, wall);
-    if (!ends) continue;
-    const wLen = getWallLengthMm(room, wall);
-    if (wLen < 100) continue;
+    const proj = projectPointOntoWall(room, wall, pointMm);
+    if (!proj || proj.wallLengthMm < 100) continue;
+    const wLen = Math.round(proj.wallLengthMm);
 
-    const u = getWallUnitVector(ends.start, ends.end);
-    const outN = getWallOutwardNormal(ends.start, ends.end);
-    const inN = { x: -outN.x, y: -outN.y };
-
-    const relX = pointMm.x - ends.start.x;
-    const relY = pointMm.y - ends.start.y;
-    const along = relX * u.x + relY * u.y;
-    const inwardDist = relX * inN.x + relY * inN.y;
-
-    if (along >= -200 && along <= wLen + 200 && inwardDist >= -150 && Math.abs(inwardDist) < bestDist) {
-      bestDist = Math.abs(inwardDist);
+    if (
+      proj.alongMm >= -200 &&
+      proj.alongMm <= wLen + 200 &&
+      proj.inwardDistMm >= -150 &&
+      Math.abs(proj.inwardDistMm) < bestDist
+    ) {
+      bestDist = Math.abs(proj.inwardDistMm);
       bestWallId = wall.id;
-      let rawOff = Math.round(along - colWidth / 2);
+      let rawOff = Math.round(proj.alongMm - colWidth / 2);
       // Corner magnetic snap within 250mm
       if (rawOff < 250) rawOff = 0;
       else if (wLen - (rawOff + colWidth) < 250) rawOff = Math.max(0, wLen - colWidth);
@@ -745,7 +1096,11 @@ export function computeColumnFourWayRays(room: RoomData, col: ColumnItem): Colum
 
   for (const wall of room.walls) {
     const ends = getWallVertices(room, wall);
-    if (ends) segments.push([ends.start, ends.end]);
+    if (!ends) continue;
+    const pts = sampleWallArcPoints(ends.start, ends.end, wall.arcSagitta, 16);
+    for (let i = 0; i < pts.length - 1; i++) {
+      segments.push([pts[i], pts[i + 1]]);
+    }
   }
   for (const other of room.columns) {
     if (other.id === col.id) continue;
@@ -793,7 +1148,11 @@ export function computePointFourWayRays(room: RoomData, pt: Point2D): ColumnFour
   const segments: [Point2D, Point2D][] = [];
   for (const wall of room.walls) {
     const ends = getWallVertices(room, wall);
-    if (ends) segments.push([ends.start, ends.end]);
+    if (!ends) continue;
+    const pts = sampleWallArcPoints(ends.start, ends.end, wall.arcSagitta, 16);
+    for (let i = 0; i < pts.length - 1; i++) {
+      segments.push([pts[i], pts[i + 1]]);
+    }
   }
   for (const col of room.columns) {
     const oRect = getColumnWorldRect(room, col);
@@ -844,32 +1203,22 @@ export function snapMepToNearestWall(
   let bestOffset = 0;
 
   for (const wall of room.walls) {
-    const ends = getWallVertices(room, wall);
-    if (!ends) continue;
-    const wLen = getWallLengthMm(room, wall);
-    if (wLen < 50) continue;
-
-    const u = getWallUnitVector(ends.start, ends.end);
-    const outN = getWallOutwardNormal(ends.start, ends.end);
-    const inN = { x: -outN.x, y: -outN.y };
-
-    const relX = pointMm.x - ends.start.x;
-    const relY = pointMm.y - ends.start.y;
-    const along = relX * u.x + relY * u.y;
-    const inwardDist = relX * inN.x + relY * inN.y; // >0 inside room, <0 outward into/beyond wall
+    const proj = projectPointOntoWall(room, wall, pointMm);
+    if (!proj || proj.wallLengthMm < 50) continue;
+    const wLen = Math.round(proj.wallLengthMm);
 
     const maxOutward = wall.thickness + 220;
     if (
-      along >= -180 &&
-      along <= wLen + 180 &&
-      inwardDist <= inwardThresholdMm &&
-      inwardDist >= -maxOutward
+      proj.alongMm >= -180 &&
+      proj.alongMm <= wLen + 180 &&
+      proj.inwardDistMm <= inwardThresholdMm &&
+      proj.inwardDistMm >= -maxOutward
     ) {
-      const absDist = Math.abs(inwardDist);
+      const absDist = Math.abs(proj.inwardDistMm);
       if (absDist < bestDist) {
         bestDist = absDist;
         bestWallId = wall.id;
-        const clampedAlong = Math.max(0, Math.min(wLen, Math.round(along / 10) * 10));
+        const clampedAlong = Math.max(0, Math.min(wLen, Math.round(proj.alongMm / 10) * 10));
         bestOffset = clampedAlong;
       }
     }
@@ -877,15 +1226,15 @@ export function snapMepToNearestWall(
 
   if (bestWallId) {
     const wall = room.walls.find((w) => w.id === bestWallId)!;
-    const ends = getWallVertices(room, wall)!;
-    const u = getWallUnitVector(ends.start, ends.end);
-    const outN = getWallOutwardNormal(ends.start, ends.end);
-    return {
-      wallId: bestWallId,
-      offsetFromStart: bestOffset,
-      x: Math.round(ends.start.x + u.x * bestOffset - outN.x * 90),
-      y: Math.round(ends.start.y + u.y * bestOffset - outN.y * 90),
-    };
+    const info = getPointOnWall(room, wall, bestOffset);
+    if (info) {
+      return {
+        wallId: bestWallId,
+        offsetFromStart: bestOffset,
+        x: Math.round(info.point.x - info.outwardNormal.x * 90),
+        y: Math.round(info.point.y - info.outwardNormal.y * 90),
+      };
+    }
   }
 
   return {
@@ -1167,5 +1516,396 @@ export function getCadDimTextRotationDeg(ux: number, uy: number): number {
   else if (deg < -90.5) deg += 180;
   const rounded = Math.round(deg * 10) / 10;
   return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Computes signed arc sagitta (mm) for an arc passing through `start -> via -> end`
+ * in screen coords (+X right, +Y down, CW polygon where outward normal is (uy, -ux)).
+ */
+export function computeArcSagittaFromThreePoints(
+  start: Point2D,
+  via: Point2D,
+  end: Point2D
+): number {
+  const chord = distanceFloat(start, end);
+  if (chord < 20) return 0;
+
+  // Circumcircle through 3 points
+  const ax = start.x;
+  const ay = start.y;
+  const bx = via.x;
+  const by = via.y;
+  const cx = end.x;
+  const cy = end.y;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-3) return 0; // collinear
+
+  const ux =
+    ((ax * ax + ay * ay) * (by - cy) +
+      (bx * bx + by * by) * (cy - ay) +
+      (cx * cx + cy * cy) * (ay - by)) /
+    d;
+  const uy =
+    ((ax * ax + ay * ay) * (cx - bx) +
+      (bx * bx + by * by) * (ax - cx) +
+      (cx * cx + cy * cy) * (bx - ax)) /
+    d;
+  const radius = Math.hypot(ax - ux, ay - uy);
+  if (!Number.isFinite(radius) || radius < chord / 2 - 0.5 || radius > chord * 50) {
+    return 0;
+  }
+
+  // Signed direction: is `via` on the outward normal side (+1) or inward side (-1)?
+  const outN = getWallOutwardNormal(start, end);
+  const relX = via.x - start.x;
+  const relY = via.y - start.y;
+  const sideDot = relX * outN.x + relY * outN.y;
+  const dir: 1 | -1 = sideDot >= 0 ? 1 : -1;
+
+  const sag = sagittaFromRadius(chord, radius, dir);
+  return sag ?? 0;
+}
+
+export interface FilletCornerResult {
+  room: RoomData;
+  newWallId?: string;
+  error?: string;
+}
+
+/**
+ * Fillets a room corner at `vertexId` with radius `radiusMm`:
+ * Trims the 2 adjacent straight walls back by tangent distance `d = R / tan(alpha / 2)`
+ * and inserts a tangent curved wall (`arcSagitta`) connecting the 2 tangent points.
+ */
+export function filletRoomCorner(
+  room: RoomData,
+  vertexId: string,
+  radiusMm: number
+): FilletCornerResult {
+  if (!Number.isFinite(radiusMm) || radiusMm < 50) {
+    return { room, error: 'Bán kính bo góc phải từ 50 mm trở lên.' };
+  }
+  const vIdx = room.vertices.findIndex((v) => v.id === vertexId);
+  if (vIdx === -1 || room.vertices.length < 3) {
+    return { room, error: 'Không tìm thấy đỉnh góc.' };
+  }
+  const prevWallIdx = room.walls.findIndex((w) => w.endVertexId === vertexId);
+  const nextWallIdx = room.walls.findIndex((w) => w.startVertexId === vertexId);
+  if (prevWallIdx === -1 || nextWallIdx === -1) {
+    return { room, error: 'Không tìm thấy 2 bức tường giao tại đỉnh này.' };
+  }
+  const prevWall = room.walls[prevWallIdx];
+  const nextWall = room.walls[nextWallIdx];
+  if (isWallCurved(prevWall) || isWallCurved(nextWall)) {
+    return { room, error: 'Chỉ bo góc trực tiếp tại giao điểm của 2 bức tường thẳng.' };
+  }
+
+  const prevEnds = getWallVertices(room, prevWall);
+  const nextEnds = getWallVertices(room, nextWall);
+  if (!prevEnds || !nextEnds) return { room, error: 'Tọa độ tường không hợp lệ.' };
+
+  const corner = prevEnds.end;
+  const lenPrev = distanceFloat(prevEnds.start, corner);
+  const lenNext = distanceFloat(corner, nextEnds.end);
+
+  // Unit vectors pointing AWAY from corner along prevWall and nextWall
+  const uPrev = { x: (prevEnds.start.x - corner.x) / lenPrev, y: (prevEnds.start.y - corner.y) / lenPrev };
+  const uNext = { x: (nextEnds.end.x - corner.x) / lenNext, y: (nextEnds.end.y - corner.y) / lenNext };
+  const dot = Math.max(-1, Math.min(1, uPrev.x * uNext.x + uPrev.y * uNext.y));
+  const halfAngle = Math.acos(dot) / 2;
+  const tanHalf = Math.tan(halfAngle);
+  if (tanHalf < 0.05) {
+    return { room, error: 'Góc tường quá nhọn hoặc gần thẳng hàng, không thể bo tròn.' };
+  }
+
+  const tangentDist = radiusMm / tanHalf;
+  if (tangentDist > lenPrev - 80 || tangentDist > lenNext - 80) {
+    const maxR = Math.floor(Math.min(lenPrev - 80, lenNext - 80) * tanHalf);
+    return {
+      room,
+      error: `Bán kính R${Math.round(radiusMm)} quá lớn cho 2 tường kề (tối đa khoảng R${Math.max(0, maxR)} mm).`,
+    };
+  }
+
+  // Determine whether corner is convex (<180°) or reflex (>180°) in CW screen coords
+  const angles = computeVertexAnglesDeg(room.vertices);
+  const interiorAngleDeg = angles[vIdx] ?? 90;
+  const bulgeDir: 1 | -1 = interiorAngleDeg < 180 ? 1 : -1;
+
+  const vA: Vertex = {
+    id: uuidv4(),
+    x: Math.round(corner.x + uPrev.x * tangentDist),
+    y: Math.round(corner.y + uPrev.y * tangentDist),
+  };
+  const vB: Vertex = {
+    id: uuidv4(),
+    x: Math.round(corner.x + uNext.x * tangentDist),
+    y: Math.round(corner.y + uNext.y * tangentDist),
+  };
+
+  const chordLen = distanceFloat(vA, vB);
+  const sagitta = sagittaFromRadius(chordLen, radiusMm, bulgeDir);
+  if (!sagitta) {
+    return { room, error: 'Không thể tính cung tròn cho bán kính này.' };
+  }
+
+  const arcGeom = computeWallArcGeometry(vA, vB, sagitta);
+  const arcLen = arcGeom ? Math.round(arcGeom.arcLength) : Math.round(chordLen);
+  const newWallId = uuidv4();
+
+  const nextVertices = [
+    ...room.vertices.slice(0, vIdx),
+    vA,
+    vB,
+    ...room.vertices.slice(vIdx + 1),
+  ];
+
+  const newPrevLen = distanceMm(prevEnds.start, vA);
+  const newNextLen = distanceMm(vB, nextEnds.end);
+
+  const filletWall: Wall = {
+    id: newWallId,
+    label: '',
+    startVertexId: vA.id,
+    endVertexId: vB.id,
+    thickness: prevWall.thickness,
+    isFacade: prevWall.isFacade || nextWall.isFacade,
+    measuredTotal: arcLen,
+    lengthMeasured: true,
+    arcSagitta: sagitta,
+    arcMeasured: true,
+    locked: false,
+    openings: [],
+    beams: [],
+    curtainBoxes: [],
+    mepPoints: [],
+    photos: [],
+    voiceNotes: [],
+  };
+
+  const nextWalls: Wall[] = [];
+  for (let i = 0; i < room.walls.length; i++) {
+    const w = room.walls[i];
+    if (i === prevWallIdx) {
+      nextWalls.push({
+        ...w,
+        endVertexId: vA.id,
+        measuredTotal: newPrevLen,
+      });
+      nextWalls.push(filletWall);
+    } else if (i === nextWallIdx) {
+      // Shift openings/mep on nextWall back by tangentDist so they stay at same world position
+      const shift = Math.round(tangentDist);
+      nextWalls.push({
+        ...w,
+        startVertexId: vB.id,
+        measuredTotal: newNextLen,
+        openings: w.openings.map((o) => ({
+          ...o,
+          offsetFromStart: Math.max(0, o.offsetFromStart - shift),
+        })),
+        mepPoints: w.mepPoints.map((m) => ({
+          ...m,
+          offsetFromStart: Math.max(0, m.offsetFromStart - shift),
+        })),
+      });
+    } else {
+      nextWalls.push(w);
+    }
+  }
+
+  // Re-label A, B, C...
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const relabeled = nextWalls.map((w, idx) => ({
+    ...w,
+    label:
+      idx < 26
+        ? letters[idx]
+        : `${letters[Math.floor(idx / 26) - 1]}${letters[idx % 26]}`,
+  }));
+
+  return {
+    room: {
+      ...room,
+      vertices: nextVertices,
+      walls: relabeled,
+    },
+    newWallId,
+  };
+}
+
+export interface FreehandArcPolygonResult {
+  vertices: Vertex[];
+  /** Signed sagitta (mm) for each wall i (connecting vertices[i] -> vertices[(i+1)%n]) */
+  wallSagittas: number[];
+}
+
+/**
+ * Enhanced Freehand-to-Polygon converter that recognizes smooth curved sections of a
+ * hand-drawn stroke as circular arcs (wallSagittas[i] != 0) while still snapping
+ * straight sections to 90° ortho when freeAngleMode is false.
+ */
+export function freehandToPolygonWithArcs(
+  rawPoints: Point2D[],
+  options: { freeAngleMode?: boolean; snapAngleDeg?: number; roundGridMm?: number } = {}
+): FreehandArcPolygonResult {
+  const { freeAngleMode = false, snapAngleDeg = 15, roundGridMm = 50 } = options;
+  if (rawPoints.length < 4) return { vertices: [], wallSagittas: [] };
+
+  const bbox = getBoundingBox(rawPoints);
+  const diag = Math.hypot(bbox.width, bbox.height);
+  if (diag < 200) return { vertices: [], wallSagittas: [] };
+
+  // Resample raw stroke at uniform spacing so corner & circle fitting are scale-invariant
+  const step = Math.max(40, diag * 0.015);
+  const resampled: Point2D[] = [{ ...rawPoints[0] }];
+  for (let i = 1; i < rawPoints.length; i++) {
+    const prev = resampled[resampled.length - 1];
+    const d = distanceFloat(prev, rawPoints[i]);
+    if (d >= step) {
+      resampled.push({ ...rawPoints[i] });
+    }
+  }
+  if (resampled.length < 6) {
+    const fallback = freehandToPolygon(rawPoints, options);
+    return { vertices: fallback, wallSagittas: fallback.map(() => 0) };
+  }
+
+  // Drop closing tail near start
+  if (distanceFloat(resampled[0], resampled[resampled.length - 1]) < Math.max(250, diag * 0.1)) {
+    resampled.pop();
+  }
+
+  // Detect sharp corners AND straight-to-curve tangent transitions
+  const win = Math.max(2, Math.min(4, Math.floor(resampled.length / 20)));
+  const nPts = resampled.length;
+  const turnAngles = new Array<number>(nPts).fill(0);
+  for (let i = win; i < nPts - win; i++) {
+    const pPrev = resampled[i - win];
+    const pCur = resampled[i];
+    const pNext = resampled[i + win];
+    const v1x = pCur.x - pPrev.x;
+    const v1y = pCur.y - pPrev.y;
+    const v2x = pNext.x - pCur.x;
+    const v2y = pNext.y - pCur.y;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 < 1e-3 || l2 < 1e-3) continue;
+    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+    turnAngles[i] = (Math.acos(cos) * 180) / Math.PI;
+  }
+
+  const cornerIndices: number[] = [0];
+  for (let i = win; i < nPts - win; i++) {
+    const turnDeg = turnAngles[i];
+    const isSharpCorner = turnDeg >= 40;
+    // Detect tangent transition between a curved run (> 8 deg/step) and a straight run (< 2.5 deg/step)
+    const prevWinTurn = turnAngles[Math.max(win, i - win)];
+    const nextWinTurn = turnAngles[Math.min(nPts - win - 1, i + win)];
+    const isTangentTransition =
+      (prevWinTurn >= 8 && nextWinTurn <= 2.5 && turnDeg <= 12) ||
+      (prevWinTurn <= 2.5 && nextWinTurn >= 8 && turnDeg <= 12);
+
+    if (isSharpCorner || isTangentTransition) {
+      const lastCorner = cornerIndices[cornerIndices.length - 1];
+      if (i - lastCorner > win * 1.5) {
+        cornerIndices.push(i);
+      } else if (lastCorner > 0 && isSharpCorner && turnDeg > turnAngles[lastCorner]) {
+        cornerIndices[cornerIndices.length - 1] = i;
+      }
+    }
+  }
+
+  if (cornerIndices.length < 3) {
+    const fallback = freehandToPolygon(rawPoints, options);
+    return { vertices: fallback, wallSagittas: fallback.map(() => 0) };
+  }
+
+  // Test each span between consecutive corners for circularity
+  const rawCorners = cornerIndices.map((idx) => ({ ...resampled[idx] }));
+  const rawSagittas: number[] = [];
+
+  for (let s = 0; s < cornerIndices.length; s++) {
+    const startIdx = cornerIndices[s];
+    const endIdx = s + 1 < cornerIndices.length ? cornerIndices[s + 1] : nPts - 1;
+    const spanPts = resampled.slice(startIdx, endIdx + 1);
+    const pStart = rawCorners[s];
+    const pEnd = rawCorners[(s + 1) % rawCorners.length];
+    const chord = distanceFloat(pStart, pEnd);
+
+    let detectedSagitta = 0;
+    if (spanPts.length >= 5 && chord >= 250) {
+      const midPt = spanPts[Math.floor(spanPts.length / 2)];
+      const candSag = computeArcSagittaFromThreePoints(pStart, midPt, pEnd);
+      if (Math.abs(candSag) >= chord * 0.08 && Math.abs(candSag) <= chord * 0.51) {
+        const arc = computeWallArcGeometry(pStart, pEnd, candSag);
+        if (arc) {
+          let sumSq = 0;
+          for (const pt of spanPts) {
+            const err = Math.abs(distanceFloat(pt, arc.center) - arc.radius);
+            sumSq += err * err;
+          }
+          const rmse = Math.sqrt(sumSq / spanPts.length);
+          if (rmse < chord * 0.05 && rmse < Math.abs(candSag) * 0.3) {
+            detectedSagitta = Math.round(candSag / 10) * 10;
+          }
+        }
+      }
+    }
+    rawSagittas.push(detectedSagitta);
+  }
+
+  // If no curved segment was detected, fall back to the battle-tested orthogonal freehand converter
+  const hasAnyArc = rawSagittas.some((s) => Math.abs(s) >= 10);
+  if (!hasAnyArc) {
+    const fallback = freehandToPolygon(rawPoints, options);
+    return { vertices: fallback, wallSagittas: fallback.map(() => 0) };
+  }
+
+  // Snap straight edges to ortho if freeAngleMode is false
+  const pts = rawCorners.map((p) => ({ ...p }));
+  if (!freeAngleMode) {
+    const snapRad = (snapAngleDeg * Math.PI) / 180;
+    for (let i = 0; i < pts.length; i++) {
+      if (Math.abs(rawSagittas[i]) >= 10) continue; // keep arc endpoints free
+      const cur = pts[i];
+      const next = pts[(i + 1) % pts.length];
+      const dx = next.x - cur.x;
+      const dy = next.y - cur.y;
+      const angle = Math.atan2(dy, dx);
+      const nearestRight = Math.round(angle / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(angle - nearestRight) <= snapRad) {
+        const isHorizontal = Math.abs(Math.cos(nearestRight)) > 0.5;
+        if (isHorizontal) next.y = cur.y;
+        else next.x = cur.x;
+      }
+    }
+  }
+
+  // Ensure CW winding; if reversed, reverse both vertices and wall sagittas (and flip sagitta sign)
+  const wasCCW = signedAreaScreen(pts) < 0;
+  let orderedPts = pts;
+  let orderedSags = rawSagittas;
+  if (wasCCW) {
+    orderedPts = [...pts].reverse();
+    // Reversing polygon reverses edge order and flips each edge's outward normal sign
+    const n = rawSagittas.length;
+    orderedSags = Array.from({ length: n }, (_, i) => -rawSagittas[(n - 2 - i + n) % n]);
+  }
+
+  const box = getBoundingBox(orderedPts);
+  const vertices: Vertex[] = orderedPts.map((p) => ({
+    id: uuidv4(),
+    x: Math.round((p.x - box.minX) / roundGridMm) * roundGridMm,
+    y: Math.round((p.y - box.minY) / roundGridMm) * roundGridMm,
+  }));
+
+  const clampedSags = orderedSags.map((sag, i) => {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % vertices.length];
+    return clampArcSagitta(distanceFloat(a, b), sag);
+  });
+
+  return { vertices, wallSagittas: clampedSags };
 }
 

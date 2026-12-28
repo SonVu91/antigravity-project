@@ -10,7 +10,7 @@ import {
   type RoomMepPoint,
   type Wall,
 } from './schema';
-import { getWallLengthMm } from './geometry';
+import { getWallArcGeometry, getWallLengthMm, isWallCurved } from './geometry';
 
 /**
  * Backward-compatible measurement helpers:
@@ -25,6 +25,11 @@ export function isCeilingMeasured(room: RoomData): boolean {
 
 export function isWallLengthMeasured(wall: Wall): boolean {
   return wall.lengthMeasured !== false;
+}
+
+export function isWallArcMeasured(wall: Wall): boolean {
+  if (!isWallCurved(wall)) return true;
+  return wall.arcMeasured !== false;
 }
 
 export function isOpeningFieldMeasured(
@@ -127,6 +132,8 @@ export interface UnmeasuredItem {
   keypad: {
     kind:
       | 'wall_length'
+      | 'wall_arc_sagitta'
+      | 'wall_arc_radius'
       | 'ceiling_height'
       | 'opening_width'
       | 'opening_offset'
@@ -190,6 +197,25 @@ export function collectUnmeasuredItems(room: RoomData): UnmeasuredItem[] {
           initialValue: wall.measuredTotal ?? geomLen,
           allowLock: true,
           locked: wall.locked,
+        },
+      });
+    }
+
+    if (!isWallArcMeasured(wall)) {
+      const arc = getWallArcGeometry(room, wall);
+      items.push({
+        id: `${wall.id}-arc`,
+        roomId: room.roomId,
+        roomName: room.name,
+        category: 'wall',
+        label: `Tường ${wall.label} — Độ võng cung h (~${Math.round(Math.abs(wall.arcSagitta ?? 0))} mm${arc ? ` / R${Math.round(arc.radius)}` : ''})`,
+        wallId: wall.id,
+        selectKind: 'wall',
+        keypad: {
+          kind: 'wall_arc_sagitta',
+          wallId: wall.id,
+          label: `Độ võng cung h — Tường ${wall.label} (mm)`,
+          initialValue: Math.round(Math.abs(wall.arcSagitta ?? 0)),
         },
       });
     }
@@ -397,24 +423,27 @@ export function collectUnmeasuredItems(room: RoomData): UnmeasuredItem[] {
   }
 
   for (const col of room.columns) {
+    const isRound = col.shape === 'round';
     if (!isColumnFieldMeasured(col, 'width')) {
       items.push({
         id: `${col.id}-w`,
         roomId: room.roomId,
         roomName: room.name,
         category: 'column',
-        label: `${col.label} — Rộng (~${col.width} mm)`,
+        label: isRound
+          ? `${col.label} — Đường kính Ø (~${col.width} mm)`
+          : `${col.label} — Rộng (~${col.width} mm)`,
         itemId: col.id,
         selectKind: 'column',
         keypad: {
           kind: 'column_width',
           itemId: col.id,
-          label: `Chiều rộng ${col.label} (mm)`,
+          label: isRound ? `Đường kính Ø ${col.label} (mm)` : `Chiều rộng ${col.label} (mm)`,
           initialValue: col.width,
         },
       });
     }
-    if (!isColumnFieldMeasured(col, 'depth')) {
+    if (!isRound && !isColumnFieldMeasured(col, 'depth')) {
       items.push({
         id: `${col.id}-d`,
         roomId: room.roomId,

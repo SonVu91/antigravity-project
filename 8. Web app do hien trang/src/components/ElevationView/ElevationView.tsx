@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Mic, Pencil, Square, Trash2, Volume2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { getWallLengthMm } from '../../core/geometry';
+import { getWallArcGeometry, getWallLengthMm } from '../../core/geometry';
 import {
   formatDimValue,
   isBeamFieldMeasured,
@@ -225,8 +225,13 @@ export const ElevationView: React.FC = () => {
           {isCeilingMeasured(room) ? `+${ceilH}` : `~+${ceilH}`}
         </text>
         <text x={padX + wallLen / 2} y={padTop - 110} textAnchor="middle" fontSize={155} fill={titleCol} fontWeight="bold">
-          MẶT ĐỨNG TƯỜNG {wall.label} — {formatDimValue(wallLen, isWallLengthMeasured(wall))} ×{' '}
-          {formatDimValue(ceilH, isCeilingMeasured(room))} mm
+          {(() => {
+            const arc = getWallArcGeometry(room, wall);
+            const base = `MẶT ĐỨNG TƯỜNG ${wall.label} — ${formatDimValue(wallLen, isWallLengthMeasured(wall))} × ${formatDimValue(ceilH, isCeilingMeasured(room))} mm`;
+            return arc
+              ? `${base}  [TRẢI CUNG R${Math.round(arc.radius)} | h=${Math.round(arc.absSagitta)}]`
+              : base;
+          })()}
         </text>
 
         {/* Ceiling Beams */}

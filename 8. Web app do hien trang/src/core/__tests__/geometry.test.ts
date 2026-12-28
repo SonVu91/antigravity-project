@@ -1,22 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   alignRoomToDatumAxis,
+  computeArcSagittaFromThreePoints,
   computeColumnFourWayRays,
+  computeOuterWallPolygon,
   computeOuterWallQuad,
   computePointFourWayRays,
   computeRoomNetAreaM2,
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
+  computeWallArcGeometry,
   computeWallDetailSegments,
   ensureClockwise,
+  filletRoomCorner,
   finalizePolylineToPolygon,
   freehandToPolygon,
+  freehandToPolygonWithArcs,
   getCadDimTextRotationDeg,
   getColumnWorldRect,
+  getPointOnWall,
   getRoomForDisplayMode,
   getWallLengthMm,
   getWallOutwardNormal,
   isPolygonSelfIntersecting,
+  radiusFromSagitta,
+  sagittaFromRadius,
   signedAreaScreen,
   snapColumnToNearestWall,
   snapMepToNearestWall,
@@ -295,5 +303,101 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     expect(signedAreaScreen(finalized)).toBeGreaterThan(0);
     expect(finalized[0].x).toBe(0);
     expect(finalized[0].y).toBe(0);
+  });
+
+  it('converts between sagitta (h) and radius (R) accurately and computes curved wall arc geometry', () => {
+    // Chord L = 2000, sagitta h = 500 -> R = 2000^2/(8*500) + 250 = 1000 + 250 = 1250
+    const r = radiusFromSagitta(2000, 500);
+    expect(r).toBeCloseTo(1250, 5);
+    expect(sagittaFromRadius(2000, 1250, 1)).toBe(500);
+    expect(sagittaFromRadius(2000, 1250, -1)).toBe(-500);
+    // Radius smaller than half-chord is impossible -> returns null
+    expect(sagittaFromRadius(2000, 900, 1)).toBeNull();
+
+    // Top horizontal wall (0,0) -> (2000,0) with outward bulge +500 -> apex at (1000, -500)
+    const arcOut = computeWallArcGeometry({ x: 0, y: 0 }, { x: 2000, y: 0 }, 500);
+    expect(arcOut).not.toBeNull();
+    expect(arcOut!.radius).toBeCloseTo(1250, 2);
+    expect(arcOut!.midPoint.x).toBeCloseTo(1000, 1);
+    expect(arcOut!.midPoint.y).toBeCloseTo(-500, 1);
+    expect(arcOut!.arcLength).toBeGreaterThan(2000);
+
+    // Outward bulge increases room area by circular segment area; round column deducts pi*r^2
+    const room = createRectRoom('ArcArea', 2000, 2000);
+    expect(computeRoomNetAreaM2(room)).toBe(4);
+    room.walls[0].arcSagitta = 500;
+    const areaWithArc = computeRoomNetAreaM2(room);
+    const expectedSegM2 = (0.5 * 1250 * 1250 * (arcOut!.sweepRad - Math.sin(arcOut!.sweepRad))) / 1_000_000;
+    expect(areaWithArc).toBeCloseTo(4 + expectedSegM2, 2);
+
+    // Point on curved wall at mid-arc matches apex; outer polygon has dense points
+    const midPt = getPointOnWall(room, room.walls[0], arcOut!.arcLength / 2);
+    expect(midPt).not.toBeNull();
+    expect(midPt!.point.x).toBeCloseTo(1000, 1);
+    expect(midPt!.point.y).toBeCloseTo(-500, 1);
+    const outerPoly = computeOuterWallPolygon(room, 0, 16);
+    expect(outerPoly.length).toBe(34);
+
+    // Round column Ø1000 deducts pi * 0.5^2 ≈ 0.79 m²
+    const rectRoom = createRectRoom('RoundCol', 3000, 3000);
+    rectRoom.columns.push({
+      id: 'rc1',
+      kind: 'column',
+      shape: 'round',
+      x: 1000,
+      y: 1000,
+      width: 1000,
+      depth: 1000,
+      rotationDeg: 0,
+      label: 'Cột tròn',
+    });
+    expect(computeRoomNetAreaM2(rectRoom)).toBeCloseTo(9 - Math.PI * 0.25, 2);
+  });
+
+  it('fillets a 90° room corner into a tangent curved wall of exact radius R', () => {
+    const room = createRectRoom('FilletTest', 3600, 4200);
+    // Fillet top-right corner (vertex index 1 at (3600, 0)) with R = 500
+    const res = filletRoomCorner(room, room.vertices[1].id, 500);
+    expect(res.error).toBeUndefined();
+    expect(res.newWallId).toBeDefined();
+    expect(res.room.vertices).toHaveLength(5);
+    expect(res.room.walls).toHaveLength(5);
+
+    const wallA = res.room.walls[0];
+    const filletWall = res.room.walls[1];
+    const wallC = res.room.walls[2];
+    expect(getWallLengthMm(res.room, wallA)).toBe(3100);
+    expect(getWallLengthMm(res.room, wallC)).toBe(3700);
+    expect(filletWall.arcSagitta).toBeGreaterThan(0);
+
+    const arc = computeWallArcGeometry(res.room.vertices[1], res.room.vertices[2], filletWall.arcSagitta);
+    expect(arc).not.toBeNull();
+    expect(arc!.radius).toBeCloseTo(500, 0);
+    // Quarter-circle arc length = (pi/2)*500 ≈ 785 mm
+    expect(getWallLengthMm(res.room, filletWall)).toBeCloseTo(785, -1);
+  });
+
+  it('computes 3-point arc sagitta and detects curved walls in freehand strokes', () => {
+    // 3-point arc through (0,0) -> (1000,-500) -> (2000,0) => sagitta = +500
+    const sag = computeArcSagittaFromThreePoints({ x: 0, y: 0 }, { x: 1000, y: -500 }, { x: 2000, y: 0 });
+    expect(sag).toBe(500);
+
+    // Build a D-shaped freehand stroke: straight left, bottom, right, and semicircular top arc
+    const stroke: { x: number; y: number }[] = [];
+    // Top arc from (0,0) to (3000,0) bulging upward (R=1500, center=(1500,0))
+    for (let i = 0; i <= 24; i++) {
+      const ang = Math.PI + (i / 24) * Math.PI;
+      stroke.push({ x: 1500 + Math.cos(ang) * 1500, y: Math.sin(ang) * 1500 });
+    }
+    // Right wall down to (3000, 3000)
+    for (let i = 1; i <= 15; i++) stroke.push({ x: 3000, y: i * 200 });
+    // Bottom wall left to (0, 3000)
+    for (let i = 1; i <= 15; i++) stroke.push({ x: 3000 - i * 200, y: 3000 });
+    // Left wall up to (0, 0)
+    for (let i = 1; i <= 15; i++) stroke.push({ x: 0, y: 3000 - i * 200 });
+
+    const res = freehandToPolygonWithArcs(stroke, { freeAngleMode: false });
+    expect(res.vertices.length).toBeGreaterThanOrEqual(4);
+    expect(res.wallSagittas.some((s) => Math.abs(s) >= 200)).toBe(true);
   });
 });

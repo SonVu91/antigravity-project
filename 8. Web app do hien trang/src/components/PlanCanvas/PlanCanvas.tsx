@@ -23,22 +23,30 @@ import {
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore, type PlanTool } from '../../store/useSurveyStore';
 import {
+  computeArcSagittaFromThreePoints,
   computeColumnFourWayRays,
-  computeOuterWallQuad,
+  computeOuterWallPolygon,
   computePointFourWayRays,
   computeRoomCentroid,
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
+  computeWallArcGeometry,
   distanceMm,
   finalizePolylineToPolygon,
-  freehandToPolygon,
+  freehandToPolygonWithArcs,
   getBoundingBox,
   getColumnWorldRect,
+  getPointOnWall,
   getRoomForDisplayMode,
+  getRoomInnerContourPoints,
+  getWallArcGeometry,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
   getWallVertices,
+  isWallCurved,
+  sampleWallArcPoints,
+  signedAreaScreen,
   snapColumnToNearestWall,
   snapMepToNearestWall,
   snapPolylinePoint,
@@ -52,6 +60,7 @@ import {
   isColumnFieldMeasured,
   isMepFieldMeasured,
   isOpeningFieldMeasured,
+  isWallArcMeasured,
 } from '../../core/measurement';
 import { validateRoom } from '../../core/validator';
 import { evaluateDiagonal } from '../../core/solver';
@@ -110,6 +119,7 @@ export const PlanCanvas: React.FC = () => {
   const applyRoomTemplate = useSurveyStore((s) => s.applyRoomTemplate);
   const replaceRoomPolygon = useSurveyStore((s) => s.replaceRoomPolygon);
   const moveVertex = useSurveyStore((s) => s.moveVertex);
+  const setWallArcSagitta = useSurveyStore((s) => s.setWallArcSagitta);
   const addOpening = useSurveyStore((s) => s.addOpening);
   const updateOpening = useSurveyStore((s) => s.updateOpening);
   const addColumn = useSurveyStore((s) => s.addColumn);
@@ -134,6 +144,9 @@ export const PlanCanvas: React.FC = () => {
   const freehandPtsRef = useRef<Point2D[]>([]);
   const isDrawingRef = useRef(false);
   const [polyPts, setPolyPts] = useState<Point2D[]>([]);
+  const [polySagittas, setPolySagittas] = useState<number[]>([]);
+  const [polySegmentMode, setPolySegmentMode] = useState<'line' | 'arc'>('line');
+  const [polyArcVia, setPolyArcVia] = useState<Point2D | null>(null);
   const [polyHover, setPolyHover] = useState<{
     point: Point2D;
     alignedAxis?: 'x' | 'y';
@@ -211,36 +224,84 @@ export const PlanCanvas: React.FC = () => {
     freehandPtsRef.current = [];
     setFreehandPts([]);
     setPolyPts([]);
+    setPolySagittas([]);
+    setPolySegmentMode('line');
+    setPolyArcVia(null);
     setPolyHover(null);
   }, [room?.roomId, activeTool, drawSubMode, activeLayer]);
 
-  const closePolyline = useCallback(() => {
-    if (polyPts.length < 3) {
-      showDrawFeedback('Cần chấm ít nhất 3 góc để khép kín thành phòng.');
-      return;
-    }
-    const poly = finalizePolylineToPolygon(polyPts, {
-      freeAngleMode,
-      snapAngleDeg: 15,
-      roundGridMm: 50,
-    });
-    if (poly.length >= 3) {
-      replaceRoomPolygon(poly);
-      setPolyPts([]);
-      setPolyHover(null);
-      setActiveTool('select');
-      setTimeout(fitToView, 50);
-    } else {
-      showDrawFeedback('Các góc quá gần hoặc thẳng hàng — hãy chấm rộng hơn để tạo phòng kín.');
-    }
-  }, [polyPts, freeAngleMode, replaceRoomPolygon, setActiveTool, fitToView, showDrawFeedback]);
+  const closePolyline = useCallback(
+    (closingSagitta = 0) => {
+      if (polyPts.length < 3) {
+        showDrawFeedback('Cần chấm ít nhất 3 góc để khép kín thành phòng.');
+        return;
+      }
+      const hasArcs =
+        Math.abs(closingSagitta) >= 10 || polySagittas.some((s) => Math.abs(s) >= 10);
+      if (hasArcs) {
+        const pts = polyPts.map((p) => ({ ...p }));
+        const rawSags = pts.map((_, idx) =>
+          idx < polySagittas.length ? polySagittas[idx] : closingSagitta
+        );
+        const wasCCW = signedAreaScreen(pts) < 0;
+        let orderedPts = pts;
+        let orderedSags = rawSags;
+        if (wasCCW) {
+          orderedPts = [...pts].reverse();
+          const n = rawSags.length;
+          orderedSags = Array.from({ length: n }, (_, i) => -rawSags[(n - 2 - i + n) % n]);
+        }
+        const box = getBoundingBox(orderedPts);
+        const verts = orderedPts.map((p, i) => ({
+          id: `v-${Date.now()}-${i}`,
+          x: Math.round((p.x - box.minX) / 50) * 50,
+          y: Math.round((p.y - box.minY) / 50) * 50,
+        }));
+        replaceRoomPolygon(verts, orderedSags);
+        setPolyPts([]);
+        setPolySagittas([]);
+        setPolyArcVia(null);
+        setPolySegmentMode('line');
+        setPolyHover(null);
+        setActiveTool('select');
+        setTimeout(fitToView, 50);
+        return;
+      }
+      const poly = finalizePolylineToPolygon(polyPts, {
+        freeAngleMode,
+        snapAngleDeg: 15,
+        roundGridMm: 50,
+      });
+      if (poly.length >= 3) {
+        replaceRoomPolygon(poly);
+        setPolyPts([]);
+        setPolySagittas([]);
+        setPolyArcVia(null);
+        setPolySegmentMode('line');
+        setPolyHover(null);
+        setActiveTool('select');
+        setTimeout(fitToView, 50);
+      } else {
+        showDrawFeedback('Các góc quá gần hoặc thẳng hàng — hãy chấm rộng hơn để tạo phòng kín.');
+      }
+    },
+    [polyPts, polySagittas, freeAngleMode, replaceRoomPolygon, setActiveTool, fitToView, showDrawFeedback]
+  );
 
   const undoPolyPoint = useCallback(() => {
+    if (polyArcVia) {
+      setPolyArcVia(null);
+      return;
+    }
     setPolyPts((prev) => prev.slice(0, -1));
-  }, []);
+    setPolySagittas((prev) => prev.slice(0, -1));
+  }, [polyArcVia]);
 
   const cancelPolyline = useCallback(() => {
     setPolyPts([]);
+    setPolySagittas([]);
+    setPolyArcVia(null);
+    setPolySegmentMode('line');
     setPolyHover(null);
   }, []);
 
@@ -467,14 +528,49 @@ export const PlanCanvas: React.FC = () => {
 
       if (drawSubMode === 'polyline') {
         const rawPt = screenToWorldMm(e.clientX, e.clientY);
+        const prev = polyPts.length > 0 ? polyPts[polyPts.length - 1] : null;
+
+        // Arc segment sub-mode (3-point arc: prev -> polyArcVia -> end)
+        if (polySegmentMode === 'arc' && prev) {
+          if (!polyArcVia) {
+            const viaPt = {
+              x: Math.round(rawPt.x / 50) * 50,
+              y: Math.round(rawPt.y / 50) * 50,
+            };
+            if (Math.hypot(viaPt.x - prev.x, viaPt.y - prev.y) < 50) return;
+            setPolyArcVia(viaPt);
+            showDrawFeedback('Đã chấm đỉnh cung — chạm điểm cuối cung để hoàn tất đoạn cong.');
+            return;
+          }
+          // Second click in arc mode: end point (or close back to polyPts[0])
+          if (polyPts.length >= 2) {
+            const distScreenPx = Math.hypot(rawPt.x - polyPts[0].x, rawPt.y - polyPts[0].y) * scale;
+            if (distScreenPx <= 24) {
+              const closingSag = computeArcSagittaFromThreePoints(prev, polyArcVia, polyPts[0]);
+              closePolyline(closingSag);
+              return;
+            }
+          }
+          const endPt = {
+            x: Math.round(rawPt.x / 50) * 50,
+            y: Math.round(rawPt.y / 50) * 50,
+          };
+          if (Math.hypot(endPt.x - prev.x, endPt.y - prev.y) < 100) return;
+          const sag = computeArcSagittaFromThreePoints(prev, polyArcVia, endPt);
+          setPolyPts((cur) => [...cur, endPt]);
+          setPolySagittas((cur) => [...cur, sag]);
+          setPolyArcVia(null);
+          setPolySegmentMode('line');
+          return;
+        }
+
         if (polyPts.length >= 3) {
           const distScreenPx = Math.hypot(rawPt.x - polyPts[0].x, rawPt.y - polyPts[0].y) * scale;
           if (distScreenPx <= 24) {
-            closePolyline();
+            closePolyline(0);
             return;
           }
         }
-        const prev = polyPts.length > 0 ? polyPts[polyPts.length - 1] : null;
         const first = polyPts.length >= 2 ? polyPts[0] : null;
         const alignTolMm = Math.max(120, Math.round(18 / scale));
         const { point } = snapPolylinePoint(prev, rawPt, first, {
@@ -484,6 +580,7 @@ export const PlanCanvas: React.FC = () => {
         });
         if (prev && Math.hypot(point.x - prev.x, point.y - prev.y) < 50) return;
         setPolyPts((cur) => [...cur, point]);
+        if (prev) setPolySagittas((cur) => [...cur, 0]);
         return;
       }
 
@@ -608,9 +705,13 @@ export const PlanCanvas: React.FC = () => {
       freehandPtsRef.current = [];
       setFreehandPts([]);
       if (pts.length >= 4) {
-        const poly = freehandToPolygon(pts, { freeAngleMode, snapAngleDeg: 15, roundGridMm: 50 });
-        if (poly.length >= 3) {
-          replaceRoomPolygon(poly);
+        const res = freehandToPolygonWithArcs(pts, {
+          freeAngleMode,
+          snapAngleDeg: 15,
+          roundGridMm: 50,
+        });
+        if (res.vertices.length >= 3) {
+          replaceRoomPolygon(res.vertices, res.wallSagittas);
           setActiveTool('select');
           setTimeout(fitToView, 50);
           return;
@@ -1124,6 +1225,37 @@ export const PlanCanvas: React.FC = () => {
               <span className="hidden px-1.5 text-xs font-semibold opacity-75 sm:inline">
                 {polyPts.length} góc
               </span>
+              <div
+                className="flex items-center rounded-xl border p-0.5"
+                style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+              >
+                <button
+                  type="button"
+                  data-testid="polyline-seg-line"
+                  onClick={() => {
+                    setPolySegmentMode('line');
+                    setPolyArcVia(null);
+                  }}
+                  className={`h-8 rounded-lg px-2 text-[11px] font-bold transition ${
+                    polySegmentMode === 'line' ? 'bg-sky-600 text-white' : 'opacity-70'
+                  }`}
+                >
+                  Thẳng
+                </button>
+                <button
+                  type="button"
+                  data-testid="polyline-seg-arc"
+                  onClick={() => {
+                    setPolySegmentMode('arc');
+                    setPolyArcVia(null);
+                  }}
+                  className={`h-8 rounded-lg px-2 text-[11px] font-bold transition ${
+                    polySegmentMode === 'arc' ? 'bg-cyan-600 text-white' : 'opacity-70'
+                  }`}
+                >
+                  ⌒ Cung tròn
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={undoPolyPoint}
@@ -1137,7 +1269,7 @@ export const PlanCanvas: React.FC = () => {
               <button
                 type="button"
                 disabled={polyPts.length < 3}
-                onClick={closePolyline}
+                onClick={() => closePolyline(0)}
                 data-testid="polyline-close-btn"
                 className={`flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-bold text-white shadow transition ${
                   polyPts.length >= 3
@@ -1252,7 +1384,7 @@ export const PlanCanvas: React.FC = () => {
                   {/* Room Interior Floor Polygon */}
                   {room.vertices.length >= 3 && (
                     <Line
-                      points={room.vertices.flatMap((v) => [v.x, v.y])}
+                      points={getRoomInnerContourPoints(room, 16).flatMap((v) => [v.x, v.y])}
                       closed
                       fill={roomFloorFill}
                       opacity={archOpacity}
@@ -1289,12 +1421,14 @@ export const PlanCanvas: React.FC = () => {
                     {room.walls.map((wall, idx) => {
                       const ends = getWallVertices(room, wall);
                       if (!ends) return null;
-                      const quad = computeOuterWallQuad(room, idx);
+                      const quad = computeOuterWallPolygon(room, idx);
+                      const arc = getWallArcGeometry(room, wall);
                       const geomLen = getWallLengthMm(room, wall);
                       const outN = getWallOutwardNormal(ends.start, ends.end);
                       const u = getWallUnitVector(ends.start, ends.end);
                       const isSel = selected?.kind === 'wall' && selected.id === wall.id;
                       const hasErr = errorWallIds.has(wall.id);
+                      const arcM = isWallArcMeasured(wall);
 
                       return (
                         <Group key={wall.id}>
@@ -1308,6 +1442,221 @@ export const PlanCanvas: React.FC = () => {
                             onClick={(e) => handleWallTap(wall.id, idx, e)}
                             onTap={(e) => handleWallTap(wall.id, idx, e)}
                           />
+
+                          {/* Curved Wall Dims (Always show R + Arc Length S; when selected also show dashed Chord L + Sagitta h) */}
+                          {arc && (() => {
+                            const fs = Math.max(88, 10 / scale);
+                            const rTxt = `R${formatDimValue(Math.round(arc.radius), arcM)}`;
+                            const sTxt = `S=${formatDimValue(Math.round(arc.arcLength), arcM)}`;
+                            // Short radial leader from arc.midPoint toward arc.center (clamped so it stays inside canvas)
+                            const dirToCenterX = (arc.center.x - arc.midPoint.x) / arc.radius;
+                            const dirToCenterY = (arc.center.y - arc.midPoint.y) / arc.radius;
+                            const leaderLen = Math.min(arc.radius, Math.max(450, arc.chordLength * 0.35));
+                            const rLineEnd = {
+                              x: arc.midPoint.x + dirToCenterX * leaderLen,
+                              y: arc.midPoint.y + dirToCenterY * leaderLen,
+                            };
+                            const rLabelPos = {
+                              x: (arc.midPoint.x + rLineEnd.x) / 2,
+                              y: (arc.midPoint.y + rLineEnd.y) / 2,
+                            };
+                            const sOffset = (arc.sagitta > 0 ? wall.thickness : 0) + 190;
+                            const sLabelPos = {
+                              x: arc.midPoint.x + outN.x * sOffset,
+                              y: arc.midPoint.y + outN.y * sOffset,
+                            };
+                            const rPillW = Math.max(240, rTxt.length * fs * 0.7);
+                            const sPillW = Math.max(260, sTxt.length * fs * 0.68);
+                            const pillH = fs * 1.45;
+                            const arcColor = isSunlight ? '#0e7490' : '#22d3ee';
+                            const rColor = isSunlight ? '#b45309' : '#fbbf24';
+
+                            return (
+                              <Group opacity={arcM ? 1 : unmeasuredOpacity}>
+                                {/* Radial leader & R pill */}
+                                <Line
+                                  points={[arc.midPoint.x, arc.midPoint.y, rLineEnd.x, rLineEnd.y]}
+                                  stroke={rColor}
+                                  strokeWidth={Math.max(10, 1.3 / scale)}
+                                  dash={[55, 35]}
+                                  listening={false}
+                                />
+                                <Circle
+                                  x={rLineEnd.x}
+                                  y={rLineEnd.y}
+                                  radius={Math.max(22, 2.6 / scale)}
+                                  fill={rColor}
+                                  listening={false}
+                                />
+                                <Group
+                                  onClick={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'wall', id: wall.id });
+                                    openKeypad({
+                                      kind: 'wall_arc_radius',
+                                      wallId: wall.id,
+                                      label: `Bán kính R — Tường ${wall.label} (mm)`,
+                                      initialValue: Math.round(arc.radius),
+                                    });
+                                  }}
+                                  onTap={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'wall', id: wall.id });
+                                    openKeypad({
+                                      kind: 'wall_arc_radius',
+                                      wallId: wall.id,
+                                      label: `Bán kính R — Tường ${wall.label} (mm)`,
+                                      initialValue: Math.round(arc.radius),
+                                    });
+                                  }}
+                                >
+                                  <Rect
+                                    x={rLabelPos.x - rPillW / 2}
+                                    y={rLabelPos.y - pillH / 2}
+                                    width={rPillW}
+                                    height={pillH}
+                                    cornerRadius={30}
+                                    fill={canvasBg}
+                                    stroke={rColor}
+                                    strokeWidth={Math.max(8, 1 / scale)}
+                                  />
+                                  <Text
+                                    x={rLabelPos.x - rPillW / 2}
+                                    y={rLabelPos.y - fs * 0.52}
+                                    width={rPillW}
+                                    align="center"
+                                    text={rTxt}
+                                    fontSize={fs}
+                                    fontStyle={arcM ? 'bold' : 'italic'}
+                                    fill={rColor}
+                                  />
+                                </Group>
+
+                                {/* Arc Length S pill */}
+                                <Group
+                                  onClick={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'wall', id: wall.id });
+                                    openKeypad({
+                                      kind: 'wall_arc_sagitta',
+                                      wallId: wall.id,
+                                      label: `Độ võng h — Tường ${wall.label} (mm)`,
+                                      initialValue: Math.round(arc.absSagitta),
+                                    });
+                                  }}
+                                  onTap={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'wall', id: wall.id });
+                                    openKeypad({
+                                      kind: 'wall_arc_sagitta',
+                                      wallId: wall.id,
+                                      label: `Độ võng h — Tường ${wall.label} (mm)`,
+                                      initialValue: Math.round(arc.absSagitta),
+                                    });
+                                  }}
+                                >
+                                  <Rect
+                                    x={sLabelPos.x - sPillW / 2}
+                                    y={sLabelPos.y - pillH / 2}
+                                    width={sPillW}
+                                    height={pillH}
+                                    cornerRadius={30}
+                                    fill={canvasBg}
+                                    stroke={arcColor}
+                                    strokeWidth={Math.max(8, 1 / scale)}
+                                  />
+                                  <Text
+                                    x={sLabelPos.x - sPillW / 2}
+                                    y={sLabelPos.y - fs * 0.52}
+                                    width={sPillW}
+                                    align="center"
+                                    text={sTxt}
+                                    fontSize={fs}
+                                    fontStyle={arcM ? 'bold' : 'italic'}
+                                    fill={arcColor}
+                                  />
+                                </Group>
+
+                                {/* Selected Curved Wall: dashed Chord L + Sagitta h */}
+                                {isSel && (
+                                  <Group>
+                                    <Line
+                                      points={[ends.start.x, ends.start.y, ends.end.x, ends.end.y]}
+                                      stroke={arcColor}
+                                      strokeWidth={Math.max(10, 1.3 / scale)}
+                                      dash={[60, 40]}
+                                      listening={false}
+                                    />
+                                    <Line
+                                      points={[
+                                        arc.chordMidPoint.x,
+                                        arc.chordMidPoint.y,
+                                        arc.midPoint.x,
+                                        arc.midPoint.y,
+                                      ]}
+                                      stroke={arcColor}
+                                      strokeWidth={Math.max(12, 1.6 / scale)}
+                                      listening={false}
+                                    />
+                                    <Text
+                                      x={arc.chordMidPoint.x - 240}
+                                      y={arc.chordMidPoint.y + 30}
+                                      width={480}
+                                      align="center"
+                                      text={`L=${Math.round(arc.chordLength)} | h=${Math.round(arc.absSagitta)}`}
+                                      fontSize={Math.max(82, 9.2 / scale)}
+                                      fontStyle="bold"
+                                      fill={arcColor}
+                                      onClick={(e) => {
+                                        e.cancelBubble = true;
+                                        openKeypad({
+                                          kind: 'wall_arc_sagitta',
+                                          wallId: wall.id,
+                                          label: `Độ võng h — Tường ${wall.label} (mm)`,
+                                          initialValue: Math.round(arc.absSagitta),
+                                        });
+                                      }}
+                                    />
+                                  </Group>
+                                )}
+                              </Group>
+                            );
+                          })()}
+
+                          {/* Draggable Midpoint Arc Handle when Wall is Selected */}
+                          {isSel && activeTool === 'select' && (() => {
+                            const chordMid = {
+                              x: (ends.start.x + ends.end.x) / 2,
+                              y: (ends.start.y + ends.end.y) / 2,
+                            };
+                            const handlePos = arc ? arc.midPoint : chordMid;
+                            return (
+                              <Circle
+                                x={handlePos.x}
+                                y={handlePos.y}
+                                radius={Math.max(55, 7 / scale)}
+                                fill="#06b6d4"
+                                stroke="#ffffff"
+                                strokeWidth={Math.max(14, 2 / scale)}
+                                draggable
+                                onDragEnd={(e) => {
+                                  const nx = e.target.x();
+                                  const ny = e.target.y();
+                                  const relX = nx - chordMid.x;
+                                  const relY = ny - chordMid.y;
+                                  const projSag = Math.round((relX * outN.x + relY * outN.y) / 10) * 10;
+                                  setWallArcSagitta(
+                                    wall.id,
+                                    Math.abs(projSag) < 35 ? 0 : projSag,
+                                    false
+                                  );
+                                }}
+                                onClick={(e) => {
+                                  e.cancelBubble = true;
+                                }}
+                              />
+                            );
+                          })()}
 
                           {/* Beams (clickable to edit in Inspector) */}
                           {wall.beams.map((b) => {
@@ -1383,20 +1732,25 @@ export const PlanCanvas: React.FC = () => {
                             );
                           })}
 
-                          {/* Openings (Doors & Windows — draggable along wall!) */}
+                          {/* Openings (Doors & Windows — draggable along straight OR curved wall!) */}
                           {wall.openings.map((op) => {
-                            const ox1 = ends.start.x + u.x * op.offsetFromStart;
-                            const oy1 = ends.start.y + u.y * op.offsetFromStart;
-                            const ox2 = ox1 + u.x * op.width;
-                            const oy2 = oy1 + u.y * op.width;
-                            const outX = outN.x * wall.thickness;
-                            const outY = outN.y * wall.thickness;
+                            const p1Info = getPointOnWall(room, wall, op.offsetFromStart);
+                            const p2Info = getPointOnWall(room, wall, op.offsetFromStart + op.width);
+                            const midInfo = getPointOnWall(room, wall, op.offsetFromStart + op.width / 2);
+                            const ox1 = p1Info ? p1Info.point.x : ends.start.x + u.x * op.offsetFromStart;
+                            const oy1 = p1Info ? p1Info.point.y : ends.start.y + u.y * op.offsetFromStart;
+                            const ox2 = p2Info ? p2Info.point.x : ox1 + u.x * op.width;
+                            const oy2 = p2Info ? p2Info.point.y : oy1 + u.y * op.width;
+                            const localOutN = midInfo ? midInfo.outwardNormal : outN;
+                            const localU = midInfo ? midInfo.tangent : u;
+                            const outX = localOutN.x * wall.thickness;
+                            const outY = localOutN.y * wall.thickness;
                             const opSelected = selected?.kind === 'opening' && selected.id === op.id;
-                            const angleDeg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
+                            const angleDeg = (Math.atan2(localU.y, localU.x) * 180) / Math.PI;
                             // Place opening label at Auto-Repel resolved position
                             const opPos = resolvedLabels[`op-${op.id}`] ?? {
-                              x: (ox1 + ox2) / 2 - outN.x * 340,
-                              y: (oy1 + oy2) / 2 - outN.y * 340,
+                              x: (ox1 + ox2) / 2 - localOutN.x * 340,
+                              y: (oy1 + oy2) / 2 - localOutN.y * 340,
                             };
 
                             return (
@@ -1830,36 +2184,67 @@ export const PlanCanvas: React.FC = () => {
                               setSelected({ kind: 'column', id: col.id });
                             }}
                           >
-                            <Rect
-                              width={rect.w}
-                              height={rect.h}
-                              fill={col.kind === 'shaft' ? '#64748b' : '#334155'}
-                              stroke={isColSel ? '#f59e0b' : wallStroke}
-                              strokeWidth={Math.max(16, 2.2 / scale)}
-                            />
-                            <Line
-                              points={[0, 0, rect.w, rect.h]}
-                              stroke={wallStroke}
-                              strokeWidth={Math.max(8, 1 / scale)}
-                              opacity={0.5}
-                            />
-                            <Line
-                              points={[rect.w, 0, 0, rect.h]}
-                              stroke={wallStroke}
-                              strokeWidth={Math.max(8, 1 / scale)}
-                              opacity={0.5}
-                            />
+                            {col.shape === 'round' ? (
+                              <>
+                                <Circle
+                                  x={rect.w / 2}
+                                  y={rect.h / 2}
+                                  radius={Math.max(20, rect.w / 2)}
+                                  fill={col.kind === 'shaft' ? '#64748b' : '#334155'}
+                                  stroke={isColSel ? '#f59e0b' : wallStroke}
+                                  strokeWidth={Math.max(16, 2.2 / scale)}
+                                />
+                                <Line
+                                  points={[rect.w * 0.15, rect.h / 2, rect.w * 0.85, rect.h / 2]}
+                                  stroke={wallStroke}
+                                  strokeWidth={Math.max(8, 1 / scale)}
+                                  opacity={0.55}
+                                />
+                                <Line
+                                  points={[rect.w / 2, rect.h * 0.15, rect.w / 2, rect.h * 0.85]}
+                                  stroke={wallStroke}
+                                  strokeWidth={Math.max(8, 1 / scale)}
+                                  opacity={0.55}
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <Rect
+                                  width={rect.w}
+                                  height={rect.h}
+                                  fill={col.kind === 'shaft' ? '#64748b' : '#334155'}
+                                  stroke={isColSel ? '#f59e0b' : wallStroke}
+                                  strokeWidth={Math.max(16, 2.2 / scale)}
+                                />
+                                <Line
+                                  points={[0, 0, rect.w, rect.h]}
+                                  stroke={wallStroke}
+                                  strokeWidth={Math.max(8, 1 / scale)}
+                                  opacity={0.5}
+                                />
+                                <Line
+                                  points={[rect.w, 0, 0, rect.h]}
+                                  stroke={wallStroke}
+                                  strokeWidth={Math.max(8, 1 / scale)}
+                                  opacity={0.5}
+                                />
+                              </>
+                            )}
                             {(() => {
                               const cwM = isColumnFieldMeasured(col, 'width');
-                              const cdM = isColumnFieldMeasured(col, 'depth');
+                              const cdM = col.shape === 'round' ? cwM : isColumnFieldMeasured(col, 'depth');
                               const colAllM = cwM && cdM;
+                              const dimLabel =
+                                col.shape === 'round'
+                                  ? `${col.label} (Ø${formatDimValue(col.width, cwM)})`
+                                  : `${col.label} (${formatDimValue(col.width, cwM)}×${formatDimValue(col.depth, cdM)})`;
                               return (
                                 <Text
                                   x={(resolvedLabels[`col-lbl-${col.id}`]?.x ?? rect.x + rect.w / 2) - rect.x - (rect.w + 200) / 2}
                                   y={(resolvedLabels[`col-lbl-${col.id}`]?.y ?? rect.y + rect.h + 115) - rect.y - 60}
                                   width={rect.w + 200}
                                   align="center"
-                                  text={`${col.label} (${formatDimValue(col.width, cwM)}×${formatDimValue(col.depth, cdM)})`}
+                                  text={dimLabel}
                                   fontSize={Math.max(88, 9.5 / scale)}
                                   fontStyle={colAllM ? 'bold' : 'italic'}
                                   opacity={colAllM ? 1 : unmeasuredOpacity}
@@ -2111,8 +2496,14 @@ export const PlanCanvas: React.FC = () => {
                     return wall.mepPoints.map((pt) => {
                       const meta = MEP_LABELS[pt.category];
                       const mepCol = getMepColor(pt.category, isSunlight);
-                      const mx = ends.start.x + u.x * pt.offsetFromStart - outN.x * 90;
-                      const my = ends.start.y + u.y * pt.offsetFromStart - outN.y * 90;
+                      const ptInfo = getPointOnWall(room, wall, pt.offsetFromStart);
+                      const localOutN = ptInfo ? ptInfo.outwardNormal : outN;
+                      const mx = ptInfo
+                        ? ptInfo.point.x - localOutN.x * 90
+                        : ends.start.x + u.x * pt.offsetFromStart - outN.x * 90;
+                      const my = ptInfo
+                        ? ptInfo.point.y - localOutN.y * 90
+                        : ends.start.y + u.y * pt.offsetFromStart - outN.y * 90;
                       const isMepSel =
                         selected?.kind === 'mep' && selected.id === pt.id && selected.wallId === wall.id;
                       const rightOff = Math.max(0, wLen - pt.offsetFromStart);
@@ -2489,61 +2880,99 @@ export const PlanCanvas: React.FC = () => {
                         />
                       )}
 
-                      {/* Placed polyline edges */}
-                      {polyPts.length > 1 && (
-                        <Line
-                          points={polyPts.flatMap((p) => [p.x, p.y])}
-                          stroke={previewBlueCol}
-                          strokeWidth={Math.max(24, 3 / scale)}
-                          lineCap="round"
-                          lineJoin="round"
+                      {/* Placed polyline edges (straight or curved arcs) */}
+                      {polyPts.length > 1 &&
+                        polyPts.slice(1).map((p, idx) => {
+                          const prev = polyPts[idx];
+                          const sag = polySagittas[idx] ?? 0;
+                          const sampled = sampleWallArcPoints(prev, p, sag, 18);
+                          return (
+                            <Line
+                              key={`poly-edge-${idx}`}
+                              points={sampled.flatMap((pt) => [pt.x, pt.y])}
+                              stroke={Math.abs(sag) >= 1 ? '#06b6d4' : previewBlueCol}
+                              strokeWidth={Math.max(24, 3 / scale)}
+                              lineCap="round"
+                              lineJoin="round"
+                            />
+                          );
+                        })}
+
+                      {/* Pending 3-point arc via handle */}
+                      {polyArcVia && (
+                        <Circle
+                          x={polyArcVia.x}
+                          y={polyArcVia.y}
+                          radius={Math.max(55, 6.5 / scale)}
+                          fill="#06b6d4"
+                          stroke="#ffffff"
+                          strokeWidth={Math.max(14, 2 / scale)}
                         />
                       )}
 
                       {/* Length labels on placed segments */}
                       {polyPts.slice(1).map((p, idx) => {
                         const prev = polyPts[idx];
-                        const segLen = distanceMm(prev, p);
+                        const sag = polySagittas[idx] ?? 0;
+                        const arcPreview = computeWallArcGeometry(prev, p, sag);
+                        const segLen = arcPreview ? Math.round(arcPreview.arcLength) : distanceMm(prev, p);
                         if (segLen < 100) return null;
-                        const mx = (prev.x + p.x) / 2;
-                        const my = (prev.y + p.y) / 2;
+                        const mid = arcPreview ? arcPreview.midPoint : { x: (prev.x + p.x) / 2, y: (prev.y + p.y) / 2 };
                         return (
                           <Text
                             key={`poly-len-${idx}`}
-                            x={mx - 280}
-                            y={my - Math.max(140, 16 / scale)}
-                            width={560}
+                            x={mid.x - 320}
+                            y={mid.y - Math.max(140, 16 / scale)}
+                            width={640}
                             align="center"
-                            text={`${segLen}`}
+                            text={arcPreview ? `R${Math.round(arcPreview.radius)} • S=${segLen}` : `${segLen}`}
                             fontSize={Math.max(95, 11 / scale)}
                             fontStyle="bold"
-                            fill={previewLabelCol}
+                            fill={arcPreview ? '#06b6d4' : previewLabelCol}
                           />
                         );
                       })}
 
-                      {/* Rubber-band preview segment from last point to cursor */}
+                      {/* Rubber-band preview segment from last point to cursor (straight or 3-pt arc) */}
                       {polyPts.length > 0 && polyHover && (() => {
                         const last = polyPts[polyPts.length - 1];
-                        const segLen = distanceMm(last, polyHover.point);
-                        const mx = (last.x + polyHover.point.x) / 2;
-                        const my = (last.y + polyHover.point.y) / 2;
-                        const previewCol = polyHover.nearClose ? safeGreenCol : previewBlueCol;
+                        const hoverPt = polyHover.point;
+                        const previewSag =
+                          polySegmentMode === 'arc' && polyArcVia
+                            ? computeArcSagittaFromThreePoints(last, polyArcVia, hoverPt)
+                            : 0;
+                        const previewArc = computeWallArcGeometry(last, hoverPt, previewSag);
+                        const previewPts = previewArc
+                          ? sampleWallArcPoints(last, hoverPt, previewSag, 18)
+                          : [last, hoverPt];
+                        const segLen = previewArc ? Math.round(previewArc.arcLength) : distanceMm(last, hoverPt);
+                        const mid = previewArc
+                          ? previewArc.midPoint
+                          : { x: (last.x + hoverPt.x) / 2, y: (last.y + hoverPt.y) / 2 };
+                        const previewCol = polyHover.nearClose
+                          ? safeGreenCol
+                          : previewArc
+                            ? '#06b6d4'
+                            : previewBlueCol;
                         return (
                           <Group>
                             <Line
-                              points={[last.x, last.y, polyHover.point.x, polyHover.point.y]}
+                              points={previewPts.flatMap((pt) => [pt.x, pt.y])}
                               stroke={previewCol}
                               strokeWidth={Math.max(20, 2.5 / scale)}
                               dash={[70, 50]}
                             />
                             {segLen >= 50 && (
                               <Text
-                                x={mx - 320}
-                                y={my - Math.max(150, 18 / scale)}
-                                width={640}
+                                x={mid.x - 380}
+                                y={mid.y - Math.max(150, 18 / scale)}
+                                width={760}
                                 align="center"
-                                text={`${segLen} mm`}
+                                text={
+                                  previewArc
+                                    ? `R${Math.round(previewArc.radius)} • S=${segLen} mm`
+                                    : `${segLen} mm`
+                                }
                                 fontSize={Math.max(105, 12 / scale)}
                                 fontStyle="bold"
                                 fill={previewCol}

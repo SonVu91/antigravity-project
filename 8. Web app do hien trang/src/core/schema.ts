@@ -459,6 +459,20 @@ export const MEP_LABELS: Record<MepCategory, { name: string; short: string; colo
   network_tv: { name: 'Tủ điện / Mạng / TV', short: 'TĐ', color: '#10b981', defaultZ: 1400 },
 };
 
+const MEP_SUNLIGHT_COLORS: Record<MepCategory, string> = {
+  outlet: '#b91c1c',
+  switch: '#c2410c',
+  water_supply: '#0369a1',
+  water_drain: '#0e7490',
+  ac_drain: '#6d28d9',
+  light_point: '#a16207',
+  network_tv: '#047857',
+};
+
+export function getMepColor(category: MepCategory, isSunlight: boolean): string {
+  return isSunlight ? MEP_SUNLIGHT_COLORS[category] : MEP_LABELS[category].color;
+}
+
 export const DOOR_SUBTYPE_LABELS: Record<DoorSubType, string> = {
   single_swing: '1 cánh mở quay',
   double_swing: '2 cánh mở quay',

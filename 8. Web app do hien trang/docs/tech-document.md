@@ -52,7 +52,7 @@ Xây dựng ứng dụng web tiến bộ (**PWA**) chuyên dụng cho kỹ sư/t
 4. **Giữ sáng màn hình (Screen Wake Lock API):**
    * Tự động giữ màn hình không tắt khi đang ở màn hình vẽ/nhập số đo (hỗ trợ tốt trên Chrome Android/Samsung Tab và iOS/iPadOS 16.4+).
 5. **Chế độ Ngoài trời / Chống chói (High-Contrast Sunlight Mode):**
-   * Nút chuyển nhanh giao diện: **Tối (Dark)** / **Sáng tương phản cao (Sunlight)** với nền trắng tuyệt đối, nét tường đen đậm, chữ dim lớn để nhìn rõ dưới trời nắng gắt.
+   * Nút chuyển nhanh giao diện: **Tối (Dark)** / **Sáng tương phản cao (Sunlight CAD)** với bảng màu tương phản sâu đồng bộ toàn bộ 4 Tab (nền app `#f1f5f9`, bề mặt thẻ `#ffffff`, viền `#94a3b8`, chữ & nét CAD đậm sâu `#020617` / `#0369a1` / `#1d4ed8` / `#b45309` / `#047857` / `#b91c1c` / `#6d28d9`), số chưa đo (`~`) giữ độ mờ `0.68` đọc rõ ngoài nắng, nhãn cao độ MEP có nền che tách khỏi nét tường và bảng màu MEP riêng `getMepColor(category, isSunlight)`.
 6. **Ghi chú nhanh bằng giọng nói (Voice Input / Memo):**
    * Ưu tiên **ghi âm ngắn offline (5–15 giây, lưu Audio Blob trong IndexedDB)** gắn trực tiếp vào từng bức tường (chạy 100% không cần mạng), kèm nút tùy chọn đọc số đo tiếng Việt (qua Web Speech API khi có mạng).
 

@@ -410,7 +410,11 @@ export const MatrixView: React.FC = () => {
                                 style={{ backgroundColor: MEP_LABELS[m.category].color }}
                               >
                                 {Object.entries(MEP_LABELS).map(([k, v]) => (
-                                  <option key={k} value={k} className="bg-slate-900 text-white">
+                                  <option
+                                    key={k}
+                                    value={k}
+                                    style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)' }}
+                                  >
                                     {v.short}
                                   </option>
                                 ))}
@@ -586,7 +590,11 @@ export const MatrixView: React.FC = () => {
                     style={{ backgroundColor: MEP_LABELS[pt.category].color }}
                   >
                     {Object.entries(MEP_LABELS).map(([k, v]) => (
-                      <option key={k} value={k} className="bg-slate-900 text-white">
+                      <option
+                        key={k}
+                        value={k}
+                        style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)' }}
+                      >
                         [{v.short}] {v.name}
                       </option>
                     ))}

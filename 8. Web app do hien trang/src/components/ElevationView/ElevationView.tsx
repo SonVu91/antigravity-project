@@ -12,7 +12,7 @@ import {
   isOpeningFieldMeasured,
   isWallLengthMeasured,
 } from '../../core/measurement';
-import { MEP_LABELS, type PhotoItem, type Wall } from '../../core/schema';
+import { getMepColor, MEP_LABELS, type PhotoItem, type Wall } from '../../core/schema';
 import { compressImageToWebP } from '../../core/media';
 import { deleteBlobFromDb, loadBlobFromDb, saveBlobToDb } from '../../core/storage';
 import { PhotoAnnotatorModal } from './PhotoAnnotatorModal';
@@ -173,8 +173,20 @@ export const ElevationView: React.FC = () => {
     const padBot = 360;
     const vbW = wallLen + padX * 2;
     const vbH = ceilH + padTop + padBot;
-    const strokeCol = isSunlight ? '#000000' : '#e2e8f0';
-    const textCol = isSunlight ? '#000000' : '#cbd5e1';
+    const strokeCol = isSunlight ? '#020617' : '#e2e8f0';
+    const textCol = isSunlight ? '#020617' : '#cbd5e1';
+    const titleCol = isSunlight ? '#0369a1' : '#38bdf8';
+    const beamStroke = isSunlight ? '#6d28d9' : '#a855f7';
+    const beamText = isSunlight ? '#6d28d9' : '#c084fc';
+    const curtainStroke = isSunlight ? '#0e7490' : '#06b6d4';
+    const colStroke = isSunlight ? '#b45309' : '#f59e0b';
+    const colText = isSunlight ? '#b45309' : '#fbbf24';
+    const doorStroke = isSunlight ? '#1d4ed8' : '#3b82f6';
+    const doorText = isSunlight ? '#1d4ed8' : '#60a5fa';
+    const winStroke = isSunlight ? '#0e7490' : '#06b6d4';
+    const winText = isSunlight ? '#0e7490' : '#22d3ee';
+    const sillText = isSunlight ? '#b45309' : '#f59e0b';
+    const unmeasuredOp = isSunlight ? 0.68 : 0.48;
 
     return (
       <svg
@@ -191,7 +203,7 @@ export const ElevationView: React.FC = () => {
           y={padTop}
           width={wallLen}
           height={ceilH}
-          fill={isSunlight ? '#f8fafc' : '#111827'}
+          fill={isSunlight ? '#f1f5f9' : '#111827'}
           stroke={strokeCol}
           strokeWidth={22}
         />
@@ -208,11 +220,11 @@ export const ElevationView: React.FC = () => {
           fill={textCol}
           fontWeight={isCeilingMeasured(room) ? 'bold' : 'normal'}
           fontStyle={isCeilingMeasured(room) ? 'normal' : 'italic'}
-          opacity={isCeilingMeasured(room) ? 1 : 0.45}
+          opacity={isCeilingMeasured(room) ? 1 : unmeasuredOp}
         >
           {isCeilingMeasured(room) ? `+${ceilH}` : `~+${ceilH}`}
         </text>
-        <text x={padX + wallLen / 2} y={padTop - 110} textAnchor="middle" fontSize={155} fill="#38bdf8" fontWeight="bold">
+        <text x={padX + wallLen / 2} y={padTop - 110} textAnchor="middle" fontSize={155} fill={titleCol} fontWeight="bold">
           MẶT ĐỨNG TƯỜNG {wall.label} — {formatDimValue(wallLen, isWallLengthMeasured(wall))} ×{' '}
           {formatDimValue(ceilH, isCeilingMeasured(room))} mm
         </text>
@@ -227,8 +239,8 @@ export const ElevationView: React.FC = () => {
                 y={padTop}
                 width={b.length}
                 height={b.dropHeight}
-                fill="rgba(168,85,247,0.25)"
-                stroke="#a855f7"
+                fill={isSunlight ? 'rgba(109,40,217,0.16)' : 'rgba(168,85,247,0.25)'}
+                stroke={beamStroke}
                 strokeWidth={16}
                 strokeDasharray="60 40"
               />
@@ -237,10 +249,10 @@ export const ElevationView: React.FC = () => {
                 y={padTop + b.dropHeight / 2 + 45}
                 textAnchor="middle"
                 fontSize={120}
-                fill="#c084fc"
+                fill={beamText}
                 fontWeight={dropM ? 'bold' : 'normal'}
                 fontStyle={dropM ? 'normal' : 'italic'}
-                opacity={dropM ? 1 : 0.48}
+                opacity={dropM ? 1 : unmeasuredOp}
               >
                 Dầm H={formatDimValue(b.dropHeight, dropM)}
               </text>
@@ -256,8 +268,8 @@ export const ElevationView: React.FC = () => {
               y={padTop}
               width={cb.length}
               height={cb.depth}
-              fill="rgba(6,182,212,0.22)"
-              stroke="#06b6d4"
+              fill={isSunlight ? 'rgba(14,116,144,0.16)' : 'rgba(6,182,212,0.22)'}
+              stroke={curtainStroke}
               strokeWidth={14}
             />
           </g>
@@ -275,8 +287,8 @@ export const ElevationView: React.FC = () => {
                   y={padTop}
                   width={c.width}
                   height={ceilH}
-                  fill="rgba(245,158,11,0.22)"
-                  stroke="#f59e0b"
+                  fill={isSunlight ? 'rgba(180,83,9,0.14)' : 'rgba(245,158,11,0.22)'}
+                  stroke={colStroke}
                   strokeWidth={18}
                 />
                 <text
@@ -284,10 +296,10 @@ export const ElevationView: React.FC = () => {
                   y={padTop + ceilH / 2}
                   textAnchor="middle"
                   fontSize={115}
-                  fill="#fbbf24"
+                  fill={colText}
                   fontWeight={wM ? 'bold' : 'normal'}
                   fontStyle={wM ? 'normal' : 'italic'}
-                  opacity={wM ? 1 : 0.48}
+                  opacity={wM ? 1 : unmeasuredOp}
                 >
                   {c.label} ({formatDimValue(c.width, wM)})
                 </text>
@@ -323,8 +335,16 @@ export const ElevationView: React.FC = () => {
                 y={y}
                 width={op.width}
                 height={op.height}
-                fill={isDoor ? 'rgba(59,130,246,0.22)' : 'rgba(6,182,212,0.22)'}
-                stroke={isDoor ? '#3b82f6' : '#06b6d4'}
+                fill={
+                  isDoor
+                    ? isSunlight
+                      ? 'rgba(29,78,216,0.14)'
+                      : 'rgba(59,130,246,0.22)'
+                    : isSunlight
+                      ? 'rgba(14,116,144,0.14)'
+                      : 'rgba(6,182,212,0.22)'
+                }
+                stroke={isDoor ? doorStroke : winStroke}
                 strokeWidth={20}
               />
               <text
@@ -332,10 +352,10 @@ export const ElevationView: React.FC = () => {
                 y={y + op.height / 2}
                 textAnchor="middle"
                 fontSize={125}
-                fill={isDoor ? '#60a5fa' : '#22d3ee'}
+                fill={isDoor ? doorText : winText}
                 fontWeight={dimAllM ? 'bold' : 'normal'}
                 fontStyle={dimAllM ? 'normal' : 'italic'}
-                opacity={dimAllM ? 1 : 0.48}
+                opacity={dimAllM ? 1 : unmeasuredOp}
               >
                 {formatDimValue(op.width, wM)}×{formatDimValue(op.height, hM)}
               </text>
@@ -345,10 +365,10 @@ export const ElevationView: React.FC = () => {
                   y={padTop + ceilH - op.sillHeight / 2 + 40}
                   textAnchor="middle"
                   fontSize={115}
-                  fill="#f59e0b"
+                  fill={sillText}
                   fontWeight={sM ? 'bold' : 'normal'}
                   fontStyle={sM ? 'normal' : 'italic'}
-                  opacity={sM ? 1 : 0.48}
+                  opacity={sM ? 1 : unmeasuredOp}
                 >
                   C1: {formatDimValue(op.sillHeight, sM)}
                 </text>
@@ -360,6 +380,7 @@ export const ElevationView: React.FC = () => {
         {/* MEP Points with Elevation Z (Clickable to edit Z directly!) */}
         {wall.mepPoints.map((pt) => {
           const meta = MEP_LABELS[pt.category];
+          const mepCol = getMepColor(pt.category, isSunlight);
           const mx = padX + pt.offsetFromStart;
           const my = padTop + (ceilH - pt.elevationZ);
           const zM = isMepFieldMeasured(pt, 'elevationZ');
@@ -377,7 +398,7 @@ export const ElevationView: React.FC = () => {
                 })
               }
             >
-              <circle cx={mx} cy={my} r={85} fill={meta.color} stroke="#fff" strokeWidth={14} />
+              <circle cx={mx} cy={my} r={85} fill={mepCol} stroke="#fff" strokeWidth={14} />
               <text x={mx} y={my + 32} textAnchor="middle" fontSize={85} fill="#fff" fontWeight="bold">
                 {meta.short}
               </text>
@@ -388,19 +409,19 @@ export const ElevationView: React.FC = () => {
                 height={115}
                 rx={24}
                 fill={isSunlight ? '#ffffff' : '#0b1120'}
-                stroke={meta.color}
+                stroke={mepCol}
                 strokeWidth={10}
-                opacity={zM ? 1 : 0.55}
+                opacity={zM ? 1 : unmeasuredOp}
               />
               <text
                 x={mx}
                 y={my - 120}
                 textAnchor="middle"
                 fontSize={95}
-                fill={meta.color}
+                fill={mepCol}
                 fontWeight={zM ? 'bold' : 'normal'}
                 fontStyle={zM ? 'normal' : 'italic'}
-                opacity={zM ? 1 : 0.55}
+                opacity={zM ? 1 : unmeasuredOp}
               >
                 {zM ? `+${pt.elevationZ}` : `~+${pt.elevationZ}`}
               </text>

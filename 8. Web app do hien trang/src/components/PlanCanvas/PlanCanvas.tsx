@@ -57,6 +57,7 @@ import { validateRoom } from '../../core/validator';
 import { evaluateDiagonal } from '../../core/solver';
 import {
   DOOR_SUBTYPE_LABELS,
+  getMepColor,
   MEP_LABELS,
   WINDOW_SUBTYPE_LABELS,
   type DoorSubType,
@@ -682,12 +683,29 @@ export const PlanCanvas: React.FC = () => {
 
   const isSunlight = theme === 'sunlight';
   const canvasBg = isSunlight ? '#ffffff' : '#0b1120';
+  const roomFloorFill = isSunlight ? '#f1f5f9' : '#111827';
   const archOpacity = activeLayer === 'mep' ? 0.3 : 1;
-  const wallFill = isSunlight ? '#1e293b' : '#475569';
-  const wallStroke = isSunlight ? '#000000' : '#e2e8f0';
+  const wallFill = isSunlight ? '#334155' : '#475569';
+  const wallStroke = isSunlight ? '#020617' : '#e2e8f0';
   const dimLineCol = isSunlight ? '#334155' : '#64748b';
-  const dimText = isSunlight ? '#000000' : '#e2e8f0';
+  const dimText = isSunlight ? '#020617' : '#e2e8f0';
   const detailDimText = isSunlight ? '#0369a1' : '#7dd3fc';
+  const detailDoorDimText = isSunlight ? '#1d4ed8' : '#38bdf8';
+  const detailColDimText = isSunlight ? '#b45309' : '#fbbf24';
+  const doorStrokeCol = isSunlight ? '#1d4ed8' : '#3b82f6';
+  const doorLabelCol = isSunlight ? '#1d4ed8' : '#60a5fa';
+  const windowStrokeCol = isSunlight ? '#0e7490' : '#06b6d4';
+  const windowLabelCol = isSunlight ? '#0e7490' : '#22d3ee';
+  const beamStrokeCol = isSunlight ? '#6d28d9' : '#a855f7';
+  const beamFillCol = isSunlight ? 'rgba(109,40,217,0.14)' : 'rgba(168,85,247,0.14)';
+  const curtainStrokeCol = isSunlight ? '#0e7490' : '#06b6d4';
+  const curtainFillCol = isSunlight ? 'rgba(14,116,144,0.14)' : 'rgba(6,182,212,0.16)';
+  const safeGreenCol = isSunlight ? '#047857' : '#22c55e';
+  const cosGreenCol = isSunlight ? '#047857' : '#10b981';
+  const warnAmberCol = isSunlight ? '#b45309' : '#f59e0b';
+  const previewBlueCol = isSunlight ? '#0369a1' : '#38bdf8';
+  const previewLabelCol = isSunlight ? '#0369a1' : '#7dd3fc';
+  const unmeasuredOpacity = isSunlight ? 0.68 : 0.44;
   const centroid = useMemo(() => (room ? computeRoomCentroid(room.vertices) : { x: 0, y: 0 }), [room]);
   const vertexAngles = useMemo(() => (room ? computeVertexAnglesDeg(room.vertices) : []), [room]);
   const datumWallId = room?.datumWallId || room?.walls[0]?.id;
@@ -1236,7 +1254,7 @@ export const PlanCanvas: React.FC = () => {
                     <Line
                       points={room.vertices.flatMap((v) => [v.x, v.y])}
                       closed
-                      fill={isSunlight ? '#f8fafc' : '#111827'}
+                      fill={roomFloorFill}
                       opacity={archOpacity}
                       listening={false}
                     />
@@ -1250,10 +1268,10 @@ export const PlanCanvas: React.FC = () => {
                         y={safeBox90.y}
                         width={safeBox90.width}
                         height={safeBox90.height}
-                        stroke="#22c55e"
+                        stroke={safeGreenCol}
                         strokeWidth={Math.max(12, 1.5 / scale)}
                         dash={[75, 50]}
-                        fill="rgba(34,197,94,0.06)"
+                        fill={isSunlight ? 'rgba(4,120,87,0.08)' : 'rgba(34,197,94,0.06)'}
                       />
                       <Text
                         x={safeBox90.x + 80}
@@ -1261,7 +1279,7 @@ export const PlanCanvas: React.FC = () => {
                         text={`Khung 90° an toàn: ${safeBox90.width} × ${safeBox90.height}`}
                         fontSize={Math.max(85, 9.5 / scale)}
                         fontStyle="bold"
-                        fill="#22c55e"
+                        fill={safeGreenCol}
                       />
                     </Group>
                   )}
@@ -1312,10 +1330,10 @@ export const PlanCanvas: React.FC = () => {
                                   by1 + inN.y,
                                 ]}
                                 closed
-                                stroke="#a855f7"
+                                stroke={beamStrokeCol}
                                 strokeWidth={Math.max(14, 1.8 / scale)}
                                 dash={[80, 50]}
-                                fill="rgba(168,85,247,0.14)"
+                                fill={beamFillCol}
                                 onClick={(e) => {
                                   e.cancelBubble = true;
                                   setSelected({ kind: 'wall', id: wall.id });
@@ -1349,10 +1367,10 @@ export const PlanCanvas: React.FC = () => {
                                   cy1 + inN.y,
                                 ]}
                                 closed
-                                stroke="#06b6d4"
+                                stroke={curtainStrokeCol}
                                 strokeWidth={Math.max(14, 1.8 / scale)}
                                 dash={[45, 35]}
-                                fill="rgba(6,182,212,0.16)"
+                                fill={curtainFillCol}
                                 onClick={(e) => {
                                   e.cancelBubble = true;
                                   setSelected({ kind: 'wall', id: wall.id });
@@ -1426,10 +1444,10 @@ export const PlanCanvas: React.FC = () => {
                                   fill={canvasBg}
                                   stroke={
                                     opSelected
-                                      ? '#f59e0b'
+                                      ? warnAmberCol
                                       : op.type === 'door'
-                                        ? '#3b82f6'
-                                        : '#06b6d4'
+                                        ? doorStrokeCol
+                                        : windowStrokeCol
                                   }
                                   strokeWidth={Math.max(16, 2.2 / scale)}
                                 />
@@ -1441,7 +1459,7 @@ export const PlanCanvas: React.FC = () => {
                                     outerRadius={op.width}
                                     angle={90}
                                     rotation={angleDeg}
-                                    stroke="#3b82f6"
+                                    stroke={doorStrokeCol}
                                     strokeWidth={Math.max(10, 1.2 / scale)}
                                     dash={[40, 30]}
                                   />
@@ -1454,7 +1472,7 @@ export const PlanCanvas: React.FC = () => {
                                       ox2 + outX * 0.5,
                                       oy2 + outY * 0.5,
                                     ]}
-                                    stroke="#06b6d4"
+                                    stroke={windowStrokeCol}
                                     strokeWidth={Math.max(16, 2.2 / scale)}
                                   />
                                 )}
@@ -1476,8 +1494,8 @@ export const PlanCanvas: React.FC = () => {
                                       }
                                       fontSize={Math.max(88, 10.5 / scale)}
                                       fontStyle={allM ? 'bold' : 'italic'}
-                                      opacity={allM ? 1 : 0.45}
-                                      fill={op.type === 'door' ? '#60a5fa' : '#22d3ee'}
+                                      opacity={allM ? 1 : unmeasuredOpacity}
+                                      fill={op.type === 'door' ? doorLabelCol : windowLabelCol}
                                     />
                                   );
                                 })()}
@@ -1515,16 +1533,18 @@ export const PlanCanvas: React.FC = () => {
                             : Math.max(102, 11.5 / scale);
                         const lineColor = seg.isError ? '#ef4444' : dimLineCol;
                         const textColor = seg.isError
-                          ? '#ef4444'
+                          ? isSunlight
+                            ? '#b91c1c'
+                            : '#ef4444'
                           : isDetail
                             ? seg.detailKind === 'column'
-                              ? '#fbbf24'
+                              ? detailColDimText
                               : seg.detailKind === 'wall'
                                 ? detailDimText
-                                : '#38bdf8'
+                                : detailDoorDimText
                             : isOverall
                               ? isSunlight
-                                ? '#000000'
+                                ? '#020617'
                                 : '#f8fafc'
                               : dimText;
 
@@ -1620,13 +1640,13 @@ export const PlanCanvas: React.FC = () => {
                               points={[seg.p1.x - tx, seg.p1.y - ty, seg.p1.x + tx, seg.p1.y + ty]}
                               stroke={textColor}
                               strokeWidth={Math.max(12, 1.8 / scale)}
-                              opacity={seg.measured ? 1 : 0.45}
+                              opacity={seg.measured ? 1 : unmeasuredOpacity}
                             />
                             <Line
                               points={[seg.p2.x - tx, seg.p2.y - ty, seg.p2.x + tx, seg.p2.y + ty]}
                               stroke={textColor}
                               strokeWidth={Math.max(12, 1.8 / scale)}
-                              opacity={seg.measured ? 1 : 0.45}
+                              opacity={seg.measured ? 1 : unmeasuredOpacity}
                             />
                             {/* TCVN Text cleanly ABOVE the dim line (faded italic ~ when unmeasured!) */}
                             <Group x={midX} y={midY} rotation={seg.textRot}>
@@ -1638,7 +1658,7 @@ export const PlanCanvas: React.FC = () => {
                                 text={seg.measured ? seg.label : `~${seg.label}`}
                                 fontSize={fs}
                                 fontStyle={seg.measured ? 'bold' : 'italic'}
-                                opacity={seg.measured ? 1 : 0.42}
+                                opacity={seg.measured ? 1 : unmeasuredOpacity}
                                 fill={textColor}
                               />
                             </Group>
@@ -1744,17 +1764,17 @@ export const PlanCanvas: React.FC = () => {
                                 >
                                   <Line
                                     points={[hit.origin.x, hit.origin.y, hit.hit.x, hit.hit.y]}
-                                    stroke="#f59e0b"
+                                    stroke={warnAmberCol}
                                     strokeWidth={Math.max(8, 1.1 / scale)}
                                     dash={[55, 35]}
-                                    opacity={isColSel ? 0.95 : 0.65}
+                                    opacity={isColSel ? 0.95 : 0.72}
                                   />
                                   {/* Hit dot on target wall/column */}
                                   <Circle
                                     x={hit.hit.x}
                                     y={hit.hit.y}
                                     radius={Math.max(28, 3.5 / scale)}
-                                    fill="#f59e0b"
+                                    fill={warnAmberCol}
                                   />
                                   {/* Opaque pill behind ray distance */}
                                   <Rect
@@ -1763,7 +1783,7 @@ export const PlanCanvas: React.FC = () => {
                                     width={mw}
                                     height={mh}
                                     fill={canvasBg}
-                                    stroke="#f59e0b"
+                                    stroke={warnAmberCol}
                                     strokeWidth={Math.max(5, 0.7 / scale)}
                                     cornerRadius={28}
                                   />
@@ -1775,7 +1795,7 @@ export const PlanCanvas: React.FC = () => {
                                     text={txt}
                                     fontSize={fs}
                                     fontStyle={colPosM ? 'bold' : 'italic'}
-                                    fill="#fbbf24"
+                                    fill={detailColDimText}
                                   />
                                 </Group>
                               );
@@ -1842,8 +1862,8 @@ export const PlanCanvas: React.FC = () => {
                                   text={`${col.label} (${formatDimValue(col.width, cwM)}×${formatDimValue(col.depth, cdM)})`}
                                   fontSize={Math.max(88, 9.5 / scale)}
                                   fontStyle={colAllM ? 'bold' : 'italic'}
-                                  opacity={colAllM ? 1 : 0.48}
-                                  fill="#fbbf24"
+                                  opacity={colAllM ? 1 : unmeasuredOpacity}
+                                  fill={detailColDimText}
                                 />
                               );
                             })()}
@@ -1871,7 +1891,7 @@ export const PlanCanvas: React.FC = () => {
                         >
                           <Circle
                             radius={Math.max(80, 9 / scale)}
-                            stroke="#10b981"
+                            stroke={cosGreenCol}
                             strokeWidth={Math.max(10, 1.5 / scale)}
                           />
                           <Text
@@ -1880,7 +1900,7 @@ export const PlanCanvas: React.FC = () => {
                             text={fl.label}
                             fontSize={Math.max(100, 11 / scale)}
                             fontStyle="bold"
-                            fill="#10b981"
+                            fill={cosGreenCol}
                           />
                         </Group>
                       );
@@ -1896,7 +1916,7 @@ export const PlanCanvas: React.FC = () => {
                         <Group key={d.id}>
                           <Line
                             points={[v1.x, v1.y, v2.x, v2.y]}
-                            stroke={ev.isOutOfSquare && !d.applied ? '#f59e0b' : '#10b981'}
+                            stroke={ev.isOutOfSquare && !d.applied ? warnAmberCol : cosGreenCol}
                             strokeWidth={Math.max(12, 1.6 / scale)}
                             dash={[90, 60]}
                           />
@@ -1908,7 +1928,7 @@ export const PlanCanvas: React.FC = () => {
                             text={`Chéo: ${d.measuredLength} (${ev.diffMm >= 0 ? '+' : ''}${ev.diffMm})`}
                             fontSize={Math.max(100, 11 / scale)}
                             fontStyle="bold"
-                            fill={ev.isOutOfSquare && !d.applied ? '#f59e0b' : '#10b981'}
+                            fill={ev.isOutOfSquare && !d.applied ? warnAmberCol : cosGreenCol}
                           />
                         </Group>
                       );
@@ -1929,8 +1949,8 @@ export const PlanCanvas: React.FC = () => {
                             y={angPos.y - fs * 0.7}
                             width={440}
                             height={fs * 1.4}
-                            fill="rgba(245,158,11,0.25)"
-                            stroke="#f59e0b"
+                            fill={isSunlight ? 'rgba(217,119,6,0.16)' : 'rgba(245,158,11,0.25)'}
+                            stroke={warnAmberCol}
                             strokeWidth={Math.max(8, 1.0 / scale)}
                             cornerRadius={28}
                           />
@@ -1942,7 +1962,7 @@ export const PlanCanvas: React.FC = () => {
                             text={`${deg}°`}
                             fontSize={fs}
                             fontStyle="bold"
-                            fill="#fbbf24"
+                            fill={detailColDimText}
                           />
                         </Group>
                       );
@@ -1964,13 +1984,15 @@ export const PlanCanvas: React.FC = () => {
                           }
                           fontSize={Math.max(140, 15.5 / scale)}
                           fontStyle={ceilM || room.ceilingHeight <= 0 ? 'bold' : 'italic'}
-                          opacity={ceilM || room.ceilingHeight <= 0 ? 1 : 0.42}
+                          opacity={ceilM || room.ceilingHeight <= 0 ? 1 : unmeasuredOpacity}
                           fill={
                             room.ceilingHeight > 0
                               ? isSunlight
-                                ? '#000000'
+                                ? '#020617'
                                 : '#f8fafc'
-                              : '#ef4444'
+                              : isSunlight
+                                ? '#b91c1c'
+                                : '#ef4444'
                           }
                           onClick={() =>
                             openKeypad({
@@ -2088,6 +2110,7 @@ export const PlanCanvas: React.FC = () => {
                     const outN = getWallOutwardNormal(ends.start, ends.end);
                     return wall.mepPoints.map((pt) => {
                       const meta = MEP_LABELS[pt.category];
+                      const mepCol = getMepColor(pt.category, isSunlight);
                       const mx = ends.start.x + u.x * pt.offsetFromStart - outN.x * 90;
                       const my = ends.start.y + u.y * pt.offsetFromStart - outN.y * 90;
                       const isMepSel =
@@ -2134,7 +2157,7 @@ export const PlanCanvas: React.FC = () => {
                                 >
                                   <Line
                                     points={[gx1, gy1, gmx, gmy]}
-                                    stroke={meta.color}
+                                    stroke={mepCol}
                                     strokeWidth={Math.max(8, 1.2 / scale)}
                                     dash={[45, 30]}
                                   />
@@ -2144,7 +2167,7 @@ export const PlanCanvas: React.FC = () => {
                                     width={260}
                                     height={fs * 1.4}
                                     fill={canvasBg}
-                                    stroke={meta.color}
+                                    stroke={mepCol}
                                     strokeWidth={Math.max(5, 0.8 / scale)}
                                     cornerRadius={24}
                                   />
@@ -2156,7 +2179,7 @@ export const PlanCanvas: React.FC = () => {
                                     text={formatDimValue(pt.offsetFromStart, mepPosM)}
                                     fontSize={fs}
                                     fontStyle={mepPosM ? 'bold' : 'italic'}
-                                    fill={meta.color}
+                                    fill={mepCol}
                                   />
                                 </Group>
                               )}
@@ -2185,7 +2208,7 @@ export const PlanCanvas: React.FC = () => {
                                 >
                                   <Line
                                     points={[gmx, gmy, gx2, gy2]}
-                                    stroke={meta.color}
+                                    stroke={mepCol}
                                     strokeWidth={Math.max(8, 1.2 / scale)}
                                     dash={[45, 30]}
                                   />
@@ -2195,7 +2218,7 @@ export const PlanCanvas: React.FC = () => {
                                     width={260}
                                     height={fs * 1.4}
                                     fill={canvasBg}
-                                    stroke={meta.color}
+                                    stroke={mepCol}
                                     strokeWidth={Math.max(5, 0.8 / scale)}
                                     cornerRadius={24}
                                   />
@@ -2207,7 +2230,7 @@ export const PlanCanvas: React.FC = () => {
                                     text={formatDimValue(rightOff, mepPosM)}
                                     fontSize={fs}
                                     fontStyle={mepPosM ? 'bold' : 'italic'}
-                                    fill={meta.color}
+                                    fill={mepCol}
                                   />
                                 </Group>
                               )}
@@ -2236,8 +2259,8 @@ export const PlanCanvas: React.FC = () => {
                           >
                             <Circle
                               radius={Math.max(105, 11 / scale)}
-                              fill={meta.color}
-                              stroke={isMepSel ? '#ffffff' : '#0f172a'}
+                              fill={mepCol}
+                              stroke={isMepSel ? (isSunlight ? '#020617' : '#ffffff') : '#0f172a'}
                               strokeWidth={Math.max(isMepSel ? 22 : 14, (isMepSel ? 3 : 2) / scale)}
                             />
                             <Text
@@ -2250,16 +2273,27 @@ export const PlanCanvas: React.FC = () => {
                               fontStyle="bold"
                               fill="#ffffff"
                             />
+                            <Rect
+                              x={-165}
+                              y={110}
+                              width={330}
+                              height={Math.max(105, 11.5 / scale)}
+                              fill={canvasBg}
+                              stroke={mepCol}
+                              strokeWidth={Math.max(5, 0.7 / scale)}
+                              cornerRadius={24}
+                              opacity={mepZM ? 0.96 : unmeasuredOpacity}
+                            />
                             <Text
-                              x={-220}
+                              x={-165}
                               y={120}
-                              width={440}
+                              width={330}
                               align="center"
                               text={mepZM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}
                               fontSize={Math.max(85, 9 / scale)}
                               fontStyle={mepZM ? 'bold' : 'italic'}
-                              opacity={mepZM ? 1 : 0.45}
-                              fill={meta.color}
+                              opacity={mepZM ? 1 : unmeasuredOpacity}
+                              fill={mepCol}
                             />
                           </Group>
                         </Group>
@@ -2270,6 +2304,7 @@ export const PlanCanvas: React.FC = () => {
                   {/* MEP Layer — Free Interior / Ceiling / Floor Points (Draggable + 4-way laser rays when selected!) */}
                   {(room.mepPoints || []).map((pt) => {
                     const meta = MEP_LABELS[pt.category];
+                    const mepCol = getMepColor(pt.category, isSunlight);
                     const isMepSel = selected?.kind === 'mep' && selected.id === pt.id && !selected.wallId;
                     const rays = isMepSel ? computePointFourWayRays(room, { x: pt.x, y: pt.y }) : null;
                     const roomMepPosM = isMepFieldMeasured(pt, 'position');
@@ -2322,7 +2357,7 @@ export const PlanCanvas: React.FC = () => {
                               >
                                 <Line
                                   points={[hit.origin.x, hit.origin.y, hit.hit.x, hit.hit.y]}
-                                  stroke={meta.color}
+                                  stroke={mepCol}
                                   strokeWidth={Math.max(8, 1.1 / scale)}
                                   dash={[50, 35]}
                                   opacity={0.9}
@@ -2331,7 +2366,7 @@ export const PlanCanvas: React.FC = () => {
                                   x={hit.hit.x}
                                   y={hit.hit.y}
                                   radius={Math.max(24, 3 / scale)}
-                                  fill={meta.color}
+                                  fill={mepCol}
                                 />
                                 <Rect
                                   x={mx - mw / 2}
@@ -2339,7 +2374,7 @@ export const PlanCanvas: React.FC = () => {
                                   width={mw}
                                   height={mh}
                                   fill={canvasBg}
-                                  stroke={meta.color}
+                                  stroke={mepCol}
                                   strokeWidth={Math.max(5, 0.8 / scale)}
                                   cornerRadius={24}
                                 />
@@ -2351,7 +2386,7 @@ export const PlanCanvas: React.FC = () => {
                                   text={txt}
                                   fontSize={fs}
                                   fontStyle={roomMepPosM ? 'bold' : 'italic'}
-                                  fill={meta.color}
+                                  fill={mepCol}
                                 />
                               </Group>
                             );
@@ -2380,15 +2415,15 @@ export const PlanCanvas: React.FC = () => {
                           {/* Dashed halo indicates free interior/ceiling/floor placement */}
                           <Circle
                             radius={Math.max(142, 15 / scale)}
-                            stroke={meta.color}
+                            stroke={mepCol}
                             strokeWidth={Math.max(8, 1.2 / scale)}
                             dash={[35, 25]}
                             opacity={0.85}
                           />
                           <Circle
                             radius={Math.max(105, 11 / scale)}
-                            fill={meta.color}
-                            stroke={isMepSel ? '#ffffff' : '#0f172a'}
+                            fill={mepCol}
+                            stroke={isMepSel ? (isSunlight ? '#020617' : '#ffffff') : '#0f172a'}
                             strokeWidth={Math.max(isMepSel ? 22 : 14, (isMepSel ? 3 : 2) / scale)}
                           />
                           <Text
@@ -2401,16 +2436,27 @@ export const PlanCanvas: React.FC = () => {
                             fontStyle="bold"
                             fill="#ffffff"
                           />
+                          <Rect
+                            x={-165}
+                            y={125}
+                            width={330}
+                            height={Math.max(105, 11.5 / scale)}
+                            fill={canvasBg}
+                            stroke={mepCol}
+                            strokeWidth={Math.max(5, 0.7 / scale)}
+                            cornerRadius={24}
+                            opacity={roomMepZM ? 0.96 : unmeasuredOpacity}
+                          />
                           <Text
-                            x={-240}
+                            x={-165}
                             y={135}
-                            width={480}
+                            width={330}
                             align="center"
                             text={roomMepZM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}
                             fontSize={Math.max(85, 9 / scale)}
                             fontStyle={roomMepZM ? 'bold' : 'italic'}
-                            opacity={roomMepZM ? 1 : 0.45}
-                            fill={meta.color}
+                            opacity={roomMepZM ? 1 : unmeasuredOpacity}
+                            fill={mepCol}
                           />
                         </Group>
                       </Group>
@@ -2421,7 +2467,7 @@ export const PlanCanvas: React.FC = () => {
                   {freehandPts.length > 1 && (
                     <Line
                       points={freehandPts.flatMap((p) => [p.x, p.y])}
-                      stroke="#38bdf8"
+                      stroke={previewBlueCol}
                       strokeWidth={Math.max(24, 3 / scale)}
                       lineCap="round"
                       lineJoin="round"
@@ -2436,10 +2482,10 @@ export const PlanCanvas: React.FC = () => {
                       {polyPts.length >= 2 && polyHover?.alignedAxis && !polyHover.nearClose && (
                         <Line
                           points={[polyPts[0].x, polyPts[0].y, polyHover.point.x, polyHover.point.y]}
-                          stroke="#22c55e"
+                          stroke={safeGreenCol}
                           strokeWidth={Math.max(12, 1.4 / scale)}
                           dash={[60, 45]}
-                          opacity={0.75}
+                          opacity={0.8}
                         />
                       )}
 
@@ -2447,7 +2493,7 @@ export const PlanCanvas: React.FC = () => {
                       {polyPts.length > 1 && (
                         <Line
                           points={polyPts.flatMap((p) => [p.x, p.y])}
-                          stroke="#38bdf8"
+                          stroke={previewBlueCol}
                           strokeWidth={Math.max(24, 3 / scale)}
                           lineCap="round"
                           lineJoin="round"
@@ -2471,7 +2517,7 @@ export const PlanCanvas: React.FC = () => {
                             text={`${segLen}`}
                             fontSize={Math.max(95, 11 / scale)}
                             fontStyle="bold"
-                            fill="#7dd3fc"
+                            fill={previewLabelCol}
                           />
                         );
                       })}
@@ -2482,7 +2528,7 @@ export const PlanCanvas: React.FC = () => {
                         const segLen = distanceMm(last, polyHover.point);
                         const mx = (last.x + polyHover.point.x) / 2;
                         const my = (last.y + polyHover.point.y) / 2;
-                        const previewCol = polyHover.nearClose ? '#22c55e' : '#38bdf8';
+                        const previewCol = polyHover.nearClose ? safeGreenCol : previewBlueCol;
                         return (
                           <Group>
                             <Line
@@ -2516,14 +2562,14 @@ export const PlanCanvas: React.FC = () => {
                             {isFirstClosable && (
                               <Circle
                                 radius={Math.max(110, (isCloseHot ? 18 : 13) / scale)}
-                                stroke="#22c55e"
+                                stroke={safeGreenCol}
                                 strokeWidth={Math.max(16, 2 / scale)}
-                                fill={isCloseHot ? 'rgba(34,197,94,0.28)' : 'rgba(34,197,94,0.12)'}
+                                fill={isCloseHot ? 'rgba(4,120,87,0.25)' : 'rgba(4,120,87,0.12)'}
                               />
                             )}
                             <Circle
                               radius={Math.max(55, 6 / scale)}
-                              fill={isFirstClosable ? '#22c55e' : '#38bdf8'}
+                              fill={isFirstClosable ? safeGreenCol : previewBlueCol}
                               stroke="#ffffff"
                               strokeWidth={Math.max(12, 1.5 / scale)}
                             />
@@ -2536,7 +2582,7 @@ export const PlanCanvas: React.FC = () => {
                                 text="Khép kín"
                                 fontSize={Math.max(100, 12 / scale)}
                                 fontStyle="bold"
-                                fill="#22c55e"
+                                fill={safeGreenCol}
                               />
                             )}
                           </Group>
@@ -2549,9 +2595,9 @@ export const PlanCanvas: React.FC = () => {
                           x={polyHover.point.x}
                           y={polyHover.point.y}
                           radius={Math.max(55, 6 / scale)}
-                          stroke="#38bdf8"
+                          stroke={previewBlueCol}
                           strokeWidth={Math.max(14, 1.8 / scale)}
-                          fill="rgba(56,189,248,0.25)"
+                          fill="rgba(3,105,161,0.22)"
                         />
                       )}
                     </Group>
@@ -2562,7 +2608,7 @@ export const PlanCanvas: React.FC = () => {
                     <Group x={penHoverMm.x} y={penHoverMm.y}>
                       <Circle
                         radius={Math.max(70, 8 / scale)}
-                        stroke="#38bdf8"
+                        stroke={previewBlueCol}
                         strokeWidth={Math.max(10, 1.2 / scale)}
                       />
                       <Text
@@ -2570,7 +2616,7 @@ export const PlanCanvas: React.FC = () => {
                         y={-80}
                         text={`${penHoverMm.x}, ${penHoverMm.y}`}
                         fontSize={Math.max(95, 10 / scale)}
-                        fill="#38bdf8"
+                        fill={previewBlueCol}
                       />
                     </Group>
                   )}

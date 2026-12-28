@@ -85,11 +85,11 @@ export default function App() {
               onClick={() => setActiveTab(tab.id)}
               data-testid={`tab-${tab.id}`}
               className={`touch-btn flex flex-col items-center justify-center gap-0.5 py-2 text-xs font-semibold transition sm:flex-row sm:gap-2 ${
-                isActive ? 'text-sky-400' : 'opacity-70 hover:opacity-100'
+                isActive ? '' : 'opacity-75 hover:opacity-100'
               }`}
               style={
                 isActive
-                  ? { borderTop: '2px solid var(--accent)' }
+                  ? { borderTop: '2px solid var(--accent)', color: 'var(--accent)' }
                   : { borderTop: '2px solid transparent' }
               }
             >

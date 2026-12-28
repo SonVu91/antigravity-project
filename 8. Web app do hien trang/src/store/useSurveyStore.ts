@@ -56,6 +56,7 @@ import { wallLabelForIndex } from '../core/schema';
 
 export type ActiveTab = 'plan' | 'matrix' | 'elevation' | 'export';
 export type ActiveLayer = 'architecture' | 'mep';
+export type DrawSubMode = 'polyline' | 'freehand';
 export type PlanTool =
   | 'select'
   | 'freehand'
@@ -131,6 +132,7 @@ interface SurveyState {
   activeTab: ActiveTab;
   activeLayer: ActiveLayer;
   activeTool: PlanTool;
+  drawSubMode: DrawSubMode;
   activeMepCategory: MepCategory;
   activeDoorSubType: DoorSubType;
   activeWindowSubType: WindowSubType;
@@ -156,6 +158,7 @@ interface SurveyState {
   setActiveTab: (tab: ActiveTab) => void;
   setActiveLayer: (layer: ActiveLayer) => void;
   setActiveTool: (tool: PlanTool) => void;
+  setDrawSubMode: (mode: DrawSubMode) => void;
   setActiveMepCategory: (cat: MepCategory) => void;
   setActiveDoorSubType: (sub: DoorSubType) => void;
   setActiveWindowSubType: (sub: WindowSubType) => void;
@@ -276,6 +279,7 @@ export const useSurveyStore = create<SurveyState>()(
       activeTab: 'plan',
       activeLayer: 'architecture',
       activeTool: 'select',
+      drawSubMode: 'polyline',
       activeMepCategory: 'outlet',
       activeDoorSubType: 'single_swing',
       activeWindowSubType: 'casement',
@@ -378,6 +382,7 @@ export const useSurveyStore = create<SurveyState>()(
           selected: activeLayer === 'mep' && s.selected?.kind !== 'mep' ? null : s.selected,
         })),
       setActiveTool: (activeTool) => set({ activeTool }),
+      setDrawSubMode: (drawSubMode) => set({ drawSubMode, activeTool: 'freehand', activeLayer: 'architecture' }),
       setActiveMepCategory: (activeMepCategory) => set({ activeMepCategory, activeTool: 'mep', activeLayer: 'mep' }),
       setActiveDoorSubType: (activeDoorSubType) => set({ activeDoorSubType, activeTool: 'door' }),
       setActiveWindowSubType: (activeWindowSubType) => set({ activeWindowSubType, activeTool: 'window' }),
@@ -428,7 +433,19 @@ export const useSurveyStore = create<SurveyState>()(
         set((state) => {
           const next = { ...state.project, rooms: [...state.project.rooms, newRoom] };
           schedulePersistProject(next);
-          return { project: next, activeRoomId: newRoom.roomId, selected: null };
+          if (template === 'empty') {
+            return {
+              project: next,
+              activeRoomId: newRoom.roomId,
+              activeTab: 'plan',
+              activeLayer: 'architecture',
+              activeTool: 'freehand',
+              drawSubMode: 'polyline',
+              selected: null,
+              keypadTarget: null,
+            };
+          }
+          return { project: next, activeRoomId: newRoom.roomId, selected: null, keypadTarget: null };
         });
       },
 

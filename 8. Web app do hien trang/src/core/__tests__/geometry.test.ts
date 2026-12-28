@@ -9,6 +9,7 @@ import {
   computeVertexAnglesDeg,
   computeWallDetailSegments,
   ensureClockwise,
+  finalizePolylineToPolygon,
   freehandToPolygon,
   getCadDimTextRotationDeg,
   getColumnWorldRect,
@@ -19,6 +20,7 @@ import {
   signedAreaScreen,
   snapColumnToNearestWall,
   snapMepToNearestWall,
+  snapPolylinePoint,
 } from '../geometry';
 import { createLShapeRoom, createRectRoom } from '../schema';
 
@@ -259,5 +261,39 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     expect(rays.right?.distanceMm).toBe(1800);
     expect(rays.top?.distanceMm).toBe(2100);
     expect(rays.bottom?.distanceMm).toBe(2100);
+  });
+
+  it('snaps polyline points orthogonally with first-vertex alignment and finalizes a clean CW room', () => {
+    // Ortho horizontal snap from (500, 500) toward (3620, 610) -> (3600, 500)
+    const p2 = snapPolylinePoint({ x: 500, y: 500 }, { x: 3620, y: 610 }, null, {
+      freeAngleMode: false,
+      roundGridMm: 50,
+    });
+    expect(p2.point).toEqual({ x: 3600, y: 500 });
+
+    // Moving horizontally back toward first vertex X=500 within alignTolMm snaps exactly to x=500
+    const p4 = snapPolylinePoint({ x: 3600, y: 4000 }, { x: 590, y: 4030 }, { x: 500, y: 500 }, {
+      freeAngleMode: false,
+      roundGridMm: 50,
+      alignTolMm: 200,
+    });
+    expect(p4.point).toEqual({ x: 500, y: 4000 });
+    expect(p4.alignedAxis).toBe('x');
+
+    // Finalize CCW points with an extra collinear midpoint -> clean 4-vertex CW polygon normalized to (0,0)
+    const finalized = finalizePolylineToPolygon(
+      [
+        { x: 500, y: 500 },
+        { x: 500, y: 4000 },
+        { x: 2000, y: 4000 }, // collinear midpoint
+        { x: 3600, y: 4000 },
+        { x: 3600, y: 500 },
+      ],
+      { freeAngleMode: false, roundGridMm: 50 }
+    );
+    expect(finalized).toHaveLength(4);
+    expect(signedAreaScreen(finalized)).toBeGreaterThan(0);
+    expect(finalized[0].x).toBe(0);
+    expect(finalized[0].y).toBe(0);
   });
 });

@@ -335,6 +335,142 @@ export function freehandToPolygon(
   }));
 }
 
+/**
+ * Snaps a candidate point during click-by-click Polyline room drawing.
+ * - Rounds to roundGridMm (default 50mm).
+ * - When freeAngleMode is false, locks to exact horizontal or vertical relative to `prev`,
+ *   and also snaps to align with `firstPt.x` / `firstPt.y` within `alignTolMm` for effortless 90° closure.
+ */
+export function snapPolylinePoint(
+  prev: Point2D | null,
+  rawPt: Point2D,
+  firstPt: Point2D | null = null,
+  options: { freeAngleMode?: boolean; roundGridMm?: number; alignTolMm?: number } = {}
+): { point: Point2D; alignedAxis?: 'x' | 'y' } {
+  const { freeAngleMode = false, roundGridMm = 50, alignTolMm = 200 } = options;
+  const round = (v: number) => Math.round(v / roundGridMm) * roundGridMm;
+
+  if (!prev) {
+    return { point: { x: round(rawPt.x), y: round(rawPt.y) } };
+  }
+
+  let x = round(rawPt.x);
+  let y = round(rawPt.y);
+  let alignedAxis: 'x' | 'y' | undefined;
+
+  if (!freeAngleMode) {
+    const dx = Math.abs(rawPt.x - prev.x);
+    const dy = Math.abs(rawPt.y - prev.y);
+    if (dx >= dy) {
+      y = prev.y;
+      if (firstPt && Math.abs(x - firstPt.x) <= alignTolMm) {
+        x = firstPt.x;
+        alignedAxis = 'x';
+      }
+    } else {
+      x = prev.x;
+      if (firstPt && Math.abs(y - firstPt.y) <= alignTolMm) {
+        y = firstPt.y;
+        alignedAxis = 'y';
+      }
+    }
+  } else if (firstPt) {
+    if (Math.abs(x - firstPt.x) <= alignTolMm / 2) {
+      x = firstPt.x;
+      alignedAxis = 'x';
+    } else if (Math.abs(y - firstPt.y) <= alignTolMm / 2) {
+      y = firstPt.y;
+      alignedAxis = 'y';
+    }
+  }
+
+  return { point: { x, y }, alignedAxis };
+}
+
+/**
+ * Converts user-placed Polyline vertices into a clean closed CW room polygon.
+ * Merges duplicate/collinear vertices, snaps near-orthogonal closing edge when ortho mode is active,
+ * normalizes origin to (0, 0), and enforces minimum polygon size.
+ */
+export function finalizePolylineToPolygon(
+  points: Point2D[],
+  options: { freeAngleMode?: boolean; snapAngleDeg?: number; roundGridMm?: number } = {}
+): Vertex[] {
+  const { freeAngleMode = false, snapAngleDeg = 15, roundGridMm = 50 } = options;
+  if (points.length < 3) return [];
+
+  const pts = points.map((p) => ({ ...p }));
+
+  // Drop closing duplicate if last point equals/nearly equals first
+  if (pts.length > 3 && distanceFloat(pts[0], pts[pts.length - 1]) < 50) {
+    pts.pop();
+  }
+  if (pts.length < 3) return [];
+
+  // Cleanly align closing edge if ortho mode is on and closing edge is within snapAngleDeg of H/V
+  if (!freeAngleMode && pts.length >= 4) {
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const prevLast = pts[pts.length - 2];
+    const dx = first.x - last.x;
+    const dy = first.y - last.y;
+    const closeAngle = Math.atan2(dy, dx);
+    const nearestRight = Math.round(closeAngle / (Math.PI / 2)) * (Math.PI / 2);
+    const snapRad = (snapAngleDeg * Math.PI) / 180;
+    if (Math.abs(closeAngle - nearestRight) <= snapRad) {
+      const isClosingHorizontal = Math.abs(Math.cos(nearestRight)) > 0.5;
+      if (isClosingHorizontal && Math.abs(last.x - prevLast.x) < 1) {
+        last.y = first.y;
+      } else if (!isClosingHorizontal && Math.abs(last.y - prevLast.y) < 1) {
+        last.x = first.x;
+      }
+    }
+  }
+
+  // Merge consecutive duplicate/collinear vertices
+  const cleaned: Point2D[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[(i - 1 + pts.length) % pts.length];
+    const cur = pts[i];
+    const next = pts[(i + 1) % pts.length];
+    if (distanceFloat(prev, cur) < 50) continue;
+    const v1x = cur.x - prev.x;
+    const v1y = cur.y - prev.y;
+    const v2x = next.x - cur.x;
+    const v2y = next.y - cur.y;
+    const cross = Math.abs(v1x * v2y - v1y * v2x);
+    const lenProd = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+    if (lenProd > 0 && cross / lenProd < 0.02) {
+      continue;
+    }
+    cleaned.push(cur);
+  }
+
+  if (cleaned.length < 3) return [];
+  const bbox = getBoundingBox(cleaned);
+  if (Math.hypot(bbox.width, bbox.height) < 200) return [];
+  if (Math.abs(signedAreaScreen(cleaned)) < 10_000) return [];
+
+  const cw = ensureClockwise(cleaned);
+  // Rotate vertex order so Wall A always starts at the top-left corner (min y, then min x)
+  let topLeftIdx = 0;
+  for (let i = 1; i < cw.length; i++) {
+    if (
+      cw[i].y < cw[topLeftIdx].y - 1 ||
+      (Math.abs(cw[i].y - cw[topLeftIdx].y) <= 1 && cw[i].x < cw[topLeftIdx].x)
+    ) {
+      topLeftIdx = i;
+    }
+  }
+  const rotated = [...cw.slice(topLeftIdx), ...cw.slice(0, topLeftIdx)];
+  const cwBox = getBoundingBox(rotated);
+  return rotated.map((p) => ({
+    id: uuidv4(),
+    x: Math.round((p.x - cwBox.minX) / roundGridMm) * roundGridMm,
+    y: Math.round((p.y - cwBox.minY) / roundGridMm) * roundGridMm,
+  }));
+}
+
 // --- Self-intersection check ---
 function ccw(a: Point2D, b: Point2D, c: Point2D): number {
   return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x);

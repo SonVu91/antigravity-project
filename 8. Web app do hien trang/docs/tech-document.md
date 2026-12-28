@@ -66,7 +66,7 @@ Xây dựng ứng dụng web tiến bộ (**PWA**) chuyên dụng cho kỹ sư/t
 
 ### Tab 1: `① Mặt bằng` (2D Plan Editor)
 
-* **Vẽ phác 1 nét tự nắn vuông (Freehand-to-Ortho):** Vẽ tay/bút tự do chu vi phòng (kể cả hốc cột/hộp kỹ thuật), dùng thuật toán Ramer-Douglas-Peucker + snap góc 90° (nếu lệch < 15°) để tự đóng kín đa giác, sinh tường dày, cột và 2 lớp dim (dim chi tiết + dim tổng). Hỗ trợ bật chế độ `Góc tự do` cho tường xéo.
+* **Vẽ tay kết hợp 2 chế độ — Chấm góc (Polyline) & Vẽ phác 1 nét (Freehand-to-Ortho):** Khi tạo phòng `+ Trống (Vẽ tay)` tự bật ngay công cụ `Vẽ phác` ở chế độ mặc định **Chấm góc** (chấm từng đỉnh tự hít vuông 90° kèm đường gióng thẳng hàng điểm đầu, xem trước kích thước tạm mm, chạm lại điểm đầu / bấm `Khép kín` / `Enter` để tạo phòng, hỗ trợ `Lùi 1 điểm` & `Hủy`) và cho phép chuyển nhanh sang **Vẽ 1 nét** (Ramer-Douglas-Peucker + snap góc 90° nếu lệch < 15°, có `setPointerCapture` mượt khi kéo sát mép). Thanh chọn mẫu nhanh trên phòng trống đặt gọn phía trên không chặn thao tác vẽ và tự ẩn ngay khi bắt đầu vẽ. Hỗ trợ bật chế độ `Góc tự do` cho tường xéo.
 * **Tạo phòng mẫu nhanh:** Khung chữ nhật, chữ L, chữ U cho các phòng đơn giản.
 * **Chế độ `Hiện trạng`:**
   * Công cụ: `Tường`, `Cửa đi` (1 cánh mở quay, 2 cánh mở quay, cửa lùa, lỗ mở không cánh), `Cửa sổ` (mở quay, cửa lùa, vách kính cố định), `Cột/Hộp KT` (đối tượng `columns[]` độc lập — tự snap vào góc/mép tường hoặc đứng giữa phòng, tự trừ diện tích lọt lòng, giữ nguyên mạch tường chính trên Mặt đứng & Ma trận; vẫn hỗ trợ vẽ chu vi tường gãy khúc tự do), `Cos` (chênh cốt sàn), `Dầm` (dầm trần), `Rèm` (hộp rèm), `Chéo` (đo đường chéo kiểm tra vuông góc).

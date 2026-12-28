@@ -3,9 +3,11 @@ import { Arc, Circle, Group, Layer, Line, Rect, Stage, Text } from 'react-konva'
 import type Konva from 'konva';
 import {
   Box,
+  Check,
   ChevronDown,
   ChevronUp,
   Compass,
+  CornerUpLeft,
   DoorOpen,
   Maximize2,
   Minus,
@@ -28,6 +30,7 @@ import {
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
   distanceMm,
+  finalizePolylineToPolygon,
   freehandToPolygon,
   getBoundingBox,
   getColumnWorldRect,
@@ -38,6 +41,7 @@ import {
   getWallVertices,
   snapColumnToNearestWall,
   snapMepToNearestWall,
+  snapPolylinePoint,
   type Point2D,
 } from '../../core/geometry';
 import { buildAlignedCadDimChains } from '../../core/cadDims';
@@ -76,6 +80,7 @@ export const PlanCanvas: React.FC = () => {
   );
   const activeLayer = useSurveyStore((s) => s.activeLayer);
   const activeTool = useSurveyStore((s) => s.activeTool);
+  const drawSubMode = useSurveyStore((s) => s.drawSubMode);
   const activeMepCategory = useSurveyStore((s) => s.activeMepCategory);
   const activeDoorSubType = useSurveyStore((s) => s.activeDoorSubType);
   const activeWindowSubType = useSurveyStore((s) => s.activeWindowSubType);
@@ -86,6 +91,7 @@ export const PlanCanvas: React.FC = () => {
   const lastSolverWarning = useSurveyStore((s) => s.lastSolverWarning);
 
   const setActiveTool = useSurveyStore((s) => s.setActiveTool);
+  const setDrawSubMode = useSurveyStore((s) => s.setDrawSubMode);
   const setActiveMepCategory = useSurveyStore((s) => s.setActiveMepCategory);
   const setActiveDoorSubType = useSurveyStore((s) => s.setActiveDoorSubType);
   const setActiveWindowSubType = useSurveyStore((s) => s.setActiveWindowSubType);
@@ -115,9 +121,24 @@ export const PlanCanvas: React.FC = () => {
   const [scale, setScale] = useState(0.09); // px per mm
   const [stagePos, setStagePos] = useState({ x: 140, y: 120 });
 
-  // Freehand stroke state
+  // Freehand & Polyline drawing state
   const [freehandPts, setFreehandPts] = useState<Point2D[]>([]);
+  const freehandPtsRef = useRef<Point2D[]>([]);
   const isDrawingRef = useRef(false);
+  const [polyPts, setPolyPts] = useState<Point2D[]>([]);
+  const [polyHover, setPolyHover] = useState<{
+    point: Point2D;
+    alignedAxis?: 'x' | 'y';
+    nearClose: boolean;
+  } | null>(null);
+  const [drawFeedback, setDrawFeedback] = useState<string | null>(null);
+  const drawFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showDrawFeedback = useCallback((msg: string) => {
+    setDrawFeedback(msg);
+    if (drawFeedbackTimerRef.current) clearTimeout(drawFeedbackTimerRef.current);
+    drawFeedbackTimerRef.current = setTimeout(() => setDrawFeedback(null), 3200);
+  }, []);
 
   // S-Pen hover preview & side-button pan
   const [penHoverMm, setPenHoverMm] = useState<Point2D | null>(null);
@@ -175,6 +196,67 @@ export const PlanCanvas: React.FC = () => {
     fitToView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room?.roomId, geometryMode, size.width, size.height]);
+
+  // Reset in-progress drawing when switching room, tool, sub-mode, or layer
+  useEffect(() => {
+    isDrawingRef.current = false;
+    freehandPtsRef.current = [];
+    setFreehandPts([]);
+    setPolyPts([]);
+    setPolyHover(null);
+  }, [room?.roomId, activeTool, drawSubMode, activeLayer]);
+
+  const closePolyline = useCallback(() => {
+    if (polyPts.length < 3) {
+      showDrawFeedback('Cần chấm ít nhất 3 góc để khép kín thành phòng.');
+      return;
+    }
+    const poly = finalizePolylineToPolygon(polyPts, {
+      freeAngleMode,
+      snapAngleDeg: 15,
+      roundGridMm: 50,
+    });
+    if (poly.length >= 3) {
+      replaceRoomPolygon(poly);
+      setPolyPts([]);
+      setPolyHover(null);
+      setActiveTool('select');
+      setTimeout(fitToView, 50);
+    } else {
+      showDrawFeedback('Các góc quá gần hoặc thẳng hàng — hãy chấm rộng hơn để tạo phòng kín.');
+    }
+  }, [polyPts, freeAngleMode, replaceRoomPolygon, setActiveTool, fitToView, showDrawFeedback]);
+
+  const undoPolyPoint = useCallback(() => {
+    setPolyPts((prev) => prev.slice(0, -1));
+  }, []);
+
+  const cancelPolyline = useCallback(() => {
+    setPolyPts([]);
+    setPolyHover(null);
+  }, []);
+
+  // Keyboard shortcuts while drawing Polyline (Enter = close, Backspace/Ctrl+Z = undo point, Esc = cancel)
+  useEffect(() => {
+    if (activeTool !== 'freehand' || drawSubMode !== 'polyline' || polyPts.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        closePolyline();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelPolyline();
+      } else if (e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        e.stopPropagation();
+        undoPolyPoint();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeTool, drawSubMode, polyPts.length, closePolyline, undoPolyPoint, cancelPolyline]);
 
   const zoomBy = (factor: number) => {
     const cx = size.width / 2;
@@ -373,8 +455,39 @@ export const PlanCanvas: React.FC = () => {
     }
 
     if (activeTool === 'freehand') {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      if (drawSubMode === 'polyline') {
+        const rawPt = screenToWorldMm(e.clientX, e.clientY);
+        if (polyPts.length >= 3) {
+          const distScreenPx = Math.hypot(rawPt.x - polyPts[0].x, rawPt.y - polyPts[0].y) * scale;
+          if (distScreenPx <= 24) {
+            closePolyline();
+            return;
+          }
+        }
+        const prev = polyPts.length > 0 ? polyPts[polyPts.length - 1] : null;
+        const first = polyPts.length >= 2 ? polyPts[0] : null;
+        const alignTolMm = Math.max(120, Math.round(18 / scale));
+        const { point } = snapPolylinePoint(prev, rawPt, first, {
+          freeAngleMode,
+          roundGridMm: 50,
+          alignTolMm,
+        });
+        if (prev && Math.hypot(point.x - prev.x, point.y - prev.y) < 50) return;
+        setPolyPts((cur) => [...cur, point]);
+        return;
+      }
+
+      // Freehand 1-stroke mode
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
       const pt = screenToWorldMm(e.clientX, e.clientY);
       isDrawingRef.current = true;
+      freehandPtsRef.current = [pt];
       setFreehandPts([pt]);
       return;
     }
@@ -426,37 +539,87 @@ export const PlanCanvas: React.FC = () => {
       return;
     }
 
-    if (isDrawingRef.current && activeTool === 'freehand') {
+    if (activeTool === 'freehand' && drawSubMode === 'polyline') {
+      if (palmRejection && e.pointerType === 'touch') return;
+      const rawPt = screenToWorldMm(e.clientX, e.clientY);
+      if (polyPts.length > 0) {
+        const nearClose =
+          polyPts.length >= 3 &&
+          Math.hypot(rawPt.x - polyPts[0].x, rawPt.y - polyPts[0].y) * scale <= 24;
+        if (nearClose) {
+          setPolyHover({ point: polyPts[0], nearClose: true });
+        } else {
+          const prev = polyPts[polyPts.length - 1];
+          const first = polyPts.length >= 2 ? polyPts[0] : null;
+          const alignTolMm = Math.max(120, Math.round(18 / scale));
+          const snapped = snapPolylinePoint(prev, rawPt, first, {
+            freeAngleMode,
+            roundGridMm: 50,
+            alignTolMm,
+          });
+          setPolyHover({ ...snapped, nearClose: false });
+        }
+      } else {
+        setPolyHover({ point: snapPolylinePoint(null, rawPt).point, nearClose: false });
+      }
+      return;
+    }
+
+    if (isDrawingRef.current && activeTool === 'freehand' && drawSubMode === 'freehand') {
       if (palmRejection && e.pointerType === 'touch') return;
       const pt = screenToWorldMm(e.clientX, e.clientY);
-      setFreehandPts((prev) => {
-        const last = prev[prev.length - 1];
-        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 40) {
-          return [...prev, pt];
-        }
-        return prev;
-      });
+      const minStepMm = Math.max(30, 4 / scale);
+      const prev = freehandPtsRef.current;
+      const last = prev[prev.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > minStepMm) {
+        const next = [...prev, pt];
+        freehandPtsRef.current = next;
+        setFreehandPts(next);
+      }
     }
   };
 
-  const handlePointerUp = () => {
+  const finishFreehandStroke = (e?: React.PointerEvent<HTMLDivElement>) => {
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
     if (isPanningRef.current) {
       isPanningRef.current = false;
       lastPanPosRef.current = null;
       return;
     }
-    if (isDrawingRef.current && activeTool === 'freehand') {
+    if (isDrawingRef.current && activeTool === 'freehand' && drawSubMode === 'freehand') {
       isDrawingRef.current = false;
-      if (freehandPts.length >= 4) {
-        const poly = freehandToPolygon(freehandPts, { freeAngleMode, snapAngleDeg: 15, roundGridMm: 50 });
+      const pts = freehandPtsRef.current;
+      freehandPtsRef.current = [];
+      setFreehandPts([]);
+      if (pts.length >= 4) {
+        const poly = freehandToPolygon(pts, { freeAngleMode, snapAngleDeg: 15, roundGridMm: 50 });
         if (poly.length >= 3) {
           replaceRoomPolygon(poly);
           setActiveTool('select');
           setTimeout(fitToView, 50);
+          return;
         }
       }
-      setFreehandPts([]);
+      if (pts.length >= 2) {
+        showDrawFeedback('Nét vẽ quá ngắn hoặc chưa đủ 3 góc — hãy vẽ rộng 1 vòng hoặc chuyển sang "Chấm góc".');
+      }
     }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    finishFreehandStroke(e);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    finishFreehandStroke(e);
   };
 
   // Multi-touch Pinch-Zoom & 2-Finger Pan
@@ -722,17 +885,48 @@ export const PlanCanvas: React.FC = () => {
                 </div>
 
                 {activeTool === 'freehand' && (
-                  <button
-                    type="button"
-                    onClick={toggleFreeAngleMode}
-                    className={`min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-bold sm:min-h-[40px] ${
-                      freeAngleMode
-                        ? 'border-amber-400 bg-amber-600 text-white'
-                        : 'border-emerald-500/60 text-emerald-400'
-                    }`}
-                  >
-                    {freeAngleMode ? 'Góc tự do' : 'Tự nắn 90°'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div
+                      className="flex h-[38px] shrink-0 items-center rounded-xl border p-0.5 sm:h-[40px]"
+                      style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setDrawSubMode('polyline')}
+                        data-testid="draw-submode-polyline"
+                        className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                          drawSubMode === 'polyline'
+                            ? 'bg-sky-600 text-white shadow'
+                            : 'opacity-70 hover:opacity-100'
+                        }`}
+                      >
+                        Chấm góc
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDrawSubMode('freehand')}
+                        data-testid="draw-submode-freehand"
+                        className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                          drawSubMode === 'freehand'
+                            ? 'bg-sky-600 text-white shadow'
+                            : 'opacity-70 hover:opacity-100'
+                        }`}
+                      >
+                        Vẽ 1 nét
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleFreeAngleMode}
+                      className={`min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-bold sm:min-h-[40px] ${
+                        freeAngleMode
+                          ? 'border-amber-400 bg-amber-600 text-white'
+                          : 'border-emerald-500/60 text-emerald-400'
+                      }`}
+                    >
+                      {freeAngleMode ? 'Góc tự do' : 'Tự nắn 90°'}
+                    </button>
+                  </div>
                 )}
 
                 {activeTool === 'door' && (
@@ -843,104 +1037,172 @@ export const PlanCanvas: React.FC = () => {
           </div>
         </div>
 
-        {/* Solver Warning Toast */}
-        {lastSolverWarning && (
-          <div className="absolute left-3 right-3 top-14 z-30 flex items-center justify-between rounded-xl border border-amber-500 bg-amber-950/90 px-3 py-2 text-xs text-amber-200 shadow-lg">
-            <span>{lastSolverWarning}</span>
-            <button type="button" onClick={clearSolverWarning} className="ml-2 font-bold underline">
-              OK
+        {/* Canvas Viewport Wrapper (isolated below Toolbar so overlays never block toolbar buttons) */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {/* Solver Warning Toast */}
+          {lastSolverWarning && (
+            <div className="absolute left-3 right-3 top-3 z-30 flex items-center justify-between rounded-xl border border-amber-500 bg-amber-950/90 px-3 py-2 text-xs text-amber-200 shadow-lg">
+              <span>{lastSolverWarning}</span>
+              <button type="button" onClick={clearSolverWarning} className="ml-2 font-bold underline">
+                OK
+              </button>
+            </div>
+          )}
+
+          {/* Draw Feedback Toast (e.g. stroke too small / fewer than 3 corners) */}
+          {drawFeedback && (
+            <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-xl border border-amber-500/80 bg-amber-950/95 px-3.5 py-2 text-center text-xs font-semibold text-amber-200 shadow-lg">
+              {drawFeedback}
+            </div>
+          )}
+
+          {/* Non-blocking Quick Templates Bar when room has no walls & user hasn't started drawing */}
+          {room.vertices.length < 3 && polyPts.length === 0 && freehandPts.length === 0 && (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+              <div
+                data-testid="empty-room-quick-templates"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-2 shadow-xl backdrop-blur"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              >
+                <span className="text-xs font-bold opacity-85">
+                  Phòng trống — Vẽ ngay bên dưới hoặc chọn mẫu:
+                </span>
+                {([
+                  ['rect', 'Chữ nhật'],
+                  ['L', 'Chữ L'],
+                  ['U', 'Chữ U'],
+                ] as const).map(([tpl, label]) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => {
+                      applyRoomTemplate(tpl);
+                      setActiveTool('select');
+                      setTimeout(fitToView, 50);
+                    }}
+                    className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow hover:bg-sky-500 active:scale-95"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Polyline Action Bar (Undo point / Close polygon / Cancel) */}
+          {activeTool === 'freehand' && drawSubMode === 'polyline' && polyPts.length > 0 ? (
+            <div
+              data-testid="polyline-action-bar"
+              className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 shadow-2xl backdrop-blur"
+              style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+            >
+              <span className="hidden px-1.5 text-xs font-semibold opacity-75 sm:inline">
+                {polyPts.length} góc
+              </span>
+              <button
+                type="button"
+                onClick={undoPolyPoint}
+                data-testid="polyline-undo-btn"
+                className="flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold hover:border-sky-400"
+                style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+              >
+                <CornerUpLeft className="h-3.5 w-3.5" />
+                <span>Lùi 1 điểm</span>
+              </button>
+              <button
+                type="button"
+                disabled={polyPts.length < 3}
+                onClick={closePolyline}
+                data-testid="polyline-close-btn"
+                className={`flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-bold text-white shadow transition ${
+                  polyPts.length >= 3
+                    ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-95'
+                    : 'cursor-not-allowed bg-slate-600 opacity-50'
+                }`}
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Khép kín</span>
+              </button>
+              <button
+                type="button"
+                onClick={cancelPolyline}
+                data-testid="polyline-cancel-btn"
+                className="flex h-9 items-center gap-1 rounded-xl border border-red-500/40 px-2.5 text-xs font-semibold text-red-400 hover:bg-red-500/15"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Hủy</span>
+              </button>
+            </div>
+          ) : (
+            activeTool !== 'select' && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[85vw] -translate-x-1/2 truncate rounded-full bg-sky-600/95 px-4 py-1.5 text-xs font-semibold text-white shadow-lg">
+                {activeTool === 'freehand' &&
+                  (drawSubMode === 'polyline'
+                    ? 'Chấm từng góc trên mặt bằng — chạm lại điểm đầu (hoặc bấm Khép kín) để tạo phòng'
+                    : 'Vẽ 1 nét bao quanh phòng — thả tay sẽ tự nắn vuông 90°')}
+                {activeTool === 'door' && 'Chạm trực tiếp vào bức tường để đặt Cửa đi'}
+                {activeTool === 'window' && 'Chạm trực tiếp vào bức tường để đặt Cửa sổ (C1/C2)'}
+                {activeTool === 'column' && 'Chạm gần tường/góc để hít sát 0mm, hoặc chạm giữa phòng đặt cột độc lập'}
+                {activeTool === 'cos' && 'Chạm vị trí sàn để đặt mốc Cos cao độ'}
+                {activeTool === 'beam' && 'Chạm vào bức tường để gắn Dầm trần'}
+                {activeTool === 'curtain' && 'Chạm vào bức tường để gắn Hộp rèm'}
+                {activeTool === 'diagonal' &&
+                  (diagFirstVertexId
+                    ? 'Chọn đỉnh góc thứ 2 để đo đường chéo'
+                    : 'Chọn đỉnh góc thứ 1 để bắt đầu đo đường chéo')}
+                {activeTool === 'mep' &&
+                  `Chạm gần tường để bám tường, hoặc chạm giữa phòng để đặt ${MEP_LABELS[activeMepCategory].name}`}
+              </div>
+            )
+          )}
+
+          {/* Floating Zoom & Fit-to-View Controls (Bottom-Right of Canvas) */}
+          <div
+            className="absolute bottom-3 right-3 z-20 flex flex-col gap-1 rounded-xl border p-1 shadow-xl backdrop-blur"
+            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+          >
+            <button
+              type="button"
+              onClick={() => zoomBy(1.2)}
+              title="Phóng to"
+              className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-sky-500/20 active:scale-95"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomBy(0.83)}
+              title="Thu nhỏ"
+              className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-sky-500/20 active:scale-95"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={fitToView}
+              title="Căn giữa bản vẽ"
+              data-testid="fit-view-btn"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-sky-400 hover:bg-sky-500/20 active:scale-95"
+            >
+              <Ruler className="h-4 w-4" />
             </button>
           </div>
-        )}
 
-        {/* Contextual Hint Bar */}
-        {activeTool !== 'select' && (
-          <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-sky-600/95 px-4 py-1.5 text-xs font-semibold text-white shadow-lg">
-            {activeTool === 'freehand' && 'Vẽ 1 nét bao quanh phòng — thả tay sẽ tự nắn vuông 90°'}
-            {activeTool === 'door' && 'Chạm trực tiếp vào bức tường để đặt Cửa đi'}
-            {activeTool === 'window' && 'Chạm trực tiếp vào bức tường để đặt Cửa sổ (C1/C2)'}
-            {activeTool === 'column' && 'Chạm gần tường/góc để hít sát 0mm, hoặc chạm giữa phòng đặt cột độc lập'}
-            {activeTool === 'cos' && 'Chạm vị trí sàn để đặt mốc Cos cao độ'}
-            {activeTool === 'beam' && 'Chạm vào bức tường để gắn Dầm trần'}
-            {activeTool === 'curtain' && 'Chạm vào bức tường để gắn Hộp rèm'}
-            {activeTool === 'diagonal' &&
-              (diagFirstVertexId
-                ? 'Chọn đỉnh góc thứ 2 để đo đường chéo'
-                : 'Chọn đỉnh góc thứ 1 để bắt đầu đo đường chéo')}
-            {activeTool === 'mep' &&
-              `Chạm gần tường để bám tường, hoặc chạm giữa phòng để đặt ${MEP_LABELS[activeMepCategory].name}`}
-          </div>
-        )}
-
-        {/* Quick Templates Overlay when room has no walls */}
-        {room.vertices.length < 3 && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 p-4">
-            <div className="text-sm font-bold">Phòng trống — Chọn mẫu nhanh hoặc dùng công cụ "Vẽ phác"</div>
-            <div className="flex flex-wrap justify-center gap-2">
-              {([
-                ['rect', 'Mẫu Chữ nhật (3.6 × 4.2m)'],
-                ['L', 'Mẫu Chữ L'],
-                ['U', 'Mẫu Chữ U'],
-              ] as const).map(([tpl, label]) => (
-                <button
-                  key={tpl}
-                  type="button"
-                  onClick={() => {
-                    applyRoomTemplate(tpl);
-                    setTimeout(fitToView, 50);
-                  }}
-                  className="touch-btn rounded-xl bg-sky-600 px-4 text-xs font-bold text-white shadow"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Floating Zoom & Fit-to-View Controls (Bottom-Right of Canvas) */}
-        <div
-          className="absolute bottom-3 right-3 z-20 flex flex-col gap-1 rounded-xl border p-1 shadow-xl backdrop-blur"
-          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
-        >
-          <button
-            type="button"
-            onClick={() => zoomBy(1.2)}
-            title="Phóng to"
-            className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-sky-500/20 active:scale-95"
+          {/* Konva Stage Container */}
+          <div
+            ref={containerRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            onPointerLeave={() => setPolyHover(null)}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className={`relative h-full w-full min-h-0 min-w-0 flex-1 overflow-hidden touch-none ${
+              activeTool === 'freehand' ? 'cursor-crosshair' : ''
+            }`}
+            style={{ backgroundColor: canvasBg }}
           >
-            <Plus className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => zoomBy(0.83)}
-            title="Thu nhỏ"
-            className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-sky-500/20 active:scale-95"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={fitToView}
-            title="Căn giữa bản vẽ"
-            data-testid="fit-view-btn"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-sky-400 hover:bg-sky-500/20 active:scale-95"
-          >
-            <Ruler className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Konva Stage Container */}
-        <div
-          ref={containerRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          className="relative min-h-0 min-w-0 flex-1 overflow-hidden touch-none"
-          style={{ backgroundColor: canvasBg }}
-        >
           {size.width > 0 && size.height > 0 && (
             <div className="absolute inset-0">
               <Stage
@@ -2113,7 +2375,136 @@ export const PlanCanvas: React.FC = () => {
                       strokeWidth={Math.max(24, 3 / scale)}
                       lineCap="round"
                       lineJoin="round"
+                      listening={false}
                     />
+                  )}
+
+                  {/* Click-by-Click Polyline Preview */}
+                  {activeTool === 'freehand' && drawSubMode === 'polyline' && (
+                    <Group listening={false}>
+                      {/* Alignment guide line to first vertex */}
+                      {polyPts.length >= 2 && polyHover?.alignedAxis && !polyHover.nearClose && (
+                        <Line
+                          points={[polyPts[0].x, polyPts[0].y, polyHover.point.x, polyHover.point.y]}
+                          stroke="#22c55e"
+                          strokeWidth={Math.max(12, 1.4 / scale)}
+                          dash={[60, 45]}
+                          opacity={0.75}
+                        />
+                      )}
+
+                      {/* Placed polyline edges */}
+                      {polyPts.length > 1 && (
+                        <Line
+                          points={polyPts.flatMap((p) => [p.x, p.y])}
+                          stroke="#38bdf8"
+                          strokeWidth={Math.max(24, 3 / scale)}
+                          lineCap="round"
+                          lineJoin="round"
+                        />
+                      )}
+
+                      {/* Length labels on placed segments */}
+                      {polyPts.slice(1).map((p, idx) => {
+                        const prev = polyPts[idx];
+                        const segLen = distanceMm(prev, p);
+                        if (segLen < 100) return null;
+                        const mx = (prev.x + p.x) / 2;
+                        const my = (prev.y + p.y) / 2;
+                        return (
+                          <Text
+                            key={`poly-len-${idx}`}
+                            x={mx - 280}
+                            y={my - Math.max(140, 16 / scale)}
+                            width={560}
+                            align="center"
+                            text={`${segLen}`}
+                            fontSize={Math.max(95, 11 / scale)}
+                            fontStyle="bold"
+                            fill="#7dd3fc"
+                          />
+                        );
+                      })}
+
+                      {/* Rubber-band preview segment from last point to cursor */}
+                      {polyPts.length > 0 && polyHover && (() => {
+                        const last = polyPts[polyPts.length - 1];
+                        const segLen = distanceMm(last, polyHover.point);
+                        const mx = (last.x + polyHover.point.x) / 2;
+                        const my = (last.y + polyHover.point.y) / 2;
+                        const previewCol = polyHover.nearClose ? '#22c55e' : '#38bdf8';
+                        return (
+                          <Group>
+                            <Line
+                              points={[last.x, last.y, polyHover.point.x, polyHover.point.y]}
+                              stroke={previewCol}
+                              strokeWidth={Math.max(20, 2.5 / scale)}
+                              dash={[70, 50]}
+                            />
+                            {segLen >= 50 && (
+                              <Text
+                                x={mx - 320}
+                                y={my - Math.max(150, 18 / scale)}
+                                width={640}
+                                align="center"
+                                text={`${segLen} mm`}
+                                fontSize={Math.max(105, 12 / scale)}
+                                fontStyle="bold"
+                                fill={previewCol}
+                              />
+                            )}
+                          </Group>
+                        );
+                      })()}
+
+                      {/* Placed vertices */}
+                      {polyPts.map((p, idx) => {
+                        const isFirstClosable = idx === 0 && polyPts.length >= 3;
+                        const isCloseHot = isFirstClosable && polyHover?.nearClose;
+                        return (
+                          <Group key={`poly-v-${idx}`} x={p.x} y={p.y}>
+                            {isFirstClosable && (
+                              <Circle
+                                radius={Math.max(110, (isCloseHot ? 18 : 13) / scale)}
+                                stroke="#22c55e"
+                                strokeWidth={Math.max(16, 2 / scale)}
+                                fill={isCloseHot ? 'rgba(34,197,94,0.28)' : 'rgba(34,197,94,0.12)'}
+                              />
+                            )}
+                            <Circle
+                              radius={Math.max(55, 6 / scale)}
+                              fill={isFirstClosable ? '#22c55e' : '#38bdf8'}
+                              stroke="#ffffff"
+                              strokeWidth={Math.max(12, 1.5 / scale)}
+                            />
+                            {isCloseHot && (
+                              <Text
+                                x={-260}
+                                y={-Math.max(220, 26 / scale)}
+                                width={520}
+                                align="center"
+                                text="Khép kín"
+                                fontSize={Math.max(100, 12 / scale)}
+                                fontStyle="bold"
+                                fill="#22c55e"
+                              />
+                            )}
+                          </Group>
+                        );
+                      })}
+
+                      {/* Starting cursor dot before first click */}
+                      {polyPts.length === 0 && polyHover && (
+                        <Circle
+                          x={polyHover.point.x}
+                          y={polyHover.point.y}
+                          radius={Math.max(55, 6 / scale)}
+                          stroke="#38bdf8"
+                          strokeWidth={Math.max(14, 1.8 / scale)}
+                          fill="rgba(56,189,248,0.25)"
+                        />
+                      )}
+                    </Group>
                   )}
 
                   {/* S-Pen / Apple Pencil Hover Preview Reticle */}
@@ -2137,6 +2528,7 @@ export const PlanCanvas: React.FC = () => {
               </Stage>
             </div>
           )}
+        </div>
         </div>
       </div>
 

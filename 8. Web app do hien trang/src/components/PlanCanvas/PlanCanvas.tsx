@@ -476,15 +476,26 @@ export const PlanCanvas: React.FC = () => {
     [room, hasNonOrthoCorner]
   );
 
-  // Deterministic Auto-Repel Label Layout (always starts from Home Position; springs back when clear)
-  const resolvedLabels = useMemo(() => {
-    if (!room) return {} as Record<string, { x: number; y: number }>;
-    const items: LabelBoxInput[] = [];
+  // Two-pass Deterministic Auto-Repel Label Layout:
+  // Pass 1: Interior labels (stay inside room, repel from columns)
+  // Pass 2: Outer dims, wall badges & CAD Leader Callouts (Room BBox is a HARD FORBIDDEN ZONE -> never enters room!)
+  const { resolvedLabels, leaderWallIds } = useMemo(() => {
+    if (!room) {
+      return {
+        resolvedLabels: {} as Record<string, { x: number; y: number }>,
+        leaderWallIds: new Set<string>(),
+      };
+    }
 
-    // 1. Fixed physical obstacles: columns
+    const innerItems: LabelBoxInput[] = [];
+    const outerItems: LabelBoxInput[] = [];
+    const leaders = new Set<string>();
+    const roomBox = getBoundingBox(room.vertices);
+
+    // --- PASS 1: INTERIOR LABELS ---
     for (const col of room.columns) {
       const r = getColumnWorldRect(room, col);
-      items.push({
+      innerItems.push({
         id: `obs-col-${col.id}`,
         x: r.x + r.w / 2,
         y: r.y + r.h / 2,
@@ -495,14 +506,13 @@ export const PlanCanvas: React.FC = () => {
       });
     }
 
-    // 2. Non-90° corner angle pills
     room.vertices.forEach((v, vIdx) => {
       const deg = vertexAngles[vIdx];
       if (deg === undefined || Math.abs(deg - 90) <= 0.2 || Math.abs(deg - 270) <= 0.2) return;
       const toCx = centroid.x - v.x;
       const toCy = centroid.y - v.y;
       const dist = Math.hypot(toCx, toCy) || 1;
-      items.push({
+      innerItems.push({
         id: `ang-${v.id}`,
         x: v.x + (toCx / dist) * 340,
         y: v.y + (toCy / dist) * 340,
@@ -512,7 +522,6 @@ export const PlanCanvas: React.FC = () => {
       });
     });
 
-    // 3. Door / Window labels
     for (const wall of room.walls) {
       const ends = getWallVertices(room, wall);
       if (!ends) continue;
@@ -523,7 +532,7 @@ export const PlanCanvas: React.FC = () => {
         const oy1 = ends.start.y + u.y * op.offsetFromStart;
         const ox2 = ox1 + u.x * op.width;
         const oy2 = oy1 + u.y * op.width;
-        items.push({
+        innerItems.push({
           id: `op-${op.id}`,
           x: (ox1 + ox2) / 2 - outN.x * 340,
           y: (oy1 + oy2) / 2 - outN.y * 340,
@@ -534,9 +543,8 @@ export const PlanCanvas: React.FC = () => {
       }
     }
 
-    // 4. Center Ceiling Height label
     if (room.vertices.length >= 3) {
-      items.push({
+      innerItems.push({
         id: 'ceiling',
         x: centroid.x,
         y: centroid.y,
@@ -546,9 +554,8 @@ export const PlanCanvas: React.FC = () => {
       });
     }
 
-    // 5. Floor Levels (Cos)
     for (const fl of room.floorLevels) {
-      items.push({
+      innerItems.push({
         id: `cos-${fl.id}`,
         x: fl.x + 260,
         y: fl.y,
@@ -558,10 +565,9 @@ export const PlanCanvas: React.FC = () => {
       });
     }
 
-    // 6. Column labels & 4-way laser ray pills
     for (const col of room.columns) {
       const r = getColumnWorldRect(room, col);
-      items.push({
+      innerItems.push({
         id: `col-lbl-${col.id}`,
         x: r.x + r.w / 2,
         y: r.y + r.h + 115,
@@ -574,7 +580,7 @@ export const PlanCanvas: React.FC = () => {
         for (const key of ['left', 'right', 'top', 'bottom'] as const) {
           const hit = rays[key];
           if (!hit || hit.distanceMm <= 0) continue;
-          items.push({
+          innerItems.push({
             id: `ray-${col.id}-${key}`,
             x: (hit.origin.x + hit.hit.x) / 2,
             y: (hit.origin.y + hit.hit.y) / 2,
@@ -586,7 +592,19 @@ export const PlanCanvas: React.FC = () => {
       }
     }
 
-    // 7. Outer Wall Total Dims, Detail Dims & Wall Badges (prevents alcove overlap!)
+    // --- PASS 2: OUTER LABELS (with HARD FORBIDDEN ZONE covering the entire room interior!) ---
+    if (room.vertices.length >= 3) {
+      outerItems.push({
+        id: 'forbidden-room-interior',
+        x: (roomBox.minX + roomBox.maxX) / 2,
+        y: (roomBox.minY + roomBox.maxY) / 2,
+        width: roomBox.width + 260,
+        height: roomBox.height + 260,
+        priority: 200,
+        fixed: true,
+      });
+    }
+
     for (const wall of room.walls) {
       const ends = getWallVertices(room, wall);
       if (!ends) continue;
@@ -603,7 +621,6 @@ export const PlanCanvas: React.FC = () => {
       const dimTotalOff = wall.thickness + (hasDetail ? 660 : 380);
       const labelOuterOff = dimTotalOff + 340;
 
-      // Wall Total Dim pill
       const diff = (wall.measuredTotal ?? geomLen) - geomLen;
       const totalStr =
         diff !== 0
@@ -611,49 +628,101 @@ export const PlanCanvas: React.FC = () => {
           : `${geomLen}`;
       const rawW = Math.max(380, totalStr.length * 75);
       const rawH = 175;
-      const aabbW = rawW * absCos + rawH * absSin;
-      const aabbH = rawW * absSin + rawH * absCos;
       const dMidX = (ends.start.x + ends.end.x) / 2 + outN.x * dimTotalOff;
       const dMidY = (ends.start.y + ends.end.y) / 2 + outN.y * dimTotalOff;
-      items.push({
-        id: `dim-tot-${wall.id}`,
-        x: dMidX,
-        y: dMidY,
-        width: aabbW,
-        height: aabbH,
-        priority: 85,
-      });
 
-      // Wall Detail Dim pills
+      // Detect cramped or recessed alcove walls -> pull out with a clean CAD Leader Callout!
+      const isInsideBBox =
+        dMidX > roomBox.minX - 60 &&
+        dMidX < roomBox.maxX + 60 &&
+        dMidY > roomBox.minY - 60 &&
+        dMidY < roomBox.maxY + 60;
+      const tooLongForWall = rawW > geomLen * 0.92;
+
+      if (isInsideBBox || tooLongForWall) {
+        leaders.add(wall.id);
+        // Project landing point cleanly outside the nearest exterior side of roomBox
+        const distTop = Math.abs(dMidY - roomBox.minY);
+        const distBot = Math.abs(roomBox.maxY - dMidY);
+        const distLeft = Math.abs(dMidX - roomBox.minX);
+        const distRight = Math.abs(roomBox.maxX - dMidX);
+        const minSide = Math.min(distTop, distBot, distLeft, distRight);
+
+        const leaderText = `[${wall.label}] ${totalStr}`;
+        const lw = Math.max(460, leaderText.length * 74);
+        const lh = 190;
+        let lx = dMidX;
+        let ly = dMidY;
+        const padOut = 920;
+
+        if (minSide === distRight) {
+          lx = roomBox.maxX + padOut + lw / 2;
+          ly = dMidY;
+        } else if (minSide === distLeft) {
+          lx = roomBox.minX - padOut - lw / 2;
+          ly = dMidY;
+        } else if (minSide === distBot) {
+          lx = dMidX;
+          ly = roomBox.maxY + padOut;
+        } else {
+          lx = dMidX;
+          ly = roomBox.minY - padOut;
+        }
+
+        outerItems.push({
+          id: `leader-${wall.id}`,
+          x: lx,
+          y: ly,
+          width: lw,
+          height: lh,
+          priority: 72,
+        });
+      } else {
+        const aabbW = rawW * absCos + rawH * absSin;
+        const aabbH = rawW * absSin + rawH * absCos;
+        outerItems.push({
+          id: `dim-tot-${wall.id}`,
+          x: dMidX,
+          y: dMidY,
+          width: aabbW,
+          height: aabbH,
+          priority: 85,
+        });
+
+        outerItems.push({
+          id: `wbadge-${wall.id}`,
+          x: (ends.start.x + ends.end.x) / 2 + outN.x * labelOuterOff,
+          y: (ends.start.y + ends.end.y) / 2 + outN.y * labelOuterOff,
+          width: 260,
+          height: 260,
+          priority: 65,
+        });
+      }
+
       if (hasDetail) {
         detailSegs.forEach((seg, sIdx) => {
           const mx = ends.start.x + u.x * ((seg.start + seg.end) / 2) + outN.x * dimDetailOff;
           const my = ends.start.y + u.y * ((seg.start + seg.end) / 2) + outN.y * dimDetailOff;
           const dw = Math.max(200, String(seg.length).length * 68);
           const dh = 140;
-          items.push({
+          outerItems.push({
             id: `dim-det-${wall.id}-${sIdx}`,
             x: mx,
             y: my,
             width: dw * absCos + dh * absSin,
             height: dw * absSin + dh * absCos,
-            priority: 75,
+            priority: 78,
           });
         });
       }
-
-      // Outer Wall Label Badge (A, B, C...)
-      items.push({
-        id: `wbadge-${wall.id}`,
-        x: (ends.start.x + ends.end.x) / 2 + outN.x * labelOuterOff,
-        y: (ends.start.y + ends.end.y) / 2 + outN.y * labelOuterOff,
-        width: 260,
-        height: 260,
-        priority: 65,
-      });
     }
 
-    return resolveLabelCollisions(items, 40);
+    const innerResolved = resolveLabelCollisions(innerItems, 40);
+    const outerResolved = resolveLabelCollisions(outerItems, 50);
+    return {
+      resolvedLabels: { ...innerResolved, ...outerResolved },
+      leaderWallIds: leaders,
+    };
   }, [room, centroid, vertexAngles]);
 
   if (!room) return null;
@@ -1279,8 +1348,92 @@ export const PlanCanvas: React.FC = () => {
                                       stroke={dimLineCol}
                                       strokeWidth={Math.max(8, 1.1 / scale)}
                                     />
-                                    {/* Rotated CAD-standard Detail Dim Pill parallel to wall */}
-                                    <Group x={mx} y={my} rotation={dimTextRot}>
+                                    {/* Rotated CAD-standard Detail Dim Pill — CLICKABLE to edit opening/column/gap directly! */}
+                                    <Group
+                                      x={mx}
+                                      y={my}
+                                      rotation={dimTextRot}
+                                      onClick={(e) => {
+                                        e.cancelBubble = true;
+                                        if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
+                                          setSelected({ kind: 'opening', id: seg.itemId, wallId: wall.id });
+                                          openKeypad({
+                                            kind: 'opening_width',
+                                            wallId: wall.id,
+                                            itemId: seg.itemId,
+                                            label: `Chiều rộng ${seg.kind === 'door' ? 'Cửa đi' : 'Cửa sổ'} — Tường ${wall.label} (mm)`,
+                                            initialValue: seg.length,
+                                          });
+                                        } else if (seg.kind === 'column' && seg.itemId) {
+                                          setSelected({ kind: 'column', id: seg.itemId });
+                                          openKeypad({
+                                            kind: 'column_width',
+                                            itemId: seg.itemId,
+                                            label: `Rộng cột dọc Tường ${wall.label} (mm)`,
+                                            initialValue: seg.length,
+                                          });
+                                        } else if (seg.kind === 'wall' && seg.adjacentItemId) {
+                                          if (seg.adjacentItemKind === 'column') {
+                                            setSelected({ kind: 'column', id: seg.adjacentItemId });
+                                            openKeypad({
+                                              kind: seg.adjacentSide === 'before_item' ? 'column_offset' : 'column_offset_right',
+                                              itemId: seg.adjacentItemId,
+                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cột — Tường ${wall.label} (mm)`,
+                                              initialValue: seg.length,
+                                            });
+                                          } else {
+                                            setSelected({ kind: 'opening', id: seg.adjacentItemId, wallId: wall.id });
+                                            openKeypad({
+                                              kind: seg.adjacentSide === 'before_item' ? 'opening_offset' : 'opening_offset_right',
+                                              wallId: wall.id,
+                                              itemId: seg.adjacentItemId,
+                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cửa — Tường ${wall.label} (mm)`,
+                                              initialValue: seg.length,
+                                            });
+                                          }
+                                        }
+                                      }}
+                                      onTap={(e) => {
+                                        e.cancelBubble = true;
+                                        if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
+                                          setSelected({ kind: 'opening', id: seg.itemId, wallId: wall.id });
+                                          openKeypad({
+                                            kind: 'opening_width',
+                                            wallId: wall.id,
+                                            itemId: seg.itemId,
+                                            label: `Chiều rộng ${seg.kind === 'door' ? 'Cửa đi' : 'Cửa sổ'} — Tường ${wall.label} (mm)`,
+                                            initialValue: seg.length,
+                                          });
+                                        } else if (seg.kind === 'column' && seg.itemId) {
+                                          setSelected({ kind: 'column', id: seg.itemId });
+                                          openKeypad({
+                                            kind: 'column_width',
+                                            itemId: seg.itemId,
+                                            label: `Rộng cột dọc Tường ${wall.label} (mm)`,
+                                            initialValue: seg.length,
+                                          });
+                                        } else if (seg.kind === 'wall' && seg.adjacentItemId) {
+                                          if (seg.adjacentItemKind === 'column') {
+                                            setSelected({ kind: 'column', id: seg.adjacentItemId });
+                                            openKeypad({
+                                              kind: seg.adjacentSide === 'before_item' ? 'column_offset' : 'column_offset_right',
+                                              itemId: seg.adjacentItemId,
+                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cột — Tường ${wall.label} (mm)`,
+                                              initialValue: seg.length,
+                                            });
+                                          } else {
+                                            setSelected({ kind: 'opening', id: seg.adjacentItemId, wallId: wall.id });
+                                            openKeypad({
+                                              kind: seg.adjacentSide === 'before_item' ? 'opening_offset' : 'opening_offset_right',
+                                              wallId: wall.id,
+                                              itemId: seg.adjacentItemId,
+                                              label: `Đoạn tường ${seg.adjacentSide === 'before_item' ? 'trái' : 'phải'} cửa — Tường ${wall.label} (mm)`,
+                                              initialValue: seg.length,
+                                            });
+                                          }
+                                        }
+                                      }}
+                                    >
                                       <Rect
                                         x={-mw / 2}
                                         y={-mh / 2}
@@ -1340,64 +1493,119 @@ export const PlanCanvas: React.FC = () => {
                             strokeWidth={Math.max(6, 0.8 / scale)}
                             opacity={0.55}
                           />
-                          {/* Rotated TCVN CAD Total Dim Pill (Auto-Repel positioned) */}
-                          <Group
-                            x={resolvedTotalPos.x}
-                            y={resolvedTotalPos.y}
-                            rotation={dimTextRot}
-                            onClick={(e) => handleWallTap(wall.id, idx, e)}
-                            onTap={(e) => handleWallTap(wall.id, idx, e)}
-                          >
-                            <Rect
-                              x={-totalMaskW / 2}
-                              y={-totalMaskH / 2}
-                              width={totalMaskW}
-                              height={totalMaskH}
-                              fill={canvasBg}
-                              cornerRadius={30}
-                            />
-                            <Text
-                              x={-totalMaskW / 2}
-                              y={-fontSizeTotal * 0.52}
-                              width={totalMaskW}
-                              align="center"
-                              text={totalLabelStr}
-                              fontSize={fontSizeTotal}
-                              fontStyle="bold"
-                              fill={Math.abs(diff) > 5 ? '#ef4444' : dimText}
-                            />
-                          </Group>
+                          {/* LAYER 2: Either CAD Leader Callout (for short/alcove walls) OR Inline Rotated Dim + Badge */}
+                          {leaderWallIds.has(wall.id) ? (
+                            (() => {
+                              const leaderPos = resolvedLabels[`leader-${wall.id}`] ?? dMid;
+                              const leaderText = `[${isDatumWall ? `${wall.label}★` : wall.label}] ${totalLabelStr}`;
+                              const lw = Math.max(460, leaderText.length * fontSizeTotal * 0.62);
+                              const lh = fontSizeTotal * 1.5;
+                              const accentStroke = Math.abs(diff) > 5 ? '#ef4444' : isDatumWall ? '#f59e0b' : '#38bdf8';
+                              return (
+                                <Group
+                                  onClick={(e) => handleWallTap(wall.id, idx, e)}
+                                  onTap={(e) => handleWallTap(wall.id, idx, e)}
+                                >
+                                  {/* Origin dot on dim line */}
+                                  <Circle
+                                    x={dMid.x}
+                                    y={dMid.y}
+                                    radius={Math.max(28, 3.2 / scale)}
+                                    fill={accentStroke}
+                                  />
+                                  {/* Leader line from dim midpoint out to clear exterior landing */}
+                                  <Line
+                                    points={[dMid.x, dMid.y, leaderPos.x, leaderPos.y]}
+                                    stroke={accentStroke}
+                                    strokeWidth={Math.max(8, 1.1 / scale)}
+                                    dash={[45, 30]}
+                                  />
+                                  {/* Horizontal readable callout pill outside the room */}
+                                  <Rect
+                                    x={leaderPos.x - lw / 2}
+                                    y={leaderPos.y - lh / 2}
+                                    width={lw}
+                                    height={lh}
+                                    fill={canvasBg}
+                                    stroke={accentStroke}
+                                    strokeWidth={Math.max(10, 1.3 / scale)}
+                                    cornerRadius={35}
+                                  />
+                                  <Text
+                                    x={leaderPos.x - lw / 2}
+                                    y={leaderPos.y - fontSizeTotal * 0.52}
+                                    width={lw}
+                                    align="center"
+                                    text={leaderText}
+                                    fontSize={fontSizeTotal}
+                                    fontStyle="bold"
+                                    fill={Math.abs(diff) > 5 ? '#ef4444' : dimText}
+                                  />
+                                </Group>
+                              );
+                            })()
+                          ) : (
+                            <>
+                              {/* Rotated TCVN CAD Total Dim Pill (Auto-Repel positioned) */}
+                              <Group
+                                x={resolvedTotalPos.x}
+                                y={resolvedTotalPos.y}
+                                rotation={dimTextRot}
+                                onClick={(e) => handleWallTap(wall.id, idx, e)}
+                                onTap={(e) => handleWallTap(wall.id, idx, e)}
+                              >
+                                <Rect
+                                  x={-totalMaskW / 2}
+                                  y={-totalMaskH / 2}
+                                  width={totalMaskW}
+                                  height={totalMaskH}
+                                  fill={canvasBg}
+                                  cornerRadius={30}
+                                />
+                                <Text
+                                  x={-totalMaskW / 2}
+                                  y={-fontSizeTotal * 0.52}
+                                  width={totalMaskW}
+                                  align="center"
+                                  text={totalLabelStr}
+                                  fontSize={fontSizeTotal}
+                                  fontStyle="bold"
+                                  fill={Math.abs(diff) > 5 ? '#ef4444' : dimText}
+                                />
+                              </Group>
 
-                          {/* Wall Label Badge (A, B, C, D) OUTSIDE Total Dim -> ZERO OVERLAP */}
-                          <Group
-                            onClick={(e) => {
-                              e.cancelBubble = true;
-                              setSelected({ kind: 'wall', id: wall.id });
-                            }}
-                            onTap={(e) => {
-                              e.cancelBubble = true;
-                              setSelected({ kind: 'wall', id: wall.id });
-                            }}
-                          >
-                            <Circle
-                              x={resolvedBadgePos.x}
-                              y={resolvedBadgePos.y}
-                              radius={Math.max(115, 13 / scale)}
-                              fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
-                              stroke={isDatumWall ? '#f59e0b' : wallStroke}
-                              strokeWidth={Math.max(isDatumWall ? 16 : 8, (isDatumWall ? 2.2 : 1.2) / scale)}
-                            />
-                            <Text
-                              x={resolvedBadgePos.x - 100}
-                              y={resolvedBadgePos.y - Math.max(62, 6.8 / scale)}
-                              width={200}
-                              align="center"
-                              text={isDatumWall ? `${wall.label}★` : wall.label}
-                              fontSize={Math.max(105, 11.5 / scale)}
-                              fontStyle="bold"
-                              fill={isDatumWall ? '#fde68a' : '#ffffff'}
-                            />
-                          </Group>
+                              {/* Wall Label Badge (A, B, C, D) OUTSIDE Total Dim */}
+                              <Group
+                                onClick={(e) => {
+                                  e.cancelBubble = true;
+                                  setSelected({ kind: 'wall', id: wall.id });
+                                }}
+                                onTap={(e) => {
+                                  e.cancelBubble = true;
+                                  setSelected({ kind: 'wall', id: wall.id });
+                                }}
+                              >
+                                <Circle
+                                  x={resolvedBadgePos.x}
+                                  y={resolvedBadgePos.y}
+                                  radius={Math.max(115, 13 / scale)}
+                                  fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
+                                  stroke={isDatumWall ? '#f59e0b' : wallStroke}
+                                  strokeWidth={Math.max(isDatumWall ? 16 : 8, (isDatumWall ? 2.2 : 1.2) / scale)}
+                                />
+                                <Text
+                                  x={resolvedBadgePos.x - 100}
+                                  y={resolvedBadgePos.y - Math.max(62, 6.8 / scale)}
+                                  width={200}
+                                  align="center"
+                                  text={isDatumWall ? `${wall.label}★` : wall.label}
+                                  fontSize={Math.max(105, 11.5 / scale)}
+                                  fontStyle="bold"
+                                  fill={isDatumWall ? '#fde68a' : '#ffffff'}
+                                />
+                              </Group>
+                            </>
+                          )}
                         </Group>
                       );
                     })}

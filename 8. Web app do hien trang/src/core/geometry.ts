@@ -369,27 +369,33 @@ export interface WallDetailSegment {
   end: number;
   length: number;
   kind: 'wall' | 'door' | 'window' | 'column';
+  itemId?: string;
+  /** For 'wall' gap segments: adjacent feature that can be shifted when user edits this segment */
+  adjacentItemId?: string;
+  adjacentItemKind?: 'door' | 'window' | 'column';
+  adjacentSide?: 'before_item' | 'after_item';
 }
 
 /**
  * Computes the inner detail dimension chain along a wall (0 -> wallLen),
- * breaking at every door, window, and column attached to this wall.
+ * breaking at every door, window, and column attached to this wall,
+ * with item references so clicking any detail dim opens Keypad editing directly.
  */
 export function computeWallDetailSegments(room: RoomData, wall: Wall): WallDetailSegment[] {
   const wallLen = getWallLengthMm(room, wall);
   if (wallLen <= 0) return [];
 
-  const features: { start: number; end: number; kind: 'door' | 'window' | 'column' }[] = [];
+  const features: { id: string; start: number; end: number; kind: 'door' | 'window' | 'column' }[] = [];
   for (const op of wall.openings) {
     const s = Math.max(0, Math.min(wallLen, Math.round(op.offsetFromStart)));
     const e = Math.max(s, Math.min(wallLen, Math.round(op.offsetFromStart + op.width)));
-    if (e > s) features.push({ start: s, end: e, kind: op.type });
+    if (e > s) features.push({ id: op.id, start: s, end: e, kind: op.type });
   }
   for (const col of room.columns) {
     if (col.attachedWallId === wall.id && col.offsetFromStart !== undefined) {
       const s = Math.max(0, Math.min(wallLen, Math.round(col.offsetFromStart)));
       const e = Math.max(s, Math.min(wallLen, Math.round(col.offsetFromStart + col.width)));
-      if (e > s) features.push({ start: s, end: e, kind: 'column' });
+      if (e > s) features.push({ id: col.id, start: s, end: e, kind: 'column' });
     }
   }
 
@@ -399,18 +405,42 @@ export function computeWallDetailSegments(room: RoomData, wall: Wall): WallDetai
 
   const segments: WallDetailSegment[] = [];
   let cursor = 0;
-  for (const f of features) {
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
     if (f.start > cursor) {
-      segments.push({ start: cursor, end: f.start, length: f.start - cursor, kind: 'wall' });
+      segments.push({
+        start: cursor,
+        end: f.start,
+        length: f.start - cursor,
+        kind: 'wall',
+        adjacentItemId: f.id,
+        adjacentItemKind: f.kind,
+        adjacentSide: 'before_item',
+      });
     }
     const segStart = Math.max(cursor, f.start);
     if (f.end > segStart) {
-      segments.push({ start: segStart, end: f.end, length: f.end - segStart, kind: f.kind });
+      segments.push({
+        start: segStart,
+        end: f.end,
+        length: f.end - segStart,
+        kind: f.kind,
+        itemId: f.id,
+      });
       cursor = f.end;
     }
   }
   if (cursor < wallLen) {
-    segments.push({ start: cursor, end: wallLen, length: wallLen - cursor, kind: 'wall' });
+    const lastF = features[features.length - 1];
+    segments.push({
+      start: cursor,
+      end: wallLen,
+      length: wallLen - cursor,
+      kind: 'wall',
+      adjacentItemId: lastF.id,
+      adjacentItemKind: lastF.kind,
+      adjacentSide: 'after_item',
+    });
   }
   return segments;
 }

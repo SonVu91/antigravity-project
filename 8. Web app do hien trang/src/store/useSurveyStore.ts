@@ -140,7 +140,7 @@ interface SurveyState {
   // Lifecycle
   hydrateFromDb: () => Promise<void>;
   setProject: (project: ProjectData) => void;
-  createNewProject: (name?: string) => void;
+  createNewProject: (meta?: Partial<ProjectMeta> | string) => void;
   updateProjectMeta: (patch: Partial<ProjectMeta>) => void;
   updateCompanyProfile: (patch: Partial<CompanyProfile>) => void;
 
@@ -319,11 +319,17 @@ export const useSurveyStore = create<SurveyState>()(
         });
       },
 
-      createNewProject: (name) => {
+      createNewProject: (metaInput) => {
         const proj = createDefaultProject();
-        if (name) proj.meta.name = name;
-        proj.meta.surveyor = get().companyProfile.defaultSurveyor || 'Kỹ thuật viên';
-        schedulePersistProject(proj);
+        if (typeof metaInput === 'string' && metaInput.trim()) {
+          proj.meta.name = metaInput.trim();
+        } else if (metaInput && typeof metaInput === 'object') {
+          proj.meta = { ...proj.meta, ...metaInput };
+        }
+        if (!proj.meta.surveyor) {
+          proj.meta.surveyor = get().companyProfile.defaultSurveyor || 'Kỹ thuật viên';
+        }
+        saveProjectToDb(proj).catch(() => {});
         set({
           project: proj,
           activeRoomId: proj.rooms[0].roomId,
@@ -551,43 +557,75 @@ export const useSurveyStore = create<SurveyState>()(
       },
 
       splitWall: (wallId) => {
-        set((state) =>
-          mapActiveRoom(state, (room) => {
+        let warn: string | null = null;
+        set((state) => {
+          const res = mapActiveRoom(state, (room) => {
             const wIdx = room.walls.findIndex((w) => w.id === wallId);
             if (wIdx === -1) return room;
             const wall = room.walls[wIdx];
             const ends = getWallVertices(room, wall);
             if (!ends) return room;
+            const wLen = getWallLengthMm(room, wall);
+            if (wLen < 400) return room;
 
+            // Choose split point safely outside any opening
+            let splitOff = Math.round(wLen / 2);
+            const blocking = wall.openings.find(
+              (op) => splitOff > op.offsetFromStart && splitOff < op.offsetFromStart + op.width
+            );
+            if (blocking) {
+              const leftChoice = blocking.offsetFromStart;
+              const rightChoice = blocking.offsetFromStart + blocking.width;
+              if (leftChoice >= 200) splitOff = leftChoice;
+              else if (wLen - rightChoice >= 200) splitOff = rightChoice;
+              else {
+                warn = 'Không thể chia đôi tường vì cửa chiếm gần hết chiều dài tường.';
+                return room;
+              }
+            }
+
+            const u = getWallUnitVector(ends.start, ends.end);
             const midV: Vertex = {
               id: uuidv4(),
-              x: Math.round((ends.start.x + ends.end.x) / 2),
-              y: Math.round((ends.start.y + ends.end.y) / 2),
+              x: Math.round(ends.start.x + u.x * splitOff),
+              y: Math.round(ends.start.y + u.y * splitOff),
             };
             const startVIdx = room.vertices.findIndex((v) => v.id === wall.startVertexId);
             const nextVertices = [...room.vertices];
             nextVertices.splice(startVIdx + 1, 0, midV);
 
-            const halfLen = Math.round(getWallLengthMm(room, wall) / 2);
+            const w1Openings = wall.openings.filter((op) => op.offsetFromStart + op.width <= splitOff + 1);
+            const w2Openings = wall.openings
+              .filter((op) => op.offsetFromStart >= splitOff - 1)
+              .map((op) => ({ ...op, offsetFromStart: Math.max(0, Math.round(op.offsetFromStart - splitOff)) }));
+
+            const w1Mep = wall.mepPoints.filter((m) => m.offsetFromStart <= splitOff);
+            const w2Mep = wall.mepPoints
+              .filter((m) => m.offsetFromStart > splitOff)
+              .map((m) => ({ ...m, offsetFromStart: Math.max(0, Math.round(m.offsetFromStart - splitOff)) }));
+
+            const w2Id = uuidv4();
             const w1: Wall = {
               ...wall,
               endVertexId: midV.id,
-              measuredTotal: halfLen,
+              measuredTotal: splitOff,
               locked: false,
+              openings: w1Openings,
+              mepPoints: w1Mep,
             };
             const w2: Wall = {
-              id: uuidv4(),
+              id: w2Id,
               label: '',
               startVertexId: midV.id,
               endVertexId: wall.endVertexId,
               thickness: wall.thickness,
               isFacade: wall.isFacade,
-              measuredTotal: halfLen,
+              measuredTotal: wLen - splitOff,
               locked: false,
-              openings: [],
+              openings: w2Openings,
               beams: [],
               curtainBoxes: [],
-              mepPoints: [],
+              mepPoints: w2Mep,
               photos: [],
               voiceNotes: [],
             };
@@ -595,29 +633,56 @@ export const useSurveyStore = create<SurveyState>()(
             nextWalls.splice(wIdx, 1, w1, w2);
             const relabeled = nextWalls.map((w, i) => ({ ...w, label: wallLabelForIndex(i) }));
             return { ...room, vertices: nextVertices, walls: relabeled };
-          })
-        );
+          });
+          return { ...res, lastSolverWarning: warn };
+        });
       },
 
       addWallAlcove: (wallId, alcoveWidth = 1000, alcoveDepth = 500) => {
-        set((state) =>
-          mapActiveRoom(state, (room) => {
+        let warn: string | null = null;
+        set((state) => {
+          const res = mapActiveRoom(state, (room) => {
             const wIdx = room.walls.findIndex((w) => w.id === wallId);
             if (wIdx === -1) return room;
             const wall = room.walls[wIdx];
             const ends = getWallVertices(room, wall);
             if (!ends) return room;
             const wLen = getWallLengthMm(room, wall);
-            if (wLen < 600) return room;
+            if (wLen < 600) {
+              warn = 'Đoạn tường quá ngắn (< 600mm) để tạo hốc tường.';
+              return room;
+            }
 
-            const aw = Math.min(alcoveWidth, Math.round(wLen * 0.5));
+            // Find largest clear span NOT occupied by any door/window opening
+            const sortedOps = [...wall.openings].sort((a, b) => a.offsetFromStart - b.offsetFromStart);
+            const gaps: { start: number; end: number }[] = [];
+            let cur = 0;
+            for (const op of sortedOps) {
+              if (op.offsetFromStart > cur) gaps.push({ start: cur, end: op.offsetFromStart });
+              cur = Math.max(cur, op.offsetFromStart + op.width);
+            }
+            if (cur < wLen) gaps.push({ start: cur, end: wLen });
+
+            let bestGap = { start: 0, end: 0 };
+            for (const g of gaps) {
+              if (g.end - g.start > bestGap.end - bestGap.start) bestGap = g;
+            }
+            const gapLen = bestGap.end - bestGap.start;
+            if (gapLen < 500) {
+              warn = 'Không đủ khoảng tường trống để tạo hốc (bị vướng cửa đi/cửa sổ). Hãy dịch cửa sang chỗ khác trước.';
+              return room;
+            }
+
+            const margin = Math.min(150, Math.round(gapLen * 0.15));
+            const avail = gapLen - margin * 2;
+            const aw = Math.max(300, Math.min(alcoveWidth, avail));
             const ad = alcoveDepth;
-            const sOff = Math.round((wLen - aw) / 2);
+            const sOff = Math.round(bestGap.start + (gapLen - aw) / 2);
             const eOff = sOff + aw;
+
             const u = getWallUnitVector(ends.start, ends.end);
             const outN = getWallOutwardNormal(ends.start, ends.end);
 
-            // 4 new vertices forming an outward recess (hốc tủ âm tường)
             const vA: Vertex = {
               id: uuidv4(),
               x: Math.round(ends.start.x + u.x * sOff),
@@ -643,7 +708,24 @@ export const useSurveyStore = create<SurveyState>()(
             const nextVertices = [...room.vertices];
             nextVertices.splice(startVIdx + 1, 0, vA, vB, vC, vD);
 
-            const makeWall = (sv: string, ev: string, len: number): Wall => ({
+            // Safely redistribute openings & MEP points to wLeft (0..sOff) and wRight (eOff..wLen)
+            const leftOpenings = wall.openings.filter((op) => op.offsetFromStart + op.width <= sOff + 1);
+            const rightOpenings = wall.openings
+              .filter((op) => op.offsetFromStart >= eOff - 1)
+              .map((op) => ({ ...op, offsetFromStart: Math.max(0, Math.round(op.offsetFromStart - eOff)) }));
+
+            const leftMep = wall.mepPoints.filter((m) => m.offsetFromStart <= sOff);
+            const rightMep = wall.mepPoints
+              .filter((m) => m.offsetFromStart >= eOff)
+              .map((m) => ({ ...m, offsetFromStart: Math.max(0, Math.round(m.offsetFromStart - eOff)) }));
+
+            const makeWall = (
+              sv: string,
+              ev: string,
+              len: number,
+              openings: Opening[] = [],
+              mepPoints: MepPoint[] = []
+            ): Wall => ({
               id: uuidv4(),
               label: '',
               startVertexId: sv,
@@ -652,27 +734,35 @@ export const useSurveyStore = create<SurveyState>()(
               isFacade: wall.isFacade,
               measuredTotal: len,
               locked: false,
-              openings: [],
+              openings,
               beams: [],
               curtainBoxes: [],
-              mepPoints: [],
+              mepPoints,
               photos: [],
               voiceNotes: [],
             });
 
             const newWalls = [
-              { ...wall, endVertexId: vA.id, measuredTotal: sOff, locked: false },
+              {
+                ...wall,
+                endVertexId: vA.id,
+                measuredTotal: sOff,
+                locked: false,
+                openings: leftOpenings,
+                mepPoints: leftMep,
+              },
               makeWall(vA.id, vB.id, ad),
               makeWall(vB.id, vC.id, aw),
               makeWall(vC.id, vD.id, ad),
-              makeWall(vD.id, wall.endVertexId, wLen - eOff),
+              makeWall(vD.id, wall.endVertexId, wLen - eOff, rightOpenings, rightMep),
             ];
             const nextWalls = [...room.walls];
             nextWalls.splice(wIdx, 1, ...newWalls);
             const relabeled = nextWalls.map((w, i) => ({ ...w, label: wallLabelForIndex(i) }));
             return { ...room, vertices: nextVertices, walls: relabeled };
-          })
-        );
+          });
+          return { ...res, lastSolverWarning: warn };
+        });
       },
 
       moveVertex: (vertexId, x, y) => {

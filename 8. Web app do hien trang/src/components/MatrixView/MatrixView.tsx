@@ -3,6 +3,12 @@ import { Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
 import { getWallLengthMm } from '../../core/geometry';
 import {
+  isCeilingMeasured,
+  isMepFieldMeasured,
+  isOpeningFieldMeasured,
+  isWallLengthMeasured,
+} from '../../core/measurement';
+import {
   DOOR_SUBTYPE_LABELS,
   MEP_LABELS,
   WINDOW_SUBTYPE_LABELS,
@@ -51,14 +57,23 @@ export const MatrixView: React.FC = () => {
             </p>
           </div>
           <label className="flex items-center gap-2 text-xs font-bold">
-            <span>Cao độ trần (mm):</span>
+            <span>
+              Cao độ trần (mm){!isCeilingMeasured(room) && <span className="ml-1 text-amber-400">(~chưa đo)</span>}:
+            </span>
             <input
               type="number"
               value={room.ceilingHeight}
               onChange={(e) => setCeilingHeight(Number(e.target.value) || 0)}
               data-testid="matrix-ceiling-input"
-              className="w-24 rounded-lg border px-2.5 py-2 font-mono text-sm font-bold text-sky-400"
-              style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+              className={`w-24 rounded-lg border px-2.5 py-2 font-mono text-sm ${
+                isCeilingMeasured(room)
+                  ? 'font-bold text-sky-400'
+                  : 'italic opacity-65 text-amber-300'
+              }`}
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: isCeilingMeasured(room) ? 'var(--border-color)' : '#f59e0b',
+              }}
             />
           </label>
         </div>
@@ -96,21 +111,35 @@ export const MatrixView: React.FC = () => {
                     </td>
 
                     <td className="p-2.5">
-                      <input
-                        type="number"
-                        defaultValue={w.measuredTotal ?? geomLen}
-                        key={`${w.id}-${geomLen}-${w.measuredTotal}`}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (val > 0 && val !== geomLen) setWallLength(w.id, val);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                        }}
-                        data-testid={`matrix-wall-len-${w.label}`}
-                        className="w-24 rounded-lg border px-2 py-1.5 font-mono text-sm font-bold"
-                        style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
-                      />
+                      <div className="flex items-center gap-1">
+                        {!isWallLengthMeasured(w) && (
+                          <span title="Chưa đo thực tế" className="font-mono text-xs italic text-amber-400">
+                            ~
+                          </span>
+                        )}
+                        <input
+                          type="number"
+                          defaultValue={w.measuredTotal ?? geomLen}
+                          key={`${w.id}-${geomLen}-${w.measuredTotal}-${w.lengthMeasured}`}
+                          onBlur={(e) => {
+                            const val = Number(e.target.value);
+                            if (val > 0 && (val !== geomLen || !isWallLengthMeasured(w))) {
+                              setWallLength(w.id, val);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                          }}
+                          data-testid={`matrix-wall-len-${w.label}`}
+                          className={`w-24 rounded-lg border px-2 py-1.5 font-mono text-sm ${
+                            isWallLengthMeasured(w) ? 'font-bold' : 'italic opacity-65'
+                          }`}
+                          style={{
+                            backgroundColor: 'var(--bg-app)',
+                            borderColor: isWallLengthMeasured(w) ? 'var(--border-color)' : '#f59e0b',
+                          }}
+                        />
+                      </div>
                       {diff !== 0 && (
                         <div className="mt-1 font-mono text-[11px] font-bold text-amber-400">
                           {geomLen} [Đo: {w.measuredTotal} | {diff > 0 ? '+' : ''}
@@ -184,9 +213,14 @@ export const MatrixView: React.FC = () => {
                               type="number"
                               value={op.offsetFromStart}
                               onChange={(e) =>
-                                updateOpening(w.id, op.id, { offsetFromStart: Math.max(0, Number(e.target.value) || 0) })
+                                updateOpening(w.id, op.id, {
+                                  offsetFromStart: Math.max(0, Number(e.target.value) || 0),
+                                  measuredFields: { offsetLeft: true },
+                                })
                               }
-                              className="w-16 rounded border px-1 py-0.5 font-mono"
+                              className={`w-16 rounded border px-1 py-0.5 font-mono ${
+                                isOpeningFieldMeasured(op, 'position') ? 'font-bold' : 'italic opacity-65'
+                              }`}
                               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                             />
                           </label>
@@ -196,9 +230,14 @@ export const MatrixView: React.FC = () => {
                               type="number"
                               value={op.width}
                               onChange={(e) =>
-                                updateOpening(w.id, op.id, { width: Math.max(100, Number(e.target.value) || 900) })
+                                updateOpening(w.id, op.id, {
+                                  width: Math.max(100, Number(e.target.value) || 900),
+                                  measuredFields: { width: true },
+                                })
                               }
-                              className="w-16 rounded border px-1 py-0.5 font-mono"
+                              className={`w-16 rounded border px-1 py-0.5 font-mono ${
+                                isOpeningFieldMeasured(op, 'width') ? 'font-bold' : 'italic opacity-65'
+                              }`}
                               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                             />
                           </label>
@@ -209,9 +248,14 @@ export const MatrixView: React.FC = () => {
                                 type="number"
                                 value={op.sillHeight}
                                 onChange={(e) =>
-                                  updateOpening(w.id, op.id, { sillHeight: Math.max(0, Number(e.target.value) || 0) })
+                                  updateOpening(w.id, op.id, {
+                                    sillHeight: Math.max(0, Number(e.target.value) || 0),
+                                    measuredFields: { sill: true },
+                                  })
                                 }
-                                className="w-16 rounded border px-1 py-0.5 font-mono"
+                                className={`w-16 rounded border px-1 py-0.5 font-mono ${
+                                  isOpeningFieldMeasured(op, 'sill') ? 'font-bold' : 'italic opacity-65'
+                                }`}
                                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                               />
                             </label>
@@ -222,9 +266,14 @@ export const MatrixView: React.FC = () => {
                               type="number"
                               value={op.height}
                               onChange={(e) =>
-                                updateOpening(w.id, op.id, { height: Math.max(200, Number(e.target.value) || 2200) })
+                                updateOpening(w.id, op.id, {
+                                  height: Math.max(200, Number(e.target.value) || 2200),
+                                  measuredFields: { height: true },
+                                })
                               }
-                              className="w-16 rounded border px-1 py-0.5 font-mono"
+                              className={`w-16 rounded border px-1 py-0.5 font-mono ${
+                                isOpeningFieldMeasured(op, 'height') ? 'font-bold' : 'italic opacity-65'
+                              }`}
                               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                             />
                           </label>
@@ -373,9 +422,12 @@ export const MatrixView: React.FC = () => {
                                 onChange={(e) =>
                                   updateMepPoint(w.id, m.id, {
                                     offsetFromStart: Math.max(0, Number(e.target.value) || 0),
+                                    measuredFields: { position: true },
                                   })
                                 }
-                                className="w-14 rounded border px-1 py-0.5 font-mono"
+                                className={`w-14 rounded border px-1 py-0.5 font-mono ${
+                                  isMepFieldMeasured(m, 'position') ? 'font-bold' : 'italic opacity-65'
+                                }`}
                                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                               />
                               <span className="opacity-60">Z:</span>
@@ -385,9 +437,12 @@ export const MatrixView: React.FC = () => {
                                 onChange={(e) =>
                                   updateMepPoint(w.id, m.id, {
                                     elevationZ: Math.max(0, Number(e.target.value) || 0),
+                                    measuredFields: { elevationZ: true },
                                   })
                                 }
-                                className="w-14 rounded border px-1 py-0.5 font-mono"
+                                className={`w-14 rounded border px-1 py-0.5 font-mono ${
+                                  isMepFieldMeasured(m, 'elevationZ') ? 'font-bold' : 'italic opacity-65'
+                                }`}
                                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                               />
                               <button

@@ -11,6 +11,14 @@ import {
   getWallUnitVector,
   getWallVertices,
 } from '../core/geometry';
+import {
+  formatDimValue,
+  isCeilingMeasured,
+  isColumnFieldMeasured,
+  isMepFieldMeasured,
+  isOpeningFieldMeasured,
+  isWallLengthMeasured,
+} from '../core/measurement';
 import { loadBlobFromDb } from '../core/storage';
 import { renderAnnotatedPhotoDataUrl } from '../core/media';
 
@@ -124,9 +132,10 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
       (ends.start.x + ends.end.x) / 2 + outN.x * (wall.thickness + 420),
       (ends.start.y + ends.end.y) / 2 + outN.y * (wall.thickness + 420)
     );
+    const wallM = isWallLengthMeasured(wall);
     doc.setFontSize(7);
-    doc.setTextColor(30, 30, 30);
-    doc.text(`${wall.label}: ${geomLen}`, dMid.x, dMid.y, { align: 'center' });
+    doc.setTextColor(wallM ? 30 : 135, wallM ? 30 : 145, wallM ? 30 : 160);
+    doc.text(`${wall.label}: ${formatDimValue(geomLen, wallM)}`, dMid.x, dMid.y, { align: 'center' });
 
     // Wall-mounted MEP points
     for (const pt of wall.mepPoints) {
@@ -134,30 +143,38 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
         ends.start.x + u.x * pt.offsetFromStart - outN.x * 90,
         ends.start.y + u.y * pt.offsetFromStart - outN.y * 90
       );
+      const zM = isMepFieldMeasured(pt, 'elevationZ');
       doc.setFillColor(239, 68, 68);
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.2);
       doc.circle(mp.x, mp.y, 1.4, 'FD');
       doc.setFontSize(5.5);
-      doc.setTextColor(185, 28, 28);
-      doc.text(`${toAsciiSafe(MEP_LABELS[pt.category].short)} Z+${pt.elevationZ}`, mp.x, mp.y - 1.8, {
-        align: 'center',
-      });
+      doc.setTextColor(zM ? 185 : 148, zM ? 28 : 163, zM ? 28 : 184);
+      doc.text(
+        `${toAsciiSafe(MEP_LABELS[pt.category].short)} ${zM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}`,
+        mp.x,
+        mp.y - 1.8,
+        { align: 'center' }
+      );
     }
   });
 
   // Free Interior / Ceiling / Floor MEP points
   for (const pt of room.mepPoints || []) {
     const mp = toPdf(pt.x, pt.y);
+    const zM = isMepFieldMeasured(pt, 'elevationZ');
     doc.setFillColor(217, 119, 6);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.2);
     doc.circle(mp.x, mp.y, 1.6, 'FD');
     doc.setFontSize(5.5);
-    doc.setTextColor(180, 83, 9);
-    doc.text(`${toAsciiSafe(MEP_LABELS[pt.category].short)} Z+${pt.elevationZ}`, mp.x, mp.y - 2.0, {
-      align: 'center',
-    });
+    doc.setTextColor(zM ? 180 : 148, zM ? 83 : 163, zM ? 9 : 184);
+    doc.text(
+      `${toAsciiSafe(MEP_LABELS[pt.category].short)} ${zM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}`,
+      mp.x,
+      mp.y - 2.0,
+      { align: 'center' }
+    );
   }
 
   // Columns using exact 0mm world rect + 4-way rays for freestanding columns
@@ -171,23 +188,32 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
 
     if (!col.attachedWallId) {
       const rays = computeColumnFourWayRays(room, col);
+      const colPosM = isColumnFieldMeasured(col, 'position');
       doc.setDrawColor(217, 119, 6);
       doc.setLineWidth(0.25);
       doc.setFontSize(6);
-      doc.setTextColor(180, 83, 9);
+      doc.setTextColor(colPosM ? 180 : 148, colPosM ? 83 : 163, colPosM ? 9 : 184);
       for (const hit of [rays.left, rays.right, rays.top, rays.bottom]) {
         if (!hit || hit.distanceMm <= 0) continue;
         const p1 = toPdf(hit.origin.x, hit.origin.y);
         const p2 = toPdf(hit.hit.x, hit.hit.y);
         doc.line(p1.x, p1.y, p2.x, p2.y);
-        doc.text(String(hit.distanceMm), (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 0.8, { align: 'center' });
+        doc.text(
+          formatDimValue(hit.distanceMm, colPosM),
+          (p1.x + p2.x) / 2,
+          (p1.y + p2.y) / 2 - 0.8,
+          { align: 'center' }
+        );
       }
     }
   }
 
+  const ceilM = isCeilingMeasured(room);
   doc.setFontSize(8);
-  doc.setTextColor(0, 0, 0);
-  doc.text(`Tran: ${room.ceilingHeight} mm`, x + w / 2, y + h / 2, { align: 'center' });
+  doc.setTextColor(ceilM ? 0 : 135, ceilM ? 0 : 145, ceilM ? 0 : 160);
+  doc.text(`Tran: ${formatDimValue(room.ceilingHeight, ceilM)} mm`, x + w / 2, y + h / 2, {
+    align: 'center',
+  });
 }
 
 export async function exportProjectToPdf(
@@ -281,7 +307,7 @@ export async function exportProjectToPdf(
         ctx.fillStyle = '#0369a1';
         ctx.font = 'bold 30px "Segoe UI", Roboto, Arial, sans-serif';
         ctx.fillText(
-          `Phòng: ${room.name}   |   Diện tích lọt lòng: ${area.toFixed(2)} m²   |   Chiều cao trần: ${room.ceilingHeight} mm`,
+          `Phòng: ${room.name}   |   Diện tích lọt lòng: ${area.toFixed(2)} m²   |   Chiều cao trần: ${formatDimValue(room.ceilingHeight, isCeilingMeasured(room))} mm`,
           30,
           156
         );
@@ -336,24 +362,30 @@ export async function exportProjectToPdf(
           ctx.strokeStyle = '#e2e8f0';
           ctx.strokeRect(1, ry, w - 2, rPx);
           const len = getWallLengthMm(room, wall);
+          const wallM = isWallLengthMeasured(wall);
           const diff = (wall.measuredTotal ?? len) - len;
           const lenStr =
             diff !== 0
               ? `${len} [Đo:${wall.measuredTotal}|${diff > 0 ? '+' : ''}${diff}]`
-              : String(len);
+              : formatDimValue(len, wallM);
           const opText =
             wall.openings
-              .map((o) =>
-                o.type === 'door'
-                  ? `CĐ ${o.width}×${o.height}`
-                  : `CS ${o.width} (C1:${o.sillHeight}/C2:${o.height})`
-              )
+              .map((o) => {
+                const wStr = formatDimValue(o.width, isOpeningFieldMeasured(o, 'width'));
+                const hStr = formatDimValue(o.height, isOpeningFieldMeasured(o, 'height'));
+                const sStr = formatDimValue(o.sillHeight, isOpeningFieldMeasured(o, 'sill'));
+                return o.type === 'door'
+                  ? `CĐ ${wStr}×${hStr}`
+                  : `CS ${wStr} (C1:${sStr}/C2:${hStr})`;
+              })
               .join(', ') || '—';
           const extra = `MEP:${wall.mepPoints.length} • Dầm:${wall.beams.length} • Rèm:${wall.curtainBoxes.length}`;
           ctx.fillStyle = '#0f172a';
           ctx.fillText(wall.label, 35, ry + 46);
-          ctx.fillStyle = diff !== 0 ? '#b45309' : '#0f172a';
+          ctx.fillStyle = diff !== 0 ? '#b45309' : wallM ? '#0f172a' : '#94a3b8';
+          ctx.font = wallM ? '25px "Segoe UI", Roboto, Arial, sans-serif' : 'italic 25px "Segoe UI", Roboto, Arial, sans-serif';
           ctx.fillText(lenStr, 145, ry + 46);
+          ctx.font = '25px "Segoe UI", Roboto, Arial, sans-serif';
           ctx.fillStyle = '#0f172a';
           ctx.fillText(String(wall.thickness), 415, ry + 46);
           ctx.fillText(opText.slice(0, 44), 540, ry + 46);

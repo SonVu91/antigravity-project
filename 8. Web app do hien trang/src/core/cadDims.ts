@@ -11,6 +11,13 @@ import {
   type Point2D,
 } from './geometry';
 
+import {
+  isColumnFieldMeasured,
+  isDetailGapMeasured,
+  isOpeningFieldMeasured,
+  isWallLengthMeasured,
+} from './measurement';
+
 export type CadSide = 'top' | 'bottom' | 'left' | 'right';
 export type CadDimTier = 'detail' | 'wall' | 'overall';
 
@@ -27,6 +34,8 @@ export interface CadDimSegment {
   textRot: number;
   lengthMm: number;
   label: string;
+  /** Whether this dimension has been laser-measured / confirmed by the user */
+  measured: boolean;
   isError?: boolean;
   /** Interactive click metadata */
   wallId?: string;
@@ -178,6 +187,22 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
             const a2 = entry.reversedAlongAxis
               ? entry.endCoord - seg.start
               : entry.startCoord + seg.end;
+            let segMeasured = isWallLengthMeasured(entry.wall);
+            if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
+              const op = entry.wall.openings.find((o) => o.id === seg.itemId);
+              segMeasured = op ? isOpeningFieldMeasured(op, 'width') : true;
+            } else if (seg.kind === 'column' && seg.itemId) {
+              const col = room.columns.find((c) => c.id === seg.itemId);
+              segMeasured = col ? isColumnFieldMeasured(col, 'width') : true;
+            } else if (seg.kind === 'wall') {
+              segMeasured = isDetailGapMeasured(
+                room,
+                entry.wall,
+                seg.adjacentItemKind,
+                seg.adjacentItemId,
+                seg.adjacentSide
+              );
+            }
             segments.push({
               id: `cad-det-${entry.wall.id}-${sIdx}`,
               tier: 'detail',
@@ -188,6 +213,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
               textRot,
               lengthMm: seg.length,
               label: String(seg.length),
+              measured: segMeasured,
               wallId: entry.wall.id,
               wallLabel: entry.wall.label,
               detailKind: seg.kind,
@@ -208,6 +234,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
             textRot,
             lengthMm: entry.wallLen,
             label: String(entry.wallLen),
+            measured: isWallLengthMeasured(entry.wall),
             wallId: entry.wall.id,
             wallLabel: entry.wall.label,
             detailKind: 'wall',
@@ -236,6 +263,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
         textRot,
         lengthMm: entry.wallLen,
         label,
+        measured: isWallLengthMeasured(w),
         isError: Math.abs(diff) > 5,
         wallId: w.id,
         wallLabel: w.label,
@@ -251,6 +279,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
       const overallLen = Math.round(maxAlong - minAlong);
       if (overallLen > 0) {
         const c3 = lineCoordAt(currentOffset);
+        const allMeasured = entries.every((e) => isWallLengthMeasured(e.wall));
         segments.push({
           id: `cad-overall-${side}`,
           tier: 'overall',
@@ -261,6 +290,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
           textRot,
           lengthMm: overallLen,
           label: String(overallLen),
+          measured: allMeasured,
         });
         currentOffset += TIER_GAP;
       }
@@ -309,6 +339,22 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
           x: ends.start.x + u.x * seg.end + outN.x * off,
           y: ends.start.y + u.y * seg.end + outN.y * off,
         };
+        let segMeasured = isWallLengthMeasured(wall);
+        if ((seg.kind === 'door' || seg.kind === 'window') && seg.itemId) {
+          const op = wall.openings.find((o) => o.id === seg.itemId);
+          segMeasured = op ? isOpeningFieldMeasured(op, 'width') : true;
+        } else if (seg.kind === 'column' && seg.itemId) {
+          const col = room.columns.find((c) => c.id === seg.itemId);
+          segMeasured = col ? isColumnFieldMeasured(col, 'width') : true;
+        } else if (seg.kind === 'wall') {
+          segMeasured = isDetailGapMeasured(
+            room,
+            wall,
+            seg.adjacentItemKind,
+            seg.adjacentItemId,
+            seg.adjacentSide
+          );
+        }
         segments.push({
           id: `cad-sdet-${wall.id}-${sIdx}`,
           tier: 'detail',
@@ -319,6 +365,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
           textRot,
           lengthMm: seg.length,
           label: String(seg.length),
+          measured: segMeasured,
           wallId: wall.id,
           wallLabel: wall.label,
           detailKind: seg.kind,
@@ -348,6 +395,7 @@ export function buildAlignedCadDimChains(room: RoomData): CadDimLayout {
       textRot,
       lengthMm: wallLen,
       label,
+      measured: isWallLengthMeasured(wall),
       isError: Math.abs(diff) > 5,
       wallId: wall.id,
       wallLabel: wall.label,

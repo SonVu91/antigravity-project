@@ -50,7 +50,7 @@ export function updateWallLength(
 
   if (delta === 0) {
     const walls = room.walls.map((w) =>
-      w.id === wallId ? { ...w, measuredTotal: newLengthMm } : w
+      w.id === wallId ? { ...w, measuredTotal: newLengthMm, lengthMeasured: true } : w
     );
     return { room: { ...room, walls }, discrepancyMm: 0, lockedConflict: false };
   }
@@ -90,7 +90,7 @@ export function updateWallLength(
 
     if (lockedConflict) {
       const walls = room.walls.map((w) =>
-        w.id === wallId ? { ...w, measuredTotal: newLengthMm } : w
+        w.id === wallId ? { ...w, measuredTotal: newLengthMm, lengthMeasured: true } : w
       );
       return {
         room: { ...room, walls },
@@ -106,15 +106,16 @@ export function updateWallLength(
     const nextRoomBase: RoomData = { ...room, vertices: nextVertices };
     const nextWalls = room.walls.map((w) => {
       if (w.id === wallId) {
-        return { ...w, measuredTotal: newLengthMm };
+        return { ...w, measuredTotal: newLengthMm, lengthMeasured: true };
       }
-      // Keep unlocked parallel walls' measuredTotal synced with their new geometry
+      // Keep unlocked parallel walls' measuredTotal synced with their new geometry,
+      // and keep them unmeasured so the surveyor doesn't mistake solver auto-resize for laser measurement.
       const sMoves = movingIds.has(w.startVertexId);
       const eMoves = movingIds.has(w.endVertexId);
       if (sMoves !== eMoves && !w.locked) {
         const wEnds = getWallVertices(nextRoomBase, w);
         if (wEnds) {
-          return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end) };
+          return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end), lengthMeasured: false };
         }
       }
       return w;
@@ -135,7 +136,7 @@ export function updateWallLength(
       : v
   );
   const nextWalls = room.walls.map((w) =>
-    w.id === wallId ? { ...w, measuredTotal: newLengthMm } : w
+    w.id === wallId ? { ...w, measuredTotal: newLengthMm, lengthMeasured: true } : w
   );
   return {
     room: { ...room, vertices: nextVertices, walls: nextWalls },
@@ -291,12 +292,12 @@ export function applyWallSkewToMeasured(room: RoomData, wallId: string): RoomDat
   const baseRoom: RoomData = { ...room, vertices: nextVertices };
   const nextWalls = room.walls.map((w) => {
     if (w.id === wallId) {
-      return { ...w, measuredTotal: targetLen };
+      return { ...w, measuredTotal: targetLen, lengthMeasured: true };
     }
     if (w.startVertexId === ends.end.id || w.endVertexId === ends.end.id) {
       const wEnds = getWallVertices(baseRoom, w);
       if (wEnds) {
-        return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end) };
+        return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end), lengthMeasured: false };
       }
     }
     return w;

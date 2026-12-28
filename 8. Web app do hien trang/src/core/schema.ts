@@ -46,6 +46,15 @@ export const VertexSchema = z.object({
 });
 export type Vertex = z.infer<typeof VertexSchema>;
 
+export const OpeningMeasuredFieldsSchema = z.object({
+  offsetLeft: z.boolean().optional(),
+  offsetRight: z.boolean().optional(),
+  width: z.boolean().optional(),
+  height: z.boolean().optional(),
+  sill: z.boolean().optional(),
+});
+export type OpeningMeasuredFields = z.infer<typeof OpeningMeasuredFieldsSchema>;
+
 export const OpeningSchema = z.object({
   id: z.string(),
   type: z.enum(['door', 'window']),
@@ -57,8 +66,15 @@ export const OpeningSchema = z.object({
   swingDirection: SwingDirectionSchema.default('inward_right'),
   hasLeaf: z.boolean().default(true),
   note: z.string().optional(),
+  measuredFields: OpeningMeasuredFieldsSchema.optional(),
 });
 export type Opening = z.infer<typeof OpeningSchema>;
+
+export const BeamMeasuredFieldsSchema = z.object({
+  dropHeight: z.boolean().optional(),
+  depth: z.boolean().optional(),
+});
+export type BeamMeasuredFields = z.infer<typeof BeamMeasuredFieldsSchema>;
 
 export const BeamSchema = z.object({
   id: z.string(),
@@ -67,8 +83,15 @@ export const BeamSchema = z.object({
   dropHeight: z.number().positive(),
   depth: z.number().positive(),
   note: z.string().optional(),
+  measuredFields: BeamMeasuredFieldsSchema.optional(),
 });
 export type Beam = z.infer<typeof BeamSchema>;
+
+export const CurtainMeasuredFieldsSchema = z.object({
+  width: z.boolean().optional(),
+  depth: z.boolean().optional(),
+});
+export type CurtainMeasuredFields = z.infer<typeof CurtainMeasuredFieldsSchema>;
 
 export const CurtainBoxSchema = z.object({
   id: z.string(),
@@ -76,8 +99,15 @@ export const CurtainBoxSchema = z.object({
   length: z.number().positive(),
   width: z.number().positive(),
   depth: z.number().positive(),
+  measuredFields: CurtainMeasuredFieldsSchema.optional(),
 });
 export type CurtainBox = z.infer<typeof CurtainBoxSchema>;
+
+export const MepMeasuredFieldsSchema = z.object({
+  position: z.boolean().optional(),
+  elevationZ: z.boolean().optional(),
+});
+export type MepMeasuredFields = z.infer<typeof MepMeasuredFieldsSchema>;
 
 export const MepPointSchema = z.object({
   id: z.string(),
@@ -85,6 +115,7 @@ export const MepPointSchema = z.object({
   offsetFromStart: z.number().min(0),
   elevationZ: z.number().min(0),
   note: z.string().default(''),
+  measuredFields: MepMeasuredFieldsSchema.optional(),
 });
 export type MepPoint = z.infer<typeof MepPointSchema>;
 
@@ -95,6 +126,7 @@ export const RoomMepPointSchema = z.object({
   y: z.number(),
   elevationZ: z.number().min(0),
   note: z.string().default(''),
+  measuredFields: MepMeasuredFieldsSchema.optional(),
 });
 export type RoomMepPoint = z.infer<typeof RoomMepPointSchema>;
 
@@ -136,6 +168,7 @@ export const WallSchema = z.object({
   thickness: z.number().positive().default(110),
   isFacade: z.boolean().default(false),
   measuredTotal: z.number().positive().optional(),
+  lengthMeasured: z.boolean().optional(),
   locked: z.boolean().default(false),
   openings: z.array(OpeningSchema).default([]),
   beams: z.array(BeamSchema).default([]),
@@ -145,6 +178,15 @@ export const WallSchema = z.object({
   voiceNotes: z.array(VoiceNoteItemSchema).default([]),
 });
 export type Wall = z.infer<typeof WallSchema>;
+
+export const ColumnMeasuredFieldsSchema = z.object({
+  width: z.boolean().optional(),
+  depth: z.boolean().optional(),
+  offsetLeft: z.boolean().optional(),
+  offsetRight: z.boolean().optional(),
+  position: z.boolean().optional(),
+});
+export type ColumnMeasuredFields = z.infer<typeof ColumnMeasuredFieldsSchema>;
 
 export const ColumnItemSchema = z.object({
   id: z.string(),
@@ -157,6 +199,7 @@ export const ColumnItemSchema = z.object({
   attachedWallId: z.string().optional(),
   offsetFromStart: z.number().min(0).optional(),
   label: z.string().default('Cột'),
+  measuredFields: ColumnMeasuredFieldsSchema.optional(),
 });
 export type ColumnItem = z.infer<typeof ColumnItemSchema>;
 
@@ -184,6 +227,7 @@ export const RoomDataSchema = z.object({
   coordinateConvention: z.literal('inner_face_cw').default('inner_face_cw'),
   datumWallId: z.string().optional(),
   ceilingHeight: z.number().min(0).default(2700),
+  ceilingMeasured: z.boolean().optional(),
   defaultWallThickness: z.number().positive().default(110),
   vertices: z.array(VertexSchema),
   walls: z.array(WallSchema),
@@ -245,6 +289,7 @@ export function buildWallsFromVertices(
       thickness: defaultThickness,
       isFacade: false,
       measuredTotal: len,
+      lengthMeasured: false,
       locked: false,
       openings: [],
       beams: [],
@@ -274,6 +319,7 @@ export function createRectRoom(
     name,
     coordinateConvention: 'inner_face_cw',
     ceilingHeight,
+    ceilingMeasured: false,
     defaultWallThickness: 110,
     vertices,
     walls,
@@ -306,6 +352,7 @@ export function createLShapeRoom(name = 'Phòng chữ L'): RoomData {
     name,
     coordinateConvention: 'inner_face_cw',
     ceilingHeight: 2700,
+    ceilingMeasured: false,
     defaultWallThickness: 110,
     vertices,
     walls: buildWallsFromVertices(vertices, 110),
@@ -332,6 +379,7 @@ export function createUShapeRoom(name = 'Phòng chữ U'): RoomData {
     name,
     coordinateConvention: 'inner_face_cw',
     ceilingHeight: 2700,
+    ceilingMeasured: false,
     defaultWallThickness: 110,
     vertices,
     walls: buildWallsFromVertices(vertices, 110),
@@ -357,6 +405,13 @@ export function createDefaultProject(): ProjectData {
       height: 2200,
       swingDirection: 'inward_right',
       hasLeaf: true,
+      measuredFields: {
+        offsetLeft: false,
+        offsetRight: false,
+        width: false,
+        height: false,
+        sill: true,
+      },
     });
   }
   if (room.walls[1]) {
@@ -370,6 +425,13 @@ export function createDefaultProject(): ProjectData {
       height: 1400,
       swingDirection: 'none',
       hasLeaf: true,
+      measuredFields: {
+        offsetLeft: false,
+        offsetRight: false,
+        width: false,
+        height: false,
+        sill: false,
+      },
     });
   }
   return {

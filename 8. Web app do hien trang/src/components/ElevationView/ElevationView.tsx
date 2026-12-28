@@ -3,6 +3,15 @@ import { Camera, Mic, Pencil, Square, Trash2, Volume2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
 import { getWallLengthMm } from '../../core/geometry';
+import {
+  formatDimValue,
+  isBeamFieldMeasured,
+  isCeilingMeasured,
+  isColumnFieldMeasured,
+  isMepFieldMeasured,
+  isOpeningFieldMeasured,
+  isWallLengthMeasured,
+} from '../../core/measurement';
 import { MEP_LABELS, type PhotoItem, type Wall } from '../../core/schema';
 import { compressImageToWebP } from '../../core/media';
 import { deleteBlobFromDb, loadBlobFromDb, saveBlobToDb } from '../../core/storage';
@@ -191,38 +200,53 @@ export const ElevationView: React.FC = () => {
         <text x={padX - 60} y={padTop + ceilH + 35} textAnchor="end" fontSize={125} fill={textCol} fontWeight="bold">
           ±0
         </text>
-        <text x={padX - 60} y={padTop + 40} textAnchor="end" fontSize={125} fill={textCol} fontWeight="bold">
-          +{ceilH}
+        <text
+          x={padX - 60}
+          y={padTop + 40}
+          textAnchor="end"
+          fontSize={125}
+          fill={textCol}
+          fontWeight={isCeilingMeasured(room) ? 'bold' : 'normal'}
+          fontStyle={isCeilingMeasured(room) ? 'normal' : 'italic'}
+          opacity={isCeilingMeasured(room) ? 1 : 0.45}
+        >
+          {isCeilingMeasured(room) ? `+${ceilH}` : `~+${ceilH}`}
         </text>
         <text x={padX + wallLen / 2} y={padTop - 110} textAnchor="middle" fontSize={155} fill="#38bdf8" fontWeight="bold">
-          MẶT ĐỨNG TƯỜNG {wall.label} — {wallLen} × {ceilH} mm
+          MẶT ĐỨNG TƯỜNG {wall.label} — {formatDimValue(wallLen, isWallLengthMeasured(wall))} ×{' '}
+          {formatDimValue(ceilH, isCeilingMeasured(room))} mm
         </text>
 
         {/* Ceiling Beams */}
-        {wall.beams.map((b) => (
-          <g key={b.id}>
-            <rect
-              x={padX + b.offsetFromStart}
-              y={padTop}
-              width={b.length}
-              height={b.dropHeight}
-              fill="rgba(168,85,247,0.25)"
-              stroke="#a855f7"
-              strokeWidth={16}
-              strokeDasharray="60 40"
-            />
-            <text
-              x={padX + b.offsetFromStart + b.length / 2}
-              y={padTop + b.dropHeight / 2 + 45}
-              textAnchor="middle"
-              fontSize={120}
-              fill="#c084fc"
-              fontWeight="bold"
-            >
-              Dầm H={b.dropHeight}
-            </text>
-          </g>
-        ))}
+        {wall.beams.map((b) => {
+          const dropM = isBeamFieldMeasured(b, 'dropHeight');
+          return (
+            <g key={b.id}>
+              <rect
+                x={padX + b.offsetFromStart}
+                y={padTop}
+                width={b.length}
+                height={b.dropHeight}
+                fill="rgba(168,85,247,0.25)"
+                stroke="#a855f7"
+                strokeWidth={16}
+                strokeDasharray="60 40"
+              />
+              <text
+                x={padX + b.offsetFromStart + b.length / 2}
+                y={padTop + b.dropHeight / 2 + 45}
+                textAnchor="middle"
+                fontSize={120}
+                fill="#c084fc"
+                fontWeight={dropM ? 'bold' : 'normal'}
+                fontStyle={dropM ? 'normal' : 'italic'}
+                opacity={dropM ? 1 : 0.48}
+              >
+                Dầm H={formatDimValue(b.dropHeight, dropM)}
+              </text>
+            </g>
+          );
+        })}
 
         {/* Curtain Boxes */}
         {wall.curtainBoxes.map((cb) => (
@@ -242,35 +266,44 @@ export const ElevationView: React.FC = () => {
         {/* Attached Columns / Shafts on this wall */}
         {room.columns
           .filter((c) => c.attachedWallId === wall.id && c.offsetFromStart !== undefined)
-          .map((c) => (
-            <g key={c.id}>
-              <rect
-                x={padX + (c.offsetFromStart ?? 0)}
-                y={padTop}
-                width={c.width}
-                height={ceilH}
-                fill="rgba(245,158,11,0.22)"
-                stroke="#f59e0b"
-                strokeWidth={18}
-              />
-              <text
-                x={padX + (c.offsetFromStart ?? 0) + c.width / 2}
-                y={padTop + ceilH / 2}
-                textAnchor="middle"
-                fontSize={115}
-                fill="#fbbf24"
-                fontWeight="bold"
-              >
-                {c.label} ({c.width})
-              </text>
-            </g>
-          ))}
+          .map((c) => {
+            const wM = isColumnFieldMeasured(c, 'width');
+            return (
+              <g key={c.id}>
+                <rect
+                  x={padX + (c.offsetFromStart ?? 0)}
+                  y={padTop}
+                  width={c.width}
+                  height={ceilH}
+                  fill="rgba(245,158,11,0.22)"
+                  stroke="#f59e0b"
+                  strokeWidth={18}
+                />
+                <text
+                  x={padX + (c.offsetFromStart ?? 0) + c.width / 2}
+                  y={padTop + ceilH / 2}
+                  textAnchor="middle"
+                  fontSize={115}
+                  fill="#fbbf24"
+                  fontWeight={wM ? 'bold' : 'normal'}
+                  fontStyle={wM ? 'normal' : 'italic'}
+                  opacity={wM ? 1 : 0.48}
+                >
+                  {c.label} ({formatDimValue(c.width, wM)})
+                </text>
+              </g>
+            );
+          })}
 
         {/* Doors & Windows */}
         {wall.openings.map((op) => {
           const x = padX + op.offsetFromStart;
           const y = padTop + (ceilH - op.sillHeight - op.height);
           const isDoor = op.type === 'door';
+          const wM = isOpeningFieldMeasured(op, 'width');
+          const hM = isOpeningFieldMeasured(op, 'height');
+          const sM = isOpeningFieldMeasured(op, 'sill');
+          const dimAllM = wM && hM;
           return (
             <g
               key={op.id}
@@ -300,9 +333,11 @@ export const ElevationView: React.FC = () => {
                 textAnchor="middle"
                 fontSize={125}
                 fill={isDoor ? '#60a5fa' : '#22d3ee'}
-                fontWeight="bold"
+                fontWeight={dimAllM ? 'bold' : 'normal'}
+                fontStyle={dimAllM ? 'normal' : 'italic'}
+                opacity={dimAllM ? 1 : 0.48}
               >
-                {op.width}×{op.height}
+                {formatDimValue(op.width, wM)}×{formatDimValue(op.height, hM)}
               </text>
               {!isDoor && op.sillHeight > 0 && (
                 <text
@@ -311,9 +346,11 @@ export const ElevationView: React.FC = () => {
                   textAnchor="middle"
                   fontSize={115}
                   fill="#f59e0b"
-                  fontWeight="bold"
+                  fontWeight={sM ? 'bold' : 'normal'}
+                  fontStyle={sM ? 'normal' : 'italic'}
+                  opacity={sM ? 1 : 0.48}
                 >
-                  C1: {op.sillHeight}
+                  C1: {formatDimValue(op.sillHeight, sM)}
                 </text>
               )}
             </g>
@@ -325,6 +362,7 @@ export const ElevationView: React.FC = () => {
           const meta = MEP_LABELS[pt.category];
           const mx = padX + pt.offsetFromStart;
           const my = padTop + (ceilH - pt.elevationZ);
+          const zM = isMepFieldMeasured(pt, 'elevationZ');
           return (
             <g
               key={pt.id}
@@ -352,9 +390,19 @@ export const ElevationView: React.FC = () => {
                 fill={isSunlight ? '#ffffff' : '#0b1120'}
                 stroke={meta.color}
                 strokeWidth={10}
+                opacity={zM ? 1 : 0.55}
               />
-              <text x={mx} y={my - 120} textAnchor="middle" fontSize={95} fill={meta.color} fontWeight="bold">
-                +{pt.elevationZ}
+              <text
+                x={mx}
+                y={my - 120}
+                textAnchor="middle"
+                fontSize={95}
+                fill={meta.color}
+                fontWeight={zM ? 'bold' : 'normal'}
+                fontStyle={zM ? 'normal' : 'italic'}
+                opacity={zM ? 1 : 0.55}
+              >
+                {zM ? `+${pt.elevationZ}` : `~+${pt.elevationZ}`}
               </text>
             </g>
           );

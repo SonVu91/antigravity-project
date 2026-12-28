@@ -13,6 +13,7 @@ import {
   PenTool,
   Plus,
   Redo2,
+  Ruler,
   Search,
   Sun,
   Trash2,
@@ -23,6 +24,7 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
 import { computeRoomNetAreaM2 } from '../../core/geometry';
+import { collectUnmeasuredItems } from '../../core/measurement';
 import { validateRoom } from '../../core/validator';
 import {
   deleteProjectFromDb,
@@ -47,12 +49,14 @@ export const TopHeader: React.FC = () => {
   const togglePalmRejection = useSurveyStore((s) => s.togglePalmRejection);
   const toggleTheme = useSurveyStore((s) => s.toggleTheme);
   const setSelected = useSurveyStore((s) => s.setSelected);
+  const openKeypad = useSurveyStore((s) => s.openKeypad);
   const setActiveTab = useSurveyStore((s) => s.setActiveTab);
   const setProject = useSurveyStore((s) => s.setProject);
   const createNewProject = useSurveyStore((s) => s.createNewProject);
   const updateProjectMeta = useSurveyStore((s) => s.updateProjectMeta);
 
   const [showIssues, setShowIssues] = useState(false);
+  const [showUnmeasured, setShowUnmeasured] = useState(false);
 
   // Room Manager state
   const [showRoomsModal, setShowRoomsModal] = useState(false);
@@ -81,6 +85,10 @@ export const TopHeader: React.FC = () => {
   );
   const issues = useMemo(
     () => (activeRoom ? validateRoom(activeRoom) : []),
+    [activeRoom]
+  );
+  const unmeasuredItems = useMemo(
+    () => (activeRoom ? collectUnmeasuredItems(activeRoom) : []),
     [activeRoom]
   );
   const errorCount = issues.filter((i) => i.severity === 'error').length;
@@ -239,7 +247,10 @@ export const TopHeader: React.FC = () => {
       <div className="flex items-center gap-1.5">
         <button
           type="button"
-          onClick={() => setShowIssues((v) => !v)}
+          onClick={() => {
+            setShowUnmeasured(false);
+            setShowIssues((v) => !v);
+          }}
           data-testid="validator-badge"
           className={`touch-btn flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold ${
             errorCount > 0
@@ -258,6 +269,22 @@ export const TopHeader: React.FC = () => {
             {areaM2.toFixed(2)} m² • {issues.length} lỗi
           </span>
         </button>
+
+        {unmeasuredItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowIssues(false);
+              setShowUnmeasured((v) => !v);
+            }}
+            data-testid="unmeasured-badge"
+            title="Danh sách kích thước chưa đo thực tế (~ mờ)"
+            className="touch-btn flex items-center gap-1 rounded-lg border border-amber-500/70 bg-amber-500/15 px-2.5 text-xs font-bold text-amber-400"
+          >
+            <Ruler className="h-3.5 w-3.5" />
+            <span>Còn {unmeasuredItems.length} số chưa đo</span>
+          </button>
+        )}
 
         <div
           className="flex h-[44px] items-center rounded-lg border p-0.5"
@@ -385,6 +412,56 @@ export const TopHeader: React.FC = () => {
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {/* Unmeasured Checklist Popover */}
+      {showUnmeasured && (
+        <div
+          data-testid="unmeasured-popover"
+          className="absolute right-2 top-full z-50 mt-1 w-80 max-w-[92vw] rounded-xl border p-3 shadow-2xl"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-bold text-amber-400">
+              Còn {unmeasuredItems.length} số chưa đo (~ mờ)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowUnmeasured(false)}
+              className="text-xs opacity-70 hover:opacity-100"
+            >
+              Đóng
+            </button>
+          </div>
+          <p className="mb-2 text-[11px] opacity-70">
+            Chạm từng mục để nhảy thẳng tới Keypad nhập số đo thực tế:
+          </p>
+          <ul className="max-h-64 space-y-1.5 overflow-y-auto text-xs">
+            {unmeasuredItems.map((item) => (
+              <li
+                key={item.id}
+                onClick={() => {
+                  setActiveTab('plan');
+                  setActiveLayer(item.category === 'mep' ? 'mep' : 'architecture');
+                  if (item.selectKind === 'wall' && item.wallId) {
+                    setSelected({ kind: 'wall', id: item.wallId });
+                  } else if (item.selectKind === 'opening' && item.itemId && item.wallId) {
+                    setSelected({ kind: 'opening', id: item.itemId, wallId: item.wallId });
+                  } else if (item.selectKind === 'column' && item.itemId) {
+                    setSelected({ kind: 'column', id: item.itemId });
+                  } else if (item.selectKind === 'mep' && item.itemId) {
+                    setSelected({ kind: 'mep', id: item.itemId, wallId: item.wallId });
+                  }
+                  openKeypad(item.keypad);
+                  setShowUnmeasured(false);
+                }}
+                className="cursor-pointer rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-300 hover:border-amber-400"
+              >
+                {item.label}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

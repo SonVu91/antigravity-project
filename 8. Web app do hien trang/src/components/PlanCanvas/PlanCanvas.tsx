@@ -46,6 +46,13 @@ import {
 } from '../../core/geometry';
 import { buildAlignedCadDimChains } from '../../core/cadDims';
 import { resolveLabelCollisions, type LabelBoxInput } from '../../core/labelLayout';
+import {
+  formatDimValue,
+  isCeilingMeasured,
+  isColumnFieldMeasured,
+  isMepFieldMeasured,
+  isOpeningFieldMeasured,
+} from '../../core/measurement';
 import { validateRoom } from '../../core/validator';
 import { evaluateDiagonal } from '../../core/solver';
 import {
@@ -1390,7 +1397,10 @@ export const PlanCanvas: React.FC = () => {
                                       Math.round((op.offsetFromStart + deltaAlong) / 10) * 10
                                     )
                                   );
-                                  updateOpening(wall.id, op.id, { offsetFromStart: nextOff });
+                                  updateOpening(wall.id, op.id, {
+                                    offsetFromStart: nextOff,
+                                    measuredFields: { offsetLeft: false, offsetRight: false },
+                                  });
                                 }}
                                 onClick={(e) => {
                                   e.cancelBubble = true;
@@ -1448,20 +1458,29 @@ export const PlanCanvas: React.FC = () => {
                                     strokeWidth={Math.max(16, 2.2 / scale)}
                                   />
                                 )}
-                                <Text
-                                  x={opPos.x - 420}
-                                  y={opPos.y - 75}
-                                  width={840}
-                                  align="center"
-                                  text={
-                                    op.type === 'door'
-                                      ? `${op.width} • C:${op.height}`
-                                      : `${op.width}\nC1:${op.sillHeight} C2:${op.height}`
-                                  }
-                                  fontSize={Math.max(88, 10.5 / scale)}
-                                  fontStyle="bold"
-                                  fill={op.type === 'door' ? '#60a5fa' : '#22d3ee'}
-                                />
+                                {(() => {
+                                  const wM = isOpeningFieldMeasured(op, 'width');
+                                  const hM = isOpeningFieldMeasured(op, 'height');
+                                  const sM = isOpeningFieldMeasured(op, 'sill');
+                                  const allM = op.type === 'door' ? wM && hM : wM && hM && sM;
+                                  return (
+                                    <Text
+                                      x={opPos.x - 420}
+                                      y={opPos.y - 75}
+                                      width={840}
+                                      align="center"
+                                      text={
+                                        op.type === 'door'
+                                          ? `${formatDimValue(op.width, wM)} • C:${formatDimValue(op.height, hM)}`
+                                          : `${formatDimValue(op.width, wM)}\nC1:${formatDimValue(op.sillHeight, sM)} C2:${formatDimValue(op.height, hM)}`
+                                      }
+                                      fontSize={Math.max(88, 10.5 / scale)}
+                                      fontStyle={allM ? 'bold' : 'italic'}
+                                      opacity={allM ? 1 : 0.45}
+                                      fill={op.type === 'door' ? '#60a5fa' : '#22d3ee'}
+                                    />
+                                  );
+                                })()}
                               </Group>
                             );
                           })}
@@ -1601,22 +1620,25 @@ export const PlanCanvas: React.FC = () => {
                               points={[seg.p1.x - tx, seg.p1.y - ty, seg.p1.x + tx, seg.p1.y + ty]}
                               stroke={textColor}
                               strokeWidth={Math.max(12, 1.8 / scale)}
+                              opacity={seg.measured ? 1 : 0.45}
                             />
                             <Line
                               points={[seg.p2.x - tx, seg.p2.y - ty, seg.p2.x + tx, seg.p2.y + ty]}
                               stroke={textColor}
                               strokeWidth={Math.max(12, 1.8 / scale)}
+                              opacity={seg.measured ? 1 : 0.45}
                             />
-                            {/* TCVN Text cleanly ABOVE the dim line (no box clutter!) */}
+                            {/* TCVN Text cleanly ABOVE the dim line (faded italic ~ when unmeasured!) */}
                             <Group x={midX} y={midY} rotation={seg.textRot}>
                               <Text
                                 x={-600}
                                 y={-fs * 1.18}
                                 width={1200}
                                 align="center"
-                                text={seg.label}
+                                text={seg.measured ? seg.label : `~${seg.label}`}
                                 fontSize={fs}
-                                fontStyle="bold"
+                                fontStyle={seg.measured ? 'bold' : 'italic'}
+                                opacity={seg.measured ? 1 : 0.42}
                                 fill={textColor}
                               />
                             </Group>
@@ -1691,12 +1713,14 @@ export const PlanCanvas: React.FC = () => {
                               const mx = rPos.x;
                               const my = rPos.y;
                               const fs = Math.max(84, 9.5 / scale);
-                              const txt = String(hit.distanceMm);
+                              const colPosM = isColumnFieldMeasured(col, 'position');
+                              const txt = formatDimValue(hit.distanceMm, colPosM);
                               const mw = Math.max(210, txt.length * fs * 0.72);
                               const mh = fs * 1.4;
                               return (
                                 <Group
                                   key={`${col.id}-ray-${key}`}
+                                  opacity={colPosM ? 1 : 0.48}
                                   onClick={(e) => {
                                     e.cancelBubble = true;
                                     setSelected({ kind: 'column', id: col.id });
@@ -1750,7 +1774,7 @@ export const PlanCanvas: React.FC = () => {
                                     align="center"
                                     text={txt}
                                     fontSize={fs}
-                                    fontStyle="bold"
+                                    fontStyle={colPosM ? 'bold' : 'italic'}
                                     fill="#fbbf24"
                                   />
                                 </Group>
@@ -1772,7 +1796,10 @@ export const PlanCanvas: React.FC = () => {
                                 col.depth,
                                 450
                               );
-                              updateColumn(col.id, snapped);
+                              updateColumn(col.id, {
+                                ...snapped,
+                                measuredFields: { offsetLeft: false, offsetRight: false, position: false },
+                              });
                             }}
                             onClick={(e) => {
                               e.cancelBubble = true;
@@ -1802,16 +1829,24 @@ export const PlanCanvas: React.FC = () => {
                               strokeWidth={Math.max(8, 1 / scale)}
                               opacity={0.5}
                             />
-                            <Text
-                              x={(resolvedLabels[`col-lbl-${col.id}`]?.x ?? rect.x + rect.w / 2) - rect.x - (rect.w + 200) / 2}
-                              y={(resolvedLabels[`col-lbl-${col.id}`]?.y ?? rect.y + rect.h + 115) - rect.y - 60}
-                              width={rect.w + 200}
-                              align="center"
-                              text={`${col.label} (${col.width}×${col.depth})`}
-                              fontSize={Math.max(88, 9.5 / scale)}
-                              fontStyle="bold"
-                              fill="#fbbf24"
-                            />
+                            {(() => {
+                              const cwM = isColumnFieldMeasured(col, 'width');
+                              const cdM = isColumnFieldMeasured(col, 'depth');
+                              const colAllM = cwM && cdM;
+                              return (
+                                <Text
+                                  x={(resolvedLabels[`col-lbl-${col.id}`]?.x ?? rect.x + rect.w / 2) - rect.x - (rect.w + 200) / 2}
+                                  y={(resolvedLabels[`col-lbl-${col.id}`]?.y ?? rect.y + rect.h + 115) - rect.y - 60}
+                                  width={rect.w + 200}
+                                  align="center"
+                                  text={`${col.label} (${formatDimValue(col.width, cwM)}×${formatDimValue(col.depth, cdM)})`}
+                                  fontSize={Math.max(88, 9.5 / scale)}
+                                  fontStyle={colAllM ? 'bold' : 'italic'}
+                                  opacity={colAllM ? 1 : 0.48}
+                                  fill="#fbbf24"
+                                />
+                              );
+                            })()}
                           </Group>
                         </Group>
                       );
@@ -1913,39 +1948,47 @@ export const PlanCanvas: React.FC = () => {
                       );
                     })}
 
-                    {/* Room Center Ceiling Height Label (Auto-Repel positioned, springs back to center when clear) */}
-                    {room.vertices.length >= 3 && (
-                      <Text
-                        x={(resolvedLabels.ceiling?.x ?? centroid.x) - 600}
-                        y={(resolvedLabels.ceiling?.y ?? centroid.y) - 90}
-                        width={1200}
-                        align="center"
-                        text={room.ceilingHeight > 0 ? `Trần: ${room.ceilingHeight}` : 'Trần: ___'}
-                        fontSize={Math.max(140, 15.5 / scale)}
-                        fontStyle="bold"
-                        fill={
-                          room.ceilingHeight > 0
-                            ? isSunlight
-                              ? '#000000'
-                              : '#f8fafc'
-                            : '#ef4444'
-                        }
-                        onClick={() =>
-                          openKeypad({
-                            kind: 'ceiling_height',
-                            label: 'Chiều cao trần (mm)',
-                            initialValue: room.ceilingHeight,
-                          })
-                        }
-                        onTap={() =>
-                          openKeypad({
-                            kind: 'ceiling_height',
-                            label: 'Chiều cao trần (mm)',
-                            initialValue: room.ceilingHeight,
-                          })
-                        }
-                      />
-                    )}
+                    {/* Room Center Ceiling Height Label (Auto-Repel positioned, faded italic ~ when unmeasured) */}
+                    {room.vertices.length >= 3 && (() => {
+                      const ceilM = isCeilingMeasured(room);
+                      return (
+                        <Text
+                          x={(resolvedLabels.ceiling?.x ?? centroid.x) - 600}
+                          y={(resolvedLabels.ceiling?.y ?? centroid.y) - 90}
+                          width={1200}
+                          align="center"
+                          text={
+                            room.ceilingHeight > 0
+                              ? `Trần: ${formatDimValue(room.ceilingHeight, ceilM)}`
+                              : 'Trần: ___'
+                          }
+                          fontSize={Math.max(140, 15.5 / scale)}
+                          fontStyle={ceilM || room.ceilingHeight <= 0 ? 'bold' : 'italic'}
+                          opacity={ceilM || room.ceilingHeight <= 0 ? 1 : 0.42}
+                          fill={
+                            room.ceilingHeight > 0
+                              ? isSunlight
+                                ? '#000000'
+                                : '#f8fafc'
+                              : '#ef4444'
+                          }
+                          onClick={() =>
+                            openKeypad({
+                              kind: 'ceiling_height',
+                              label: 'Chiều cao trần (mm)',
+                              initialValue: room.ceilingHeight,
+                            })
+                          }
+                          onTap={() =>
+                            openKeypad({
+                              kind: 'ceiling_height',
+                              label: 'Chiều cao trần (mm)',
+                              initialValue: room.ceilingHeight,
+                            })
+                          }
+                        />
+                      );
+                    })()}
                   </Group>
 
                   {/* Corner Vertex Handles: HIDDEN by default; only show 2 handles for the currently selected wall */}
@@ -2058,12 +2101,14 @@ export const PlanCanvas: React.FC = () => {
                       const gx2 = ends.end.x - outN.x * guideOffset;
                       const gy2 = ends.end.y - outN.y * guideOffset;
                       const fs = Math.max(82, 9.2 / scale);
+                      const mepPosM = isMepFieldMeasured(pt, 'position');
+                      const mepZM = isMepFieldMeasured(pt, 'elevationZ');
 
                       return (
                         <Group key={pt.id}>
                           {/* Live Left / Right Distance Dims when selected */}
                           {isMepSel && (
-                            <Group>
+                            <Group opacity={mepPosM ? 1 : 0.55}>
                               {pt.offsetFromStart > 0 && (
                                 <Group
                                   onClick={(e) => {
@@ -2108,9 +2153,9 @@ export const PlanCanvas: React.FC = () => {
                                     y={(gy1 + gmy) / 2 - fs * 0.5}
                                     width={260}
                                     align="center"
-                                    text={String(pt.offsetFromStart)}
+                                    text={formatDimValue(pt.offsetFromStart, mepPosM)}
                                     fontSize={fs}
-                                    fontStyle="bold"
+                                    fontStyle={mepPosM ? 'bold' : 'italic'}
                                     fill={meta.color}
                                   />
                                 </Group>
@@ -2159,9 +2204,9 @@ export const PlanCanvas: React.FC = () => {
                                     y={(gmy + gy2) / 2 - fs * 0.5}
                                     width={260}
                                     align="center"
-                                    text={String(rightOff)}
+                                    text={formatDimValue(rightOff, mepPosM)}
                                     fontSize={fs}
-                                    fontStyle="bold"
+                                    fontStyle={mepPosM ? 'bold' : 'italic'}
                                     fill={meta.color}
                                   />
                                 </Group>
@@ -2210,9 +2255,10 @@ export const PlanCanvas: React.FC = () => {
                               y={120}
                               width={440}
                               align="center"
-                              text={`Z+${pt.elevationZ}`}
+                              text={mepZM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}
                               fontSize={Math.max(85, 9 / scale)}
-                              fontStyle="bold"
+                              fontStyle={mepZM ? 'bold' : 'italic'}
+                              opacity={mepZM ? 1 : 0.45}
                               fill={meta.color}
                             />
                           </Group>
@@ -2226,6 +2272,8 @@ export const PlanCanvas: React.FC = () => {
                     const meta = MEP_LABELS[pt.category];
                     const isMepSel = selected?.kind === 'mep' && selected.id === pt.id && !selected.wallId;
                     const rays = isMepSel ? computePointFourWayRays(room, { x: pt.x, y: pt.y }) : null;
+                    const roomMepPosM = isMepFieldMeasured(pt, 'position');
+                    const roomMepZM = isMepFieldMeasured(pt, 'elevationZ');
                     const rayEntries: {
                       key: 'left' | 'right' | 'top' | 'bottom';
                       kind: 'room_mep_ray_left' | 'room_mep_ray_right' | 'room_mep_ray_top' | 'room_mep_ray_bottom';
@@ -2246,12 +2294,13 @@ export const PlanCanvas: React.FC = () => {
                             const mx = (hit.origin.x + hit.hit.x) / 2;
                             const my = (hit.origin.y + hit.hit.y) / 2;
                             const fs = Math.max(82, 9.2 / scale);
-                            const txt = String(hit.distanceMm);
+                            const txt = formatDimValue(hit.distanceMm, roomMepPosM);
                             const mw = Math.max(210, txt.length * fs * 0.72);
                             const mh = fs * 1.4;
                             return (
                               <Group
                                 key={`${pt.id}-ray-${key}`}
+                                opacity={roomMepPosM ? 1 : 0.55}
                                 onClick={(e) => {
                                   e.cancelBubble = true;
                                   openKeypad({
@@ -2301,7 +2350,7 @@ export const PlanCanvas: React.FC = () => {
                                   align="center"
                                   text={txt}
                                   fontSize={fs}
-                                  fontStyle="bold"
+                                  fontStyle={roomMepPosM ? 'bold' : 'italic'}
                                   fill={meta.color}
                                 />
                               </Group>
@@ -2357,9 +2406,10 @@ export const PlanCanvas: React.FC = () => {
                             y={135}
                             width={480}
                             align="center"
-                            text={`Z+${pt.elevationZ}`}
+                            text={roomMepZM ? `Z+${pt.elevationZ}` : `~Z+${pt.elevationZ}`}
                             fontSize={Math.max(85, 9 / scale)}
-                            fontStyle="bold"
+                            fontStyle={roomMepZM ? 'bold' : 'italic'}
+                            opacity={roomMepZM ? 1 : 0.45}
                             fill={meta.color}
                           />
                         </Group>

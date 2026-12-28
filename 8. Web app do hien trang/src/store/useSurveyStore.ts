@@ -419,6 +419,7 @@ export const useSurveyStore = create<SurveyState>()(
             name: roomName,
             coordinateConvention: 'inner_face_cw',
             ceilingHeight: 2700,
+            ceilingMeasured: false,
             defaultWallThickness: 110,
             vertices: [],
             walls: [],
@@ -516,7 +517,11 @@ export const useSurveyStore = create<SurveyState>()(
 
       setCeilingHeight: (heightMm) => {
         set((state) =>
-          mapActiveRoom(state, (room) => ({ ...room, ceilingHeight: Math.max(0, Math.round(heightMm)) }))
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            ceilingHeight: Math.max(0, Math.round(heightMm)),
+            ceilingMeasured: true,
+          }))
         );
       },
 
@@ -540,7 +545,9 @@ export const useSurveyStore = create<SurveyState>()(
           mapActiveRoom(state, (room) => ({
             ...room,
             walls: room.walls.map((w) =>
-              w.id === wallId ? { ...w, measuredTotal: Math.max(1, Math.round(measuredMm)) } : w
+              w.id === wallId
+                ? { ...w, measuredTotal: Math.max(1, Math.round(measuredMm)), lengthMeasured: true }
+                : w
             ),
           }))
         );
@@ -644,6 +651,7 @@ export const useSurveyStore = create<SurveyState>()(
               ...wall,
               endVertexId: midV.id,
               measuredTotal: splitOff,
+              lengthMeasured: false,
               locked: false,
               openings: w1Openings,
               mepPoints: w1Mep,
@@ -656,6 +664,7 @@ export const useSurveyStore = create<SurveyState>()(
               thickness: wall.thickness,
               isFacade: wall.isFacade,
               measuredTotal: wLen - splitOff,
+              lengthMeasured: false,
               locked: false,
               openings: w2Openings,
               beams: [],
@@ -768,6 +777,7 @@ export const useSurveyStore = create<SurveyState>()(
               thickness: wall.thickness,
               isFacade: wall.isFacade,
               measuredTotal: len,
+              lengthMeasured: false,
               locked: false,
               openings,
               beams: [],
@@ -782,6 +792,7 @@ export const useSurveyStore = create<SurveyState>()(
                 ...wall,
                 endVertexId: vA.id,
                 measuredTotal: sOff,
+                lengthMeasured: false,
                 locked: false,
                 openings: leftOpenings,
                 mepPoints: leftMep,
@@ -809,7 +820,7 @@ export const useSurveyStore = create<SurveyState>()(
             const baseRoom = { ...room, vertices: nextVertices };
             const nextWalls = room.walls.map((w) => {
               if (w.startVertexId === vertexId || w.endVertexId === vertexId) {
-                return { ...w, measuredTotal: getWallLengthMm(baseRoom, w) };
+                return { ...w, measuredTotal: getWallLengthMm(baseRoom, w), lengthMeasured: false };
               }
               return w;
             });
@@ -832,7 +843,19 @@ export const useSurveyStore = create<SurveyState>()(
                 ...w,
                 openings: [
                   ...w.openings,
-                  { ...opening, id, width: Math.round(clampedWidth), offsetFromStart: Math.round(clampedOffset) },
+                  {
+                    ...opening,
+                    id,
+                    width: Math.round(clampedWidth),
+                    offsetFromStart: Math.round(clampedOffset),
+                    measuredFields: opening.measuredFields ?? {
+                      offsetLeft: false,
+                      offsetRight: false,
+                      width: false,
+                      height: false,
+                      sill: opening.type === 'door',
+                    },
+                  },
                 ],
               };
             }),
@@ -849,7 +872,13 @@ export const useSurveyStore = create<SurveyState>()(
               w.id === wallId
                 ? {
                     ...w,
-                    openings: w.openings.map((op) => (op.id === openingId ? { ...op, ...patch } : op)),
+                    openings: w.openings.map((op) => {
+                      if (op.id !== openingId) return op;
+                      const mergedMeasured = patch.measuredFields
+                        ? { ...(op.measuredFields ?? {}), ...patch.measuredFields }
+                        : op.measuredFields;
+                      return { ...op, ...patch, ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}) };
+                    }),
                   }
                 : w
             ),
@@ -874,7 +903,20 @@ export const useSurveyStore = create<SurveyState>()(
         set((state) =>
           mapActiveRoom(state, (room) => ({
             ...room,
-            columns: [...room.columns, { ...col, id }],
+            columns: [
+              ...room.columns,
+              {
+                ...col,
+                id,
+                measuredFields: col.measuredFields ?? {
+                  width: false,
+                  depth: false,
+                  offsetLeft: false,
+                  offsetRight: false,
+                  position: false,
+                },
+              },
+            ],
           }))
         );
         return id;
@@ -886,7 +928,14 @@ export const useSurveyStore = create<SurveyState>()(
             ...room,
             columns: room.columns.map((c) => {
               if (c.id !== colId) return c;
-              const merged = { ...c, ...patch };
+              const mergedMeasured = patch.measuredFields
+                ? { ...(c.measuredFields ?? {}), ...patch.measuredFields }
+                : c.measuredFields;
+              const merged = {
+                ...c,
+                ...patch,
+                ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}),
+              };
               // Keep x, y synced with exact 0mm flush wall rect if attached to a wall
               if (merged.attachedWallId) {
                 const wall = room.walls.find((w) => w.id === merged.attachedWallId);
@@ -960,7 +1009,19 @@ export const useSurveyStore = create<SurveyState>()(
           mapActiveRoom(state, (room) => ({
             ...room,
             walls: room.walls.map((w) =>
-              w.id === wallId ? { ...w, beams: [...w.beams, { ...beam, id }] } : w
+              w.id === wallId
+                ? {
+                    ...w,
+                    beams: [
+                      ...w.beams,
+                      {
+                        ...beam,
+                        id,
+                        measuredFields: beam.measuredFields ?? { dropHeight: false, depth: false },
+                      },
+                    ],
+                  }
+                : w
             ),
           }))
         );
@@ -973,7 +1034,16 @@ export const useSurveyStore = create<SurveyState>()(
             ...room,
             walls: room.walls.map((w) =>
               w.id === wallId
-                ? { ...w, beams: w.beams.map((b) => (b.id === beamId ? { ...b, ...patch } : b)) }
+                ? {
+                    ...w,
+                    beams: w.beams.map((b) => {
+                      if (b.id !== beamId) return b;
+                      const mergedMeasured = patch.measuredFields
+                        ? { ...(b.measuredFields ?? {}), ...patch.measuredFields }
+                        : b.measuredFields;
+                      return { ...b, ...patch, ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}) };
+                    }),
+                  }
                 : w
             ),
           }))
@@ -997,7 +1067,19 @@ export const useSurveyStore = create<SurveyState>()(
           mapActiveRoom(state, (room) => ({
             ...room,
             walls: room.walls.map((w) =>
-              w.id === wallId ? { ...w, curtainBoxes: [...w.curtainBoxes, { ...cb, id }] } : w
+              w.id === wallId
+                ? {
+                    ...w,
+                    curtainBoxes: [
+                      ...w.curtainBoxes,
+                      {
+                        ...cb,
+                        id,
+                        measuredFields: cb.measuredFields ?? { width: false, depth: false },
+                      },
+                    ],
+                  }
+                : w
             ),
           }))
         );
@@ -1012,7 +1094,13 @@ export const useSurveyStore = create<SurveyState>()(
               w.id === wallId
                 ? {
                     ...w,
-                    curtainBoxes: w.curtainBoxes.map((c) => (c.id === cbId ? { ...c, ...patch } : c)),
+                    curtainBoxes: w.curtainBoxes.map((c) => {
+                      if (c.id !== cbId) return c;
+                      const mergedMeasured = patch.measuredFields
+                        ? { ...(c.measuredFields ?? {}), ...patch.measuredFields }
+                        : c.measuredFields;
+                      return { ...c, ...patch, ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}) };
+                    }),
                   }
                 : w
             ),
@@ -1120,6 +1208,7 @@ export const useSurveyStore = create<SurveyState>()(
                         id,
                         elevationZ: point.elevationZ ?? meta.defaultZ,
                         note: point.note || meta.name,
+                        measuredFields: point.measuredFields ?? { position: false, elevationZ: false },
                       },
                     ],
                   }
@@ -1138,7 +1227,13 @@ export const useSurveyStore = create<SurveyState>()(
               w.id === wallId
                 ? {
                     ...w,
-                    mepPoints: w.mepPoints.map((m) => (m.id === mepId ? { ...m, ...patch } : m)),
+                    mepPoints: w.mepPoints.map((m) => {
+                      if (m.id !== mepId) return m;
+                      const mergedMeasured = patch.measuredFields
+                        ? { ...(m.measuredFields ?? {}), ...patch.measuredFields }
+                        : m.measuredFields;
+                      return { ...m, ...patch, ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}) };
+                    }),
                   }
                 : w
             ),
@@ -1173,6 +1268,7 @@ export const useSurveyStore = create<SurveyState>()(
                 y: Math.round(point.y),
                 elevationZ: point.elevationZ ?? meta.defaultZ,
                 note: point.note || meta.name,
+                measuredFields: point.measuredFields ?? { position: false, elevationZ: false },
               },
             ],
           }))
@@ -1184,7 +1280,13 @@ export const useSurveyStore = create<SurveyState>()(
         set((state) =>
           mapActiveRoom(state, (room) => ({
             ...room,
-            mepPoints: (room.mepPoints || []).map((m) => (m.id === mepId ? { ...m, ...patch } : m)),
+            mepPoints: (room.mepPoints || []).map((m) => {
+              if (m.id !== mepId) return m;
+              const mergedMeasured = patch.measuredFields
+                ? { ...(m.measuredFields ?? {}), ...patch.measuredFields }
+                : m.measuredFields;
+              return { ...m, ...patch, ...(mergedMeasured ? { measuredFields: mergedMeasured } : {}) };
+            }),
           }))
         );
       },
@@ -1203,14 +1305,28 @@ export const useSurveyStore = create<SurveyState>()(
         set((state) => {
           const res = mapActiveRoom(state, (room) => {
             // Find existing point data
-            let existing: { category: MepCategory; elevationZ: number; note: string } | undefined;
+            let existing:
+              | { category: MepCategory; elevationZ: number; note: string; elevationZMeasured: boolean }
+              | undefined;
             if (sourceWallId) {
               const srcWall = room.walls.find((w) => w.id === sourceWallId);
               const found = srcWall?.mepPoints.find((m) => m.id === mepId);
-              if (found) existing = { category: found.category, elevationZ: found.elevationZ, note: found.note };
+              if (found)
+                existing = {
+                  category: found.category,
+                  elevationZ: found.elevationZ,
+                  note: found.note,
+                  elevationZMeasured: found.measuredFields ? Boolean(found.measuredFields.elevationZ) : true,
+                };
             } else {
               const found = (room.mepPoints || []).find((m) => m.id === mepId);
-              if (found) existing = { category: found.category, elevationZ: found.elevationZ, note: found.note };
+              if (found)
+                existing = {
+                  category: found.category,
+                  elevationZ: found.elevationZ,
+                  note: found.note,
+                  elevationZMeasured: found.measuredFields ? Boolean(found.measuredFields.elevationZ) : true,
+                };
             }
             if (!existing) return room;
 
@@ -1224,7 +1340,7 @@ export const useSurveyStore = create<SurveyState>()(
               ? room.mepPoints || []
               : (room.mepPoints || []).filter((m) => m.id !== mepId);
 
-            // Insert into target
+            // Insert into target (dragged by hand => position becomes unmeasured)
             if (target.wallId) {
               return {
                 ...room,
@@ -1240,6 +1356,7 @@ export const useSurveyStore = create<SurveyState>()(
                             offsetFromStart: Math.max(0, Math.round(target.offsetFromStart ?? 0)),
                             elevationZ: existing!.elevationZ,
                             note: existing!.note,
+                            measuredFields: { position: false, elevationZ: existing!.elevationZMeasured },
                           },
                         ],
                       }
@@ -1261,6 +1378,7 @@ export const useSurveyStore = create<SurveyState>()(
                   y: Math.round(target.y),
                   elevationZ: existing.elevationZ,
                   note: existing.note,
+                  measuredFields: { position: false, elevationZ: existing.elevationZMeasured },
                 },
               ],
             };

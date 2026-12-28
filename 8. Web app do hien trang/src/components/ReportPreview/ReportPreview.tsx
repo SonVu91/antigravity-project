@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Box,
   Building2,
@@ -16,6 +17,7 @@ import {
   getRoomForDisplayMode,
   getWallLengthMm,
 } from '../../core/geometry';
+import { collectProjectUnmeasuredItems } from '../../core/measurement';
 import { exportRoomsToDxf } from '../../exporters/dxfExporter';
 import { exportRoomsToDae } from '../../exporters/daeExporter';
 import { exportProjectToPdf } from '../../exporters/pdfExporter';
@@ -38,11 +40,18 @@ export const ReportPreview: React.FC = () => {
   const updateProjectMeta = useSurveyStore((s) => s.updateProjectMeta);
   const updateCompanyProfile = useSurveyStore((s) => s.updateCompanyProfile);
   const setProject = useSurveyStore((s) => s.setProject);
+  const setActiveTab = useSurveyStore((s) => s.setActiveTab);
 
   const [scope, setScope] = useState<'room' | 'project'>('room');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [pendingExport, setPendingExport] = useState<null | { label: string; run: () => Promise<void> }>(null);
+
+  const unmeasuredItems = useMemo(
+    () => (activeRoom ? collectProjectUnmeasuredItems(project, scope, activeRoom.roomId) : []),
+    [project, scope, activeRoom]
+  );
 
   useEffect(() => {
     let active = true;
@@ -70,6 +79,14 @@ export const ReportPreview: React.FC = () => {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .slice(0, 40);
+
+  const guardExport = (label: string, run: () => Promise<void>) => {
+    if (unmeasuredItems.length > 0) {
+      setPendingExport({ label, run });
+      return;
+    }
+    void run();
+  };
 
   const handleExportPdf = async () => {
     setBusy(true);
@@ -224,6 +241,65 @@ export const ReportPreview: React.FC = () => {
               </div>
             </div>
 
+            {unmeasuredItems.length > 0 && (
+              <div
+                data-testid="export-unmeasured-warning"
+                className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+              >
+                <div className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Còn {unmeasuredItems.length} số đo chưa bắn thước (~ mờ)</span>
+                </div>
+                <p className="mt-1 opacity-85">
+                  File PDF sẽ giữ dấu <span className="font-mono italic">~</span> màu nhạt cho các số chưa đo; AutoCAD (.dxf) xuất số sạch.
+                </p>
+              </div>
+            )}
+
+            {pendingExport && (
+              <div
+                data-testid="export-confirm-banner"
+                className="space-y-2 rounded-xl border border-amber-400 bg-amber-500/15 p-3 text-xs"
+              >
+                <div className="font-bold text-amber-300">
+                  Xác nhận xuất {pendingExport.label} khi còn {unmeasuredItems.length} số chưa đo?
+                </div>
+                <ul className="max-h-24 list-disc space-y-0.5 overflow-y-auto pl-4 opacity-90">
+                  {unmeasuredItems.slice(0, 5).map((it) => (
+                    <li key={it.id}>{it.label}</li>
+                  ))}
+                  {unmeasuredItems.length > 5 && (
+                    <li>... và {unmeasuredItems.length - 5} mục khác</li>
+                  )}
+                </ul>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const action = pendingExport.run;
+                      setPendingExport(null);
+                      void action();
+                    }}
+                    data-testid="confirm-export-anyway"
+                    className="rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-slate-950"
+                  >
+                    Xuất luôn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingExport(null);
+                      setActiveTab('plan');
+                    }}
+                    className="rounded-lg border px-3 py-1.5 font-semibold"
+                    style={{ borderColor: 'var(--border-color)' }}
+                  >
+                    Quay lại đo bổ sung
+                  </button>
+                </div>
+              </div>
+            )}
+
             {statusMsg && (
               <div className="rounded-xl border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">
                 {statusMsg}
@@ -234,7 +310,7 @@ export const ReportPreview: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleExportPdf}
+                onClick={() => guardExport('PDF A4', handleExportPdf)}
                 data-testid="export-pdf-btn"
                 className="touch-btn flex items-center justify-center gap-2 rounded-xl bg-red-600 px-3 py-2.5 text-xs font-bold text-white shadow active:scale-95 disabled:opacity-50"
               >
@@ -243,7 +319,7 @@ export const ReportPreview: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleExportDxf}
+                onClick={() => guardExport('AutoCAD (.dxf)', handleExportDxf)}
                 data-testid="export-dxf-btn"
                 className="touch-btn flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 py-2.5 text-xs font-bold text-white shadow active:scale-95 disabled:opacity-50"
               >
@@ -252,7 +328,7 @@ export const ReportPreview: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleExportJson}
+                onClick={() => guardExport('SketchUp (.survey.json)', handleExportJson)}
                 data-testid="export-json-btn"
                 className="touch-btn flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow active:scale-95 disabled:opacity-50"
               >
@@ -261,7 +337,7 @@ export const ReportPreview: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleExportDae}
+                onClick={() => guardExport('SketchUp 3D (.dae)', handleExportDae)}
                 data-testid="export-dae-btn"
                 className="touch-btn flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow active:scale-95 disabled:opacity-50"
               >

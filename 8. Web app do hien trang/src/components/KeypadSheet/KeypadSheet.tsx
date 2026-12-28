@@ -111,39 +111,60 @@ export const KeypadSheet: React.FC = () => {
         break;
       case 'opening_width':
         if (target.wallId && target.itemId && evaluated >= 100)
-          updateOpening(target.wallId, target.itemId, { width: evaluated });
+          updateOpening(target.wallId, target.itemId, {
+            width: evaluated,
+            measuredFields: { width: true },
+          });
         break;
       case 'opening_offset':
         if (target.wallId && target.itemId)
-          updateOpening(target.wallId, target.itemId, { offsetFromStart: Math.max(0, evaluated) });
+          updateOpening(target.wallId, target.itemId, {
+            offsetFromStart: Math.max(0, evaluated),
+            measuredFields: { offsetLeft: true },
+          });
         break;
       case 'opening_offset_right':
         if (target.wallId && target.itemId && wall) {
           const op = wall.openings.find((o) => o.id === target.itemId);
           if (op) {
             const leftOff = Math.max(0, wallLen - op.width - evaluated);
-            updateOpening(target.wallId, target.itemId, { offsetFromStart: leftOff });
+            updateOpening(target.wallId, target.itemId, {
+              offsetFromStart: leftOff,
+              measuredFields: { offsetRight: true },
+            });
           }
         }
         break;
       case 'opening_height':
         if (target.wallId && target.itemId && evaluated >= 100)
-          updateOpening(target.wallId, target.itemId, { height: evaluated });
+          updateOpening(target.wallId, target.itemId, {
+            height: evaluated,
+            measuredFields: { height: true },
+          });
         break;
       case 'opening_sill':
         if (target.wallId && target.itemId)
-          updateOpening(target.wallId, target.itemId, { sillHeight: Math.max(0, evaluated) });
+          updateOpening(target.wallId, target.itemId, {
+            sillHeight: Math.max(0, evaluated),
+            measuredFields: { sill: true },
+          });
         break;
       case 'diagonal_length':
         if (target.itemId && evaluated > 0) updateDiagonalLength(target.itemId, evaluated);
         break;
       case 'beam_drop':
         if (target.wallId && target.itemId && evaluated >= 20)
-          updateBeam(target.wallId, target.itemId, { dropHeight: evaluated });
+          updateBeam(target.wallId, target.itemId, {
+            dropHeight: evaluated,
+            measuredFields: { dropHeight: true },
+          });
         break;
       case 'beam_depth':
         if (target.wallId && target.itemId && evaluated >= 20)
-          updateBeam(target.wallId, target.itemId, { depth: evaluated });
+          updateBeam(target.wallId, target.itemId, {
+            depth: evaluated,
+            measuredFields: { depth: true },
+          });
         break;
       case 'beam_length':
         if (target.wallId && target.itemId && evaluated >= 50)
@@ -155,11 +176,17 @@ export const KeypadSheet: React.FC = () => {
         break;
       case 'curtain_width':
         if (target.wallId && target.itemId && evaluated >= 20)
-          updateCurtainBox(target.wallId, target.itemId, { width: evaluated });
+          updateCurtainBox(target.wallId, target.itemId, {
+            width: evaluated,
+            measuredFields: { width: true },
+          });
         break;
       case 'curtain_depth':
         if (target.wallId && target.itemId && evaluated >= 20)
-          updateCurtainBox(target.wallId, target.itemId, { depth: evaluated });
+          updateCurtainBox(target.wallId, target.itemId, {
+            depth: evaluated,
+            measuredFields: { depth: true },
+          });
         break;
       case 'curtain_length':
         if (target.wallId && target.itemId && evaluated >= 50)
@@ -170,13 +197,19 @@ export const KeypadSheet: React.FC = () => {
           updateCurtainBox(target.wallId, target.itemId, { offsetFromStart: Math.max(0, evaluated) });
         break;
       case 'column_width':
-        if (target.itemId && evaluated >= 50) updateColumn(target.itemId, { width: evaluated });
+        if (target.itemId && evaluated >= 50)
+          updateColumn(target.itemId, { width: evaluated, measuredFields: { width: true } });
         break;
       case 'column_depth':
-        if (target.itemId && evaluated >= 50) updateColumn(target.itemId, { depth: evaluated });
+        if (target.itemId && evaluated >= 50)
+          updateColumn(target.itemId, { depth: evaluated, measuredFields: { depth: true } });
         break;
       case 'column_offset':
-        if (target.itemId) updateColumn(target.itemId, { offsetFromStart: Math.max(0, evaluated) });
+        if (target.itemId)
+          updateColumn(target.itemId, {
+            offsetFromStart: Math.max(0, evaluated),
+            measuredFields: { offsetLeft: true, position: true },
+          });
         break;
       case 'column_offset_right':
         if (target.itemId && room) {
@@ -187,15 +220,20 @@ export const KeypadSheet: React.FC = () => {
           if (col && colWall) {
             const cWallLen = getWallLengthMm(room, colWall);
             const leftOff = Math.max(0, cWallLen - col.width - evaluated);
-            updateColumn(target.itemId, { offsetFromStart: leftOff });
+            updateColumn(target.itemId, {
+              offsetFromStart: leftOff,
+              measuredFields: { offsetRight: true, position: true },
+            });
           }
         }
         break;
       case 'column_x':
-        if (target.itemId) updateColumn(target.itemId, { x: Math.max(0, evaluated) });
+        if (target.itemId)
+          updateColumn(target.itemId, { x: Math.max(0, evaluated), measuredFields: { position: true } });
         break;
       case 'column_y':
-        if (target.itemId) updateColumn(target.itemId, { y: Math.max(0, evaluated) });
+        if (target.itemId)
+          updateColumn(target.itemId, { y: Math.max(0, evaluated), measuredFields: { position: true } });
         break;
       case 'column_ray_left':
       case 'column_ray_right':
@@ -207,39 +245,72 @@ export const KeypadSheet: React.FC = () => {
             const rect = getColumnWorldRect(room, col);
             const rays = computeColumnFourWayRays(room, col);
             if (target.kind === 'column_ray_left' && rays.left) {
-              updateColumn(col.id, { x: Math.round(rays.left.hit.x + evaluated) });
+              updateColumn(col.id, {
+                x: Math.round(rays.left.hit.x + evaluated),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'column_ray_right' && rays.right) {
-              updateColumn(col.id, { x: Math.round(rays.right.hit.x - evaluated - rect.w) });
+              updateColumn(col.id, {
+                x: Math.round(rays.right.hit.x - evaluated - rect.w),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'column_ray_top' && rays.top) {
-              updateColumn(col.id, { y: Math.round(rays.top.hit.y + evaluated) });
+              updateColumn(col.id, {
+                y: Math.round(rays.top.hit.y + evaluated),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'column_ray_bottom' && rays.bottom) {
-              updateColumn(col.id, { y: Math.round(rays.bottom.hit.y - evaluated - rect.h) });
+              updateColumn(col.id, {
+                y: Math.round(rays.bottom.hit.y - evaluated - rect.h),
+                measuredFields: { position: true },
+              });
             }
           }
         }
         break;
       case 'mep_offset':
         if (target.wallId && target.itemId)
-          updateMepPoint(target.wallId, target.itemId, { offsetFromStart: Math.max(0, evaluated) });
+          updateMepPoint(target.wallId, target.itemId, {
+            offsetFromStart: Math.max(0, evaluated),
+            measuredFields: { position: true },
+          });
         break;
       case 'mep_offset_right':
         if (target.wallId && target.itemId && wall) {
           const leftOff = Math.max(0, wallLen - evaluated);
-          updateMepPoint(target.wallId, target.itemId, { offsetFromStart: leftOff });
+          updateMepPoint(target.wallId, target.itemId, {
+            offsetFromStart: leftOff,
+            measuredFields: { position: true },
+          });
         }
         break;
       case 'mep_z':
         if (target.wallId && target.itemId)
-          updateMepPoint(target.wallId, target.itemId, { elevationZ: Math.max(0, evaluated) });
+          updateMepPoint(target.wallId, target.itemId, {
+            elevationZ: Math.max(0, evaluated),
+            measuredFields: { elevationZ: true },
+          });
         break;
       case 'room_mep_x':
-        if (target.itemId) updateRoomMepPoint(target.itemId, { x: Math.round(evaluated) });
+        if (target.itemId)
+          updateRoomMepPoint(target.itemId, {
+            x: Math.round(evaluated),
+            measuredFields: { position: true },
+          });
         break;
       case 'room_mep_y':
-        if (target.itemId) updateRoomMepPoint(target.itemId, { y: Math.round(evaluated) });
+        if (target.itemId)
+          updateRoomMepPoint(target.itemId, {
+            y: Math.round(evaluated),
+            measuredFields: { position: true },
+          });
         break;
       case 'room_mep_z':
-        if (target.itemId) updateRoomMepPoint(target.itemId, { elevationZ: Math.max(0, evaluated) });
+        if (target.itemId)
+          updateRoomMepPoint(target.itemId, {
+            elevationZ: Math.max(0, evaluated),
+            measuredFields: { elevationZ: true },
+          });
         break;
       case 'room_mep_ray_left':
       case 'room_mep_ray_right':
@@ -250,13 +321,25 @@ export const KeypadSheet: React.FC = () => {
           if (pt) {
             const rays = computePointFourWayRays(room, { x: pt.x, y: pt.y });
             if (target.kind === 'room_mep_ray_left' && rays.left) {
-              updateRoomMepPoint(pt.id, { x: Math.round(rays.left.hit.x + evaluated) });
+              updateRoomMepPoint(pt.id, {
+                x: Math.round(rays.left.hit.x + evaluated),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'room_mep_ray_right' && rays.right) {
-              updateRoomMepPoint(pt.id, { x: Math.round(rays.right.hit.x - evaluated) });
+              updateRoomMepPoint(pt.id, {
+                x: Math.round(rays.right.hit.x - evaluated),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'room_mep_ray_top' && rays.top) {
-              updateRoomMepPoint(pt.id, { y: Math.round(rays.top.hit.y + evaluated) });
+              updateRoomMepPoint(pt.id, {
+                y: Math.round(rays.top.hit.y + evaluated),
+                measuredFields: { position: true },
+              });
             } else if (target.kind === 'room_mep_ray_bottom' && rays.bottom) {
-              updateRoomMepPoint(pt.id, { y: Math.round(rays.bottom.hit.y - evaluated) });
+              updateRoomMepPoint(pt.id, {
+                y: Math.round(rays.bottom.hit.y - evaluated),
+                measuredFields: { position: true },
+              });
             }
           }
         }

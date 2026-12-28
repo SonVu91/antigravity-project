@@ -1,0 +1,295 @@
+import type { ProjectData, RoomData } from '../core/schema';
+import {
+  computeOuterWallQuad,
+  getBoundingBox,
+  getWallLengthMm,
+  getWallOutwardNormal,
+  getWallUnitVector,
+  getWallVertices,
+} from '../core/geometry';
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface MeshAccumulator {
+  positions: number[];
+  triangles: number[];
+}
+
+function createMesh(): MeshAccumulator {
+  return { positions: [], triangles: [] };
+}
+
+function addQuadOutward(mesh: MeshAccumulator, p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3) {
+  const base = mesh.positions.length / 3;
+  mesh.positions.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+  mesh.triangles.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+/**
+ * Adds a clean closed 3D prism (6 outward-facing quads, CCW winding = no reversed faces in SketchUp)
+ * from a 4-point base footprint [a, b, c, d] in Z-up right-handed coords.
+ */
+function addPrism(
+  mesh: MeshAccumulator,
+  base4: { x: number; y: number }[],
+  zBottom: number,
+  zTop: number
+) {
+  if (base4.length !== 4 || zTop <= zBottom) return;
+  // Ensure base4 is CCW in XY (Z-up) so top face normal points +Z and side normals point outward
+  let signed = 0;
+  for (let i = 0; i < 4; i++) {
+    const p = base4[i];
+    const q = base4[(i + 1) % 4];
+    signed += p.x * q.y - q.x * p.y;
+  }
+  const pts = signed < 0 ? [...base4].reverse() : base4;
+
+  const b = pts.map((p) => ({ x: p.x, y: p.y, z: zBottom }));
+  const t = pts.map((p) => ({ x: p.x, y: p.y, z: zTop }));
+
+  // Top face (+Z)
+  addQuadOutward(mesh, t[0], t[1], t[2], t[3]);
+  // Bottom face (-Z)
+  addQuadOutward(mesh, b[3], b[2], b[1], b[0]);
+  // 4 Side faces
+  for (let i = 0; i < 4; i++) {
+    const next = (i + 1) % 4;
+    addQuadOutward(mesh, b[i], b[next], t[next], t[i]);
+  }
+}
+
+function addFloorPolygon(mesh: MeshAccumulator, verts: { x: number; y: number }[], thickness = 120) {
+  if (verts.length < 3) return;
+  // Convert to CCW in Z-up XY
+  let signed = 0;
+  for (let i = 0; i < verts.length; i++) {
+    const p = verts[i];
+    const q = verts[(i + 1) % verts.length];
+    signed += p.x * q.y - q.x * p.y;
+  }
+  const ccw = signed < 0 ? [...verts].reverse() : verts;
+
+  // Fan triangulation for top (z=0) & bottom (z=-thickness)
+  const topBase = mesh.positions.length / 3;
+  for (const p of ccw) mesh.positions.push(p.x, p.y, 0);
+  for (let i = 1; i < ccw.length - 1; i++) {
+    mesh.triangles.push(topBase, topBase + i, topBase + i + 1);
+  }
+
+  const botBase = mesh.positions.length / 3;
+  for (const p of ccw) mesh.positions.push(p.x, p.y, -thickness);
+  for (let i = 1; i < ccw.length - 1; i++) {
+    mesh.triangles.push(botBase, botBase + i + 1, botBase + i);
+  }
+
+  // Side rim
+  for (let i = 0; i < ccw.length; i++) {
+    const next = (i + 1) % ccw.length;
+    addQuadOutward(
+      mesh,
+      { x: ccw[i].x, y: ccw[i].y, z: -thickness },
+      { x: ccw[next].x, y: ccw[next].y, z: -thickness },
+      { x: ccw[next].x, y: ccw[next].y, z: 0 },
+      { x: ccw[i].x, y: ccw[i].y, z: 0 }
+    );
+  }
+}
+
+function buildRoomGeometries(room: RoomData, offsetX: number) {
+  const ceilH = room.ceilingHeight || 2700;
+  // Screen (x, y) -> SketchUp Z-up (x + offsetX, -y, z)
+  const to3D = (x: number, y: number) => ({ x: offsetX + x, y: -y });
+
+  const floorMesh = createMesh();
+  const wallMesh = createMesh();
+  const colMesh = createMesh();
+  const beamMesh = createMesh();
+  const curtainMesh = createMesh();
+  const mepMesh = createMesh();
+
+  // 01_San
+  addFloorPolygon(
+    floorMesh,
+    room.vertices.map((v) => to3D(v.x, v.y)),
+    120
+  );
+
+  // 02_Tuong (with clean cutouts for openings!)
+  room.walls.forEach((wall, idx) => {
+    const ends = getWallVertices(room, wall);
+    if (!ends) return;
+    const wLen = getWallLengthMm(room, wall);
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+
+    if (wall.openings.length === 0) {
+      const quad = computeOuterWallQuad(room, idx).map((p) => to3D(p.x, p.y));
+      addPrism(wallMesh, quad, 0, ceilH);
+    } else {
+      const sorted = [...wall.openings].sort((a, b) => a.offsetFromStart - b.offsetFromStart);
+      const makeSegment = (sOff: number, eOff: number, z0: number, z1: number) => {
+        if (eOff <= sOff || z1 <= z0) return;
+        const p0 = { x: ends.start.x + u.x * sOff, y: ends.start.y + u.y * sOff };
+        const p1 = { x: ends.start.x + u.x * eOff, y: ends.start.y + u.y * eOff };
+        const p2 = { x: p1.x + outN.x * wall.thickness, y: p1.y + outN.y * wall.thickness };
+        const p3 = { x: p0.x + outN.x * wall.thickness, y: p0.y + outN.y * wall.thickness };
+        addPrism(wallMesh, [to3D(p0.x, p0.y), to3D(p1.x, p1.y), to3D(p2.x, p2.y), to3D(p3.x, p3.y)], z0, z1);
+      };
+
+      let cursor = 0;
+      for (const op of sorted) {
+        const s = Math.max(cursor, Math.min(wLen, op.offsetFromStart));
+        const e = Math.max(s, Math.min(wLen, op.offsetFromStart + op.width));
+        if (s > cursor) makeSegment(cursor, s, 0, ceilH);
+        // Sill below window (C1)
+        if (op.sillHeight > 0) makeSegment(s, e, 0, Math.min(ceilH, op.sillHeight));
+        // Lintel above door/window
+        const topOp = op.sillHeight + op.height;
+        if (topOp < ceilH) makeSegment(s, e, topOp, ceilH);
+        cursor = e;
+      }
+      if (cursor < wLen) makeSegment(cursor, wLen, 0, ceilH);
+    }
+
+    // 04_DamTran
+    for (const b of wall.beams) {
+      const p0 = { x: ends.start.x + u.x * b.offsetFromStart, y: ends.start.y + u.y * b.offsetFromStart };
+      const p1 = { x: p0.x + u.x * b.length, y: p0.y + u.y * b.length };
+      const p2 = { x: p1.x - outN.x * b.depth, y: p1.y - outN.y * b.depth };
+      const p3 = { x: p0.x - outN.x * b.depth, y: p0.y - outN.y * b.depth };
+      addPrism(beamMesh, [to3D(p0.x, p0.y), to3D(p1.x, p1.y), to3D(p2.x, p2.y), to3D(p3.x, p3.y)], ceilH - b.dropHeight, ceilH);
+    }
+
+    // 05_HopRem
+    for (const cb of wall.curtainBoxes) {
+      const p0 = { x: ends.start.x + u.x * cb.offsetFromStart, y: ends.start.y + u.y * cb.offsetFromStart };
+      const p1 = { x: p0.x + u.x * cb.length, y: p0.y + u.y * cb.length };
+      const p2 = { x: p1.x - outN.x * cb.width, y: p1.y - outN.y * cb.width };
+      const p3 = { x: p0.x - outN.x * cb.width, y: p0.y - outN.y * cb.width };
+      addPrism(curtainMesh, [to3D(p0.x, p0.y), to3D(p1.x, p1.y), to3D(p2.x, p2.y), to3D(p3.x, p3.y)], ceilH - cb.depth, ceilH);
+    }
+
+    // 06_MEP_Markers (small 80x80x40mm boxes on wall face)
+    for (const pt of wall.mepPoints) {
+      const cx = ends.start.x + u.x * pt.offsetFromStart - outN.x * 20;
+      const cy = ends.start.y + u.y * pt.offsetFromStart - outN.y * 20;
+      addPrism(
+        mepMesh,
+        [to3D(cx - 40, cy - 40), to3D(cx + 40, cy - 40), to3D(cx + 40, cy + 40), to3D(cx - 40, cy + 40)],
+        Math.max(0, pt.elevationZ - 40),
+        pt.elevationZ + 40
+      );
+    }
+  });
+
+  // 03_Cot
+  for (const col of room.columns) {
+    addPrism(
+      colMesh,
+      [
+        to3D(col.x, col.y),
+        to3D(col.x + col.width, col.y),
+        to3D(col.x + col.width, col.y + col.depth),
+        to3D(col.x, col.y + col.depth),
+      ],
+      0,
+      ceilH
+    );
+  }
+
+  return [
+    { name: '01_San', mesh: floorMesh },
+    { name: '02_Tuong', mesh: wallMesh },
+    { name: '03_Cot', mesh: colMesh },
+    { name: '04_DamTran', mesh: beamMesh },
+    { name: '05_HopRem', mesh: curtainMesh },
+    { name: '06_MEP_Markers', mesh: mepMesh },
+  ].filter((g) => g.mesh.triangles.length > 0);
+}
+
+export function exportRoomsToDae(
+  project: ProjectData,
+  scope: 'room' | 'project',
+  activeRoomId: string
+): string {
+  const rooms =
+    scope === 'project'
+      ? project.rooms
+      : project.rooms.filter((r) => r.roomId === activeRoomId);
+
+  const geometriesXml: string[] = [];
+  const nodesXml: string[] = [];
+
+  let offsetX = 0;
+  rooms.forEach((room, rIdx) => {
+    if (room.vertices.length < 3) return;
+    const groups = buildRoomGeometries(room, offsetX);
+    const box = getBoundingBox(room.vertices);
+    const roomPrefix = `Room_${rIdx + 1}`;
+
+    for (const g of groups) {
+      const geoId = `${roomPrefix}_${g.name}_geo`;
+      const posId = `${geoId}_pos`;
+      const vertId = `${geoId}_verts`;
+      const count = g.mesh.positions.length;
+      const triCount = g.mesh.triangles.length / 3;
+
+      geometriesXml.push(`
+    <geometry id="${geoId}" name="${roomPrefix}_${g.name}">
+      <mesh>
+        <source id="${posId}">
+          <float_array id="${posId}_array" count="${count}">${g.mesh.positions.map((n) => Number(n.toFixed(2))).join(' ')}</float_array>
+          <technique_common>
+            <accessor source="#${posId}_array" count="${count / 3}" stride="3">
+              <param name="X" type="float"/>
+              <param name="Y" type="float"/>
+              <param name="Z" type="float"/>
+            </accessor>
+          </technique_common>
+        </source>
+        <vertices id="${vertId}">
+          <input semantic="POSITION" source="#${posId}"/>
+        </vertices>
+        <triangles count="${triCount}">
+          <input semantic="VERTEX" source="#${vertId}" offset="0"/>
+          <p>${g.mesh.triangles.join(' ')}</p>
+        </triangles>
+      </mesh>
+    </geometry>`);
+
+      nodesXml.push(`
+      <node id="${roomPrefix}_${g.name}" name="${roomPrefix}_${g.name}" type="NODE">
+        <instance_geometry url="#${geoId}"/>
+      </node>`);
+    }
+
+    offsetX += box.width + 2000;
+  });
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset>
+    <contributor>
+      <authoring_tool>Site-Survey Pro v1.4</authoring_tool>
+    </contributor>
+    <created>${new Date().toISOString()}</created>
+    <modified>${new Date().toISOString()}</modified>
+    <unit meter="0.001" name="millimeter"/>
+    <up_axis>Z_UP</up_axis>
+  </asset>
+  <library_geometries>${geometriesXml.join('')}
+  </library_geometries>
+  <library_visual_scenes>
+    <visual_scene id="SiteSurveyScene" name="SiteSurveyScene">${nodesXml.join('')}
+    </visual_scene>
+  </library_visual_scenes>
+  <scene>
+    <instance_visual_scene url="#SiteSurveyScene"/>
+  </scene>
+</COLLADA>`;
+}

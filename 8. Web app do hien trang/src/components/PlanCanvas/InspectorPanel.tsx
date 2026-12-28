@@ -11,7 +11,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
+import { computeColumnFourWayRays, getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
 import { evaluateDiagonal } from '../../core/solver';
 import {
   DOOR_SUBTYPE_LABELS,
@@ -623,6 +623,7 @@ export const InspectorPanel: React.FC = () => {
     const colOffsetLeft = col.offsetFromStart ?? 0;
     const colOffsetRight = attachedWall ? Math.max(0, attachedWallLen - colOffsetLeft - col.width) : 0;
     const worldRect = getColumnWorldRect(room, col);
+    const rays = !attachedWall ? computeColumnFourWayRays(room, col) : null;
 
     return (
       <div className="space-y-3 p-3 text-xs">
@@ -741,28 +742,58 @@ export const InspectorPanel: React.FC = () => {
             ) : (
               <>
                 <NumTile
-                  label="Cách tường trái (X)"
-                  value={worldRect.x}
+                  label="Tia Trái (←)"
+                  value={rays?.left ? rays.left.distanceMm : worldRect.x}
                   accent="text-amber-400"
+                  testId="col-ray-left"
                   onClick={() =>
                     openKeypad({
-                      kind: 'column_x',
+                      kind: 'column_ray_left',
                       itemId: col.id,
-                      label: `${col.label} — Khoảng cách X từ mép trái phòng (mm)`,
-                      initialValue: worldRect.x,
+                      label: `${col.label} — Khoảng cách bắn tia Trái (mm)`,
+                      initialValue: rays?.left ? rays.left.distanceMm : worldRect.x,
                     })
                   }
                 />
                 <NumTile
-                  label="Cách tường trên (Y)"
-                  value={worldRect.y}
+                  label="Tia Phải (→)"
+                  value={rays?.right ? rays.right.distanceMm : 0}
                   accent="text-amber-400"
+                  testId="col-ray-right"
                   onClick={() =>
                     openKeypad({
-                      kind: 'column_y',
+                      kind: 'column_ray_right',
                       itemId: col.id,
-                      label: `${col.label} — Khoảng cách Y từ mép trên phòng (mm)`,
-                      initialValue: worldRect.y,
+                      label: `${col.label} — Khoảng cách bắn tia Phải (mm)`,
+                      initialValue: rays?.right ? rays.right.distanceMm : 0,
+                    })
+                  }
+                />
+                <NumTile
+                  label="Tia Trên (↑)"
+                  value={rays?.top ? rays.top.distanceMm : worldRect.y}
+                  accent="text-amber-400"
+                  testId="col-ray-top"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_ray_top',
+                      itemId: col.id,
+                      label: `${col.label} — Khoảng cách bắn tia Trên (mm)`,
+                      initialValue: rays?.top ? rays.top.distanceMm : worldRect.y,
+                    })
+                  }
+                />
+                <NumTile
+                  label="Tia Dưới (↓)"
+                  value={rays?.bottom ? rays.bottom.distanceMm : 0}
+                  accent="text-amber-400"
+                  testId="col-ray-bottom"
+                  onClick={() =>
+                    openKeypad({
+                      kind: 'column_ray_bottom',
+                      itemId: col.id,
+                      label: `${col.label} — Khoảng cách bắn tia Dưới (mm)`,
+                      initialValue: rays?.bottom ? rays.bottom.distanceMm : 0,
                     })
                   }
                 />

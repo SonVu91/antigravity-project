@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomNetAreaM2,
   computeWallDetailSegments,
@@ -137,5 +138,42 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     expect(detailSegs.reduce((acc, s) => acc + s.length, 0)).toBe(4200);
     expect(detailSegs[1].kind).toBe('column');
     expect(detailSegs[1].length).toBe(400);
+  });
+
+  it('casts 4-way laser rays from a freestanding column to exact wall hit points (Rect & L-Shape)', () => {
+    const rect = createRectRoom('Rect', 3600, 4200);
+    rect.columns.push({
+      id: 'c-mid',
+      kind: 'column',
+      x: 1600,
+      y: 1150,
+      width: 400,
+      depth: 220,
+      rotationDeg: 0,
+      label: 'Cột 1',
+    });
+    const rays = computeColumnFourWayRays(rect, rect.columns[0]);
+    expect(rays.left?.distanceMm).toBe(1600);
+    expect(rays.right?.distanceMm).toBe(1600); // 3600 - 1600 - 400 = 1600
+    expect(rays.top?.distanceMm).toBe(1150);
+    expect(rays.bottom?.distanceMm).toBe(2830); // 4200 - 1150 - 220 = 2830
+
+    // L-shape room: top-right wing ends at y=2400 (x from 2400 to 4500)
+    const lRoom = createLShapeRoom('L');
+    lRoom.columns.push({
+      id: 'c-l',
+      kind: 'column',
+      x: 3000,
+      y: 1000,
+      width: 300,
+      depth: 300,
+      rotationDeg: 0,
+      label: 'Cột L',
+    });
+    const lRays = computeColumnFourWayRays(lRoom, lRoom.columns[0]);
+    expect(lRays.left?.distanceMm).toBe(3000);
+    expect(lRays.right?.distanceMm).toBe(1200); // 4500 - 3000 - 300 = 1200
+    expect(lRays.top?.distanceMm).toBe(1000);
+    expect(lRays.bottom?.distanceMm).toBe(1100); // Hits L-inner shelf at y=2400: 2400 - 1000 - 300 = 1100!
   });
 });

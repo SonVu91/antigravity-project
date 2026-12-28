@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { CompanyProfile, ProjectData, RoomData } from '../core/schema';
 import {
+  computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomNetAreaM2,
   getBoundingBox,
@@ -128,7 +129,7 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     doc.text(`${wall.label}: ${geomLen}`, dMid.x, dMid.y, { align: 'center' });
   });
 
-  // Columns using exact 0mm world rect
+  // Columns using exact 0mm world rect + 4-way rays for freestanding columns
   for (const col of room.columns) {
     const rect = getColumnWorldRect(room, col);
     const tl = toPdf(rect.x, rect.y);
@@ -136,6 +137,21 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.3);
     doc.rect(tl.x, tl.y, rect.w * scale, rect.h * scale, 'FD');
+
+    if (!col.attachedWallId) {
+      const rays = computeColumnFourWayRays(room, col);
+      doc.setDrawColor(217, 119, 6);
+      doc.setLineWidth(0.25);
+      doc.setFontSize(6);
+      doc.setTextColor(180, 83, 9);
+      for (const hit of [rays.left, rays.right, rays.top, rays.bottom]) {
+        if (!hit || hit.distanceMm <= 0) continue;
+        const p1 = toPdf(hit.origin.x, hit.origin.y);
+        const p2 = toPdf(hit.hit.x, hit.hit.y);
+        doc.line(p1.x, p1.y, p2.x, p2.y);
+        doc.text(String(hit.distanceMm), (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 0.8, { align: 'center' });
+      }
+    }
   }
 
   doc.setFontSize(8);

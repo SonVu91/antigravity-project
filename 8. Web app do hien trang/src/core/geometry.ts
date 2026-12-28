@@ -532,3 +532,90 @@ export function snapColumnToNearestWall(
   };
 }
 
+export interface ColumnRayHit {
+  origin: Point2D;
+  hit: Point2D;
+  distanceMm: number;
+}
+
+export interface ColumnFourWayRays {
+  left: ColumnRayHit | null;
+  right: ColumnRayHit | null;
+  top: ColumnRayHit | null;
+  bottom: ColumnRayHit | null;
+}
+
+function rayIntersectSegment(
+  origin: Point2D,
+  dir: Point2D,
+  a: Point2D,
+  b: Point2D
+): { t: number; point: Point2D } | null {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const denom = dir.x * vy - dir.y * vx;
+  if (Math.abs(denom) < 1e-6) return null;
+  const dx = a.x - origin.x;
+  const dy = a.y - origin.y;
+  const t = (dx * vy - dy * vx) / denom;
+  const u = (dx * dir.y - dy * dir.x) / denom;
+  if (t >= -1e-3 && u >= -1e-4 && u <= 1 + 1e-4) {
+    const safeT = Math.max(0, t);
+    return {
+      t: safeT,
+      point: { x: origin.x + dir.x * safeT, y: origin.y + dir.y * safeT },
+    };
+  }
+  return null;
+}
+
+/**
+ * Casts 4 perpendicular laser rays (left, right, top, bottom) from the 4 faces
+ * of a freestanding column to the nearest room wall or other column obstacle.
+ */
+export function computeColumnFourWayRays(room: RoomData, col: ColumnItem): ColumnFourWayRays {
+  const rect = getColumnWorldRect(room, col);
+  const segments: [Point2D, Point2D][] = [];
+
+  for (const wall of room.walls) {
+    const ends = getWallVertices(room, wall);
+    if (ends) segments.push([ends.start, ends.end]);
+  }
+  for (const other of room.columns) {
+    if (other.id === col.id) continue;
+    const oRect = getColumnWorldRect(room, other);
+    const c = oRect.corners;
+    for (let i = 0; i < 4; i++) {
+      segments.push([c[i], c[(i + 1) % 4]]);
+    }
+  }
+
+  const cast = (origin: Point2D, dir: Point2D): ColumnRayHit | null => {
+    let bestT = Infinity;
+    let bestHit: Point2D | null = null;
+    for (const [a, b] of segments) {
+      const res = rayIntersectSegment(origin, dir, a, b);
+      if (res && res.t < bestT) {
+        bestT = res.t;
+        bestHit = res.point;
+      }
+    }
+    if (!bestHit || !Number.isFinite(bestT)) return null;
+    return {
+      origin,
+      hit: { x: Math.round(bestHit.x), y: Math.round(bestHit.y) },
+      distanceMm: Math.round(bestT),
+    };
+  };
+
+  const midY = rect.y + rect.h / 2;
+  const midX = rect.x + rect.w / 2;
+
+  return {
+    left: cast({ x: rect.x, y: midY }, { x: -1, y: 0 }),
+    right: cast({ x: rect.x + rect.w, y: midY }, { x: 1, y: 0 }),
+    top: cast({ x: midX, y: rect.y }, { x: 0, y: -1 }),
+    bottom: cast({ x: midX, y: rect.y + rect.h }, { x: 0, y: 1 }),
+  };
+}
+

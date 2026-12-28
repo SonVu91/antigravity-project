@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore, type PlanTool } from '../../store/useSurveyStore';
 import {
+  computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomCentroid,
   computeWallDetailSegments,
@@ -1082,67 +1083,153 @@ export const PlanCanvas: React.FC = () => {
                       );
                     })}
 
-                    {/* Columns / Utility Shafts (Auto-snap flush 0mm on drag) */}
+                    {/* Columns / Utility Shafts (Auto-snap flush 0mm on drag + 4-way laser rays when freestanding) */}
                     {room.columns.map((col) => {
                       const rect = getColumnWorldRect(room, col);
                       const isColSel = selected?.kind === 'column' && selected.id === col.id;
+                      const rays = !col.attachedWallId ? computeColumnFourWayRays(room, col) : null;
+                      const rayEntries: {
+                        key: 'left' | 'right' | 'top' | 'bottom';
+                        kind: 'column_ray_left' | 'column_ray_right' | 'column_ray_top' | 'column_ray_bottom';
+                        label: string;
+                      }[] = [
+                        { key: 'left', kind: 'column_ray_left', label: 'Trái' },
+                        { key: 'right', kind: 'column_ray_right', label: 'Phải' },
+                        { key: 'top', kind: 'column_ray_top', label: 'Trên' },
+                        { key: 'bottom', kind: 'column_ray_bottom', label: 'Dưới' },
+                      ];
                       return (
-                        <Group
-                          key={col.id}
-                          x={rect.x}
-                          y={rect.y}
-                          draggable={activeTool === 'select'}
-                          onDragEnd={(e) => {
-                            const newX = e.target.x();
-                            const newY = e.target.y();
-                            const center = { x: newX + rect.w / 2, y: newY + rect.h / 2 };
-                            const snapped = snapColumnToNearestWall(
-                              room,
-                              center,
-                              col.width,
-                              col.depth,
-                              450
-                            );
-                            updateColumn(col.id, snapped);
-                          }}
-                          onClick={(e) => {
-                            e.cancelBubble = true;
-                            setSelected({ kind: 'column', id: col.id });
-                          }}
-                          onTap={(e) => {
-                            e.cancelBubble = true;
-                            setSelected({ kind: 'column', id: col.id });
-                          }}
-                        >
-                          <Rect
-                            width={rect.w}
-                            height={rect.h}
-                            fill={col.kind === 'shaft' ? '#64748b' : '#334155'}
-                            stroke={isColSel ? '#f59e0b' : wallStroke}
-                            strokeWidth={Math.max(16, 2.2 / scale)}
-                          />
-                          <Line
-                            points={[0, 0, rect.w, rect.h]}
-                            stroke={wallStroke}
-                            strokeWidth={Math.max(8, 1 / scale)}
-                            opacity={0.5}
-                          />
-                          <Line
-                            points={[rect.w, 0, 0, rect.h]}
-                            stroke={wallStroke}
-                            strokeWidth={Math.max(8, 1 / scale)}
-                            opacity={0.5}
-                          />
-                          <Text
-                            x={-100}
-                            y={rect.h + 50}
-                            width={rect.w + 200}
-                            align="center"
-                            text={`${col.label} (${col.width}×${col.depth})`}
-                            fontSize={Math.max(88, 9.5 / scale)}
-                            fontStyle="bold"
-                            fill="#fbbf24"
-                          />
+                        <Group key={col.id}>
+                          {/* 4-Way Laser Raycast Dims for Freestanding Column */}
+                          {rays &&
+                            rayEntries.map(({ key, kind, label }) => {
+                              const hit = rays[key];
+                              if (!hit || hit.distanceMm <= 0) return null;
+                              const mx = (hit.origin.x + hit.hit.x) / 2;
+                              const my = (hit.origin.y + hit.hit.y) / 2;
+                              const fs = Math.max(84, 9.5 / scale);
+                              const txt = String(hit.distanceMm);
+                              const mw = Math.max(210, txt.length * fs * 0.72);
+                              const mh = fs * 1.4;
+                              return (
+                                <Group
+                                  key={`${col.id}-ray-${key}`}
+                                  onClick={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'column', id: col.id });
+                                    openKeypad({
+                                      kind,
+                                      itemId: col.id,
+                                      label: `${col.label} — Bắn tia ${label} (mm)`,
+                                      initialValue: hit.distanceMm,
+                                    });
+                                  }}
+                                  onTap={(e) => {
+                                    e.cancelBubble = true;
+                                    setSelected({ kind: 'column', id: col.id });
+                                    openKeypad({
+                                      kind,
+                                      itemId: col.id,
+                                      label: `${col.label} — Bắn tia ${label} (mm)`,
+                                      initialValue: hit.distanceMm,
+                                    });
+                                  }}
+                                >
+                                  <Line
+                                    points={[hit.origin.x, hit.origin.y, hit.hit.x, hit.hit.y]}
+                                    stroke="#f59e0b"
+                                    strokeWidth={Math.max(8, 1.1 / scale)}
+                                    dash={[55, 35]}
+                                    opacity={isColSel ? 0.95 : 0.65}
+                                  />
+                                  {/* Hit dot on target wall/column */}
+                                  <Circle
+                                    x={hit.hit.x}
+                                    y={hit.hit.y}
+                                    radius={Math.max(28, 3.5 / scale)}
+                                    fill="#f59e0b"
+                                  />
+                                  {/* Opaque pill behind ray distance */}
+                                  <Rect
+                                    x={mx - mw / 2}
+                                    y={my - mh / 2}
+                                    width={mw}
+                                    height={mh}
+                                    fill={canvasBg}
+                                    stroke="#f59e0b"
+                                    strokeWidth={Math.max(5, 0.7 / scale)}
+                                    cornerRadius={28}
+                                  />
+                                  <Text
+                                    x={mx - mw / 2}
+                                    y={my - fs * 0.52}
+                                    width={mw}
+                                    align="center"
+                                    text={txt}
+                                    fontSize={fs}
+                                    fontStyle="bold"
+                                    fill="#fbbf24"
+                                  />
+                                </Group>
+                              );
+                            })}
+
+                          <Group
+                            x={rect.x}
+                            y={rect.y}
+                            draggable={activeTool === 'select'}
+                            onDragEnd={(e) => {
+                              const newX = e.target.x();
+                              const newY = e.target.y();
+                              const center = { x: newX + rect.w / 2, y: newY + rect.h / 2 };
+                              const snapped = snapColumnToNearestWall(
+                                room,
+                                center,
+                                col.width,
+                                col.depth,
+                                450
+                              );
+                              updateColumn(col.id, snapped);
+                            }}
+                            onClick={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'column', id: col.id });
+                            }}
+                            onTap={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'column', id: col.id });
+                            }}
+                          >
+                            <Rect
+                              width={rect.w}
+                              height={rect.h}
+                              fill={col.kind === 'shaft' ? '#64748b' : '#334155'}
+                              stroke={isColSel ? '#f59e0b' : wallStroke}
+                              strokeWidth={Math.max(16, 2.2 / scale)}
+                            />
+                            <Line
+                              points={[0, 0, rect.w, rect.h]}
+                              stroke={wallStroke}
+                              strokeWidth={Math.max(8, 1 / scale)}
+                              opacity={0.5}
+                            />
+                            <Line
+                              points={[rect.w, 0, 0, rect.h]}
+                              stroke={wallStroke}
+                              strokeWidth={Math.max(8, 1 / scale)}
+                              opacity={0.5}
+                            />
+                            <Text
+                              x={-100}
+                              y={rect.h + 50}
+                              width={rect.w + 200}
+                              align="center"
+                              text={`${col.label} (${col.width}×${col.depth})`}
+                              fontSize={Math.max(88, 9.5 / scale)}
+                              fontStyle="bold"
+                              fill="#fbbf24"
+                            />
+                          </Group>
                         </Group>
                       );
                     })}
@@ -1241,34 +1328,43 @@ export const PlanCanvas: React.FC = () => {
                     )}
                   </Group>
 
-                  {/* Draggable Corner Vertex Handles (when in Select mode) */}
+                  {/* Corner Vertex Handles: HIDDEN by default; only show 2 handles for the currently selected wall */}
                   {activeTool === 'select' &&
                     activeLayer === 'architecture' &&
-                    room.vertices.map((v, vIdx) => (
-                      <Circle
-                        key={`vh-${v.id}`}
-                        x={v.x}
-                        y={v.y}
-                        radius={Math.max(65, 7 / scale)}
-                        fill="#38bdf8"
-                        stroke="#0f172a"
-                        strokeWidth={Math.max(10, 1.5 / scale)}
-                        opacity={0.75}
-                        draggable
-                        onDragEnd={(e) => {
-                          let nx = Math.round(e.target.x() / 10) * 10;
-                          let ny = Math.round(e.target.y() / 10) * 10;
-                          // Magnetic ortho snap to neighbor vertices within 80mm
-                          const prevV = room.vertices[(vIdx - 1 + room.vertices.length) % room.vertices.length];
-                          const nextV = room.vertices[(vIdx + 1) % room.vertices.length];
-                          if (Math.abs(nx - prevV.x) < 80) nx = prevV.x;
-                          if (Math.abs(nx - nextV.x) < 80) nx = nextV.x;
-                          if (Math.abs(ny - prevV.y) < 80) ny = prevV.y;
-                          if (Math.abs(ny - nextV.y) < 80) ny = nextV.y;
-                          moveVertex(v.id, nx, ny);
-                        }}
-                      />
-                    ))}
+                    selected?.kind === 'wall' &&
+                    (() => {
+                      const selWall = room.walls.find((w) => w.id === selected.id);
+                      if (!selWall) return null;
+                      const activeVIds = new Set([selWall.startVertexId, selWall.endVertexId]);
+                      return room.vertices.map((v, vIdx) => {
+                        if (!activeVIds.has(v.id)) return null;
+                        return (
+                          <Circle
+                            key={`vh-${v.id}`}
+                            x={v.x}
+                            y={v.y}
+                            radius={Math.max(65, 7 / scale)}
+                            fill="#38bdf8"
+                            stroke="#0f172a"
+                            strokeWidth={Math.max(10, 1.5 / scale)}
+                            opacity={0.9}
+                            draggable
+                            onDragEnd={(e) => {
+                              let nx = Math.round(e.target.x() / 10) * 10;
+                              let ny = Math.round(e.target.y() / 10) * 10;
+                              const prevV =
+                                room.vertices[(vIdx - 1 + room.vertices.length) % room.vertices.length];
+                              const nextV = room.vertices[(vIdx + 1) % room.vertices.length];
+                              if (Math.abs(nx - prevV.x) < 80) nx = prevV.x;
+                              if (Math.abs(nx - nextV.x) < 80) nx = nextV.x;
+                              if (Math.abs(ny - prevV.y) < 80) ny = prevV.y;
+                              if (Math.abs(ny - nextV.y) < 80) ny = nextV.y;
+                              moveVertex(v.id, nx, ny);
+                            }}
+                          />
+                        );
+                      });
+                    })()}
 
                   {/* Vertex Pickers for Diagonal Tool */}
                   {activeTool === 'diagonal' &&

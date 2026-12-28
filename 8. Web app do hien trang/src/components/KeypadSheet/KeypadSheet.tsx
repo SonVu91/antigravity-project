@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Delete, Eraser, Lock, Unlock, X } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
 import { evaluateMeasureExpression } from '../../core/solver';
-import { getWallLengthMm } from '../../core/geometry';
+import { computeColumnFourWayRays, getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
 
 const QUICK_PRESETS = [110, 180, 200, 350, 900, 2100, 2200, 2700];
 
@@ -186,6 +186,27 @@ export const KeypadSheet: React.FC = () => {
         break;
       case 'column_y':
         if (target.itemId) updateColumn(target.itemId, { y: Math.max(0, evaluated) });
+        break;
+      case 'column_ray_left':
+      case 'column_ray_right':
+      case 'column_ray_top':
+      case 'column_ray_bottom':
+        if (target.itemId && room) {
+          const col = room.columns.find((c) => c.id === target.itemId);
+          if (col) {
+            const rect = getColumnWorldRect(room, col);
+            const rays = computeColumnFourWayRays(room, col);
+            if (target.kind === 'column_ray_left' && rays.left) {
+              updateColumn(col.id, { x: Math.round(rays.left.hit.x + evaluated) });
+            } else if (target.kind === 'column_ray_right' && rays.right) {
+              updateColumn(col.id, { x: Math.round(rays.right.hit.x - evaluated - rect.w) });
+            } else if (target.kind === 'column_ray_top' && rays.top) {
+              updateColumn(col.id, { y: Math.round(rays.top.hit.y + evaluated) });
+            } else if (target.kind === 'column_ray_bottom' && rays.bottom) {
+              updateColumn(col.id, { y: Math.round(rays.bottom.hit.y - evaluated - rect.h) });
+            }
+          }
+        }
         break;
       case 'mep_offset':
         if (target.wallId && target.itemId)

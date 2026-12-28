@@ -1,5 +1,6 @@
 import type { ProjectData, RoomData } from '../core/schema';
 import {
+  computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomNetAreaM2,
   getBoundingBox,
@@ -253,6 +254,18 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, room: RoomData, originX: number, o
     // Cross diagonal hatch lines
     dxf.addLine('02_COT_HOPKT', pts[0].x, pts[0].y, pts[2].x, pts[2].y);
     dxf.addLine('02_COT_HOPKT', pts[1].x, pts[1].y, pts[3].x, pts[3].y);
+
+    // 4-way laser dim rays for freestanding columns
+    if (!col.attachedWallId) {
+      const rays = computeColumnFourWayRays(room, col);
+      for (const hit of [rays.left, rays.right, rays.top, rays.bottom]) {
+        if (!hit || hit.distanceMm <= 0) continue;
+        const p1 = toCad(hit.origin.x, hit.origin.y);
+        const p2 = toCad(hit.hit.x, hit.hit.y);
+        dxf.addLine('07_DIM', p1.x, p1.y, p2.x, p2.y);
+        dxf.addText('07_DIM', (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 + 40, 90, `${hit.distanceMm}`);
+      }
+    }
   }
 
   // 3. Unfolded Elevations placed side-by-side to the right of the floor plan (09_MAT_DUNG)

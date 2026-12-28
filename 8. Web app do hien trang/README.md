@@ -1,6 +1,12 @@
 # Site-Survey Pro (v1.9)
 
+🌐 **Bản Web App Live (Production trên Vercel):** https://site-survey-pro-five.vercel.app
+
 Ứng dụng Web PWA **100% Offline-First** chuyên dụng cho kỹ sư/thợ khảo sát đo đạc hiện trạng nội thất tại công trường — tối ưu cho **Điện thoại (Android/iOS), Máy tính bảng (Samsung Galaxy Tab 16:10 / Multi-Window, iPad 4:3) và PC**, chuẩn độ chính xác **`0 mm`** cho **AutoCAD (`.dxf`)**, **SketchUp (`.rbz` / `.dae`)** và **Phiếu khảo sát PDF A4**.
+
+> **Cài đặt như App gốc (chạy 100% Offline ngoài công trường):**
+> - **Android / Samsung Galaxy Tab (Chrome / Samsung Internet):** Mở https://site-survey-pro-five.vercel.app → chọn **Thêm vào Màn hình chính / Cài đặt ứng dụng**.
+> - **iPhone / iPad (Safari):** Mở https://site-survey-pro-five.vercel.app → bấm nút **Chia sẻ (Share)** → **Thêm vào MH chính (Add to Home Screen)**.
 
 ## Tính năng nổi bật (v1.9)
 

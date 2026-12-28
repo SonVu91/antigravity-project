@@ -873,3 +873,17 @@ export function getProjectForDisplayMode(
   };
 }
 
+/**
+ * TCVN / ISO AutoCAD standard dimension text rotation angle in [-90°, +90°):
+ * - Horizontal walls -> 0° (reads left-to-right)
+ * - Vertical walls -> -90° (reads bottom-to-top, head facing left)
+ * - Slanted walls -> exact parallel angle in [-90°, +90°) (e.g., +45° or -60°)
+ */
+export function getCadDimTextRotationDeg(ux: number, uy: number): number {
+  let deg = (Math.atan2(uy, ux) * 180) / Math.PI;
+  if (deg >= 89.5) deg -= 180;
+  else if (deg < -90.5) deg += 180;
+  const rounded = Math.round(deg * 10) / 10;
+  return rounded === 0 ? 0 : rounded;
+}
+

@@ -1,4 +1,4 @@
-# BẢN ĐẶC TẢ KỸ THUẬT: SITE-SURVEY PRO (v1.6)
+# BẢN ĐẶC TẢ KỸ THUẬT: SITE-SURVEY PRO (v1.7)
 
 **Ứng dụng đo đạc hiện trạng nội thất (Offline-First PWA — Tối ưu Điện thoại & Mọi dòng Máy tính bảng: Samsung Galaxy Tab, iPad, Android Tablet)**
 
@@ -12,6 +12,7 @@ Xây dựng ứng dụng web tiến bộ (**PWA**) chuyên dụng cho kỹ sư/t
 * **Quản lý đa phòng (Multi-Room):** Mỗi phòng trong công trình độc lập với hệ tọa độ riêng `(0, 0)`. Khi xuất PDF sẽ nối tiếp từng phòng; khi xuất DXF / SketchUp cho phép chọn xuất **1 phòng hiện tại** hoặc **toàn bộ dự án** (các phòng tự xếp gọn thành hàng cạnh nhau kèm nhãn tên phòng).
 * **Bố cục hiển thị chuẩn CAD VN (v1.5):** 2 lớp Dim bên ngoài tường (Lớp 1: Dim chi tiết tự chia theo Cửa & Cột áp tường; Lớp 2: Dim tổng có nền che đường dim), vòng tròn nhãn `A, B, C, D` đặt ngoài cùng không chồng lấn; hỗ trợ nhập khoảng cách 2 đầu (`Cách mép trái` / `Cách mép phải`), kéo trượt Cửa/MEP dọc tường, `Chia đôi tường` / `Tạo hốc giật cấp` & kéo đỉnh góc; Cột tự động hít sát tường `0 mm` đồng bộ Mặt bằng → Mặt đứng → DXF/DAE; Keypad 1 tay tự bôi chọn số cũ + nút `Xóa hết` + hỗ trợ bàn phím vật lý; Bottom Inspector Drawer trên điện thoại dọc và PDF A4 tiếng Việt có dấu 100%.
 * **Chuẩn hóa sai số & Chống xoay trục SketchUp (v1.6):** Tách riêng `Dài hình học` và `Tổng đo laser (thực tế)` hiển thị dạng `3600 [Đo: 3580 | -20]` trên Mặt bằng, Ma trận, DXF & PDF; chọn **Tường chuẩn trục `0°` (`datumWallId` ★)** tự động xoay phòng bám tuyệt đối trục Đỏ SketchUp khi xuất `.rbz` / `.dae` / `.dxf`; tự động sinh **Khung vuông 90° nội tiếp an toàn** (`00_KhungVuong_AnToan` / `00_KHUNG_VUONG_90`) để vẽ đồ CNC không bị kích; tự hiện số đo góc tại các đỉnh lệch `≠ 90°` và 4 tia laser raycast cho cột giữa phòng.
+* **Chuẩn hóa UI/UX CAD, Dim TCVN `-90°` & Mobile/Tablet Toolbar (v1.7):** Công tắc 2 chế độ không mất dữ liệu `Vuông 90° | Xéo thực tế` đồng bộ cả khi xuất file; chữ Dim tuân thủ chuẩn TCVN/ISO AutoCAD `[-90°, +90°)` (tường đứng xoay `-90°` đọc từ dưới lên trên, tường xéo bám song song theo góc tường); mở rộng Auto-Repel chống chồng chéo cho cả Dim ngoài tường & Hốc tường; thanh công cụ tự động nhảy dòng (`flex-wrap` trên Desktop/Tablet, lưới 5 cột 2 hàng kèm nút Thu gọn/Mở rộng trên Điện thoại).
 * **Single Source of Truth:** Mọi góc nhìn (Mặt bằng, Ma trận, Mặt đứng, PDF, CAD, 3D SketchUp) đều sinh ra từ 1 cấu trúc dữ liệu JSON duy nhất.
 * **Triển khai (Hosting):** Deploy lên **Vercel** (domain gốc `/` riêng cho app) nhằm tối ưu Service Worker caching và trải nghiệm cài đặt PWA (Add to Home Screen) trên Samsung Tab, iPad và Điện thoại.
 

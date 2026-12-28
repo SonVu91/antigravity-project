@@ -9,6 +9,7 @@ import {
   computeWallDetailSegments,
   ensureClockwise,
   freehandToPolygon,
+  getCadDimTextRotationDeg,
   getColumnWorldRect,
   getRoomForDisplayMode,
   getWallLengthMm,
@@ -222,5 +223,14 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     // Original room in 'skew' mode is 100% untouched!
     const skew = getRoomForDisplayMode(room, 'skew');
     expect(getWallLengthMm(skew, skew.walls[1])).toBe(5000);
+  });
+
+  it('computes TCVN/ISO CAD dimension text angles in [-90, +90) for horizontal, vertical, and slanted walls', () => {
+    expect(getCadDimTextRotationDeg(1, 0)).toBe(0); // Top horizontal
+    expect(getCadDimTextRotationDeg(-1, 0)).toBe(0); // Bottom horizontal
+    expect(getCadDimTextRotationDeg(0, 1)).toBe(-90); // Right vertical -> reads bottom-to-top (-90°)
+    expect(getCadDimTextRotationDeg(0, -1)).toBe(-90); // Left vertical -> reads bottom-to-top (-90°)
+    expect(getCadDimTextRotationDeg(Math.SQRT1_2, Math.SQRT1_2)).toBe(45); // Slanted 45° (5644)
+    expect(getCadDimTextRotationDeg(0.5, -Math.sqrt(3) / 2)).toBe(-60); // Slanted -60° (1636)
   });
 });

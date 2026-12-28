@@ -3,6 +3,8 @@ import { Arc, Circle, Group, Layer, Line, Rect, Stage, Text } from 'react-konva'
 import type Konva from 'konva';
 import {
   Box,
+  ChevronDown,
+  ChevronUp,
   Compass,
   DoorOpen,
   Maximize2,
@@ -28,6 +30,7 @@ import {
   distanceMm,
   freehandToPolygon,
   getBoundingBox,
+  getCadDimTextRotationDeg,
   getColumnWorldRect,
   getRoomForDisplayMode,
   getWallLengthMm,
@@ -122,6 +125,8 @@ export const PlanCanvas: React.FC = () => {
 
   // Diagonal 2-vertex picking
   const [diagFirstVertexId, setDiagFirstVertexId] = useState<string | null>(null);
+  // Collapsible toolbar on narrow mobile portrait screens
+  const [mobileToolsCollapsed, setMobileToolsCollapsed] = useState(false);
 
   // Observe container size (handles Samsung Multi-Window, rotation, & viewport resize)
   useEffect(() => {
@@ -581,7 +586,74 @@ export const PlanCanvas: React.FC = () => {
       }
     }
 
-    return resolveLabelCollisions(items, 45);
+    // 7. Outer Wall Total Dims, Detail Dims & Wall Badges (prevents alcove overlap!)
+    for (const wall of room.walls) {
+      const ends = getWallVertices(room, wall);
+      if (!ends) continue;
+      const geomLen = getWallLengthMm(room, wall);
+      const outN = getWallOutwardNormal(ends.start, ends.end);
+      const u = getWallUnitVector(ends.start, ends.end);
+      const rotRad = (getCadDimTextRotationDeg(u.x, u.y) * Math.PI) / 180;
+      const absCos = Math.abs(Math.cos(rotRad));
+      const absSin = Math.abs(Math.sin(rotRad));
+
+      const detailSegs = computeWallDetailSegments(room, wall);
+      const hasDetail = detailSegs.length > 1;
+      const dimDetailOff = wall.thickness + 300;
+      const dimTotalOff = wall.thickness + (hasDetail ? 660 : 380);
+      const labelOuterOff = dimTotalOff + 340;
+
+      // Wall Total Dim pill
+      const diff = (wall.measuredTotal ?? geomLen) - geomLen;
+      const totalStr =
+        diff !== 0
+          ? `${geomLen} [Đo: ${wall.measuredTotal} | ${diff > 0 ? '+' : ''}${diff}]`
+          : `${geomLen}`;
+      const rawW = Math.max(380, totalStr.length * 75);
+      const rawH = 175;
+      const aabbW = rawW * absCos + rawH * absSin;
+      const aabbH = rawW * absSin + rawH * absCos;
+      const dMidX = (ends.start.x + ends.end.x) / 2 + outN.x * dimTotalOff;
+      const dMidY = (ends.start.y + ends.end.y) / 2 + outN.y * dimTotalOff;
+      items.push({
+        id: `dim-tot-${wall.id}`,
+        x: dMidX,
+        y: dMidY,
+        width: aabbW,
+        height: aabbH,
+        priority: 85,
+      });
+
+      // Wall Detail Dim pills
+      if (hasDetail) {
+        detailSegs.forEach((seg, sIdx) => {
+          const mx = ends.start.x + u.x * ((seg.start + seg.end) / 2) + outN.x * dimDetailOff;
+          const my = ends.start.y + u.y * ((seg.start + seg.end) / 2) + outN.y * dimDetailOff;
+          const dw = Math.max(200, String(seg.length).length * 68);
+          const dh = 140;
+          items.push({
+            id: `dim-det-${wall.id}-${sIdx}`,
+            x: mx,
+            y: my,
+            width: dw * absCos + dh * absSin,
+            height: dw * absSin + dh * absCos,
+            priority: 75,
+          });
+        });
+      }
+
+      // Outer Wall Label Badge (A, B, C...)
+      items.push({
+        id: `wbadge-${wall.id}`,
+        x: (ends.start.x + ends.end.x) / 2 + outN.x * labelOuterOff,
+        y: (ends.start.y + ends.end.y) / 2 + outN.y * labelOuterOff,
+        width: 260,
+        height: 260,
+        priority: 65,
+      });
+    }
+
+    return resolveLabelCollisions(items, 40);
   }, [room, centroid, vertexAngles]);
 
   if (!room) return null;
@@ -590,92 +662,34 @@ export const PlanCanvas: React.FC = () => {
     <div className="flex h-full w-full flex-col overflow-hidden lg:flex-row">
       {/* Main Canvas Area */}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Tool Strip (clean, no cut-off Fit button) */}
+        {/* Responsive Auto-Wrapping Tool Strip (Zero Hidden/Clipped Buttons on Desktop, Tablet & Phone) */}
         <div
-          className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-2 py-1.5"
+          className="shrink-0 border-b px-2 py-1.5"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
         >
-          {activeLayer === 'architecture' ? (
-            <>
-              {TOOLS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTool(t.id);
-                    setDiagFirstVertexId(null);
-                  }}
-                  data-testid={`tool-${t.id}`}
-                  className={`touch-btn flex shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-                    activeTool === t.id ? 'border-sky-400 bg-sky-600 text-white shadow' : ''
-                  }`}
-                  style={
-                    activeTool === t.id
-                      ? undefined
-                      : { backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }
-                  }
-                >
-                  {t.icon}
-                  <span>{t.label}</span>
-                </button>
-              ))}
+          {/* Mobile Collapse/Expand Header Strip (< 640px) */}
+          <div className="mb-1 flex items-center justify-between gap-1.5 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileToolsCollapsed((v) => !v)}
+              data-testid="mobile-tools-toggle"
+              className="flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold"
+              style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+            >
+              {mobileToolsCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+              <span>{mobileToolsCollapsed ? 'Mở công cụ' : 'Thu gọn'}</span>
+            </button>
 
-              {activeTool === 'freehand' && (
-                <button
-                  type="button"
-                  onClick={toggleFreeAngleMode}
-                  className={`touch-btn ml-1 shrink-0 rounded-xl border px-3 text-xs font-bold ${
-                    freeAngleMode
-                      ? 'border-amber-400 bg-amber-600 text-white'
-                      : 'border-emerald-500/60 text-emerald-400'
-                  }`}
-                >
-                  {freeAngleMode ? 'Góc tự do' : 'Tự nắn 90°'}
-                </button>
-              )}
-
-              {activeTool === 'door' && (
-                <select
-                  value={activeDoorSubType}
-                  onChange={(e) => setActiveDoorSubType(e.target.value as DoorSubType)}
-                  className="h-[44px] shrink-0 rounded-xl border px-2 text-xs font-semibold"
-                  style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
-                >
-                  {Object.entries(DOOR_SUBTYPE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {activeTool === 'window' && (
-                <select
-                  value={activeWindowSubType}
-                  onChange={(e) => setActiveWindowSubType(e.target.value as WindowSubType)}
-                  className="h-[44px] shrink-0 rounded-xl border px-2 text-xs font-semibold"
-                  style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
-                >
-                  {Object.entries(WINDOW_SUBTYPE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {/* 2-Mode Geometry View Toggle: Vuông 90° | Xéo thực tế */}
+            {activeLayer === 'architecture' && (
               <div
-                className="ml-auto flex h-[44px] shrink-0 items-center rounded-xl border p-0.5"
+                className="flex h-8 items-center rounded-lg border p-0.5"
                 style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
               >
                 <button
                   type="button"
                   onClick={() => setGeometryMode('ortho')}
-                  data-testid="mode-ortho-btn"
-                  title="Chế độ tường vuông 90° sạch sẽ, chỉ hiển thị số đo & sai số"
-                  className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
-                    geometryMode === 'ortho' ? 'bg-sky-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                  className={`h-full rounded-md px-2 text-[11px] font-semibold ${
+                    geometryMode === 'ortho' ? 'bg-sky-600 text-white' : 'opacity-70'
                   }`}
                 >
                   Vuông 90°
@@ -683,44 +697,150 @@ export const PlanCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setGeometryMode('skew')}
-                  data-testid="mode-skew-btn"
-                  title="Chế độ tường xéo thực tế, hiển thị góc lệch & khung vuông 90° an toàn"
-                  className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
-                    geometryMode === 'skew' ? 'bg-amber-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                  className={`h-full rounded-md px-2 text-[11px] font-semibold ${
+                    geometryMode === 'skew' ? 'bg-amber-600 text-white' : 'opacity-70'
                   }`}
                 >
                   Xéo thực tế
                 </button>
               </div>
-            </>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <span className="flex items-center gap-1 px-1 text-xs font-bold text-amber-400">
-                <Zap className="h-4 w-4" /> Chạm tường đặt MEP:
-              </span>
-              {(Object.keys(MEP_LABELS) as MepCategory[]).map((cat) => {
-                const m = MEP_LABELS[cat];
-                return (
+            )}
+          </div>
+
+          <div
+            className={`${
+              mobileToolsCollapsed ? 'hidden sm:flex' : 'flex'
+            } flex-wrap items-center gap-1.5`}
+          >
+            {activeLayer === 'architecture' ? (
+              <>
+                <div className="grid w-full grid-cols-5 gap-1 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-1.5">
+                  {TOOLS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTool(t.id);
+                        setDiagFirstVertexId(null);
+                      }}
+                      data-testid={`tool-${t.id}`}
+                      className={`flex min-h-[38px] flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1 text-[10px] font-semibold transition sm:min-h-[40px] sm:flex-row sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+                        activeTool === t.id ? 'border-sky-400 bg-sky-600 text-white shadow' : ''
+                      }`}
+                      style={
+                        activeTool === t.id
+                          ? undefined
+                          : { backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }
+                      }
+                    >
+                      {t.icon}
+                      <span className="truncate">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {activeTool === 'freehand' && (
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => setActiveMepCategory(cat)}
-                    className={`touch-btn flex shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                      activeMepCategory === cat ? 'ring-2 ring-white' : 'opacity-80'
+                    onClick={toggleFreeAngleMode}
+                    className={`min-h-[38px] shrink-0 rounded-xl border px-3 text-xs font-bold sm:min-h-[40px] ${
+                      freeAngleMode
+                        ? 'border-amber-400 bg-amber-600 text-white'
+                        : 'border-emerald-500/60 text-emerald-400'
                     }`}
-                    style={{
-                      backgroundColor: activeMepCategory === cat ? m.color : 'var(--bg-app)',
-                      borderColor: m.color,
-                      color: activeMepCategory === cat ? '#fff' : undefined,
-                    }}
                   >
-                    <span>{m.short}</span>
-                    <span className="hidden sm:inline">{m.name}</span>
+                    {freeAngleMode ? 'Góc tự do' : 'Tự nắn 90°'}
                   </button>
-                );
-              })}
-            </div>
-          )}
+                )}
+
+                {activeTool === 'door' && (
+                  <select
+                    value={activeDoorSubType}
+                    onChange={(e) => setActiveDoorSubType(e.target.value as DoorSubType)}
+                    className="h-[38px] shrink-0 rounded-xl border px-2 text-xs font-semibold sm:h-[40px]"
+                    style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                  >
+                    {Object.entries(DOOR_SUBTYPE_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {activeTool === 'window' && (
+                  <select
+                    value={activeWindowSubType}
+                    onChange={(e) => setActiveWindowSubType(e.target.value as WindowSubType)}
+                    className="h-[38px] shrink-0 rounded-xl border px-2 text-xs font-semibold sm:h-[40px]"
+                    style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                  >
+                    {Object.entries(WINDOW_SUBTYPE_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {/* 2-Mode Geometry View Toggle (Tablet / Desktop) */}
+                <div
+                  className="ml-auto hidden h-[40px] shrink-0 items-center rounded-xl border p-0.5 sm:flex"
+                  style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setGeometryMode('ortho')}
+                    data-testid="mode-ortho-btn"
+                    title="Chế độ tường vuông 90° sạch sẽ, chỉ hiển thị số đo & sai số"
+                    className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                      geometryMode === 'ortho' ? 'bg-sky-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    Vuông 90°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGeometryMode('skew')}
+                    data-testid="mode-skew-btn"
+                    title="Chế độ tường xéo thực tế, hiển thị góc lệch & khung vuông 90° an toàn"
+                    className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                      geometryMode === 'skew' ? 'bg-amber-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    Xéo thực tế
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="flex items-center gap-1 px-1 text-xs font-bold text-amber-400">
+                  <Zap className="h-4 w-4" /> Chạm tường đặt MEP:
+                </span>
+                {(Object.keys(MEP_LABELS) as MepCategory[]).map((cat) => {
+                  const m = MEP_LABELS[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setActiveMepCategory(cat)}
+                      className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
+                        activeMepCategory === cat ? 'ring-2 ring-white' : 'opacity-80'
+                      }`}
+                      style={{
+                        backgroundColor: activeMepCategory === cat ? m.color : 'var(--bg-app)',
+                        borderColor: m.color,
+                        color: activeMepCategory === cat ? '#fff' : undefined,
+                      }}
+                    >
+                      <span>{m.short}</span>
+                      <span className="hidden sm:inline">{m.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Solver Warning Toast */}
@@ -921,14 +1041,10 @@ export const PlanCanvas: React.FC = () => {
                       const totalMaskW = Math.max(420, totalLabelStr.length * fontSizeTotal * 0.62);
                       const totalMaskH = fontSizeTotal * 1.45;
                       const isDatumWall = wall.id === datumWallId;
-                      // CAD-standard upright text rotation parallel to wall direction
-                      const rawWallDeg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
-                      const dimTextRot =
-                        rawWallDeg > 90
-                          ? rawWallDeg - 180
-                          : rawWallDeg <= -90
-                            ? rawWallDeg + 180
-                            : rawWallDeg;
+                      // TCVN / ISO AutoCAD standard angle in [-90°, +90°): vertical walls read bottom-to-top (-90°), slanted walls follow wall angle
+                      const dimTextRot = getCadDimTextRotationDeg(u.x, u.y);
+                      const resolvedTotalPos = resolvedLabels[`dim-tot-${wall.id}`] ?? dMid;
+                      const resolvedBadgePos = resolvedLabels[`wbadge-${wall.id}`] ?? labelPos;
 
                       return (
                         <Group key={wall.id}>
@@ -1143,8 +1259,9 @@ export const PlanCanvas: React.FC = () => {
                                 const sy = ends.start.y + u.y * seg.start + outN.y * dimDetailOff;
                                 const ex = ends.start.x + u.x * seg.end + outN.x * dimDetailOff;
                                 const ey = ends.start.y + u.y * seg.end + outN.y * dimDetailOff;
-                                const mx = (sx + ex) / 2;
-                                const my = (sy + ey) / 2;
+                                const detPos = resolvedLabels[`dim-det-${wall.id}-${sIdx}`] ?? { x: (sx + ex) / 2, y: (sy + ey) / 2 };
+                                const mx = detPos.x;
+                                const my = detPos.y;
                                 const fs = Math.max(85, 10 / scale);
                                 const txt = String(seg.length);
                                 const mw = Math.max(200, txt.length * fs * 0.72);
@@ -1223,10 +1340,10 @@ export const PlanCanvas: React.FC = () => {
                             strokeWidth={Math.max(6, 0.8 / scale)}
                             opacity={0.55}
                           />
-                          {/* Rotated CAD-standard Total Dim Pill parallel to wall -> NEVER collides with B★ or detail dims */}
+                          {/* Rotated TCVN CAD Total Dim Pill (Auto-Repel positioned) */}
                           <Group
-                            x={dMid.x}
-                            y={dMid.y}
+                            x={resolvedTotalPos.x}
+                            y={resolvedTotalPos.y}
                             rotation={dimTextRot}
                             onClick={(e) => handleWallTap(wall.id, idx, e)}
                             onTap={(e) => handleWallTap(wall.id, idx, e)}
@@ -1263,16 +1380,16 @@ export const PlanCanvas: React.FC = () => {
                             }}
                           >
                             <Circle
-                              x={labelPos.x}
-                              y={labelPos.y}
+                              x={resolvedBadgePos.x}
+                              y={resolvedBadgePos.y}
                               radius={Math.max(115, 13 / scale)}
                               fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
                               stroke={isDatumWall ? '#f59e0b' : wallStroke}
                               strokeWidth={Math.max(isDatumWall ? 16 : 8, (isDatumWall ? 2.2 : 1.2) / scale)}
                             />
                             <Text
-                              x={labelPos.x - 100}
-                              y={labelPos.y - Math.max(62, 6.8 / scale)}
+                              x={resolvedBadgePos.x - 100}
+                              y={resolvedBadgePos.y - Math.max(62, 6.8 / scale)}
                               width={200}
                               align="center"
                               text={isDatumWall ? `${wall.label}★` : wall.label}

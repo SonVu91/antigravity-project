@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -13,6 +13,7 @@ import {
   PenTool,
   Plus,
   Redo2,
+  RefreshCw,
   Ruler,
   Search,
   Sun,
@@ -32,6 +33,12 @@ import {
   saveProjectToDb,
   type StoredProjectRecord,
 } from '../../core/storage';
+import {
+  APP_VERSION,
+  checkRemoteVersion,
+  forceUpdateToLatest,
+  type RemoteVersionInfo,
+} from '../../core/appVersion';
 import type { ProjectData } from '../../core/schema';
 
 export const TopHeader: React.FC = () => {
@@ -57,6 +64,32 @@ export const TopHeader: React.FC = () => {
 
   const [showIssues, setShowIssues] = useState(false);
   const [showUnmeasured, setShowUnmeasured] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<RemoteVersionInfo | null>(null);
+  const [versionStatus, setVersionStatus] = useState<'idle' | 'checking' | 'latest'>('idle');
+
+  useEffect(() => {
+    const onUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<RemoteVersionInfo>).detail;
+      if (detail) setUpdateInfo(detail);
+    };
+    window.addEventListener('ssp:update-available', onUpdate);
+    return () => window.removeEventListener('ssp:update-available', onUpdate);
+  }, []);
+
+  const handleVersionTap = async () => {
+    if (updateInfo) {
+      await forceUpdateToLatest(updateInfo.buildId);
+      return;
+    }
+    setVersionStatus('checking');
+    const res = await checkRemoteVersion();
+    if (res?.hasUpdate) {
+      await forceUpdateToLatest(res.remote.buildId);
+      return;
+    }
+    setVersionStatus('latest');
+    setTimeout(() => setVersionStatus('idle'), 2000);
+  };
 
   // Room Manager state
   const [showRoomsModal, setShowRoomsModal] = useState(false);
@@ -362,6 +395,33 @@ export const TopHeader: React.FC = () => {
           style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
         >
           {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-900" />}
+        </button>
+        <button
+          type="button"
+          onClick={handleVersionTap}
+          data-testid="version-update-btn"
+          title={
+            updateInfo
+              ? `Có bản mới v${updateInfo.version} — Bấm để cập nhật ngay`
+              : `Phiên bản v${APP_VERSION} — Bấm để kiểm tra & nạp bản mới nhất`
+          }
+          className={`touch-btn flex items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+            updateInfo ? 'animate-pulse border-emerald-400 bg-emerald-600 text-white' : ''
+          }`}
+          style={
+            updateInfo
+              ? undefined
+              : { borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }
+          }
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${versionStatus === 'checking' ? 'animate-spin text-sky-400' : updateInfo ? 'text-white' : 'text-sky-400'}`} />
+          <span>
+            {updateInfo
+              ? `Cập nhật v${updateInfo.version}`
+              : versionStatus === 'latest'
+                ? `v${APP_VERSION} ✓`
+                : `v${APP_VERSION}`}
+          </span>
         </button>
         <a
           href="/plugins/SiteSurveyImporter.rbz"

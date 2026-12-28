@@ -52,7 +52,18 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,rbz}'],
         globIgnores: ['**/version.json'],
-        navigateFallbackDenylist: [/^\/manifest\.json$/, /^\/plugins\//, /^\/version\.json$/],
+        navigateFallback: undefined,
+        runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'html-nav-cache',
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 5 },
+            },
+          },
+        ],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),

@@ -10,7 +10,12 @@ import {
   Upload,
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { computeRoomNetAreaM2, getWallLengthMm } from '../../core/geometry';
+import {
+  computeRoomNetAreaM2,
+  getProjectForDisplayMode,
+  getRoomForDisplayMode,
+  getWallLengthMm,
+} from '../../core/geometry';
 import { exportRoomsToDxf } from '../../exporters/dxfExporter';
 import { exportRoomsToDae } from '../../exporters/daeExporter';
 import { exportProjectToPdf } from '../../exporters/pdfExporter';
@@ -24,7 +29,11 @@ import { compressImageToWebP } from '../../core/media';
 
 export const ReportPreview: React.FC = () => {
   const project = useSurveyStore((s) => s.project);
-  const activeRoom = useActiveRoom();
+  const rawActiveRoom = useActiveRoom();
+  const geometryMode = useSurveyStore((s) => s.geometryMode);
+  const setGeometryMode = useSurveyStore((s) => s.setGeometryMode);
+  const exportProject = getProjectForDisplayMode(project, geometryMode);
+  const activeRoom = rawActiveRoom ? getRoomForDisplayMode(rawActiveRoom, geometryMode) : undefined;
   const companyProfile = useSurveyStore((s) => s.companyProfile);
   const updateProjectMeta = useSurveyStore((s) => s.updateProjectMeta);
   const updateCompanyProfile = useSurveyStore((s) => s.updateCompanyProfile);
@@ -66,7 +75,7 @@ export const ReportPreview: React.FC = () => {
     setBusy(true);
     setStatusMsg('Đang tạo Phiếu khảo sát PDF A4...');
     try {
-      const blob = await exportProjectToPdf(project, companyProfile, scope, activeRoom.roomId);
+      const blob = await exportProjectToPdf(exportProject, companyProfile, scope, activeRoom.roomId);
       const res = await shareOrDownloadFile(blob, `${safeSlug}.pdf`, 'application/pdf');
       setStatusMsg(res === 'shared' ? 'Đã chia sẻ file PDF A4.' : 'Đã tải xuống file PDF A4.');
     } finally {
@@ -77,7 +86,7 @@ export const ReportPreview: React.FC = () => {
   const handleExportDxf = async () => {
     setBusy(true);
     try {
-      const dxfStr = exportRoomsToDxf(project, scope, activeRoom.roomId);
+      const dxfStr = exportRoomsToDxf(exportProject, scope, activeRoom.roomId);
       const blob = new Blob([dxfStr], { type: 'application/dxf' });
       const res = await shareOrDownloadFile(blob, `${safeSlug}.dxf`, 'application/dxf');
       setStatusMsg(res === 'shared' ? 'Đã chia sẻ file AutoCAD .dxf (1:1 mm).' : 'Đã tải xuống AutoCAD .dxf (1:1 mm).');
@@ -89,15 +98,15 @@ export const ReportPreview: React.FC = () => {
   const handleExportJson = async () => {
     const payload =
       scope === 'project'
-        ? project
-        : { ...project, rooms: [activeRoom] };
+        ? exportProject
+        : { ...exportProject, rooms: [activeRoom] };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     await shareOrDownloadFile(blob, `${safeSlug}.survey.json`, 'application/json');
     setStatusMsg('Đã xuất dữ liệu SketchUp Plugin (.survey.json).');
   };
 
   const handleExportDae = async () => {
-    const daeStr = exportRoomsToDae(project, scope, activeRoom.roomId);
+    const daeStr = exportRoomsToDae(exportProject, scope, activeRoom.roomId);
     const blob = new Blob([daeStr], { type: 'model/vnd.collada+xml' });
     await shareOrDownloadFile(blob, `${safeSlug}.dae`, 'model/vnd.collada+xml');
     setStatusMsg('Đã xuất mô hình 3D trực tiếp (.dae — millimeter).');
@@ -149,30 +158,55 @@ export const ReportPreview: React.FC = () => {
             className="space-y-3 rounded-2xl border p-4"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold">Xuất bản vẽ 100% Offline</h2>
-              <div
-                className="flex rounded-lg border p-0.5 text-xs"
-                style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setScope('room')}
-                  className={`rounded-md px-2.5 py-1 font-semibold ${
-                    scope === 'room' ? 'bg-sky-600 text-white' : 'opacity-70'
-                  }`}
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="flex rounded-lg border p-0.5 text-xs"
+                  style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
                 >
-                  Phòng này
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScope('project')}
-                  className={`rounded-md px-2.5 py-1 font-semibold ${
-                    scope === 'project' ? 'bg-sky-600 text-white' : 'opacity-70'
-                  }`}
+                  <button
+                    type="button"
+                    onClick={() => setGeometryMode('ortho')}
+                    className={`rounded-md px-2 py-1 font-semibold ${
+                      geometryMode === 'ortho' ? 'bg-sky-600 text-white' : 'opacity-70'
+                    }`}
+                  >
+                    Vuông 90°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGeometryMode('skew')}
+                    className={`rounded-md px-2 py-1 font-semibold ${
+                      geometryMode === 'skew' ? 'bg-amber-600 text-white' : 'opacity-70'
+                    }`}
+                  >
+                    Xéo thực tế
+                  </button>
+                </div>
+                <div
+                  className="flex rounded-lg border p-0.5 text-xs"
+                  style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}
                 >
-                  Cả dự án ({project.rooms.length})
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setScope('room')}
+                    className={`rounded-md px-2 py-1 font-semibold ${
+                      scope === 'room' ? 'bg-sky-600 text-white' : 'opacity-70'
+                    }`}
+                  >
+                    Phòng này
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScope('project')}
+                    className={`rounded-md px-2 py-1 font-semibold ${
+                      scope === 'project' ? 'bg-sky-600 text-white' : 'opacity-70'
+                    }`}
+                  >
+                    Cả dự án ({project.rooms.length})
+                  </button>
+                </div>
               </div>
             </div>
 

@@ -29,6 +29,7 @@ import {
   freehandToPolygon,
   getBoundingBox,
   getColumnWorldRect,
+  getRoomForDisplayMode,
   getWallLengthMm,
   getWallOutwardNormal,
   getWallUnitVector,
@@ -62,7 +63,13 @@ const TOOLS: { id: PlanTool; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const PlanCanvas: React.FC = () => {
-  const room = useActiveRoom();
+  const rawRoom = useActiveRoom();
+  const geometryMode = useSurveyStore((s) => s.geometryMode);
+  const setGeometryMode = useSurveyStore((s) => s.setGeometryMode);
+  const room = useMemo(
+    () => (rawRoom ? getRoomForDisplayMode(rawRoom, geometryMode) : undefined),
+    [rawRoom, geometryMode]
+  );
   const activeLayer = useSurveyStore((s) => s.activeLayer);
   const activeTool = useSurveyStore((s) => s.activeTool);
   const activeMepCategory = useSurveyStore((s) => s.activeMepCategory);
@@ -156,11 +163,11 @@ export const PlanCanvas: React.FC = () => {
     });
   }, [room, size.width, size.height]);
 
-  // Fit on initial mount, room change, or viewport resize
+  // Fit on initial mount, room change, display mode change, or viewport resize
   useEffect(() => {
     fitToView();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room?.roomId, size.width, size.height]);
+  }, [room?.roomId, geometryMode, size.width, size.height]);
 
   const zoomBy = (factor: number) => {
     const cx = size.width / 2;
@@ -656,6 +663,35 @@ export const PlanCanvas: React.FC = () => {
                   ))}
                 </select>
               )}
+
+              {/* 2-Mode Geometry View Toggle: Vuông 90° | Xéo thực tế */}
+              <div
+                className="ml-auto flex h-[44px] shrink-0 items-center rounded-xl border p-0.5"
+                style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setGeometryMode('ortho')}
+                  data-testid="mode-ortho-btn"
+                  title="Chế độ tường vuông 90° sạch sẽ, chỉ hiển thị số đo & sai số"
+                  className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                    geometryMode === 'ortho' ? 'bg-sky-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  Vuông 90°
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeometryMode('skew')}
+                  data-testid="mode-skew-btn"
+                  title="Chế độ tường xéo thực tế, hiển thị góc lệch & khung vuông 90° an toàn"
+                  className={`h-full rounded-lg px-2.5 text-xs font-semibold transition ${
+                    geometryMode === 'skew' ? 'bg-amber-600 text-white shadow' : 'opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  Xéo thực tế
+                </button>
+              </div>
             </>
           ) : (
             <div className="flex items-center gap-1.5">

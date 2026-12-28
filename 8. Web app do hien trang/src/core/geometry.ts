@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { ColumnItem, RoomData, Vertex, Wall } from './schema';
+import type { ColumnItem, ProjectData, RoomData, Vertex, Wall } from './schema';
 
 export interface Point2D {
   x: number;
@@ -778,5 +778,98 @@ export function computeSafeInnerRect90(vertices: Point2D[]): SafeInnerRect | nul
   }
 
   return bestRect;
+}
+
+export type GeometryDisplayMode = 'ortho' | 'skew';
+
+/**
+ * Non-destructively derives a clean 90° orthogonalized view of a room when mode === 'ortho',
+ * preserving every wall's real skewed length in `measuredTotal` so discrepancy badges
+ * like `4200 [Đo: 5000 | +800]` appear cleanly without losing any real-world measurement.
+ * When mode === 'skew', returns the original room untouched.
+ */
+export function getRoomForDisplayMode(room: RoomData, mode: GeometryDisplayMode): RoomData {
+  if (mode === 'skew' || room.vertices.length < 3) return room;
+
+  const angles = computeVertexAnglesDeg(room.vertices);
+  const alreadyOrtho = angles.every(
+    (deg) => Math.abs(deg - 90) <= 0.2 || Math.abs(deg - 270) <= 0.2
+  );
+  if (alreadyOrtho) return room;
+
+  // Record each wall's true skewed/measured length before orthogonalizing
+  const trueMeasuredByWall = new Map<string, number>();
+  for (const w of room.walls) {
+    const geomLen = getWallLengthMm(room, w);
+    trueMeasuredByWall.set(w.id, w.measuredTotal ?? geomLen);
+  }
+
+  let orthoVertices: Vertex[];
+
+  if (room.vertices.length === 4 && room.walls.length === 4) {
+    // 4-wall room (trapezoid / parallelogram): clean 90° rectangle using safe min width & height
+    const w0 = getWallLengthMm(room, room.walls[0]);
+    const w1 = getWallLengthMm(room, room.walls[1]);
+    const w2 = getWallLengthMm(room, room.walls[2]);
+    const w3 = getWallLengthMm(room, room.walls[3]);
+    const rectW = Math.min(w0, w2);
+    const rectH = Math.min(w1, w3);
+    const ox = room.vertices[0].x;
+    const oy = room.vertices[0].y;
+    orthoVertices = [
+      { ...room.vertices[0], x: ox, y: oy },
+      { ...room.vertices[1], x: ox + rectW, y: oy },
+      { ...room.vertices[2], x: ox + rectW, y: oy + rectH },
+      { ...room.vertices[3], x: ox, y: oy + rectH },
+    ];
+  } else {
+    // General N-vertex polygon: snap each edge to nearest H/V axis and close cleanly
+    const snapped: Vertex[] = [{ ...room.vertices[0] }];
+    for (let i = 1; i < room.vertices.length; i++) {
+      const prevOrig = room.vertices[i - 1];
+      const curOrig = room.vertices[i];
+      const prevSnap = snapped[i - 1];
+      const dx = curOrig.x - prevOrig.x;
+      const dy = curOrig.y - prevOrig.y;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        snapped.push({ ...curOrig, x: Math.round(prevSnap.x + dx), y: prevSnap.y });
+      } else {
+        snapped.push({ ...curOrig, x: prevSnap.x, y: Math.round(prevSnap.y + dy) });
+      }
+    }
+    // Close last vertex cleanly against vertex 0
+    if (snapped.length >= 4) {
+      const first = snapped[0];
+      const last = snapped[snapped.length - 1];
+      if (Math.abs(first.x - last.x) < Math.abs(first.y - last.y)) {
+        last.x = first.x;
+      } else {
+        last.y = first.y;
+      }
+    }
+    orthoVertices = snapped;
+  }
+
+  const nextWalls = room.walls.map((w) => ({
+    ...w,
+    measuredTotal: trueMeasuredByWall.get(w.id) ?? w.measuredTotal,
+  }));
+
+  return {
+    ...room,
+    vertices: orthoVertices,
+    walls: nextWalls,
+  };
+}
+
+export function getProjectForDisplayMode(
+  project: ProjectData,
+  mode: GeometryDisplayMode
+): ProjectData {
+  if (mode === 'skew') return project;
+  return {
+    ...project,
+    rooms: project.rooms.map((r) => getRoomForDisplayMode(r, mode)),
+  };
 }
 

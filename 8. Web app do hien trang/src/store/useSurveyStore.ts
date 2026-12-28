@@ -49,6 +49,7 @@ import {
   getWallUnitVector,
   getWallVertices,
   snapColumnToNearestWall,
+  type GeometryDisplayMode,
 } from '../core/geometry';
 import { wallLabelForIndex } from '../core/schema';
 
@@ -126,6 +127,7 @@ interface SurveyState {
   activeDoorSubType: DoorSubType;
   activeWindowSubType: WindowSubType;
   freeAngleMode: boolean;
+  geometryMode: GeometryDisplayMode;
   palmRejection: boolean;
   theme: ThemeMode;
   storagePersisted: boolean;
@@ -150,6 +152,7 @@ interface SurveyState {
   setActiveDoorSubType: (sub: DoorSubType) => void;
   setActiveWindowSubType: (sub: WindowSubType) => void;
   toggleFreeAngleMode: () => void;
+  setGeometryMode: (mode: GeometryDisplayMode) => void;
   togglePalmRejection: () => void;
   toggleTheme: () => void;
   setSelected: (sel: SelectedElement | null) => void;
@@ -261,6 +264,7 @@ export const useSurveyStore = create<SurveyState>()(
       activeDoorSubType: 'single_swing',
       activeWindowSubType: 'casement',
       freeAngleMode: false,
+      geometryMode: 'skew',
       palmRejection: false,
       theme: 'dark',
       storagePersisted: false,
@@ -355,6 +359,7 @@ export const useSurveyStore = create<SurveyState>()(
       setActiveDoorSubType: (activeDoorSubType) => set({ activeDoorSubType, activeTool: 'door' }),
       setActiveWindowSubType: (activeWindowSubType) => set({ activeWindowSubType, activeTool: 'window' }),
       toggleFreeAngleMode: () => set((s) => ({ freeAngleMode: !s.freeAngleMode })),
+      setGeometryMode: (geometryMode) => set({ geometryMode }),
       togglePalmRejection: () =>
         set((s) => {
           const next = !s.palmRejection;
@@ -501,7 +506,10 @@ export const useSurveyStore = create<SurveyState>()(
       },
 
       applyWallSkew: (wallId) => {
-        set((state) => mapActiveRoom(state, (room) => applyWallSkewToMeasured(room, wallId)));
+        set((state) => ({
+          ...mapActiveRoom(state, (room) => applyWallSkewToMeasured(room, wallId)),
+          geometryMode: 'skew',
+        }));
       },
 
       setDatumWall: (wallId) => {
@@ -954,7 +962,10 @@ export const useSurveyStore = create<SurveyState>()(
       },
 
       applyDiagonalToGeometry: (diagId) => {
-        set((state) => mapActiveRoom(state, (room) => applyDiagonalSkew(room, diagId)));
+        set((state) => ({
+          ...mapActiveRoom(state, (room) => applyDiagonalSkew(room, diagId)),
+          geometryMode: 'skew',
+        }));
       },
 
       deleteDiagonal: (diagId) => {

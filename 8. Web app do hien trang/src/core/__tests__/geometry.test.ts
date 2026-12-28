@@ -10,6 +10,8 @@ import {
   ensureClockwise,
   freehandToPolygon,
   getColumnWorldRect,
+  getRoomForDisplayMode,
+  getWallLengthMm,
   getWallOutwardNormal,
   isPolygonSelfIntersecting,
   signedAreaScreen,
@@ -203,5 +205,22 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     const angles = computeVertexAnglesDeg(aligned.vertices);
     expect(angles).toHaveLength(4);
     expect(angles.some((a) => Math.abs(a - 90) > 0.5)).toBe(true);
+  });
+
+  it('toggles non-destructively between ortho (90 deg + discrepancy) and skew (real trapezoid) modes', () => {
+    const room = createRectRoom('Toggle', 3600, 4200);
+    // Make it a real trapezoid: Wall B = 5000, Wall D = 4200
+    room.vertices[2] = { ...room.vertices[2], y: 5000 };
+    room.walls[1].measuredTotal = 5000;
+
+    // In 'ortho' mode: all 4 angles become 90°, Wall B geom becomes 4200 while measuredTotal stays 5000 (+800 diff!)
+    const ortho = getRoomForDisplayMode(room, 'ortho');
+    expect(computeVertexAnglesDeg(ortho.vertices)).toEqual([90, 90, 90, 90]);
+    expect(getWallLengthMm(ortho, ortho.walls[1])).toBe(4200);
+    expect(ortho.walls[1].measuredTotal).toBe(5000);
+
+    // Original room in 'skew' mode is 100% untouched!
+    const skew = getRoomForDisplayMode(room, 'skew');
+    expect(getWallLengthMm(skew, skew.walls[1])).toBe(5000);
   });
 });

@@ -268,3 +268,39 @@ export function applyDiagonalSkew(room: RoomData, diagonalId: string): RoomData 
     diagonals: nextDiagonals,
   };
 }
+
+/**
+ * Skew/Trapezoid builder: stretches/shrinks ONLY the selected wall to match its
+ * measuredTotal (moving only endVertex along the wall's unit vector), keeping
+ * the opposite wall intact so real non-90° trapezoidal rooms are modeled accurately.
+ */
+export function applyWallSkewToMeasured(room: RoomData, wallId: string): RoomData {
+  const wall = room.walls.find((w) => w.id === wallId);
+  if (!wall || !wall.measuredTotal || wall.measuredTotal <= 0) return room;
+  const ends = getWallVertices(room, wall);
+  if (!ends) return room;
+
+  const targetLen = wall.measuredTotal;
+  const u = getWallUnitVector(ends.start, ends.end);
+  const newEndX = Math.round(ends.start.x + u.x * targetLen);
+  const newEndY = Math.round(ends.start.y + u.y * targetLen);
+
+  const nextVertices = room.vertices.map((v) =>
+    v.id === ends.end.id ? { ...v, x: newEndX, y: newEndY } : v
+  );
+  const baseRoom: RoomData = { ...room, vertices: nextVertices };
+  const nextWalls = room.walls.map((w) => {
+    if (w.id === wallId) {
+      return { ...w, measuredTotal: targetLen };
+    }
+    if (w.startVertexId === ends.end.id || w.endVertexId === ends.end.id) {
+      const wEnds = getWallVertices(baseRoom, w);
+      if (wEnds) {
+        return { ...w, measuredTotal: distanceMm(wEnds.start, wEnds.end) };
+      }
+    }
+    return w;
+  });
+
+  return { ...baseRoom, walls: nextWalls };
+}

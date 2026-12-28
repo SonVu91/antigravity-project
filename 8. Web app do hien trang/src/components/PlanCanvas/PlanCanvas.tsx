@@ -22,6 +22,7 @@ import {
   computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomCentroid,
+  computeSafeInnerRect90,
   computeVertexAnglesDeg,
   computeWallDetailSegments,
   distanceMm,
@@ -35,6 +36,7 @@ import {
   snapColumnToNearestWall,
   type Point2D,
 } from '../../core/geometry';
+import { resolveLabelCollisions, type LabelBoxInput } from '../../core/labelLayout';
 import { validateRoom } from '../../core/validator';
 import { evaluateDiagonal } from '../../core/solver';
 import {
@@ -453,6 +455,127 @@ export const PlanCanvas: React.FC = () => {
   const centroid = useMemo(() => (room ? computeRoomCentroid(room.vertices) : { x: 0, y: 0 }), [room]);
   const vertexAngles = useMemo(() => (room ? computeVertexAnglesDeg(room.vertices) : []), [room]);
   const datumWallId = room?.datumWallId || room?.walls[0]?.id;
+  const hasNonOrthoCorner = useMemo(
+    () => vertexAngles.some((deg) => Math.abs(deg - 90) > 0.2 && Math.abs(deg - 270) > 0.2),
+    [vertexAngles]
+  );
+  const safeBox90 = useMemo(
+    () => (room && hasNonOrthoCorner ? computeSafeInnerRect90(room.vertices) : null),
+    [room, hasNonOrthoCorner]
+  );
+
+  // Deterministic Auto-Repel Label Layout (always starts from Home Position; springs back when clear)
+  const resolvedLabels = useMemo(() => {
+    if (!room) return {} as Record<string, { x: number; y: number }>;
+    const items: LabelBoxInput[] = [];
+
+    // 1. Fixed physical obstacles: columns
+    for (const col of room.columns) {
+      const r = getColumnWorldRect(room, col);
+      items.push({
+        id: `obs-col-${col.id}`,
+        x: r.x + r.w / 2,
+        y: r.y + r.h / 2,
+        width: r.w + 40,
+        height: r.h + 40,
+        priority: 100,
+        fixed: true,
+      });
+    }
+
+    // 2. Non-90° corner angle pills
+    room.vertices.forEach((v, vIdx) => {
+      const deg = vertexAngles[vIdx];
+      if (deg === undefined || Math.abs(deg - 90) <= 0.2 || Math.abs(deg - 270) <= 0.2) return;
+      const toCx = centroid.x - v.x;
+      const toCy = centroid.y - v.y;
+      const dist = Math.hypot(toCx, toCy) || 1;
+      items.push({
+        id: `ang-${v.id}`,
+        x: v.x + (toCx / dist) * 340,
+        y: v.y + (toCy / dist) * 340,
+        width: 440,
+        height: 150,
+        priority: 90,
+      });
+    });
+
+    // 3. Door / Window labels
+    for (const wall of room.walls) {
+      const ends = getWallVertices(room, wall);
+      if (!ends) continue;
+      const u = getWallUnitVector(ends.start, ends.end);
+      const outN = getWallOutwardNormal(ends.start, ends.end);
+      for (const op of wall.openings) {
+        const ox1 = ends.start.x + u.x * op.offsetFromStart;
+        const oy1 = ends.start.y + u.y * op.offsetFromStart;
+        const ox2 = ox1 + u.x * op.width;
+        const oy2 = oy1 + u.y * op.width;
+        items.push({
+          id: `op-${op.id}`,
+          x: (ox1 + ox2) / 2 - outN.x * 340,
+          y: (oy1 + oy2) / 2 - outN.y * 340,
+          width: 680,
+          height: 220,
+          priority: 80,
+        });
+      }
+    }
+
+    // 4. Center Ceiling Height label
+    if (room.vertices.length >= 3) {
+      items.push({
+        id: 'ceiling',
+        x: centroid.x,
+        y: centroid.y,
+        width: 780,
+        height: 200,
+        priority: 70,
+      });
+    }
+
+    // 5. Floor Levels (Cos)
+    for (const fl of room.floorLevels) {
+      items.push({
+        id: `cos-${fl.id}`,
+        x: fl.x + 260,
+        y: fl.y,
+        width: 680,
+        height: 160,
+        priority: 60,
+      });
+    }
+
+    // 6. Column labels & 4-way laser ray pills
+    for (const col of room.columns) {
+      const r = getColumnWorldRect(room, col);
+      items.push({
+        id: `col-lbl-${col.id}`,
+        x: r.x + r.w / 2,
+        y: r.y + r.h + 115,
+        width: 560,
+        height: 150,
+        priority: 55,
+      });
+      if (!col.attachedWallId) {
+        const rays = computeColumnFourWayRays(room, col);
+        for (const key of ['left', 'right', 'top', 'bottom'] as const) {
+          const hit = rays[key];
+          if (!hit || hit.distanceMm <= 0) continue;
+          items.push({
+            id: `ray-${col.id}-${key}`,
+            x: (hit.origin.x + hit.hit.x) / 2,
+            y: (hit.origin.y + hit.hit.y) / 2,
+            width: 280,
+            height: 140,
+            priority: 50,
+          });
+        }
+      }
+    }
+
+    return resolveLabelCollisions(items, 45);
+  }, [room, centroid, vertexAngles]);
 
   if (!room) return null;
 
@@ -690,6 +813,30 @@ export const PlanCanvas: React.FC = () => {
                     />
                   )}
 
+                  {/* Safe 90° Inscribed Box Preview (shown automatically whenever room has a non-90° corner!) */}
+                  {safeBox90 && (
+                    <Group opacity={archOpacity}>
+                      <Rect
+                        x={safeBox90.x}
+                        y={safeBox90.y}
+                        width={safeBox90.width}
+                        height={safeBox90.height}
+                        stroke="#22c55e"
+                        strokeWidth={Math.max(12, 1.5 / scale)}
+                        dash={[75, 50]}
+                        fill="rgba(34,197,94,0.06)"
+                      />
+                      <Text
+                        x={safeBox90.x + 80}
+                        y={safeBox90.y + 70}
+                        text={`Khung 90° an toàn: ${safeBox90.width} × ${safeBox90.height}`}
+                        fontSize={Math.max(85, 9.5 / scale)}
+                        fontStyle="bold"
+                        fill="#22c55e"
+                      />
+                    </Group>
+                  )}
+
                   {/* Architecture Group */}
                   <Group opacity={archOpacity}>
                     {room.walls.map((wall, idx) => {
@@ -738,6 +885,14 @@ export const PlanCanvas: React.FC = () => {
                       const totalMaskW = Math.max(420, totalLabelStr.length * fontSizeTotal * 0.62);
                       const totalMaskH = fontSizeTotal * 1.45;
                       const isDatumWall = wall.id === datumWallId;
+                      // CAD-standard upright text rotation parallel to wall direction
+                      const rawWallDeg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
+                      const dimTextRot =
+                        rawWallDeg > 90
+                          ? rawWallDeg - 180
+                          : rawWallDeg <= -90
+                            ? rawWallDeg + 180
+                            : rawWallDeg;
 
                       return (
                         <Group key={wall.id}>
@@ -836,9 +991,11 @@ export const PlanCanvas: React.FC = () => {
                             const outY = outN.y * wall.thickness;
                             const opSelected = selected?.kind === 'opening' && selected.id === op.id;
                             const angleDeg = (Math.atan2(u.y, u.x) * 180) / Math.PI;
-                            // Place opening label cleanly inside room (no wall circle A/B/C/D to clash!)
-                            const midX = (ox1 + ox2) / 2 - outN.x * 340;
-                            const midY = (oy1 + oy2) / 2 - outN.y * 340;
+                            // Place opening label at Auto-Repel resolved position
+                            const opPos = resolvedLabels[`op-${op.id}`] ?? {
+                              x: (ox1 + ox2) / 2 - outN.x * 340,
+                              y: (oy1 + oy2) / 2 - outN.y * 340,
+                            };
 
                             return (
                               <Group
@@ -915,8 +1072,8 @@ export const PlanCanvas: React.FC = () => {
                                   />
                                 )}
                                 <Text
-                                  x={midX - 420}
-                                  y={midY - 75}
+                                  x={opPos.x - 420}
+                                  y={opPos.y - 75}
                                   width={840}
                                   align="center"
                                   text={
@@ -969,31 +1126,33 @@ export const PlanCanvas: React.FC = () => {
                                       stroke={dimLineCol}
                                       strokeWidth={Math.max(8, 1.1 / scale)}
                                     />
-                                    {/* Background mask behind detail dim number */}
-                                    <Rect
-                                      x={mx - mw / 2}
-                                      y={my - mh / 2}
-                                      width={mw}
-                                      height={mh}
-                                      fill={canvasBg}
-                                      cornerRadius={25}
-                                    />
-                                    <Text
-                                      x={mx - mw / 2}
-                                      y={my - fs * 0.52}
-                                      width={mw}
-                                      align="center"
-                                      text={txt}
-                                      fontSize={fs}
-                                      fontStyle="bold"
-                                      fill={
-                                        seg.kind === 'column'
-                                          ? '#fbbf24'
-                                          : seg.kind === 'wall'
-                                            ? detailDimText
-                                            : '#38bdf8'
-                                      }
-                                    />
+                                    {/* Rotated CAD-standard Detail Dim Pill parallel to wall */}
+                                    <Group x={mx} y={my} rotation={dimTextRot}>
+                                      <Rect
+                                        x={-mw / 2}
+                                        y={-mh / 2}
+                                        width={mw}
+                                        height={mh}
+                                        fill={canvasBg}
+                                        cornerRadius={25}
+                                      />
+                                      <Text
+                                        x={-mw / 2}
+                                        y={-fs * 0.52}
+                                        width={mw}
+                                        align="center"
+                                        text={txt}
+                                        fontSize={fs}
+                                        fontStyle="bold"
+                                        fill={
+                                          seg.kind === 'column'
+                                            ? '#fbbf24'
+                                            : seg.kind === 'wall'
+                                              ? detailDimText
+                                              : '#38bdf8'
+                                        }
+                                      />
+                                    </Group>
                                   </Group>
                                 );
                               })}
@@ -1028,22 +1187,25 @@ export const PlanCanvas: React.FC = () => {
                             strokeWidth={Math.max(6, 0.8 / scale)}
                             opacity={0.55}
                           />
-                          {/* Opaque mask pill behind Total Dim number -> NEVER crossed by line */}
+                          {/* Rotated CAD-standard Total Dim Pill parallel to wall -> NEVER collides with B★ or detail dims */}
                           <Group
+                            x={dMid.x}
+                            y={dMid.y}
+                            rotation={dimTextRot}
                             onClick={(e) => handleWallTap(wall.id, idx, e)}
                             onTap={(e) => handleWallTap(wall.id, idx, e)}
                           >
                             <Rect
-                              x={dMid.x - totalMaskW / 2}
-                              y={dMid.y - totalMaskH / 2}
+                              x={-totalMaskW / 2}
+                              y={-totalMaskH / 2}
                               width={totalMaskW}
                               height={totalMaskH}
                               fill={canvasBg}
                               cornerRadius={30}
                             />
                             <Text
-                              x={dMid.x - totalMaskW / 2}
-                              y={dMid.y - fontSizeTotal * 0.52}
+                              x={-totalMaskW / 2}
+                              y={-fontSizeTotal * 0.52}
                               width={totalMaskW}
                               align="center"
                               text={totalLabelStr}
@@ -1109,8 +1271,12 @@ export const PlanCanvas: React.FC = () => {
                             rayEntries.map(({ key, kind, label }) => {
                               const hit = rays[key];
                               if (!hit || hit.distanceMm <= 0) return null;
-                              const mx = (hit.origin.x + hit.hit.x) / 2;
-                              const my = (hit.origin.y + hit.hit.y) / 2;
+                              const rPos = resolvedLabels[`ray-${col.id}-${key}`] ?? {
+                                x: (hit.origin.x + hit.hit.x) / 2,
+                                y: (hit.origin.y + hit.hit.y) / 2,
+                              };
+                              const mx = rPos.x;
+                              const my = rPos.y;
                               const fs = Math.max(84, 9.5 / scale);
                               const txt = String(hit.distanceMm);
                               const mw = Math.max(210, txt.length * fs * 0.72);
@@ -1224,8 +1390,8 @@ export const PlanCanvas: React.FC = () => {
                               opacity={0.5}
                             />
                             <Text
-                              x={-100}
-                              y={rect.h + 50}
+                              x={(resolvedLabels[`col-lbl-${col.id}`]?.x ?? rect.x + rect.w / 2) - rect.x - (rect.w + 200) / 2}
+                              y={(resolvedLabels[`col-lbl-${col.id}`]?.y ?? rect.y + rect.h + 115) - rect.y - 60}
                               width={rect.w + 200}
                               align="center"
                               text={`${col.label} (${col.width}×${col.depth})`}
@@ -1238,36 +1404,39 @@ export const PlanCanvas: React.FC = () => {
                       );
                     })}
 
-                    {/* Floor Levels (Cos) */}
-                    {room.floorLevels.map((fl) => (
-                      <Group
-                        key={fl.id}
-                        x={fl.x}
-                        y={fl.y}
-                        onClick={(e) => {
-                          e.cancelBubble = true;
-                          setSelected({ kind: 'cos', id: fl.id });
-                        }}
-                        onTap={(e) => {
-                          e.cancelBubble = true;
-                          setSelected({ kind: 'cos', id: fl.id });
-                        }}
-                      >
-                        <Circle
-                          radius={Math.max(80, 9 / scale)}
-                          stroke="#10b981"
-                          strokeWidth={Math.max(10, 1.5 / scale)}
-                        />
-                        <Text
-                          x={110}
-                          y={-60}
-                          text={fl.label}
-                          fontSize={Math.max(100, 11 / scale)}
-                          fontStyle="bold"
-                          fill="#10b981"
-                        />
-                      </Group>
-                    ))}
+                    {/* Floor Levels (Cos — Auto-Repel positioned) */}
+                    {room.floorLevels.map((fl) => {
+                      const cosPos = resolvedLabels[`cos-${fl.id}`] ?? { x: fl.x + 260, y: fl.y };
+                      return (
+                        <Group
+                          key={fl.id}
+                          x={cosPos.x - 260}
+                          y={cosPos.y}
+                          onClick={(e) => {
+                            e.cancelBubble = true;
+                            setSelected({ kind: 'cos', id: fl.id });
+                          }}
+                          onTap={(e) => {
+                            e.cancelBubble = true;
+                            setSelected({ kind: 'cos', id: fl.id });
+                          }}
+                        >
+                          <Circle
+                            radius={Math.max(80, 9 / scale)}
+                            stroke="#10b981"
+                            strokeWidth={Math.max(10, 1.5 / scale)}
+                          />
+                          <Text
+                            x={110}
+                            y={-60}
+                            text={fl.label}
+                            fontSize={Math.max(100, 11 / scale)}
+                            fontStyle="bold"
+                            fill="#10b981"
+                          />
+                        </Group>
+                      );
+                    })}
 
                     {/* Diagonals */}
                     {room.diagonals.map((d) => {
@@ -1297,33 +1466,29 @@ export const PlanCanvas: React.FC = () => {
                       );
                     })}
 
-                    {/* Non-90° Corner Angle Indicators (auto shown only when angle deviates > 0.2° from 90°) */}
+                    {/* Non-90° Corner Angle Indicators (Auto-Repel positioned) */}
                     {room.vertices.map((v, vIdx) => {
                       const deg = vertexAngles[vIdx];
                       if (deg === undefined || Math.abs(deg - 90) <= 0.2 || Math.abs(deg - 270) <= 0.2) {
                         return null;
                       }
-                      const toCenterX = centroid.x - v.x;
-                      const toCenterY = centroid.y - v.y;
-                      const dist = Math.hypot(toCenterX, toCenterY) || 1;
-                      const ax = v.x + (toCenterX / dist) * 320;
-                      const ay = v.y + (toCenterY / dist) * 320;
+                      const angPos = resolvedLabels[`ang-${v.id}`] ?? { x: v.x, y: v.y };
                       const fs = Math.max(85, 9.5 / scale);
                       return (
                         <Group key={`ang-${v.id}`}>
                           <Rect
-                            x={ax - 220}
-                            y={ay - fs * 0.7}
+                            x={angPos.x - 220}
+                            y={angPos.y - fs * 0.7}
                             width={440}
                             height={fs * 1.4}
-                            fill="rgba(245,158,11,0.22)"
+                            fill="rgba(245,158,11,0.25)"
                             stroke="#f59e0b"
-                            strokeWidth={Math.max(6, 0.8 / scale)}
+                            strokeWidth={Math.max(8, 1.0 / scale)}
                             cornerRadius={28}
                           />
                           <Text
-                            x={ax - 220}
-                            y={ay - fs * 0.5}
+                            x={angPos.x - 220}
+                            y={angPos.y - fs * 0.5}
                             width={440}
                             align="center"
                             text={`${deg}°`}
@@ -1335,11 +1500,11 @@ export const PlanCanvas: React.FC = () => {
                       );
                     })}
 
-                    {/* Room Center Ceiling Height Label */}
+                    {/* Room Center Ceiling Height Label (Auto-Repel positioned, springs back to center when clear) */}
                     {room.vertices.length >= 3 && (
                       <Text
-                        x={centroid.x - 600}
-                        y={centroid.y - 90}
+                        x={(resolvedLabels.ceiling?.x ?? centroid.x) - 600}
+                        y={(resolvedLabels.ceiling?.y ?? centroid.y) - 90}
                         width={1200}
                         align="center"
                         text={room.ceilingHeight > 0 ? `Trần: ${room.ceilingHeight}` : 'Trần: ___'}

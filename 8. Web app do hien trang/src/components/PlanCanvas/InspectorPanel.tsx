@@ -52,6 +52,7 @@ export const InspectorPanel: React.FC = () => {
   const setSelected = useSurveyStore((s) => s.setSelected);
   const openKeypad = useSurveyStore((s) => s.openKeypad);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
+  const applyWallSkew = useSurveyStore((s) => s.applyWallSkew);
   const setDatumWall = useSurveyStore((s) => s.setDatumWall);
   const updateWallProps = useSurveyStore((s) => s.updateWallProps);
   const splitWall = useSurveyStore((s) => s.splitWall);
@@ -288,9 +289,19 @@ export const InspectorPanel: React.FC = () => {
           </div>
 
           {diff !== 0 && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-amber-300">
-              {geomLen} [Đo: {measured} | {diff > 0 ? '+' : ''}
-              {diff} mm]
+            <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 p-2.5">
+              <div className="font-mono text-amber-300">
+                {geomLen} [Đo: {measured} | {diff > 0 ? '+' : ''}
+                {diff} mm]
+              </div>
+              <button
+                type="button"
+                onClick={() => applyWallSkew(wall.id)}
+                data-testid="apply-wall-skew-btn"
+                className="flex w-full items-center justify-center gap-1 rounded-lg bg-amber-600 py-1.5 text-[11px] font-bold text-white shadow active:scale-95"
+              >
+                <Wand2 className="h-3.5 w-3.5" /> Áp dụng dựng tường xéo / hình thang
+              </button>
             </div>
           )}
 

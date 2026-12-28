@@ -30,6 +30,7 @@ import {
 } from '../core/schema';
 import {
   applyDiagonalSkew,
+  applyWallSkewToMeasured,
   updateWallLength,
 } from '../core/solver';
 import {
@@ -169,6 +170,7 @@ interface SurveyState {
   // Wall operations
   setWallLength: (wallId: string, lengthMm: number) => void;
   setWallMeasuredTotal: (wallId: string, measuredMm: number) => void;
+  applyWallSkew: (wallId: string) => void;
   setDatumWall: (wallId: string) => void;
   setWallThickness: (wallId: string, thicknessMm: number) => void;
   toggleWallLock: (wallId: string) => void;
@@ -496,6 +498,10 @@ export const useSurveyStore = create<SurveyState>()(
             ),
           }))
         );
+      },
+
+      applyWallSkew: (wallId) => {
+        set((state) => mapActiveRoom(state, (room) => applyWallSkewToMeasured(room, wallId)));
       },
 
       setDatumWall: (wallId) => {

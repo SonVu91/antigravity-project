@@ -1,0 +1,53 @@
+{
+  "skill_id": "tuong_vach_cua_vom",
+  "name_vi": "Tường xây trổ cửa vòm bán nguyệt",
+  "category": "walls_openings",
+  "description": "Dựng tường xây liền khối chuẩn layer 00_TUONG_COT_DAM có trổ sẵn cửa đi dạng vòm bán nguyệt không dùng ProBoolean.",
+  "keywords": [
+    "tuong cua vom",
+    "cua vom",
+    "vach cua vom",
+    "tro cua vom",
+    "tuong xay"
+  ],
+  "parameters": [
+    {
+      "name": "length_mm",
+      "type": "float",
+      "default": 4000.0,
+      "unit": "mm",
+      "description": "Chiều dài đoạn tường"
+    },
+    {
+      "name": "height_mm",
+      "type": "float",
+      "default": 3000.0,
+      "unit": "mm",
+      "description": "Chiều cao tường"
+    },
+    {
+      "name": "thickness_mm",
+      "type": "float",
+      "default": 110.0,
+      "unit": "mm",
+      "description": "Độ dày tường"
+    },
+    {
+      "name": "door_width_mm",
+      "type": "float",
+      "default": 1200.0,
+      "unit": "mm",
+      "description": "Chiều rộng ô cửa vòm"
+    },
+    {
+      "name": "door_height_mm",
+      "type": "float",
+      "default": 2400.0,
+      "unit": "mm",
+      "description": "Chiều cao ô cửa vòm"
+    }
+  ],
+  "source": "builtin",
+  "created_at": "2026-12-28T00:00:00+00:00",
+  "updated_at": "2026-12-28T00:00:00+00:00"
+}

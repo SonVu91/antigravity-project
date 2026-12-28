@@ -1,0 +1,67 @@
+{
+  "skill_id": "tran_giat_cap_bo_goc_led",
+  "name_vi": "Trần thạch cao giật cấp bo góc + khe LED hắt sáng",
+  "category": "moldings_ceiling",
+  "description": "Dựng trần thạch cao giật cấp có lõi trần bo góc mềm, gờ che đèn và dải đèn LED hắt trần ABF_LED7.",
+  "keywords": [
+    "tran giat cap",
+    "tran thach cao",
+    "tran hat led",
+    "tran bo goc",
+    "khe hat sang"
+  ],
+  "parameters": [
+    {
+      "name": "room_w_mm",
+      "type": "float",
+      "default": 4500.0,
+      "unit": "mm",
+      "description": "Chiều rộng phòng"
+    },
+    {
+      "name": "room_d_mm",
+      "type": "float",
+      "default": 3800.0,
+      "unit": "mm",
+      "description": "Chiều sâu phòng"
+    },
+    {
+      "name": "ceiling_z_mm",
+      "type": "float",
+      "default": 2850.0,
+      "unit": "mm",
+      "description": "Cao độ trần cốt trên"
+    },
+    {
+      "name": "drop_mm",
+      "type": "float",
+      "default": 180.0,
+      "unit": "mm",
+      "description": "Độ giật cấp hạ trần"
+    },
+    {
+      "name": "border_width_mm",
+      "type": "float",
+      "default": 480.0,
+      "unit": "mm",
+      "description": "Bề rộng vành trần giật cấp"
+    },
+    {
+      "name": "radius_mm",
+      "type": "float",
+      "default": 200.0,
+      "unit": "mm",
+      "description": "Bán kính bo góc lõi trần"
+    },
+    {
+      "name": "include_led",
+      "type": "bool",
+      "default": true,
+      "unit": "",
+      "description": "Gắn dải đèn LED hắt trần"
+    }
+  ],
+  "source": "builtin",
+  "created_at": "2026-12-28T00:00:00+00:00",
+  "updated_at": "2026-12-28T00:00:00+00:00"
+}

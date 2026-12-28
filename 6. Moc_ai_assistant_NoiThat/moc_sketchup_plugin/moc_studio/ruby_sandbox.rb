@@ -5,6 +5,7 @@
 #   - Tự abort_operation và trả traceback chi tiết nếu gặp RuntimeError hoặc SyntaxError.
 
 require "sketchup.rb"
+require "json"
 
 module MocStudioV6
   module RubySandbox

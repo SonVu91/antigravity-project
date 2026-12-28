@@ -107,6 +107,14 @@ Các lệnh chuẩn:
 - **Trụ cột 4 (`moc_geo/staircase.rb`):** `staircase` (`straight` / `l_shape` / `u_shape`, công thức Blondel Việt Nam, bản thang đỡ dưới, mặt bậc gỗ mũi 20mm, chiếu nghỉ, lan can kính 12mm + tay vịn gỗ `FollowMe`).
 - **Catalog & Prompt SDK (`agents/moc_geo_catalog.py` + `GET /v6/moc_geo/catalog`):** Nạp sẵn `geo.*` / `MocGeo.*` trực tiếp trong `RubySandbox`.
 
+### 3.6. Kho Skill, Smart Router & Dual-Brain (GĐ C)
+- **Kho Skill có tham số (`agents/ruby_skill_store.py` + `library/ruby_skills/`):** Mỗi Skill lưu tại `library/ruby_skills/<skill_id>/` gồm `skill.json`, `script.rb` (bắt buộc qua `validate_ruby_code_safety`), và `preview.png`. Đã tích hợp sẵn 4 Skill mẫu xưởng (`vach_bo_cong_3_lop_lam_led`, `tran_giat_cap_bo_goc_led`, `tuong_vach_cua_vom`, `cau_thang_chu_l_kinh`).
+- **Smart Router 3 nhánh (`agents/agentic_router.py`):**
+  1. `tier1_abf_protected`: Khóa bảo vệ ABF khi chọn tủ Tầng 1 (`MOC_V6`) hoặc dựng 4 hệ tủ chuẩn xưởng (Bếp/Áo/TV/Lavabo).
+  2. `skill_library`: Tự so khớp từ khóa + trích kích thước từ prompt & `Selection` → gọi lại hàm xưởng `< 1s`, `0` token.
+  3. `tier2_agentic_ruby`: Hỗ trợ Dual-Brain (`gemini_api` mặc định có vòng lặp tự vá lỗi ≤ 2 lần + công tắc `visual_review` `REV.01 → undo_last → REV.02`; hoặc `antigravity_bridge` handoff 0 tốn Gemini API).
+- **API Endpoints (`agents/agentic_api.py`):** `GET/POST/DELETE /v6/skills`, `POST /v6/skills/{id}/render`, `POST /v6/agent/route`, `POST /v6/agent/chat`.
+
 ---
 
 ## 4. LỘ TRÌNH 4 GIAI ĐOẠN & TRẠNG THÁI
@@ -115,5 +123,5 @@ Các lệnh chuẩn:
 | :--- | :--- | :--- |
 | **GĐ A** | Live Bridge Hub (`/v6/bridge/*`), Ruby Sandbox 2 lớp, Deep Selection Reader, Lưu Spec Tầng 1 (`MOC_V6`), CLI `scripts/su_bridge.py` | **Hoàn thành (226/226 pytest PASS)** |
 | **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | **Hoàn thành (231/231 pytest PASS)** |
-| **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | Kế hoạch |
+| **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | **Hoàn thành (238/238 pytest PASS)** |
 | **GĐ D** | Cửa sổ nổi `MỘC Agent` (`380 × 640`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | Kế hoạch |

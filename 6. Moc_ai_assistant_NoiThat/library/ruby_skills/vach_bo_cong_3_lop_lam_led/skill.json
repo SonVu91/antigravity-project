@@ -1,0 +1,60 @@
+{
+  "skill_id": "vach_bo_cong_3_lop_lam_led",
+  "name_vi": "Vách bo cong 3 lớp giật cấp + khe LED + rải lam gỗ",
+  "category": "curved_walls",
+  "description": "Dựng vách trang trí bo cong nhiều lần gồm lớp nền phẳng, lớp giật cấp nổi có khe LED hắt ABF_LED7 và dải lam gỗ bán nguyệt bám cung cong.",
+  "keywords": [
+    "vach bo cong",
+    "vach cong nhieu lop",
+    "vach giat cap",
+    "vach trang tri bo cong",
+    "vach lam cong"
+  ],
+  "parameters": [
+    {
+      "name": "width_mm",
+      "type": "float",
+      "default": 3600.0,
+      "unit": "mm",
+      "description": "Tổng chiều rộng mảng vách trang trí"
+    },
+    {
+      "name": "height_mm",
+      "type": "float",
+      "default": 2700.0,
+      "unit": "mm",
+      "description": "Chiều cao vách"
+    },
+    {
+      "name": "depth_mm",
+      "type": "float",
+      "default": 220.0,
+      "unit": "mm",
+      "description": "Độ nhô giật cấp bo cong phần giữa"
+    },
+    {
+      "name": "radius_mm",
+      "type": "float",
+      "default": 160.0,
+      "unit": "mm",
+      "description": "Bán kính bo cong các góc chuyển tiếp"
+    },
+    {
+      "name": "include_slats",
+      "type": "bool",
+      "default": true,
+      "unit": "",
+      "description": "Rải lam gỗ bán nguyệt dọc cung cong"
+    },
+    {
+      "name": "include_led",
+      "type": "bool",
+      "default": true,
+      "unit": "",
+      "description": "Thêm khe LED hắt sáng ABF_LED7"
+    }
+  ],
+  "source": "builtin",
+  "created_at": "2026-12-28T00:00:00+00:00",
+  "updated_at": "2026-12-28T00:00:00+00:00"
+}

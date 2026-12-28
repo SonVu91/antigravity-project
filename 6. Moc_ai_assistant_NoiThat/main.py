@@ -21,6 +21,7 @@ from agents.cabinet_compiler import compile_cabinet
 from agents.preset_builder import PresetCompileRequest, build_preset, build_wardrobe_preset
 from agents.schemas import CabinetSpec, CompiledCabinet, FactoryProfile
 from agents.skp_exporter import export_skp_abf
+from agents.agentic_api import agentic_router
 from agents.bridge_hub import bridge_router
 from agents.v6_api import router as v6_router
 
@@ -38,6 +39,7 @@ app.add_middleware(
 )
 app.include_router(v6_router)
 app.include_router(bridge_router)
+app.include_router(agentic_router)
 
 
 class CompileResponse(BaseModel):

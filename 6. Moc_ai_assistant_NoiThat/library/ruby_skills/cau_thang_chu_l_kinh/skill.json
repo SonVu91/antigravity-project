@@ -1,0 +1,60 @@
+{
+  "skill_id": "cau_thang_chu_l_kinh",
+  "name_vi": "Cầu thang chữ L / chữ U / thẳng — mặt bậc gỗ + lan can kính tay vịn gỗ",
+  "category": "staircase",
+  "description": "Dựng cầu thang chuẩn nhân trắc học Blondel Việt Nam gồm bản thang, cổ bậc trắng, mặt bậc gỗ mũi 20mm, chiếu nghỉ và lan can kính cường lực tay vịn gỗ.",
+  "keywords": [
+    "cau thang",
+    "cau thang chu l",
+    "cau thang chu u",
+    "cau thang thang",
+    "lan can kinh"
+  ],
+  "parameters": [
+    {
+      "name": "stair_type",
+      "type": "string",
+      "default": "l_shape",
+      "unit": "",
+      "description": "Kiểu thang: straight | l_shape | u_shape"
+    },
+    {
+      "name": "total_height_mm",
+      "type": "float",
+      "default": 3600.0,
+      "unit": "mm",
+      "description": "Chiều cao thông tầng (cốt sàn tới cốt sàn)"
+    },
+    {
+      "name": "width_mm",
+      "type": "float",
+      "default": 1000.0,
+      "unit": "mm",
+      "description": "Bề rộng vế thang"
+    },
+    {
+      "name": "tread_mm",
+      "type": "float",
+      "default": 275.0,
+      "unit": "mm",
+      "description": "Chiều rộng mặt bậc"
+    },
+    {
+      "name": "turn",
+      "type": "string",
+      "default": "left",
+      "unit": "",
+      "description": "Chiều rẽ chiếu nghỉ: left | right"
+    },
+    {
+      "name": "railing_side",
+      "type": "string",
+      "default": "left",
+      "unit": "",
+      "description": "Bên lắp lan can kính: left | right | both | none"
+    }
+  ],
+  "source": "builtin",
+  "created_at": "2026-12-28T00:00:00+00:00",
+  "updated_at": "2026-12-28T00:00:00+00:00"
+}

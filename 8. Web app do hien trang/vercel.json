@@ -4,7 +4,13 @@
   ],
   "headers": [
     {
-      "source": "/(sw\\.js|registerSW\\.js|manifest\\.json)",
+      "source": "/(index\\.html|version\\.json|sw\\.js|registerSW\\.js|manifest\\.json)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
       ]

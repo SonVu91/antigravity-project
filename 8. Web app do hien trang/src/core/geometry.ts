@@ -650,6 +650,117 @@ export function computeColumnFourWayRays(room: RoomData, col: ColumnItem): Colum
 }
 
 /**
+ * Casts 4 perpendicular laser rays (left, right, top, bottom) from a point (e.g. freestanding MEP point)
+ * to the nearest room wall or column obstacle.
+ */
+export function computePointFourWayRays(room: RoomData, pt: Point2D): ColumnFourWayRays {
+  const segments: [Point2D, Point2D][] = [];
+  for (const wall of room.walls) {
+    const ends = getWallVertices(room, wall);
+    if (ends) segments.push([ends.start, ends.end]);
+  }
+  for (const col of room.columns) {
+    const oRect = getColumnWorldRect(room, col);
+    const c = oRect.corners;
+    for (let i = 0; i < 4; i++) {
+      segments.push([c[i], c[(i + 1) % 4]]);
+    }
+  }
+
+  const cast = (dir: Point2D): ColumnRayHit | null => {
+    let bestT = Infinity;
+    let bestHit: Point2D | null = null;
+    for (const [a, b] of segments) {
+      const res = rayIntersectSegment(pt, dir, a, b);
+      if (res && res.t < bestT) {
+        bestT = res.t;
+        bestHit = res.point;
+      }
+    }
+    if (!bestHit || !Number.isFinite(bestT)) return null;
+    return {
+      origin: pt,
+      hit: { x: Math.round(bestHit.x), y: Math.round(bestHit.y) },
+      distanceMm: Math.round(bestT),
+    };
+  };
+
+  return {
+    left: cast({ x: -1, y: 0 }),
+    right: cast({ x: 1, y: 0 }),
+    top: cast({ x: 0, y: -1 }),
+    bottom: cast({ x: 0, y: 1 }),
+  };
+}
+
+/**
+ * Snaps a clicked/dragged MEP point (in world mm) to the nearest wall inner face
+ * if within `inwardThresholdMm` (default 450mm inside, or up to wall.thickness + 220mm outside).
+ * Otherwise returns free interior coordinates { x, y } so users can place ceiling lights / floor drains.
+ */
+export function snapMepToNearestWall(
+  room: RoomData,
+  pointMm: Point2D,
+  inwardThresholdMm = 450
+): { wallId?: string; offsetFromStart?: number; x: number; y: number } {
+  let bestWallId: string | undefined;
+  let bestDist = Infinity;
+  let bestOffset = 0;
+
+  for (const wall of room.walls) {
+    const ends = getWallVertices(room, wall);
+    if (!ends) continue;
+    const wLen = getWallLengthMm(room, wall);
+    if (wLen < 50) continue;
+
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+    const inN = { x: -outN.x, y: -outN.y };
+
+    const relX = pointMm.x - ends.start.x;
+    const relY = pointMm.y - ends.start.y;
+    const along = relX * u.x + relY * u.y;
+    const inwardDist = relX * inN.x + relY * inN.y; // >0 inside room, <0 outward into/beyond wall
+
+    const maxOutward = wall.thickness + 220;
+    if (
+      along >= -180 &&
+      along <= wLen + 180 &&
+      inwardDist <= inwardThresholdMm &&
+      inwardDist >= -maxOutward
+    ) {
+      const absDist = Math.abs(inwardDist);
+      if (absDist < bestDist) {
+        bestDist = absDist;
+        bestWallId = wall.id;
+        const clampedAlong = Math.max(0, Math.min(wLen, Math.round(along / 10) * 10));
+        bestOffset = clampedAlong;
+      }
+    }
+  }
+
+  if (bestWallId) {
+    const wall = room.walls.find((w) => w.id === bestWallId)!;
+    const ends = getWallVertices(room, wall)!;
+    const u = getWallUnitVector(ends.start, ends.end);
+    const outN = getWallOutwardNormal(ends.start, ends.end);
+    return {
+      wallId: bestWallId,
+      offsetFromStart: bestOffset,
+      x: Math.round(ends.start.x + u.x * bestOffset - outN.x * 90),
+      y: Math.round(ends.start.y + u.y * bestOffset - outN.y * 90),
+    };
+  }
+
+  return {
+    wallId: undefined,
+    offsetFromStart: undefined,
+    x: Math.round(pointMm.x / 10) * 10,
+    y: Math.round(pointMm.y / 10) * 10,
+  };
+}
+
+/**
  * Computes interior angle (in degrees, 0..360) at each vertex of a CW polygon in screen coords.
  */
 export function computeVertexAnglesDeg(vertices: Point2D[]): number[] {
@@ -716,12 +827,17 @@ export function alignRoomToDatumAxis(room: RoomData): RoomData {
     const p = xform({ x: c.x, y: c.y });
     return { ...c, x: Math.round(p.x), y: Math.round(p.y) };
   });
+  const nextRoomMep = (room.mepPoints || []).map((m) => {
+    const p = xform({ x: m.x, y: m.y });
+    return { ...m, x: Math.round(p.x), y: Math.round(p.y) };
+  });
 
   return {
     ...room,
     vertices: nextVertices,
     floorLevels: nextFloorLevels,
     columns: nextColumns,
+    mepPoints: nextRoomMep,
   };
 }
 

@@ -12,7 +12,13 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
-import { computeColumnFourWayRays, getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
+import {
+  computeColumnFourWayRays,
+  computePointFourWayRays,
+  getColumnWorldRect,
+  getWallLengthMm,
+  snapMepToNearestWall,
+} from '../../core/geometry';
 import { evaluateDiagonal } from '../../core/solver';
 import {
   DOOR_SUBTYPE_LABELS,
@@ -65,6 +71,10 @@ export const InspectorPanel: React.FC = () => {
   const deleteColumn = useSurveyStore((s) => s.deleteColumn);
   const updateMepPoint = useSurveyStore((s) => s.updateMepPoint);
   const deleteMepPoint = useSurveyStore((s) => s.deleteMepPoint);
+  const updateRoomMepPoint = useSurveyStore((s) => s.updateRoomMepPoint);
+  const deleteRoomMepPoint = useSurveyStore((s) => s.deleteRoomMepPoint);
+  const moveMepPoint = useSurveyStore((s) => s.moveMepPoint);
+  const activeLayer = useSurveyStore((s) => s.activeLayer);
   const updateFloorLevel = useSurveyStore((s) => s.updateFloorLevel);
   const deleteFloorLevel = useSurveyStore((s) => s.deleteFloorLevel);
   const deleteBeam = useSurveyStore((s) => s.deleteBeam);
@@ -168,6 +178,69 @@ export const InspectorPanel: React.FC = () => {
                   )}
                   {d.applied && <div className="font-semibold text-emerald-400">Đã nắn góc xéo theo thực tế</div>}
                 </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Quick MEP list when in MEP layer or when room has MEP points */}
+        {(activeLayer === 'mep' ||
+          (room.mepPoints && room.mepPoints.length > 0) ||
+          room.walls.some((w) => w.mepPoints.length > 0)) && (
+          <div className="space-y-1.5">
+            <div className="font-bold uppercase tracking-wide text-amber-400">
+              Điểm Điện nước ({room.walls.reduce((acc, w) => acc + w.mepPoints.length, 0) + (room.mepPoints?.length ?? 0)})
+            </div>
+            {room.walls.flatMap((w) =>
+              w.mepPoints.map((pt) => {
+                const meta = MEP_LABELS[pt.category];
+                return (
+                  <button
+                    key={pt.id}
+                    type="button"
+                    onClick={() => setSelected({ kind: 'mep', id: pt.id, wallId: w.id })}
+                    className="flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left hover:border-amber-400"
+                    style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                  >
+                    <span className="flex items-center gap-1.5 font-bold">
+                      <span
+                        className="inline-block rounded px-1.5 py-0.5 text-[10px] text-white"
+                        style={{ backgroundColor: meta.color }}
+                      >
+                        {meta.short}
+                      </span>
+                      <span>Tường {w.label}</span>
+                    </span>
+                    <span className="font-mono text-[11px] opacity-80">
+                      L:{pt.offsetFromStart} • Z+{pt.elevationZ}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+            {(room.mepPoints || []).map((pt) => {
+              const meta = MEP_LABELS[pt.category];
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  onClick={() => setSelected({ kind: 'mep', id: pt.id })}
+                  className="flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left hover:border-amber-400"
+                  style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                >
+                  <span className="flex items-center gap-1.5 font-bold">
+                    <span
+                      className="inline-block rounded px-1.5 py-0.5 text-[10px] text-white"
+                      style={{ backgroundColor: meta.color }}
+                    >
+                      {meta.short}
+                    </span>
+                    <span>Giữa phòng</span>
+                  </span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    Z+{pt.elevationZ}
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -867,21 +940,126 @@ export const InspectorPanel: React.FC = () => {
     );
   }
 
-  // MEP POINT SELECTED
-  if (selected.kind === 'mep' && selected.wallId) {
-    const wall = room.walls.find((w) => w.id === selected.wallId);
-    const pt = wall?.mepPoints.find((m) => m.id === selected.id);
-    if (!wall || !pt) return null;
-    const wallLen = getWallLengthMm(room, wall);
-    const rightOff = Math.max(0, wallLen - pt.offsetFromStart);
+  // MEP POINT SELECTED (Wall-mounted OR Free interior/ceiling/floor)
+  if (selected.kind === 'mep') {
+    if (selected.wallId) {
+      const wall = room.walls.find((w) => w.id === selected.wallId);
+      const pt = wall?.mepPoints.find((m) => m.id === selected.id);
+      if (!wall || !pt) return null;
+      const wallLen = getWallLengthMm(room, wall);
+      const rightOff = Math.max(0, wallLen - pt.offsetFromStart);
+
+      return (
+        <div className="space-y-3 p-3 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold">Điện nước — Tường {wall.label}</span>
+            <button
+              type="button"
+              onClick={() => deleteMepPoint(wall.id, pt.id)}
+              data-testid="delete-mep-btn"
+              className="flex items-center gap-1 rounded-lg bg-red-600/20 px-2 py-1 text-red-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Xóa
+            </button>
+          </div>
+          <div
+            className="space-y-2 rounded-xl border p-3"
+            style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+          >
+            <label className="block">
+              <span className="opacity-70">Loại thiết bị MEP</span>
+              <select
+                value={pt.category}
+                onChange={(e) => {
+                  const nextCat = e.target.value as MepCategory;
+                  const oldDefaultName = MEP_LABELS[pt.category].name;
+                  const nextMeta = MEP_LABELS[nextCat];
+                  updateMepPoint(wall.id, pt.id, {
+                    category: nextCat,
+                    elevationZ: nextMeta.defaultZ,
+                    note: !pt.note || pt.note === oldDefaultName ? nextMeta.name : pt.note,
+                  });
+                }}
+                className="mt-1 w-full rounded-lg border px-2 py-1.5"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              >
+                {Object.entries(MEP_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    [{v.short}] {v.name} (Z+{v.defaultZ})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <NumTile
+                label="Cách mép trái"
+                value={pt.offsetFromStart}
+                onClick={() =>
+                  openKeypad({
+                    kind: 'mep_offset',
+                    wallId: wall.id,
+                    itemId: pt.id,
+                    label: 'MEP cách mép trái tường (mm)',
+                    initialValue: pt.offsetFromStart,
+                  })
+                }
+              />
+              <NumTile
+                label="Cách mép phải"
+                value={rightOff}
+                onClick={() =>
+                  openKeypad({
+                    kind: 'mep_offset_right',
+                    wallId: wall.id,
+                    itemId: pt.id,
+                    label: 'MEP cách mép phải tường (mm)',
+                    initialValue: rightOff,
+                  })
+                }
+              />
+              <NumTile
+                label="Cao độ sàn (Z)"
+                value={pt.elevationZ}
+                accent="text-emerald-400"
+                onClick={() =>
+                  openKeypad({
+                    kind: 'mep_z',
+                    wallId: wall.id,
+                    itemId: pt.id,
+                    label: 'Cao độ cách mặt sàn Z (mm)',
+                    initialValue: pt.elevationZ,
+                  })
+                }
+              />
+            </div>
+            <label className="block">
+              <span className="opacity-70">Ghi chú</span>
+              <input
+                type="text"
+                value={pt.note}
+                onChange={(e) => updateMepPoint(wall.id, pt.id, { note: e.target.value })}
+                className="mt-1 w-full rounded-lg border px-2 py-1.5"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              />
+            </label>
+          </div>
+        </div>
+      );
+    }
+
+    // Free room interior / ceiling / floor MEP point
+    const pt = (room.mepPoints || []).find((m) => m.id === selected.id);
+    if (!pt) return null;
+    const rays = computePointFourWayRays(room, { x: pt.x, y: pt.y });
 
     return (
       <div className="space-y-3 p-3 text-xs">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold">Điện nước — Tường {wall.label}</span>
+          <span className="text-sm font-bold">Điện nước — Giữa phòng</span>
           <button
             type="button"
-            onClick={() => deleteMepPoint(wall.id, pt.id)}
+            onClick={() => deleteRoomMepPoint(pt.id)}
+            data-testid="delete-mep-btn"
             className="flex items-center gap-1 rounded-lg bg-red-600/20 px-2 py-1 text-red-400"
           >
             <Trash2 className="h-3.5 w-3.5" /> Xóa
@@ -891,13 +1069,40 @@ export const InspectorPanel: React.FC = () => {
           className="space-y-2 rounded-xl border p-3"
           style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
         >
+          <div className="flex items-center justify-between rounded-lg bg-amber-500/10 px-2.5 py-2">
+            <span className="font-semibold text-amber-400">Đặt tự do (Trần / Sàn)</span>
+            <button
+              type="button"
+              onClick={() => {
+                const snapped = snapMepToNearestWall(room, { x: pt.x, y: pt.y }, 5000);
+                if (snapped.wallId) moveMepPoint(undefined, pt.id, snapped);
+              }}
+              className="flex items-center gap-1 rounded-md bg-sky-600 px-2 py-1 text-[11px] font-bold text-white"
+            >
+              <Magnet className="h-3 w-3" /> Hít sát tường
+            </button>
+          </div>
+
           <label className="block">
             <span className="opacity-70">Loại thiết bị MEP</span>
             <select
               value={pt.category}
-              onChange={(e) =>
-                updateMepPoint(wall.id, pt.id, { category: e.target.value as MepCategory })
-              }
+              onChange={(e) => {
+                const nextCat = e.target.value as MepCategory;
+                const oldDefaultName = MEP_LABELS[pt.category].name;
+                const nextMeta = MEP_LABELS[nextCat];
+                const nextZ =
+                  nextCat === 'light_point'
+                    ? room.ceilingHeight || 2700
+                    : nextCat === 'water_drain'
+                      ? 0
+                      : nextMeta.defaultZ;
+                updateRoomMepPoint(pt.id, {
+                  category: nextCat,
+                  elevationZ: nextZ,
+                  note: !pt.note || pt.note === oldDefaultName ? nextMeta.name : pt.note,
+                });
+              }}
               className="mt-1 w-full rounded-lg border px-2 py-1.5"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
             >
@@ -908,30 +1113,57 @@ export const InspectorPanel: React.FC = () => {
               ))}
             </select>
           </label>
+
           <div className="grid grid-cols-2 gap-2">
             <NumTile
-              label="Cách mép trái"
-              value={pt.offsetFromStart}
+              label="Tia Trái (←)"
+              value={rays.left ? rays.left.distanceMm : pt.x}
+              accent="text-amber-400"
               onClick={() =>
                 openKeypad({
-                  kind: 'mep_offset',
-                  wallId: wall.id,
+                  kind: 'room_mep_ray_left',
                   itemId: pt.id,
-                  label: 'MEP cách mép trái tường (mm)',
-                  initialValue: pt.offsetFromStart,
+                  label: 'MEP cách tường Trái (mm)',
+                  initialValue: rays.left ? rays.left.distanceMm : pt.x,
                 })
               }
             />
             <NumTile
-              label="Cách mép phải"
-              value={rightOff}
+              label="Tia Phải (→)"
+              value={rays.right ? rays.right.distanceMm : 0}
+              accent="text-amber-400"
               onClick={() =>
                 openKeypad({
-                  kind: 'mep_offset_right',
-                  wallId: wall.id,
+                  kind: 'room_mep_ray_right',
                   itemId: pt.id,
-                  label: 'MEP cách mép phải tường (mm)',
-                  initialValue: rightOff,
+                  label: 'MEP cách tường Phải (mm)',
+                  initialValue: rays.right ? rays.right.distanceMm : 0,
+                })
+              }
+            />
+            <NumTile
+              label="Tia Trên (↑)"
+              value={rays.top ? rays.top.distanceMm : pt.y}
+              accent="text-amber-400"
+              onClick={() =>
+                openKeypad({
+                  kind: 'room_mep_ray_top',
+                  itemId: pt.id,
+                  label: 'MEP cách tường Trên (mm)',
+                  initialValue: rays.top ? rays.top.distanceMm : pt.y,
+                })
+              }
+            />
+            <NumTile
+              label="Tia Dưới (↓)"
+              value={rays.bottom ? rays.bottom.distanceMm : 0}
+              accent="text-amber-400"
+              onClick={() =>
+                openKeypad({
+                  kind: 'room_mep_ray_bottom',
+                  itemId: pt.id,
+                  label: 'MEP cách tường Dưới (mm)',
+                  initialValue: rays.bottom ? rays.bottom.distanceMm : 0,
                 })
               }
             />
@@ -941,21 +1173,39 @@ export const InspectorPanel: React.FC = () => {
               accent="text-emerald-400"
               onClick={() =>
                 openKeypad({
-                  kind: 'mep_z',
-                  wallId: wall.id,
+                  kind: 'room_mep_z',
                   itemId: pt.id,
                   label: 'Cao độ cách mặt sàn Z (mm)',
                   initialValue: pt.elevationZ,
                 })
               }
             />
+            <div className="flex flex-col justify-center gap-1">
+              <button
+                type="button"
+                onClick={() => updateRoomMepPoint(pt.id, { elevationZ: 0 })}
+                className="rounded border px-2 py-1 text-[10px] font-bold hover:border-sky-400"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              >
+                Mặt sàn (Z=0)
+              </button>
+              <button
+                type="button"
+                onClick={() => updateRoomMepPoint(pt.id, { elevationZ: room.ceilingHeight || 2700 })}
+                className="rounded border px-2 py-1 text-[10px] font-bold hover:border-sky-400"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+              >
+                Mặt trần (Z={room.ceilingHeight || 2700})
+              </button>
+            </div>
           </div>
+
           <label className="block">
             <span className="opacity-70">Ghi chú</span>
             <input
               type="text"
               value={pt.note}
-              onChange={(e) => updateMepPoint(wall.id, pt.id, { note: e.target.value })}
+              onChange={(e) => updateRoomMepPoint(pt.id, { note: e.target.value })}
               className="mt-1 w-full rounded-lg border px-2 py-1.5"
               style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
             />

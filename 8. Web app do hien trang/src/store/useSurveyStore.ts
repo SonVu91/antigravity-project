@@ -23,6 +23,7 @@ import {
   type ProjectData,
   type ProjectMeta,
   type RoomData,
+  type RoomMepPoint,
   type Vertex,
   type VoiceNoteItem,
   type Wall,
@@ -101,6 +102,13 @@ export interface KeypadTarget {
     | 'mep_offset'
     | 'mep_offset_right'
     | 'mep_z'
+    | 'room_mep_x'
+    | 'room_mep_y'
+    | 'room_mep_z'
+    | 'room_mep_ray_left'
+    | 'room_mep_ray_right'
+    | 'room_mep_ray_top'
+    | 'room_mep_ray_bottom'
     | 'cos_value';
   wallId?: string;
   itemId?: string;
@@ -213,10 +221,18 @@ interface SurveyState {
   applyDiagonalToGeometry: (diagId: string) => void;
   deleteDiagonal: (diagId: string) => void;
 
-  // MEP Points
+  // MEP Points (wall-mounted & free room interior/ceiling)
   addMepPoint: (wallId: string, point: Omit<MepPoint, 'id'>) => string;
   updateMepPoint: (wallId: string, mepId: string, patch: Partial<MepPoint>) => void;
   deleteMepPoint: (wallId: string, mepId: string) => void;
+  addRoomMepPoint: (point: Omit<RoomMepPoint, 'id'>) => string;
+  updateRoomMepPoint: (mepId: string, patch: Partial<RoomMepPoint>) => void;
+  deleteRoomMepPoint: (mepId: string) => void;
+  moveMepPoint: (
+    sourceWallId: string | undefined,
+    mepId: string,
+    target: { wallId?: string; offsetFromStart?: number; x: number; y: number }
+  ) => void;
 
   // Photos & Voice notes
   addWallPhoto: (wallId: string, photo: Omit<PhotoItem, 'id'>) => string;
@@ -359,6 +375,7 @@ export const useSurveyStore = create<SurveyState>()(
         set((s) => ({
           activeLayer,
           activeTool: activeLayer === 'mep' ? 'mep' : s.activeTool === 'mep' ? 'select' : s.activeTool,
+          selected: activeLayer === 'mep' && s.selected?.kind !== 'mep' ? null : s.selected,
         })),
       setActiveTool: (activeTool) => set({ activeTool }),
       setActiveMepCategory: (activeMepCategory) => set({ activeMepCategory, activeTool: 'mep', activeLayer: 'mep' }),
@@ -403,6 +420,7 @@ export const useSurveyStore = create<SurveyState>()(
             columns: [],
             floorLevels: [],
             diagonals: [],
+            mepPoints: [],
           };
         } else {
           newRoom = createRectRoom(roomName, 3600, 4200, 2700);
@@ -1121,6 +1139,121 @@ export const useSurveyStore = create<SurveyState>()(
           })),
           selected: null,
         }));
+      },
+
+      addRoomMepPoint: (point) => {
+        const id = uuidv4();
+        const meta = MEP_LABELS[point.category];
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            mepPoints: [
+              ...(room.mepPoints || []),
+              {
+                ...point,
+                id,
+                x: Math.round(point.x),
+                y: Math.round(point.y),
+                elevationZ: point.elevationZ ?? meta.defaultZ,
+                note: point.note || meta.name,
+              },
+            ],
+          }))
+        );
+        return id;
+      },
+
+      updateRoomMepPoint: (mepId, patch) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            mepPoints: (room.mepPoints || []).map((m) => (m.id === mepId ? { ...m, ...patch } : m)),
+          }))
+        );
+      },
+
+      deleteRoomMepPoint: (mepId) => {
+        set((state) => ({
+          ...mapActiveRoom(state, (room) => ({
+            ...room,
+            mepPoints: (room.mepPoints || []).filter((m) => m.id !== mepId),
+          })),
+          selected: null,
+        }));
+      },
+
+      moveMepPoint: (sourceWallId, mepId, target) => {
+        set((state) => {
+          const res = mapActiveRoom(state, (room) => {
+            // Find existing point data
+            let existing: { category: MepCategory; elevationZ: number; note: string } | undefined;
+            if (sourceWallId) {
+              const srcWall = room.walls.find((w) => w.id === sourceWallId);
+              const found = srcWall?.mepPoints.find((m) => m.id === mepId);
+              if (found) existing = { category: found.category, elevationZ: found.elevationZ, note: found.note };
+            } else {
+              const found = (room.mepPoints || []).find((m) => m.id === mepId);
+              if (found) existing = { category: found.category, elevationZ: found.elevationZ, note: found.note };
+            }
+            if (!existing) return room;
+
+            // Remove from source
+            const wallsWithout = sourceWallId
+              ? room.walls.map((w) =>
+                  w.id === sourceWallId ? { ...w, mepPoints: w.mepPoints.filter((m) => m.id !== mepId) } : w
+                )
+              : room.walls;
+            const roomMepWithout = sourceWallId
+              ? room.mepPoints || []
+              : (room.mepPoints || []).filter((m) => m.id !== mepId);
+
+            // Insert into target
+            if (target.wallId) {
+              return {
+                ...room,
+                walls: wallsWithout.map((w) =>
+                  w.id === target.wallId
+                    ? {
+                        ...w,
+                        mepPoints: [
+                          ...w.mepPoints,
+                          {
+                            id: mepId,
+                            category: existing!.category,
+                            offsetFromStart: Math.max(0, Math.round(target.offsetFromStart ?? 0)),
+                            elevationZ: existing!.elevationZ,
+                            note: existing!.note,
+                          },
+                        ],
+                      }
+                    : w
+                ),
+                mepPoints: roomMepWithout,
+              };
+            }
+
+            return {
+              ...room,
+              walls: wallsWithout,
+              mepPoints: [
+                ...roomMepWithout,
+                {
+                  id: mepId,
+                  category: existing.category,
+                  x: Math.round(target.x),
+                  y: Math.round(target.y),
+                  elevationZ: existing.elevationZ,
+                  note: existing.note,
+                },
+              ],
+            };
+          });
+
+          return {
+            ...res,
+            selected: { kind: 'mep', id: mepId, wallId: target.wallId },
+          };
+        });
       },
 
       addWallPhoto: (wallId, photo) => {

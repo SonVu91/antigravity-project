@@ -442,6 +442,9 @@ export const ReportPreview: React.FC = () => {
               <div className="col-span-2">
                 <strong>Phòng:</strong> {activeRoom.name} • <strong>Diện tích lọt lòng:</strong>{' '}
                 {area.toFixed(2)} m² • <strong>Trần:</strong> {activeRoom.ceilingHeight} mm
+                {activeRoom.mepPoints && activeRoom.mepPoints.length > 0 && (
+                  <span> • <strong>MEP giữa phòng:</strong> {activeRoom.mepPoints.length}</span>
+                )}
               </div>
             </div>
 

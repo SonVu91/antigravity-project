@@ -42,6 +42,33 @@ describe('Exporters — DXF (1:1 mm), DAE 3D, PDF A4 & ZIP', () => {
     expect(dxf).toContain('4200');
   });
 
+  it('exports both wall-mounted and free interior MEP points to DXF and DAE', () => {
+    const proj = createDefaultProject();
+    const room = proj.rooms[0];
+    room.walls[0].mepPoints.push({
+      id: 'm1',
+      category: 'outlet',
+      offsetFromStart: 1200,
+      elevationZ: 300,
+      note: 'Ổ cắm',
+    });
+    room.mepPoints.push({
+      id: 'm2',
+      category: 'light_point',
+      x: 1800,
+      y: 2100,
+      elevationZ: 2700,
+      note: 'Đèn trần',
+    });
+
+    const dxf = exportRoomsToDxf(proj, 'room', room.roomId);
+    expect(dxf).toContain('OUTLET Z+300');
+    expect(dxf).toContain('LIGHT_POINT Z+2700');
+
+    const dae = exportRoomsToDae(proj, 'room', room.roomId);
+    expect(dae).toContain('06_MEP_Markers');
+  });
+
   it('exports valid COLLADA 1.4.1 .dae in millimeters with Z_UP and separate solid groups', () => {
     const proj = createDefaultProject();
     const room = proj.rooms[0];

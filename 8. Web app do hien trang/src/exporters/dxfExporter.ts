@@ -244,7 +244,7 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
       );
     }
 
-    // MEP Points
+    // MEP Points (Wall-mounted)
     for (const pt of wall.mepPoints) {
       const mp = toCad(
         ends.start.x + u.x * pt.offsetFromStart - outN.x * 80,
@@ -254,6 +254,14 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number
       dxf.addText('06_MEP_DIEN_NUOC', mp.x + 80, mp.y, 85, `${pt.category.toUpperCase()} Z+${pt.elevationZ}`);
     }
   });
+
+  // Free Interior / Ceiling / Floor MEP Points
+  for (const pt of room.mepPoints || []) {
+    const mp = toCad(pt.x, pt.y);
+    dxf.addCircle('06_MEP_DIEN_NUOC', mp.x, mp.y, 65);
+    dxf.addCircle('06_MEP_DIEN_NUOC', mp.x, mp.y, 95);
+    dxf.addText('06_MEP_DIEN_NUOC', mp.x + 110, mp.y, 85, `${pt.category.toUpperCase()} Z+${pt.elevationZ}`);
+  }
 
   // 1b. Aligned 3-tier CAD dims ("Bằng dim" + "Cắt dim" + 45° ticks) on 07_DIM
   const cadDims = buildAlignedCadDimChains(room);

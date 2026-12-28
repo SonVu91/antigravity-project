@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import type { CompanyProfile, ProjectData, RoomData } from '../core/schema';
+import { MEP_LABELS, type CompanyProfile, type ProjectData, type RoomData } from '../core/schema';
 import {
   computeColumnFourWayRays,
   computeOuterWallQuad,
@@ -127,7 +127,38 @@ function drawPlanVectorOnPdf(doc: jsPDF, room: RoomData, x: number, y: number, w
     doc.setFontSize(7);
     doc.setTextColor(30, 30, 30);
     doc.text(`${wall.label}: ${geomLen}`, dMid.x, dMid.y, { align: 'center' });
+
+    // Wall-mounted MEP points
+    for (const pt of wall.mepPoints) {
+      const mp = toPdf(
+        ends.start.x + u.x * pt.offsetFromStart - outN.x * 90,
+        ends.start.y + u.y * pt.offsetFromStart - outN.y * 90
+      );
+      doc.setFillColor(239, 68, 68);
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.2);
+      doc.circle(mp.x, mp.y, 1.4, 'FD');
+      doc.setFontSize(5.5);
+      doc.setTextColor(185, 28, 28);
+      doc.text(`${toAsciiSafe(MEP_LABELS[pt.category].short)} Z+${pt.elevationZ}`, mp.x, mp.y - 1.8, {
+        align: 'center',
+      });
+    }
   });
+
+  // Free Interior / Ceiling / Floor MEP points
+  for (const pt of room.mepPoints || []) {
+    const mp = toPdf(pt.x, pt.y);
+    doc.setFillColor(217, 119, 6);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.2);
+    doc.circle(mp.x, mp.y, 1.6, 'FD');
+    doc.setFontSize(5.5);
+    doc.setTextColor(180, 83, 9);
+    doc.text(`${toAsciiSafe(MEP_LABELS[pt.category].short)} Z+${pt.elevationZ}`, mp.x, mp.y - 2.0, {
+      align: 'center',
+    });
+  }
 
   // Columns using exact 0mm world rect + 4-way rays for freestanding columns
   for (const col of room.columns) {

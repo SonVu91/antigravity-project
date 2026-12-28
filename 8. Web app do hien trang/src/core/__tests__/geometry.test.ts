@@ -3,6 +3,7 @@ import {
   alignRoomToDatumAxis,
   computeColumnFourWayRays,
   computeOuterWallQuad,
+  computePointFourWayRays,
   computeRoomNetAreaM2,
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
@@ -17,6 +18,7 @@ import {
   isPolygonSelfIntersecting,
   signedAreaScreen,
   snapColumnToNearestWall,
+  snapMepToNearestWall,
 } from '../geometry';
 import { createLShapeRoom, createRectRoom } from '../schema';
 
@@ -232,5 +234,30 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     expect(getCadDimTextRotationDeg(0, -1)).toBe(-90); // Left vertical -> reads bottom-to-top (-90°)
     expect(getCadDimTextRotationDeg(Math.SQRT1_2, Math.SQRT1_2)).toBe(45); // Slanted 45° (5644)
     expect(getCadDimTextRotationDeg(0.5, -Math.sqrt(3) / 2)).toBe(-60); // Slanted -60° (1636)
+  });
+
+  it('snaps MEP points near walls (wide 450mm hit zone) and allows free interior placement with 4-way rays', () => {
+    const room = createRectRoom('MepTest', 3600, 4200);
+    // Near Wall A (top wall, y=0): clicking at (1500, 260) should snap to Wall A at offset 1500
+    const nearTop = snapMepToNearestWall(room, { x: 1500, y: 260 }, 450);
+    expect(nearTop.wallId).toBe(room.walls[0].id);
+    expect(nearTop.offsetFromStart).toBe(1500);
+
+    // Near Wall B (right wall, x=3600): clicking slightly outside on wall thickness (3690, 2000) still snaps!
+    const onWallB = snapMepToNearestWall(room, { x: 3690, y: 2000 }, 450);
+    expect(onWallB.wallId).toBe(room.walls[1].id);
+    expect(onWallB.offsetFromStart).toBe(2000);
+
+    // Center of room (1800, 2100): far from all walls -> free interior point!
+    const center = snapMepToNearestWall(room, { x: 1800, y: 2100 }, 450);
+    expect(center.wallId).toBeUndefined();
+    expect(center.x).toBe(1800);
+    expect(center.y).toBe(2100);
+
+    const rays = computePointFourWayRays(room, { x: 1800, y: 2100 });
+    expect(rays.left?.distanceMm).toBe(1800);
+    expect(rays.right?.distanceMm).toBe(1800);
+    expect(rays.top?.distanceMm).toBe(2100);
+    expect(rays.bottom?.distanceMm).toBe(2100);
   });
 });

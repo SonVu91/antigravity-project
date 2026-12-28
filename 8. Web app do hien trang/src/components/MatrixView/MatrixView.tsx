@@ -7,6 +7,7 @@ import {
   MEP_LABELS,
   WINDOW_SUBTYPE_LABELS,
   type DoorSubType,
+  type MepCategory,
   type WindowSubType,
 } from '../../core/schema';
 
@@ -26,6 +27,12 @@ export const MatrixView: React.FC = () => {
   const addColumn = useSurveyStore((s) => s.addColumn);
   const updateColumn = useSurveyStore((s) => s.updateColumn);
   const deleteColumn = useSurveyStore((s) => s.deleteColumn);
+  const addMepPoint = useSurveyStore((s) => s.addMepPoint);
+  const updateMepPoint = useSurveyStore((s) => s.updateMepPoint);
+  const deleteMepPoint = useSurveyStore((s) => s.deleteMepPoint);
+  const addRoomMepPoint = useSurveyStore((s) => s.addRoomMepPoint);
+  const updateRoomMepPoint = useSurveyStore((s) => s.updateRoomMepPoint);
+  const deleteRoomMepPoint = useSurveyStore((s) => s.deleteRoomMepPoint);
 
   if (!room) return null;
 
@@ -301,6 +308,20 @@ export const MatrixView: React.FC = () => {
                         >
                           + Rèm ({w.curtainBoxes.length})
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addMepPoint(w.id, {
+                              category: 'outlet',
+                              offsetFromStart: Math.round(geomLen / 2),
+                              elevationZ: MEP_LABELS.outlet.defaultZ,
+                              note: MEP_LABELS.outlet.name,
+                            })
+                          }
+                          className="rounded border border-amber-500/50 px-2 py-0.5 text-[11px] text-amber-400"
+                        >
+                          + MEP ({w.mepPoints.length})
+                        </button>
                       </div>
                       {w.beams.map((b) => (
                         <div key={b.id} className="flex items-center justify-between text-[11px] text-purple-300">
@@ -319,15 +340,64 @@ export const MatrixView: React.FC = () => {
                         </div>
                       ))}
                       {w.mepPoints.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-1">
+                        <div className="space-y-1 pt-1">
                           {w.mepPoints.map((m) => (
-                            <span
+                            <div
                               key={m.id}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
-                              style={{ backgroundColor: MEP_LABELS[m.category].color }}
+                              className="flex flex-wrap items-center gap-1 rounded border p-1 text-[11px]"
+                              style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
                             >
-                              {MEP_LABELS[m.category].short} Z+{m.elevationZ}
-                            </span>
+                              <select
+                                value={m.category}
+                                onChange={(e) => {
+                                  const nextCat = e.target.value as MepCategory;
+                                  updateMepPoint(w.id, m.id, {
+                                    category: nextCat,
+                                    elevationZ: MEP_LABELS[nextCat].defaultZ,
+                                    note: MEP_LABELS[nextCat].name,
+                                  });
+                                }}
+                                className="rounded px-1 py-0.5 text-[10px] font-bold text-white"
+                                style={{ backgroundColor: MEP_LABELS[m.category].color }}
+                              >
+                                {Object.entries(MEP_LABELS).map(([k, v]) => (
+                                  <option key={k} value={k} className="bg-slate-900 text-white">
+                                    {v.short}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="opacity-60">L:</span>
+                              <input
+                                type="number"
+                                value={m.offsetFromStart}
+                                onChange={(e) =>
+                                  updateMepPoint(w.id, m.id, {
+                                    offsetFromStart: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className="w-14 rounded border px-1 py-0.5 font-mono"
+                                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+                              />
+                              <span className="opacity-60">Z:</span>
+                              <input
+                                type="number"
+                                value={m.elevationZ}
+                                onChange={(e) =>
+                                  updateMepPoint(w.id, m.id, {
+                                    elevationZ: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className="w-14 rounded border px-1 py-0.5 font-mono"
+                                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => deleteMepPoint(w.id, m.id)}
+                                className="ml-auto text-red-400"
+                              >
+                                ×
+                              </button>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -397,6 +467,112 @@ export const MatrixView: React.FC = () => {
                     style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
                   />
                   <button type="button" onClick={() => deleteColumn(c.id)} className="ml-auto text-red-400">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Free Interior / Ceiling / Floor MEP Section */}
+        <div
+          className="rounded-xl border p-3"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-bold">
+              Điện nước giữa phòng / Trần / Sàn ({room.mepPoints?.length ?? 0})
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                addRoomMepPoint({
+                  category: 'light_point',
+                  x: 1800,
+                  y: 2100,
+                  elevationZ: room.ceilingHeight || 2700,
+                  note: MEP_LABELS.light_point.name,
+                })
+              }
+              className="flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              <Plus className="h-3.5 w-3.5" /> Thêm MEP giữa phòng
+            </button>
+          </div>
+          {!room.mepPoints || room.mepPoints.length === 0 ? (
+            <p className="text-xs opacity-60">
+              Chưa có điểm điện nước tự do (đầu chờ đèn trần, thoát sàn, ổ cắm sàn...).
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {room.mepPoints.map((pt) => (
+                <div
+                  key={pt.id}
+                  className="flex flex-wrap items-center gap-1.5 rounded-lg border p-2 text-xs"
+                  style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
+                >
+                  <select
+                    value={pt.category}
+                    onChange={(e) => {
+                      const nextCat = e.target.value as MepCategory;
+                      updateRoomMepPoint(pt.id, {
+                        category: nextCat,
+                        elevationZ:
+                          nextCat === 'light_point'
+                            ? room.ceilingHeight || 2700
+                            : nextCat === 'water_drain'
+                              ? 0
+                              : MEP_LABELS[nextCat].defaultZ,
+                        note: MEP_LABELS[nextCat].name,
+                      });
+                    }}
+                    className="rounded px-1.5 py-1 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: MEP_LABELS[pt.category].color }}
+                  >
+                    {Object.entries(MEP_LABELS).map(([k, v]) => (
+                      <option key={k} value={k} className="bg-slate-900 text-white">
+                        [{v.short}] {v.name}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="flex items-center gap-1">
+                    <span className="opacity-60">X:</span>
+                    <input
+                      type="number"
+                      value={pt.x}
+                      onChange={(e) => updateRoomMepPoint(pt.id, { x: Number(e.target.value) || 0 })}
+                      className="w-16 rounded border px-1 py-0.5 font-mono"
+                      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+                    />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <span className="opacity-60">Y:</span>
+                    <input
+                      type="number"
+                      value={pt.y}
+                      onChange={(e) => updateRoomMepPoint(pt.id, { y: Number(e.target.value) || 0 })}
+                      className="w-16 rounded border px-1 py-0.5 font-mono"
+                      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+                    />
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <span className="opacity-60">Z:</span>
+                    <input
+                      type="number"
+                      value={pt.elevationZ}
+                      onChange={(e) =>
+                        updateRoomMepPoint(pt.id, { elevationZ: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-16 rounded border px-1 py-0.5 font-mono"
+                      style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => deleteRoomMepPoint(pt.id)}
+                    className="ml-auto text-red-400"
+                  >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>

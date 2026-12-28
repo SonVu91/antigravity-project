@@ -2,7 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Delete, Eraser, Lock, Unlock, X } from 'lucide-react';
 import { useActiveRoom, useSurveyStore } from '../../store/useSurveyStore';
 import { evaluateMeasureExpression } from '../../core/solver';
-import { computeColumnFourWayRays, getColumnWorldRect, getWallLengthMm } from '../../core/geometry';
+import {
+  computeColumnFourWayRays,
+  computePointFourWayRays,
+  getColumnWorldRect,
+  getWallLengthMm,
+} from '../../core/geometry';
 
 const QUICK_PRESETS = [110, 180, 200, 350, 900, 2100, 2200, 2700];
 
@@ -36,6 +41,7 @@ export const KeypadSheet: React.FC = () => {
   const updateCurtainBox = useSurveyStore((s) => s.updateCurtainBox);
   const updateColumn = useSurveyStore((s) => s.updateColumn);
   const updateMepPoint = useSurveyStore((s) => s.updateMepPoint);
+  const updateRoomMepPoint = useSurveyStore((s) => s.updateRoomMepPoint);
   const updateFloorLevel = useSurveyStore((s) => s.updateFloorLevel);
 
   const [expr, setExpr] = useState('');
@@ -226,6 +232,35 @@ export const KeypadSheet: React.FC = () => {
         if (target.wallId && target.itemId)
           updateMepPoint(target.wallId, target.itemId, { elevationZ: Math.max(0, evaluated) });
         break;
+      case 'room_mep_x':
+        if (target.itemId) updateRoomMepPoint(target.itemId, { x: Math.round(evaluated) });
+        break;
+      case 'room_mep_y':
+        if (target.itemId) updateRoomMepPoint(target.itemId, { y: Math.round(evaluated) });
+        break;
+      case 'room_mep_z':
+        if (target.itemId) updateRoomMepPoint(target.itemId, { elevationZ: Math.max(0, evaluated) });
+        break;
+      case 'room_mep_ray_left':
+      case 'room_mep_ray_right':
+      case 'room_mep_ray_top':
+      case 'room_mep_ray_bottom':
+        if (target.itemId && room) {
+          const pt = (room.mepPoints || []).find((m) => m.id === target.itemId);
+          if (pt) {
+            const rays = computePointFourWayRays(room, { x: pt.x, y: pt.y });
+            if (target.kind === 'room_mep_ray_left' && rays.left) {
+              updateRoomMepPoint(pt.id, { x: Math.round(rays.left.hit.x + evaluated) });
+            } else if (target.kind === 'room_mep_ray_right' && rays.right) {
+              updateRoomMepPoint(pt.id, { x: Math.round(rays.right.hit.x - evaluated) });
+            } else if (target.kind === 'room_mep_ray_top' && rays.top) {
+              updateRoomMepPoint(pt.id, { y: Math.round(rays.top.hit.y + evaluated) });
+            } else if (target.kind === 'room_mep_ray_bottom' && rays.bottom) {
+              updateRoomMepPoint(pt.id, { y: Math.round(rays.bottom.hit.y - evaluated) });
+            }
+          }
+        }
+        break;
       case 'cos_value':
         if (target.itemId) {
           const label =
@@ -251,6 +286,7 @@ export const KeypadSheet: React.FC = () => {
     updateCurtainBox,
     updateColumn,
     updateMepPoint,
+    updateRoomMepPoint,
     updateFloorLevel,
     closeKeypad,
   ]);

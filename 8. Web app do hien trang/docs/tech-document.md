@@ -78,8 +78,8 @@ Xây dựng ứng dụng web tiến bộ (**PWA**) chuyên dụng cho kỹ sư/t
     * Khóa (`Lock`) các đoạn đã đo chắc chắn; khi sửa chiều dài 1 cạnh vuông góc, bộ giải (`solver.ts`) tự co giãn thông minh các cạnh song song/liền kề chưa khóa để giữ đa giác khép kín (nếu cạnh đối diện đã khóa sẽ báo sai số lệch, ví dụ `+20 / 2580 (2600)`).
     * Khi nhập đường chéo (`diagonals`), mặc định cảnh báo độ lệch góc vuông (`mm`/độ) kèm nút tùy chọn **"Áp dụng nắn méo hình học"** để dựng đúng góc xéo theo tam giác cạnh–cạnh–chéo.
 * **Chế độ `Điện nước` (MEP):**
-  * Làm mờ nét kiến trúc xuống 30% opacity, nổi bật toàn bộ ký hiệu MEP: Ổ cắm, Công tắc, Cấp nước, Thoát nước, Ống đồng/thoát nước ĐH, Đầu chờ đèn, Tủ điện/Mạng/TV.
-  * Chạm vào tường để đặt điểm MEP kèm tọa độ cách mép tường và cao độ cách sàn (`Z`).
+  * Làm mờ nét kiến trúc xuống 30% opacity và khóa bắt sự kiện lớp kiến trúc (`listening=false`) để không bị chọn nhầm Cửa/Dầm/Cột khi đang đặt MEP; bổ sung nút `Chọn / Kéo` tách biệt với chế độ đặt thiết bị.
+  * Tự động hít sát tường gần nhất (vùng chạm rộng `450 mm`) kèm đường gióng khoảng cách Trái/Phải bấm sửa trực tiếp; chạm sâu trong lòng phòng tự tạo điểm MEP tự do (`room.mepPoints[]` — đèn trần, thoát sàn, ổ cắm sàn) kèm 4 tia khoảng cách đến tường; kéo thả linh hoạt chuyển tường hoặc tách ra giữa phòng, tự cập nhật cao độ `Z` mặc định khi đổi loại thiết bị, hỗ trợ bấm sửa cao độ `Z` trực tiếp trên Mặt đứng, chỉnh sửa tại Tab Ma trận và xuất đồng bộ sang DXF / DAE / PDF.
 
 ### Tab 2: `② Ma trận` (Bảng nhập liệu tốc độ cao)
 

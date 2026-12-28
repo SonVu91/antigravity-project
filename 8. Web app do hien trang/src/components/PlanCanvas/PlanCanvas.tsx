@@ -23,6 +23,7 @@ import { useActiveRoom, useSurveyStore, type PlanTool } from '../../store/useSur
 import {
   computeColumnFourWayRays,
   computeOuterWallQuad,
+  computePointFourWayRays,
   computeRoomCentroid,
   computeSafeInnerRect90,
   computeVertexAnglesDeg,
@@ -36,6 +37,7 @@ import {
   getWallUnitVector,
   getWallVertices,
   snapColumnToNearestWall,
+  snapMepToNearestWall,
   type Point2D,
 } from '../../core/geometry';
 import { buildAlignedCadDimChains } from '../../core/cadDims';
@@ -103,7 +105,8 @@ export const PlanCanvas: React.FC = () => {
   const addFloorLevel = useSurveyStore((s) => s.addFloorLevel);
   const addDiagonal = useSurveyStore((s) => s.addDiagonal);
   const addMepPoint = useSurveyStore((s) => s.addMepPoint);
-  const updateMepPoint = useSurveyStore((s) => s.updateMepPoint);
+  const addRoomMepPoint = useSurveyStore((s) => s.addRoomMepPoint);
+  const moveMepPoint = useSurveyStore((s) => s.moveMepPoint);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
@@ -212,6 +215,58 @@ export const PlanCanvas: React.FC = () => {
     const len = getWallLengthMm(room, w);
     const t = (worldPt.x - ends.start.x) * u.x + (worldPt.y - ends.start.y) * u.y;
     return Math.max(0, Math.min(len, Math.round(t / 10) * 10));
+  };
+
+  const handleStageTap = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    if (!room) return;
+    if (activeLayer !== 'mep') return;
+    if (palmRejection && 'pointerType' in e.evt && (e.evt as unknown as PointerEvent).pointerType === 'touch') {
+      return;
+    }
+
+    if (activeTool === 'select') {
+      if (e.target === stageRef.current) {
+        setSelected(null);
+      }
+      return;
+    }
+
+    if (activeTool === 'mep') {
+      const stage = stageRef.current;
+      const ptr = stage?.getPointerPosition();
+      if (!ptr) return;
+      const worldPt: Point2D = {
+        x: Math.round((ptr.x - stagePos.x) / scale),
+        y: Math.round((ptr.y - stagePos.y) / scale),
+      };
+      const snapped = snapMepToNearestWall(room, worldPt, 450);
+      const meta = MEP_LABELS[activeMepCategory];
+
+      if (snapped.wallId) {
+        const id = addMepPoint(snapped.wallId, {
+          category: activeMepCategory,
+          offsetFromStart: snapped.offsetFromStart ?? 0,
+          elevationZ: meta.defaultZ,
+          note: meta.name,
+        });
+        setSelected({ kind: 'mep', id, wallId: snapped.wallId });
+      } else {
+        const freeDefaultZ =
+          activeMepCategory === 'light_point'
+            ? room.ceilingHeight || 2700
+            : activeMepCategory === 'water_drain'
+              ? 0
+              : meta.defaultZ;
+        const id = addRoomMepPoint({
+          category: activeMepCategory,
+          x: snapped.x,
+          y: snapped.y,
+          elevationZ: freeDefaultZ,
+          note: meta.name,
+        });
+        setSelected({ kind: 'mep', id });
+      }
+    }
   };
 
   const handleWallTap = (wallId: string, wallIdx: number, evt: Konva.KonvaEventObject<MouseEvent | TouchEvent | Event>) => {
@@ -741,23 +796,41 @@ export const PlanCanvas: React.FC = () => {
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTool('select')}
+                  data-testid="mep-select-btn"
+                  className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+                    activeTool === 'select' ? 'border-sky-400 bg-sky-600 text-white shadow' : ''
+                  }`}
+                  style={
+                    activeTool === 'select'
+                      ? undefined
+                      : { backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }
+                  }
+                >
+                  <MousePointer2 className="h-3.5 w-3.5" />
+                  <span>Chọn / Kéo</span>
+                </button>
                 <span className="flex items-center gap-1 px-1 text-xs font-bold text-amber-400">
-                  <Zap className="h-4 w-4" /> Chạm tường đặt MEP:
+                  <Zap className="h-4 w-4" /> Đặt MEP:
                 </span>
                 {(Object.keys(MEP_LABELS) as MepCategory[]).map((cat) => {
                   const m = MEP_LABELS[cat];
+                  const isActiveCat = activeTool === 'mep' && activeMepCategory === cat;
                   return (
                     <button
                       key={cat}
                       type="button"
+                      data-testid={`mep-cat-${cat}`}
                       onClick={() => setActiveMepCategory(cat)}
-                      className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                        activeMepCategory === cat ? 'ring-2 ring-white' : 'opacity-80'
+                      className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+                        isActiveCat ? 'ring-2 ring-white shadow' : 'opacity-80 hover:opacity-100'
                       }`}
                       style={{
-                        backgroundColor: activeMepCategory === cat ? m.color : 'var(--bg-app)',
+                        backgroundColor: isActiveCat ? m.color : 'var(--bg-app)',
                         borderColor: m.color,
-                        color: activeMepCategory === cat ? '#fff' : undefined,
+                        color: isActiveCat ? '#fff' : undefined,
                       }}
                     >
                       <span>{m.short}</span>
@@ -794,7 +867,8 @@ export const PlanCanvas: React.FC = () => {
               (diagFirstVertexId
                 ? 'Chọn đỉnh góc thứ 2 để đo đường chéo'
                 : 'Chọn đỉnh góc thứ 1 để bắt đầu đo đường chéo')}
-            {activeTool === 'mep' && `Chạm vào bức tường để đặt ${MEP_LABELS[activeMepCategory].name}`}
+            {activeTool === 'mep' &&
+              `Chạm gần tường để bám tường, hoặc chạm giữa phòng để đặt ${MEP_LABELS[activeMepCategory].name}`}
           </div>
         )}
 
@@ -883,6 +957,8 @@ export const PlanCanvas: React.FC = () => {
                     setStagePos({ x: e.target.x(), y: e.target.y() });
                   }
                 }}
+                onClick={handleStageTap}
+                onTap={handleStageTap}
                 onWheel={handleWheel}
               >
                 <Layer>
@@ -893,12 +969,13 @@ export const PlanCanvas: React.FC = () => {
                       closed
                       fill={isSunlight ? '#f8fafc' : '#111827'}
                       opacity={archOpacity}
+                      listening={false}
                     />
                   )}
 
                   {/* Safe 90° Inscribed Box Preview (shown automatically whenever room has a non-90° corner!) */}
                   {safeBox90 && (
-                    <Group opacity={archOpacity}>
+                    <Group opacity={archOpacity} listening={false}>
                       <Rect
                         x={safeBox90.x}
                         y={safeBox90.y}
@@ -920,8 +997,8 @@ export const PlanCanvas: React.FC = () => {
                     </Group>
                   )}
 
-                  {/* Architecture Group */}
-                  <Group opacity={archOpacity}>
+                  {/* Architecture Group (non-interactive while in MEP layer so clicks never hit doors/windows!) */}
+                  <Group opacity={archOpacity} listening={activeLayer !== 'mep'}>
                     {room.walls.map((wall, idx) => {
                       const ends = getWallVertices(room, wall);
                       if (!ends) return null;
@@ -1697,7 +1774,7 @@ export const PlanCanvas: React.FC = () => {
                       />
                     ))}
 
-                  {/* MEP Layer (Draggable along wall!) */}
+                  {/* MEP Layer — Wall-Mounted Points (Draggable across walls or detach into room + live dims!) */}
                   {room.walls.map((wall) => {
                     const ends = getWallVertices(room, wall);
                     if (!ends) return null;
@@ -1708,37 +1785,300 @@ export const PlanCanvas: React.FC = () => {
                       const meta = MEP_LABELS[pt.category];
                       const mx = ends.start.x + u.x * pt.offsetFromStart - outN.x * 90;
                       const my = ends.start.y + u.y * pt.offsetFromStart - outN.y * 90;
-                      const isMepSel = selected?.kind === 'mep' && selected.id === pt.id;
+                      const isMepSel =
+                        selected?.kind === 'mep' && selected.id === pt.id && selected.wallId === wall.id;
+                      const rightOff = Math.max(0, wLen - pt.offsetFromStart);
+                      const guideOffset = 220;
+                      const gx1 = ends.start.x - outN.x * guideOffset;
+                      const gy1 = ends.start.y - outN.y * guideOffset;
+                      const gmx = ends.start.x + u.x * pt.offsetFromStart - outN.x * guideOffset;
+                      const gmy = ends.start.y + u.y * pt.offsetFromStart - outN.y * guideOffset;
+                      const gx2 = ends.end.x - outN.x * guideOffset;
+                      const gy2 = ends.end.y - outN.y * guideOffset;
+                      const fs = Math.max(82, 9.2 / scale);
+
                       return (
+                        <Group key={pt.id}>
+                          {/* Live Left / Right Distance Dims when selected */}
+                          {isMepSel && (
+                            <Group>
+                              {pt.offsetFromStart > 0 && (
+                                <Group
+                                  onClick={(e) => {
+                                    e.cancelBubble = true;
+                                    openKeypad({
+                                      kind: 'mep_offset',
+                                      wallId: wall.id,
+                                      itemId: pt.id,
+                                      label: `MEP cách mép trái Tường ${wall.label} (mm)`,
+                                      initialValue: pt.offsetFromStart,
+                                    });
+                                  }}
+                                  onTap={(e) => {
+                                    e.cancelBubble = true;
+                                    openKeypad({
+                                      kind: 'mep_offset',
+                                      wallId: wall.id,
+                                      itemId: pt.id,
+                                      label: `MEP cách mép trái Tường ${wall.label} (mm)`,
+                                      initialValue: pt.offsetFromStart,
+                                    });
+                                  }}
+                                >
+                                  <Line
+                                    points={[gx1, gy1, gmx, gmy]}
+                                    stroke={meta.color}
+                                    strokeWidth={Math.max(8, 1.2 / scale)}
+                                    dash={[45, 30]}
+                                  />
+                                  <Rect
+                                    x={(gx1 + gmx) / 2 - 130}
+                                    y={(gy1 + gmy) / 2 - fs * 0.7}
+                                    width={260}
+                                    height={fs * 1.4}
+                                    fill={canvasBg}
+                                    stroke={meta.color}
+                                    strokeWidth={Math.max(5, 0.8 / scale)}
+                                    cornerRadius={24}
+                                  />
+                                  <Text
+                                    x={(gx1 + gmx) / 2 - 130}
+                                    y={(gy1 + gmy) / 2 - fs * 0.5}
+                                    width={260}
+                                    align="center"
+                                    text={String(pt.offsetFromStart)}
+                                    fontSize={fs}
+                                    fontStyle="bold"
+                                    fill={meta.color}
+                                  />
+                                </Group>
+                              )}
+                              {rightOff > 0 && (
+                                <Group
+                                  onClick={(e) => {
+                                    e.cancelBubble = true;
+                                    openKeypad({
+                                      kind: 'mep_offset_right',
+                                      wallId: wall.id,
+                                      itemId: pt.id,
+                                      label: `MEP cách mép phải Tường ${wall.label} (mm)`,
+                                      initialValue: rightOff,
+                                    });
+                                  }}
+                                  onTap={(e) => {
+                                    e.cancelBubble = true;
+                                    openKeypad({
+                                      kind: 'mep_offset_right',
+                                      wallId: wall.id,
+                                      itemId: pt.id,
+                                      label: `MEP cách mép phải Tường ${wall.label} (mm)`,
+                                      initialValue: rightOff,
+                                    });
+                                  }}
+                                >
+                                  <Line
+                                    points={[gmx, gmy, gx2, gy2]}
+                                    stroke={meta.color}
+                                    strokeWidth={Math.max(8, 1.2 / scale)}
+                                    dash={[45, 30]}
+                                  />
+                                  <Rect
+                                    x={(gmx + gx2) / 2 - 130}
+                                    y={(gmy + gy2) / 2 - fs * 0.7}
+                                    width={260}
+                                    height={fs * 1.4}
+                                    fill={canvasBg}
+                                    stroke={meta.color}
+                                    strokeWidth={Math.max(5, 0.8 / scale)}
+                                    cornerRadius={24}
+                                  />
+                                  <Text
+                                    x={(gmx + gx2) / 2 - 130}
+                                    y={(gmy + gy2) / 2 - fs * 0.5}
+                                    width={260}
+                                    align="center"
+                                    text={String(rightOff)}
+                                    fontSize={fs}
+                                    fontStyle="bold"
+                                    fill={meta.color}
+                                  />
+                                </Group>
+                              )}
+                            </Group>
+                          )}
+
+                          <Group
+                            x={mx}
+                            y={my}
+                            draggable={activeTool === 'select' || activeLayer === 'mep'}
+                            onDragEnd={(e) => {
+                              e.cancelBubble = true;
+                              const dropPt = { x: e.target.x(), y: e.target.y() };
+                              const snapped = snapMepToNearestWall(room, dropPt, 450);
+                              e.target.position({ x: snapped.x, y: snapped.y });
+                              moveMepPoint(wall.id, pt.id, snapped);
+                            }}
+                            onClick={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'mep', id: pt.id, wallId: wall.id });
+                            }}
+                            onTap={(e) => {
+                              e.cancelBubble = true;
+                              setSelected({ kind: 'mep', id: pt.id, wallId: wall.id });
+                            }}
+                          >
+                            <Circle
+                              radius={Math.max(105, 11 / scale)}
+                              fill={meta.color}
+                              stroke={isMepSel ? '#ffffff' : '#0f172a'}
+                              strokeWidth={Math.max(isMepSel ? 22 : 14, (isMepSel ? 3 : 2) / scale)}
+                            />
+                            <Text
+                              x={-90}
+                              y={-55}
+                              width={180}
+                              align="center"
+                              text={meta.short}
+                              fontSize={Math.max(90, 9 / scale)}
+                              fontStyle="bold"
+                              fill="#ffffff"
+                            />
+                            <Text
+                              x={-220}
+                              y={120}
+                              width={440}
+                              align="center"
+                              text={`Z+${pt.elevationZ}`}
+                              fontSize={Math.max(85, 9 / scale)}
+                              fontStyle="bold"
+                              fill={meta.color}
+                            />
+                          </Group>
+                        </Group>
+                      );
+                    });
+                  })}
+
+                  {/* MEP Layer — Free Interior / Ceiling / Floor Points (Draggable + 4-way laser rays when selected!) */}
+                  {(room.mepPoints || []).map((pt) => {
+                    const meta = MEP_LABELS[pt.category];
+                    const isMepSel = selected?.kind === 'mep' && selected.id === pt.id && !selected.wallId;
+                    const rays = isMepSel ? computePointFourWayRays(room, { x: pt.x, y: pt.y }) : null;
+                    const rayEntries: {
+                      key: 'left' | 'right' | 'top' | 'bottom';
+                      kind: 'room_mep_ray_left' | 'room_mep_ray_right' | 'room_mep_ray_top' | 'room_mep_ray_bottom';
+                      label: string;
+                    }[] = [
+                      { key: 'left', kind: 'room_mep_ray_left', label: 'Trái' },
+                      { key: 'right', kind: 'room_mep_ray_right', label: 'Phải' },
+                      { key: 'top', kind: 'room_mep_ray_top', label: 'Trên' },
+                      { key: 'bottom', kind: 'room_mep_ray_bottom', label: 'Dưới' },
+                    ];
+
+                    return (
+                      <Group key={pt.id}>
+                        {rays &&
+                          rayEntries.map(({ key, kind, label }) => {
+                            const hit = rays[key];
+                            if (!hit || hit.distanceMm <= 0) return null;
+                            const mx = (hit.origin.x + hit.hit.x) / 2;
+                            const my = (hit.origin.y + hit.hit.y) / 2;
+                            const fs = Math.max(82, 9.2 / scale);
+                            const txt = String(hit.distanceMm);
+                            const mw = Math.max(210, txt.length * fs * 0.72);
+                            const mh = fs * 1.4;
+                            return (
+                              <Group
+                                key={`${pt.id}-ray-${key}`}
+                                onClick={(e) => {
+                                  e.cancelBubble = true;
+                                  openKeypad({
+                                    kind,
+                                    itemId: pt.id,
+                                    label: `${meta.name} — Khoảng cách tường ${label} (mm)`,
+                                    initialValue: hit.distanceMm,
+                                  });
+                                }}
+                                onTap={(e) => {
+                                  e.cancelBubble = true;
+                                  openKeypad({
+                                    kind,
+                                    itemId: pt.id,
+                                    label: `${meta.name} — Khoảng cách tường ${label} (mm)`,
+                                    initialValue: hit.distanceMm,
+                                  });
+                                }}
+                              >
+                                <Line
+                                  points={[hit.origin.x, hit.origin.y, hit.hit.x, hit.hit.y]}
+                                  stroke={meta.color}
+                                  strokeWidth={Math.max(8, 1.1 / scale)}
+                                  dash={[50, 35]}
+                                  opacity={0.9}
+                                />
+                                <Circle
+                                  x={hit.hit.x}
+                                  y={hit.hit.y}
+                                  radius={Math.max(24, 3 / scale)}
+                                  fill={meta.color}
+                                />
+                                <Rect
+                                  x={mx - mw / 2}
+                                  y={my - mh / 2}
+                                  width={mw}
+                                  height={mh}
+                                  fill={canvasBg}
+                                  stroke={meta.color}
+                                  strokeWidth={Math.max(5, 0.8 / scale)}
+                                  cornerRadius={24}
+                                />
+                                <Text
+                                  x={mx - mw / 2}
+                                  y={my - fs * 0.52}
+                                  width={mw}
+                                  align="center"
+                                  text={txt}
+                                  fontSize={fs}
+                                  fontStyle="bold"
+                                  fill={meta.color}
+                                />
+                              </Group>
+                            );
+                          })}
+
                         <Group
-                          key={pt.id}
-                          x={mx}
-                          y={my}
+                          x={pt.x}
+                          y={pt.y}
                           draggable={activeTool === 'select' || activeLayer === 'mep'}
                           onDragEnd={(e) => {
-                            const dx = e.target.x() - mx;
-                            const dy = e.target.y() - my;
-                            const deltaAlong = dx * u.x + dy * u.y;
-                            const nextOff = Math.max(
-                              0,
-                              Math.min(wLen, Math.round((pt.offsetFromStart + deltaAlong) / 10) * 10)
-                            );
-                            updateMepPoint(wall.id, pt.id, { offsetFromStart: nextOff });
+                            e.cancelBubble = true;
+                            const dropPt = { x: e.target.x(), y: e.target.y() };
+                            const snapped = snapMepToNearestWall(room, dropPt, 450);
+                            e.target.position({ x: snapped.x, y: snapped.y });
+                            moveMepPoint(undefined, pt.id, snapped);
                           }}
                           onClick={(e) => {
                             e.cancelBubble = true;
-                            setSelected({ kind: 'mep', id: pt.id, wallId: wall.id });
+                            setSelected({ kind: 'mep', id: pt.id });
                           }}
                           onTap={(e) => {
                             e.cancelBubble = true;
-                            setSelected({ kind: 'mep', id: pt.id, wallId: wall.id });
+                            setSelected({ kind: 'mep', id: pt.id });
                           }}
                         >
+                          {/* Dashed halo indicates free interior/ceiling/floor placement */}
+                          <Circle
+                            radius={Math.max(142, 15 / scale)}
+                            stroke={meta.color}
+                            strokeWidth={Math.max(8, 1.2 / scale)}
+                            dash={[35, 25]}
+                            opacity={0.85}
+                          />
                           <Circle
                             radius={Math.max(105, 11 / scale)}
                             fill={meta.color}
                             stroke={isMepSel ? '#ffffff' : '#0f172a'}
-                            strokeWidth={Math.max(14, 2 / scale)}
+                            strokeWidth={Math.max(isMepSel ? 22 : 14, (isMepSel ? 3 : 2) / scale)}
                           />
                           <Text
                             x={-90}
@@ -1751,9 +2091,9 @@ export const PlanCanvas: React.FC = () => {
                             fill="#ffffff"
                           />
                           <Text
-                            x={-220}
-                            y={120}
-                            width={440}
+                            x={-240}
+                            y={135}
+                            width={480}
                             align="center"
                             text={`Z+${pt.elevationZ}`}
                             fontSize={Math.max(85, 9 / scale)}
@@ -1761,8 +2101,8 @@ export const PlanCanvas: React.FC = () => {
                             fill={meta.color}
                           />
                         </Group>
-                      );
-                    });
+                      </Group>
+                    );
                   })}
 
                   {/* Freehand Stroke Preview */}

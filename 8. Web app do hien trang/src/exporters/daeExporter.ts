@@ -204,6 +204,18 @@ function buildRoomGeometries(rawRoom: RoomData, offsetX: number) {
     }
   });
 
+  // 06_MEP_Markers — Free interior / ceiling / floor MEP points
+  for (const pt of room.mepPoints || []) {
+    const z0 = Math.max(0, pt.elevationZ - 40);
+    const z1 = Math.max(z0 + 40, pt.elevationZ + 40);
+    addPrism(
+      mepMesh,
+      [to3D(pt.x - 45, pt.y - 45), to3D(pt.x + 45, pt.y - 45), to3D(pt.x + 45, pt.y + 45), to3D(pt.x - 45, pt.y + 45)],
+      z0,
+      z1
+    );
+  }
+
   // 03_Cot (using exact 0mm world rect for both attached and freestanding columns)
   for (const col of room.columns) {
     const rect = getColumnWorldRect(room, col);

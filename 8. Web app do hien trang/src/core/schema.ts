@@ -88,6 +88,16 @@ export const MepPointSchema = z.object({
 });
 export type MepPoint = z.infer<typeof MepPointSchema>;
 
+export const RoomMepPointSchema = z.object({
+  id: z.string(),
+  category: MepCategorySchema,
+  x: z.number(),
+  y: z.number(),
+  elevationZ: z.number().min(0),
+  note: z.string().default(''),
+});
+export type RoomMepPoint = z.infer<typeof RoomMepPointSchema>;
+
 export const PhotoAnnotationSchema = z.object({
   id: z.string(),
   kind: z.enum(['arrow', 'text']),
@@ -180,6 +190,7 @@ export const RoomDataSchema = z.object({
   columns: z.array(ColumnItemSchema).default([]),
   floorLevels: z.array(FloorLevelSchema).default([]),
   diagonals: z.array(DiagonalCheckSchema).default([]),
+  mepPoints: z.array(RoomMepPointSchema).default([]),
 });
 export type RoomData = z.infer<typeof RoomDataSchema>;
 
@@ -277,6 +288,7 @@ export function createRectRoom(
       },
     ],
     diagonals: [],
+    mepPoints: [],
   };
 }
 
@@ -300,6 +312,7 @@ export function createLShapeRoom(name = 'Phòng chữ L'): RoomData {
     columns: [],
     floorLevels: [],
     diagonals: [],
+    mepPoints: [],
   };
 }
 
@@ -325,6 +338,7 @@ export function createUShapeRoom(name = 'Phòng chữ U'): RoomData {
     columns: [],
     floorLevels: [],
     diagonals: [],
+    mepPoints: [],
   };
 }
 

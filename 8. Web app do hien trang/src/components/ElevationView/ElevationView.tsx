@@ -320,18 +320,40 @@ export const ElevationView: React.FC = () => {
           );
         })}
 
-        {/* MEP Points with Elevation Z */}
+        {/* MEP Points with Elevation Z (Clickable to edit Z directly!) */}
         {wall.mepPoints.map((pt) => {
           const meta = MEP_LABELS[pt.category];
           const mx = padX + pt.offsetFromStart;
           const my = padTop + (ceilH - pt.elevationZ);
           return (
-            <g key={pt.id}>
+            <g
+              key={pt.id}
+              className="cursor-pointer"
+              onClick={() =>
+                openKeypad({
+                  kind: 'mep_z',
+                  wallId: wall.id,
+                  itemId: pt.id,
+                  label: `${meta.name} — Cao độ Z Tường ${wall.label} (mm)`,
+                  initialValue: pt.elevationZ,
+                })
+              }
+            >
               <circle cx={mx} cy={my} r={85} fill={meta.color} stroke="#fff" strokeWidth={14} />
               <text x={mx} y={my + 32} textAnchor="middle" fontSize={85} fill="#fff" fontWeight="bold">
                 {meta.short}
               </text>
-              <text x={mx} y={my - 110} textAnchor="middle" fontSize={100} fill={meta.color} fontWeight="bold">
+              <rect
+                x={mx - 155}
+                y={my - 210}
+                width={310}
+                height={115}
+                rx={24}
+                fill={isSunlight ? '#ffffff' : '#0b1120'}
+                stroke={meta.color}
+                strokeWidth={10}
+              />
+              <text x={mx} y={my - 120} textAnchor="middle" fontSize={95} fill={meta.color} fontWeight="bold">
                 +{pt.elevationZ}
               </text>
             </g>
@@ -348,7 +370,7 @@ export const ElevationView: React.FC = () => {
           <div>
             <h2 className="text-base font-bold">Mặt đứng tự động & Ảnh thực tế — {room.name}</h2>
             <p className="text-xs opacity-70">
-              Nhìn từ trong phòng ra (Trái → Phải). Chạm trực tiếp vào cửa trên mặt đứng để sửa nhanh cao độ.
+              Nhìn từ trong phòng ra (Trái → Phải). Chạm trực tiếp vào cửa hoặc ký hiệu Điện nước (MEP) trên mặt đứng để sửa nhanh cao độ.
             </p>
           </div>
         </div>

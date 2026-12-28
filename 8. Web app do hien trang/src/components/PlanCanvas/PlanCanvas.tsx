@@ -22,6 +22,7 @@ import {
   computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomCentroid,
+  computeVertexAnglesDeg,
   computeWallDetailSegments,
   distanceMm,
   freehandToPolygon,
@@ -450,6 +451,8 @@ export const PlanCanvas: React.FC = () => {
   const dimText = isSunlight ? '#000000' : '#e2e8f0';
   const detailDimText = isSunlight ? '#0369a1' : '#7dd3fc';
   const centroid = useMemo(() => (room ? computeRoomCentroid(room.vertices) : { x: 0, y: 0 }), [room]);
+  const vertexAngles = useMemo(() => (room ? computeVertexAnglesDeg(room.vertices) : []), [room]);
+  const datumWallId = room?.datumWallId || room?.walls[0]?.id;
 
   if (!room) return null;
 
@@ -728,12 +731,13 @@ export const PlanCanvas: React.FC = () => {
                       };
 
                       const totalLabelStr =
-                        Math.abs(diff) > 5
-                          ? `${diff > 0 ? '+' : ''}${diff} / ${geomLen} (${wall.measuredTotal})`
+                        diff !== 0
+                          ? `${geomLen} [Đo: ${wall.measuredTotal} | ${diff > 0 ? '+' : ''}${diff}]`
                           : `${geomLen}${wall.locked ? ' 🔒' : ''}`;
                       const fontSizeTotal = Math.max(110, 12.5 / scale);
-                      const totalMaskW = Math.max(420, totalLabelStr.length * fontSizeTotal * 0.65);
+                      const totalMaskW = Math.max(420, totalLabelStr.length * fontSizeTotal * 0.62);
                       const totalMaskH = fontSizeTotal * 1.45;
+                      const isDatumWall = wall.id === datumWallId;
 
                       return (
                         <Group key={wall.id}>
@@ -1065,18 +1069,18 @@ export const PlanCanvas: React.FC = () => {
                               y={labelPos.y}
                               radius={Math.max(115, 13 / scale)}
                               fill={isSel ? '#0284c7' : isSunlight ? '#000000' : '#334155'}
-                              stroke={wallStroke}
-                              strokeWidth={Math.max(8, 1.2 / scale)}
+                              stroke={isDatumWall ? '#f59e0b' : wallStroke}
+                              strokeWidth={Math.max(isDatumWall ? 16 : 8, (isDatumWall ? 2.2 : 1.2) / scale)}
                             />
                             <Text
                               x={labelPos.x - 100}
                               y={labelPos.y - Math.max(62, 6.8 / scale)}
                               width={200}
                               align="center"
-                              text={wall.label}
-                              fontSize={Math.max(110, 12 / scale)}
+                              text={isDatumWall ? `${wall.label}★` : wall.label}
+                              fontSize={Math.max(105, 11.5 / scale)}
                               fontStyle="bold"
-                              fill="#ffffff"
+                              fill={isDatumWall ? '#fde68a' : '#ffffff'}
                             />
                           </Group>
                         </Group>
@@ -1288,6 +1292,44 @@ export const PlanCanvas: React.FC = () => {
                             fontSize={Math.max(100, 11 / scale)}
                             fontStyle="bold"
                             fill={ev.isOutOfSquare && !d.applied ? '#f59e0b' : '#10b981'}
+                          />
+                        </Group>
+                      );
+                    })}
+
+                    {/* Non-90° Corner Angle Indicators (auto shown only when angle deviates > 0.2° from 90°) */}
+                    {room.vertices.map((v, vIdx) => {
+                      const deg = vertexAngles[vIdx];
+                      if (deg === undefined || Math.abs(deg - 90) <= 0.2 || Math.abs(deg - 270) <= 0.2) {
+                        return null;
+                      }
+                      const toCenterX = centroid.x - v.x;
+                      const toCenterY = centroid.y - v.y;
+                      const dist = Math.hypot(toCenterX, toCenterY) || 1;
+                      const ax = v.x + (toCenterX / dist) * 320;
+                      const ay = v.y + (toCenterY / dist) * 320;
+                      const fs = Math.max(85, 9.5 / scale);
+                      return (
+                        <Group key={`ang-${v.id}`}>
+                          <Rect
+                            x={ax - 220}
+                            y={ay - fs * 0.7}
+                            width={440}
+                            height={fs * 1.4}
+                            fill="rgba(245,158,11,0.22)"
+                            stroke="#f59e0b"
+                            strokeWidth={Math.max(6, 0.8 / scale)}
+                            cornerRadius={28}
+                          />
+                          <Text
+                            x={ax - 220}
+                            y={ay - fs * 0.5}
+                            width={440}
+                            align="center"
+                            text={`${deg}°`}
+                            fontSize={fs}
+                            fontStyle="bold"
+                            fill="#fbbf24"
                           />
                         </Group>
                       );

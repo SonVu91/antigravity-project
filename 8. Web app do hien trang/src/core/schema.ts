@@ -172,6 +172,7 @@ export const RoomDataSchema = z.object({
   roomId: z.string(),
   name: z.string(),
   coordinateConvention: z.literal('inner_face_cw').default('inner_face_cw'),
+  datumWallId: z.string().optional(),
   ceilingHeight: z.number().min(0).default(2700),
   defaultWallThickness: z.number().positive().default(110),
   vertices: z.array(VertexSchema),

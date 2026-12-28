@@ -24,6 +24,7 @@ describe('Exporters — DXF (1:1 mm), DAE 3D, PDF A4 & ZIP', () => {
     expect(dxf).toContain('AC1015');
     expect(dxf).toContain('$INSUNITS\r\n70\r\n4');
     for (const layer of [
+      '00_KHUNG_VUONG_90',
       '01_TUONG',
       '02_COT_HOPKT',
       '03_CUA_DI',
@@ -57,6 +58,7 @@ describe('Exporters — DXF (1:1 mm), DAE 3D, PDF A4 & ZIP', () => {
     const dae = exportRoomsToDae(proj, 'room', room.roomId);
     expect(dae).toContain('<unit meter="0.001" name="millimeter"/>');
     expect(dae).toContain('<up_axis>Z_UP</up_axis>');
+    expect(dae).toContain('00_KhungVuong_AnToan');
     expect(dae).toContain('01_San');
     expect(dae).toContain('02_Tuong');
     expect(dae).toContain('03_Cot');

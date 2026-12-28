@@ -26,6 +26,7 @@ export const KeypadSheet: React.FC = () => {
   const target = useSurveyStore((s) => s.keypadTarget);
   const closeKeypad = useSurveyStore((s) => s.closeKeypad);
   const setWallLength = useSurveyStore((s) => s.setWallLength);
+  const setWallMeasuredTotal = useSurveyStore((s) => s.setWallMeasuredTotal);
   const setWallThickness = useSurveyStore((s) => s.setWallThickness);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
   const setCeilingHeight = useSurveyStore((s) => s.setCeilingHeight);
@@ -92,6 +93,9 @@ export const KeypadSheet: React.FC = () => {
     switch (target.kind) {
       case 'wall_length':
         if (target.wallId && evaluated > 0) setWallLength(target.wallId, evaluated);
+        break;
+      case 'wall_measured_total':
+        if (target.wallId && evaluated > 0) setWallMeasuredTotal(target.wallId, evaluated);
         break;
       case 'wall_thickness':
         if (target.wallId && evaluated >= 20) setWallThickness(target.wallId, evaluated);
@@ -238,6 +242,7 @@ export const KeypadSheet: React.FC = () => {
     evaluated,
     room,
     setWallLength,
+    setWallMeasuredTotal,
     setWallThickness,
     setCeilingHeight,
     updateOpening,

@@ -104,10 +104,10 @@ export const MatrixView: React.FC = () => {
                         className="w-24 rounded-lg border px-2 py-1.5 font-mono text-sm font-bold"
                         style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border-color)' }}
                       />
-                      {Math.abs(diff) > 5 && (
-                        <div className="mt-1 font-mono text-[11px] font-bold text-red-400">
-                          Lệch {diff > 0 ? '+' : ''}
-                          {diff} mm
+                      {diff !== 0 && (
+                        <div className="mt-1 font-mono text-[11px] font-bold text-amber-400">
+                          {geomLen} [Đo: {w.measuredTotal} | {diff > 0 ? '+' : ''}
+                          {diff}]
                         </div>
                       )}
                     </td>

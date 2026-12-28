@@ -305,6 +305,11 @@ export async function exportProjectToPdf(
           ctx.strokeStyle = '#e2e8f0';
           ctx.strokeRect(1, ry, w - 2, rPx);
           const len = getWallLengthMm(room, wall);
+          const diff = (wall.measuredTotal ?? len) - len;
+          const lenStr =
+            diff !== 0
+              ? `${len} [Đo:${wall.measuredTotal}|${diff > 0 ? '+' : ''}${diff}]`
+              : String(len);
           const opText =
             wall.openings
               .map((o) =>
@@ -316,8 +321,10 @@ export async function exportProjectToPdf(
           const extra = `MEP:${wall.mepPoints.length} • Dầm:${wall.beams.length} • Rèm:${wall.curtainBoxes.length}`;
           ctx.fillStyle = '#0f172a';
           ctx.fillText(wall.label, 35, ry + 46);
-          ctx.fillText(String(len), 180, ry + 46);
-          ctx.fillText(String(wall.thickness), 390, ry + 46);
+          ctx.fillStyle = diff !== 0 ? '#b45309' : '#0f172a';
+          ctx.fillText(lenStr, 145, ry + 46);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(String(wall.thickness), 415, ry + 46);
           ctx.fillText(opText.slice(0, 44), 540, ry + 46);
           ctx.fillText(extra, 1420, ry + 46);
         });

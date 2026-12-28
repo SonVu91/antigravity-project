@@ -1,8 +1,10 @@
 import type { ProjectData, RoomData } from '../core/schema';
 import {
+  alignRoomToDatumAxis,
   computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomNetAreaM2,
+  computeSafeInnerRect90,
   getBoundingBox,
   getColumnWorldRect,
   getWallLengthMm,
@@ -12,6 +14,7 @@ import {
 } from '../core/geometry';
 
 const LAYERS: { name: string; color: number; ltype: string }[] = [
+  { name: '00_KHUNG_VUONG_90', color: 3, ltype: 'DASHED' },
   { name: '01_TUONG', color: 7, ltype: 'CONTINUOUS' },
   { name: '02_COT_HOPKT', color: 8, ltype: 'CONTINUOUS' },
   { name: '03_CUA_DI', color: 5, ltype: 'CONTINUOUS' },
@@ -140,12 +143,29 @@ class SimpleDxfBuilder {
   }
 }
 
-function drawRoomInDxf(dxf: SimpleDxfBuilder, room: RoomData, originX: number, originY: number) {
+function drawRoomInDxf(dxf: SimpleDxfBuilder, rawRoom: RoomData, originX: number, originY: number) {
+  // Always align room so Datum Wall lies strictly along +X axis (0°) -> zero axis rotation
+  const room = alignRoomToDatumAxis(rawRoom);
   // Screen Y is down; CAD Y is up => yCad = originY - yScreen
   const toCad = (x: number, y: number) => ({ x: originX + x, y: originY - y });
 
   const box = getBoundingBox(room.vertices);
   const area = computeRoomNetAreaM2(room);
+
+  // 0. Safe 90° Inscribed Box (00_KHUNG_VUONG_90)
+  const safeBox = computeSafeInnerRect90(room.vertices);
+  if (safeBox) {
+    dxf.addPolyline(
+      '00_KHUNG_VUONG_90',
+      [
+        toCad(safeBox.x, safeBox.y),
+        toCad(safeBox.x + safeBox.width, safeBox.y),
+        toCad(safeBox.x + safeBox.width, safeBox.y + safeBox.height),
+        toCad(safeBox.x, safeBox.y + safeBox.height),
+      ],
+      true
+    );
+  }
 
   // Room Title
   dxf.addText(
@@ -174,12 +194,17 @@ function drawRoomInDxf(dxf: SimpleDxfBuilder, room: RoomData, originX: number, o
     );
     dxf.addText('08_TEXT', lp.x, lp.y, 130, wall.label);
 
-    // Outer Dim line & text
+    // Outer Dim line & text (shows [Do: X | +-diff] when measuredTotal differs from geometric length)
     const dimOff = wall.thickness + 350;
     const d1 = toCad(ends.start.x + outN.x * dimOff, ends.start.y + outN.y * dimOff);
     const d2 = toCad(ends.end.x + outN.x * dimOff, ends.end.y + outN.y * dimOff);
+    const diff = (wall.measuredTotal ?? geomLen) - geomLen;
+    const dimLabel =
+      diff !== 0
+        ? `${geomLen} [Do: ${wall.measuredTotal} | ${diff > 0 ? '+' : ''}${diff}]`
+        : `${geomLen}`;
     dxf.addLine('07_DIM', d1.x, d1.y, d2.x, d2.y);
-    dxf.addText('07_DIM', (d1.x + d2.x) / 2, (d1.y + d2.y) / 2 + 60, 120, `${geomLen}`);
+    dxf.addText('07_DIM', (d1.x + d2.x) / 2, (d1.y + d2.y) / 2 + 60, 120, dimLabel);
 
     // Openings
     for (const op of wall.openings) {

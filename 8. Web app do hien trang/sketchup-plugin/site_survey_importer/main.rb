@@ -3,7 +3,7 @@ require 'json'
 
 module SiteSurveyPro
   module Importer
-    TAG_NAMES = %w[01_San 02_Tuong 03_Cot 04_DamTran 05_HopRem 06_MEP_Markers].freeze
+    TAG_NAMES = %w[00_KhungVuong_AnToan 01_San 02_Tuong 03_Cot 04_DamTran 05_HopRem 06_MEP_Markers].freeze
 
     def self.ensure_tags(model)
       tags = {}
@@ -47,14 +47,54 @@ module SiteSurveyPro
           next if verts.length < 3
 
           ceil_h = (room['ceilingHeight'] || 2700).to_f
+          v_raw = {}
+          verts.each { |v| v_raw[v['id']] = [v['x'].to_f, v['y'].to_f] }
+
+          # Rotate & translate room so Datum Wall (datumWallId or first wall) aligns strictly to SketchUp Red Axis (0 deg)
+          datum_wall = (room['datumWallId'] && walls.find { |w| w['id'] == room['datumWallId'] }) || walls[0]
+          ox, oy, cos_a, sin_a = 0.0, 0.0, 1.0, 0.0
+          if datum_wall && v_raw[datum_wall['startVertexId']] && v_raw[datum_wall['endVertexId']]
+            ds = v_raw[datum_wall['startVertexId']]
+            de = v_raw[datum_wall['endVertexId']]
+            theta = Math.atan2(de[1] - ds[1], de[0] - ds[0])
+            ox, oy = ds[0], ds[1]
+            cos_a = Math.cos(-theta)
+            sin_a = Math.sin(-theta)
+          end
+
+          xform = lambda do |px, py|
+            dx = px - ox
+            dy = py - oy
+            [dx * cos_a - dy * sin_a, dx * sin_a + dy * cos_a]
+          end
+
           v_map = {}
-          verts.each { |v| v_map[v['id']] = v }
+          verts.each do |v|
+            tx, ty = xform.call(v['x'].to_f, v['y'].to_f)
+            v_map[v['id']] = { 'x' => tx, 'y' => ty }
+          end
+
+          # 00_KhungVuong_AnToan (Safe 90-deg Reference Guide aligned with SketchUp Red/Green Axes)
+          xs_all = v_map.values.map { |p| p['x'] }
+          ys_all = v_map.values.map { |p| p['y'] }
+          safe_grp = model.active_entities.add_group
+          safe_grp.name = "00_KhungVuong_AnToan_#{room['name']}"
+          safe_grp.layer = tags['00_KhungVuong_AnToan']
+          min_x, max_x = xs_all.min, xs_all.max
+          min_y, max_y = ys_all.min, ys_all.max
+          safe_pts = [
+            pt3d(min_x, min_y, 2.0, offset_x),
+            pt3d(max_x, min_y, 2.0, offset_x),
+            pt3d(max_x, max_y, 2.0, offset_x),
+            pt3d(min_x, max_y, 2.0, offset_x)
+          ]
+          4.times { |i| safe_grp.entities.add_line(safe_pts[i], safe_pts[(i + 1) % 4]) }
 
           # 01_San
           floor_grp = model.active_entities.add_group
           floor_grp.name = "01_San_#{room['name']}"
           floor_grp.layer = tags['01_San']
-          floor_xy = verts.map { |v| [v['x'].to_f, v['y'].to_f] }
+          floor_xy = verts.map { |v| [v_map[v['id']]['x'], v_map[v['id']]['y']] }
           add_box(floor_grp.entities, floor_xy, -120.0, 0.0, offset_x)
 
           # 02_Tuong (with opening cutouts C1/C2)

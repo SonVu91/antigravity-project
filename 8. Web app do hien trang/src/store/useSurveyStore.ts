@@ -69,6 +69,7 @@ export type ThemeMode = 'dark' | 'sunlight';
 export interface KeypadTarget {
   kind:
     | 'wall_length'
+    | 'wall_measured_total'
     | 'wall_thickness'
     | 'ceiling_height'
     | 'opening_width'
@@ -167,6 +168,8 @@ interface SurveyState {
 
   // Wall operations
   setWallLength: (wallId: string, lengthMm: number) => void;
+  setWallMeasuredTotal: (wallId: string, measuredMm: number) => void;
+  setDatumWall: (wallId: string) => void;
   setWallThickness: (wallId: string, thicknessMm: number) => void;
   toggleWallLock: (wallId: string) => void;
   updateWallProps: (wallId: string, patch: Partial<Pick<Wall, 'label' | 'thickness' | 'isFacade' | 'locked'>>) => void;
@@ -482,6 +485,26 @@ export const useSurveyStore = create<SurveyState>()(
           });
           return { ...res, lastSolverWarning: warning };
         });
+      },
+
+      setWallMeasuredTotal: (wallId, measuredMm) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            walls: room.walls.map((w) =>
+              w.id === wallId ? { ...w, measuredTotal: Math.max(1, Math.round(measuredMm)) } : w
+            ),
+          }))
+        );
+      },
+
+      setDatumWall: (wallId) => {
+        set((state) =>
+          mapActiveRoom(state, (room) => ({
+            ...room,
+            datumWallId: wallId,
+          }))
+        );
       },
 
       setWallThickness: (wallId, thicknessMm) => {

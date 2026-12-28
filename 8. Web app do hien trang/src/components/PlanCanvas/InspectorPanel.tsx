@@ -5,6 +5,7 @@ import {
   Lock,
   Magnet,
   Scissors,
+  Star,
   Trash2,
   Unlock,
   Unlink,
@@ -51,6 +52,7 @@ export const InspectorPanel: React.FC = () => {
   const setSelected = useSurveyStore((s) => s.setSelected);
   const openKeypad = useSurveyStore((s) => s.openKeypad);
   const toggleWallLock = useSurveyStore((s) => s.toggleWallLock);
+  const setDatumWall = useSurveyStore((s) => s.setDatumWall);
   const updateWallProps = useSurveyStore((s) => s.updateWallProps);
   const splitWall = useSurveyStore((s) => s.splitWall);
   const addWallAlcove = useSurveyStore((s) => s.addWallAlcove);
@@ -202,12 +204,21 @@ export const InspectorPanel: React.FC = () => {
     const wall = room.walls.find((w) => w.id === selected.id);
     if (!wall) return null;
     const geomLen = getWallLengthMm(room, wall);
-    const diff = (wall.measuredTotal ?? geomLen) - geomLen;
+    const measured = wall.measuredTotal ?? geomLen;
+    const diff = measured - geomLen;
+    const isDatum = (room.datumWallId || room.walls[0]?.id) === wall.id;
 
     return (
       <div className="space-y-3 p-3 text-xs">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-bold">Tường {wall.label}</span>
+          <span className="flex items-center gap-1.5 text-sm font-bold">
+            Tường {wall.label}
+            {isDatum && (
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-400">
+                ★ Chuẩn trục 0°
+              </span>
+            )}
+          </span>
           <button type="button" onClick={() => setSelected(null)} className="opacity-70 hover:opacity-100">
             Đóng
           </button>
@@ -219,17 +230,31 @@ export const InspectorPanel: React.FC = () => {
         >
           <div className="grid grid-cols-2 gap-2">
             <NumTile
-              label="Dài lọt lòng"
+              label="Dài hình học (cộng đoạn)"
               value={geomLen}
               testId="inspector-wall-length"
               onClick={() =>
                 openKeypad({
                   kind: 'wall_length',
                   wallId: wall.id,
-                  label: `Chiều dài Tường ${wall.label} (mm)`,
-                  initialValue: wall.measuredTotal ?? geomLen,
+                  label: `Chiều dài hình học Tường ${wall.label} (mm)`,
+                  initialValue: geomLen,
                   allowLock: true,
                   locked: wall.locked,
+                })
+              }
+            />
+            <NumTile
+              label="Tổng đo laser (thực tế)"
+              value={measured}
+              accent={diff !== 0 ? 'text-amber-400' : 'text-emerald-400'}
+              testId="inspector-wall-measured"
+              onClick={() =>
+                openKeypad({
+                  kind: 'wall_measured_total',
+                  wallId: wall.id,
+                  label: `Tổng đo laser thực tế Tường ${wall.label} (mm)`,
+                  initialValue: measured,
                 })
               }
             />
@@ -245,12 +270,27 @@ export const InspectorPanel: React.FC = () => {
                 })
               }
             />
+            <button
+              type="button"
+              onClick={() => setDatumWall(wall.id)}
+              data-testid="datum-wall-btn"
+              className={`flex flex-col justify-center rounded-lg border p-2 text-left transition ${
+                isDatum ? 'border-amber-400 bg-amber-500/15 text-amber-300' : 'hover:border-amber-400'
+              }`}
+              style={isDatum ? undefined : { backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+            >
+              <div className="flex items-center gap-1 text-[11px] font-bold">
+                <Star className="h-3.5 w-3.5 fill-current" />
+                {isDatum ? 'Tường chuẩn 0°' : 'Đặt chuẩn 0°'}
+              </div>
+              <div className="text-[10px] opacity-75">Chống xoay trục SU</div>
+            </button>
           </div>
 
-          {Math.abs(diff) > 0 && (
-            <div className="rounded-lg bg-red-500/15 px-2.5 py-1.5 font-mono text-red-400">
-              Sai số: {diff > 0 ? '+' : ''}
-              {diff} mm / {geomLen} ({wall.measuredTotal})
+          {diff !== 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-mono text-amber-300">
+              {geomLen} [Đo: {measured} | {diff > 0 ? '+' : ''}
+              {diff} mm]
             </div>
           )}
 

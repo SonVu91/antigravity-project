@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alignRoomToDatumAxis,
   computeColumnFourWayRays,
   computeOuterWallQuad,
   computeRoomNetAreaM2,
+  computeSafeInnerRect90,
+  computeVertexAnglesDeg,
   computeWallDetailSegments,
   ensureClockwise,
   freehandToPolygon,
@@ -175,5 +178,30 @@ describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
     expect(lRays.right?.distanceMm).toBe(1200); // 4500 - 3000 - 300 = 1200
     expect(lRays.top?.distanceMm).toBe(1000);
     expect(lRays.bottom?.distanceMm).toBe(1100); // Hits L-inner shelf at y=2400: 2400 - 1000 - 300 = 1100!
+  });
+
+  it('aligns any skewed room to its Datum Wall at 0 deg and computes Safe 90-deg Inner Box', () => {
+    const room = createRectRoom('Skewed', 3600, 4200);
+    // Rotate entire room artificially by ~12 deg and skew bottom-right corner
+    room.vertices[0] = { ...room.vertices[0], x: 200, y: 100 };
+    room.vertices[1] = { ...room.vertices[1], x: 3720, y: 850 };
+    room.vertices[2] = { ...room.vertices[2], x: 2950, y: 4950 };
+    room.vertices[3] = { ...room.vertices[3], x: -670, y: 4200 };
+    room.datumWallId = room.walls[0].id;
+
+    const aligned = alignRoomToDatumAxis(room);
+    // Datum wall A must start at (0,0) and end at y=0 (exact 0° Red Axis!)
+    expect(aligned.vertices[0].x).toBe(0);
+    expect(aligned.vertices[0].y).toBe(0);
+    expect(Math.abs(aligned.vertices[1].y)).toBeLessThanOrEqual(0.5);
+
+    const safeBox = computeSafeInnerRect90(aligned.vertices);
+    expect(safeBox).not.toBeNull();
+    expect(safeBox!.width).toBeGreaterThan(2500);
+    expect(safeBox!.height).toBeGreaterThan(3000);
+
+    const angles = computeVertexAnglesDeg(aligned.vertices);
+    expect(angles).toHaveLength(4);
+    expect(angles.some((a) => Math.abs(a - 90) > 0.5)).toBe(true);
   });
 });

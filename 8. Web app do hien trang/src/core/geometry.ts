@@ -619,3 +619,164 @@ export function computeColumnFourWayRays(room: RoomData, col: ColumnItem): Colum
   };
 }
 
+/**
+ * Computes interior angle (in degrees, 0..360) at each vertex of a CW polygon in screen coords.
+ */
+export function computeVertexAnglesDeg(vertices: Point2D[]): number[] {
+  const n = vertices.length;
+  if (n < 3) return [];
+  const angles: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = vertices[(i - 1 + n) % n];
+    const cur = vertices[i];
+    const next = vertices[(i + 1) % n];
+    const v1x = prev.x - cur.x;
+    const v1y = prev.y - cur.y;
+    const v2x = next.x - cur.x;
+    const v2y = next.y - cur.y;
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    if (len1 < 1e-6 || len2 < 1e-6) {
+      angles.push(90);
+      continue;
+    }
+    // For CW polygon in screen coords (+X right, +Y down):
+    // Interior angle going from edge(cur->next) to edge(cur->prev) counter-clockwise
+    const dot = (v1x * v2x + v1y * v2y) / (len1 * len2);
+    const cross = v2x * v1y - v2y * v1x;
+    let deg = (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
+    if (cross < 0) deg = 360 - deg;
+    angles.push(Math.round(deg * 10) / 10);
+  }
+  return angles;
+}
+
+/**
+ * Returns a copy of the room rigidly translated and rotated so that the Datum Wall
+ * (room.datumWallId or first wall A) starts at (0,0) and lies EXACTLY along the +X axis (0°),
+ * guaranteeing zero axis rotation when opened in SketchUp or AutoCAD.
+ */
+export function alignRoomToDatumAxis(room: RoomData): RoomData {
+  if (room.vertices.length < 3 || room.walls.length === 0) return room;
+  const datumWall =
+    (room.datumWallId ? room.walls.find((w) => w.id === room.datumWallId) : undefined) ||
+    room.walls[0];
+  const ends = getWallVertices(room, datumWall);
+  if (!ends) return room;
+
+  const theta = Math.atan2(ends.end.y - ends.start.y, ends.end.x - ends.start.x);
+  const cos = Math.cos(-theta);
+  const sin = Math.sin(-theta);
+  const ox = ends.start.x;
+  const oy = ends.start.y;
+
+  const xform = (p: Point2D): Point2D => {
+    const dx = p.x - ox;
+    const dy = p.y - oy;
+    return {
+      x: Math.round((dx * cos - dy * sin) * 10) / 10,
+      y: Math.round((dx * sin + dy * cos) * 10) / 10,
+    };
+  };
+
+  const nextVertices = room.vertices.map((v) => ({ ...v, ...xform(v) }));
+  const nextFloorLevels = room.floorLevels.map((fl) => ({ ...fl, ...xform(fl) }));
+  const nextColumns = room.columns.map((c) => {
+    if (c.attachedWallId) return { ...c };
+    const p = xform({ x: c.x, y: c.y });
+    return { ...c, x: Math.round(p.x), y: Math.round(p.y) };
+  });
+
+  return {
+    ...room,
+    vertices: nextVertices,
+    floorLevels: nextFloorLevels,
+    columns: nextColumns,
+  };
+}
+
+export interface SafeInnerRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes the largest axis-aligned 90° rectangle strictly inscribed inside a polygon
+ * (the "Safe Inner Box" for CNC furniture layout when walls are skewed/non-orthogonal).
+ */
+export function computeSafeInnerRect90(vertices: Point2D[]): SafeInnerRect | null {
+  if (vertices.length < 3) return null;
+  const box = getBoundingBox(vertices);
+  if (box.width < 100 || box.height < 100) return null;
+
+  // Compute horizontal interior interval [xMin, xMax] at a given y using scanline intersections
+  const getHorizontalSpan = (y: number): [number, number] | null => {
+    const xs: number[] = [];
+    const n = vertices.length;
+    for (let i = 0; i < n; i++) {
+      const a = vertices[i];
+      const b = vertices[(i + 1) % n];
+      if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+        const t = (y - a.y) / (b.y - a.y);
+        xs.push(a.x + t * (b.x - a.x));
+      }
+    }
+    if (xs.length < 2) return null;
+    xs.sort((u, v) => u - v);
+    // Find widest interior span (even-odd pairs)
+    let bestSpan: [number, number] = [xs[0], xs[1]];
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      if (xs[i + 1] - xs[i] > bestSpan[1] - bestSpan[0]) {
+        bestSpan = [xs[i], xs[i + 1]];
+      }
+    }
+    return bestSpan;
+  };
+
+  // Sample 24 Y-levels across the polygon height
+  const steps = 24;
+  const eps = 1;
+  const ys: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    ys.push(box.minY + eps + t * (box.height - 2 * eps));
+  }
+
+  const spans = ys.map((y) => ({ y, span: getHorizontalSpan(y) })).filter((s) => s.span !== null) as {
+    y: number;
+    span: [number, number];
+  }[];
+  if (spans.length < 2) return null;
+
+  let bestArea = 0;
+  let bestRect: SafeInnerRect | null = null;
+
+  for (let i = 0; i < spans.length; i++) {
+    let minX = -Infinity;
+    let maxX = Infinity;
+    for (let j = i; j < spans.length; j++) {
+      minX = Math.max(minX, spans[j].span[0]);
+      maxX = Math.min(maxX, spans[j].span[1]);
+      if (maxX <= minX) break;
+      if (j > i) {
+        const w = maxX - minX;
+        const h = spans[j].y - spans[i].y;
+        const area = w * h;
+        if (area > bestArea) {
+          bestArea = area;
+          bestRect = {
+            x: Math.round(minX),
+            y: Math.round(spans[i].y - eps),
+            width: Math.round(w),
+            height: Math.round(h + 2 * eps),
+          };
+        }
+      }
+    }
+  }
+
+  return bestRect;
+}
+

@@ -1,6 +1,8 @@
 import type { ProjectData, RoomData } from '../core/schema';
 import {
+  alignRoomToDatumAxis,
   computeOuterWallQuad,
+  computeSafeInnerRect90,
   getBoundingBox,
   getColumnWorldRect,
   getWallLengthMm,
@@ -101,17 +103,31 @@ function addFloorPolygon(mesh: MeshAccumulator, verts: { x: number; y: number }[
   }
 }
 
-function buildRoomGeometries(room: RoomData, offsetX: number) {
+function buildRoomGeometries(rawRoom: RoomData, offsetX: number) {
+  // Always align room so Datum Wall lies strictly along SketchUp Red Axis (+X, 0°)
+  const room = alignRoomToDatumAxis(rawRoom);
   const ceilH = room.ceilingHeight || 2700;
   // Screen (x, y) -> SketchUp Z-up (x + offsetX, -y, z)
   const to3D = (x: number, y: number) => ({ x: offsetX + x, y: -y });
 
+  const safeBoxMesh = createMesh();
   const floorMesh = createMesh();
   const wallMesh = createMesh();
   const colMesh = createMesh();
   const beamMesh = createMesh();
   const curtainMesh = createMesh();
   const mepMesh = createMesh();
+
+  // 00_KhungVuong_AnToan (thin 20mm guide frame at floor level for CNC 90° reference)
+  const safeRect = computeSafeInnerRect90(room.vertices);
+  if (safeRect && safeRect.width > 100 && safeRect.height > 100) {
+    const t = 20;
+    const { x, y, width: w, height: h } = safeRect;
+    addPrism(safeBoxMesh, [to3D(x, y), to3D(x + w, y), to3D(x + w, y + t), to3D(x, y + t)], 0, 10);
+    addPrism(safeBoxMesh, [to3D(x, y + h - t), to3D(x + w, y + h - t), to3D(x + w, y + h), to3D(x, y + h)], 0, 10);
+    addPrism(safeBoxMesh, [to3D(x, y), to3D(x + t, y), to3D(x + t, y + h), to3D(x, y + h)], 0, 10);
+    addPrism(safeBoxMesh, [to3D(x + w - t, y), to3D(x + w, y), to3D(x + w, y + h), to3D(x + w - t, y + h)], 0, 10);
+  }
 
   // 01_San
   addFloorPolygon(
@@ -205,6 +221,7 @@ function buildRoomGeometries(room: RoomData, offsetX: number) {
   }
 
   return [
+    { name: '00_KhungVuong_AnToan', mesh: safeBoxMesh },
     { name: '01_San', mesh: floorMesh },
     { name: '02_Tuong', mesh: wallMesh },
     { name: '03_Cot', mesh: colMesh },

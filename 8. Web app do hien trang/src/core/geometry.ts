@@ -1,0 +1,365 @@
+import { v4 as uuidv4 } from 'uuid';
+import type { RoomData, Vertex, Wall } from './schema';
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export function distanceMm(a: Point2D, b: Point2D): number {
+  return Math.round(Math.hypot(b.x - a.x, b.y - a.y));
+}
+
+export function distanceFloat(a: Point2D, b: Point2D): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/**
+ * Signed area in screen coordinates (+X right, +Y down).
+ * Positive => Clockwise (CW) inner-face polygon.
+ */
+export function signedAreaScreen(points: Point2D[]): number {
+  if (points.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p1 = points[i];
+    const p2 = points[(i + 1) % points.length];
+    sum += p1.x * p2.y - p2.x * p1.y;
+  }
+  return sum / 2;
+}
+
+/**
+ * Ensure vertices follow clockwise (CW) winding in screen coordinates (+X right, +Y down),
+ * so every wall's start -> end goes left-to-right when viewed from inside the room,
+ * and outward normal is always (uy, -ux).
+ */
+export function ensureClockwise<T extends Point2D>(points: T[]): T[] {
+  if (points.length < 3) return [...points];
+  return signedAreaScreen(points) < 0 ? [...points].reverse() : [...points];
+}
+
+export function getWallVertices(room: RoomData, wall: Wall): { start: Vertex; end: Vertex } | null {
+  const start = room.vertices.find((v) => v.id === wall.startVertexId);
+  const end = room.vertices.find((v) => v.id === wall.endVertexId);
+  if (!start || !end) return null;
+  return { start, end };
+}
+
+export function getWallLengthMm(room: RoomData, wall: Wall): number {
+  const ends = getWallVertices(room, wall);
+  if (!ends) return 0;
+  return distanceMm(ends.start, ends.end);
+}
+
+/**
+ * Outward unit normal for a CW inner-face wall in screen coordinates (+X right, +Y down).
+ */
+export function getWallOutwardNormal(start: Point2D, end: Point2D): Point2D {
+  const len = Math.hypot(end.x - start.x, end.y - start.y);
+  if (len < 1e-6) return { x: 0, y: -1 };
+  const ux = (end.x - start.x) / len;
+  const uy = (end.y - start.y) / len;
+  return { x: uy === 0 ? 0 : uy, y: ux === 0 ? 0 : -ux };
+}
+
+export function getWallUnitVector(start: Point2D, end: Point2D): Point2D {
+  const len = Math.hypot(end.x - start.x, end.y - start.y);
+  if (len < 1e-6) return { x: 1, y: 0 };
+  return { x: (end.x - start.x) / len, y: (end.y - start.y) / len };
+}
+
+/**
+ * Intersect two infinite lines defined by (p1, d1) and (p2, d2).
+ */
+function intersectLines(p1: Point2D, d1: Point2D, p2: Point2D, d2: Point2D): Point2D | null {
+  const cross = d1.x * d2.y - d1.y * d2.x;
+  if (Math.abs(cross) < 1e-5) return null;
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const t = (dx * d2.y - dy * d2.x) / cross;
+  return { x: p1.x + t * d1.x, y: p1.y + t * d1.y };
+}
+
+/**
+ * Computes the 4-corner polygon (in mm) of a wall pushed OUTWARD by its thickness,
+ * mitered cleanly with adjacent walls so 2D, DXF, and SketchUp have 0mm gaps.
+ */
+export function computeOuterWallQuad(room: RoomData, wallIndex: number): Point2D[] {
+  const n = room.walls.length;
+  if (n < 3) return [];
+  const wall = room.walls[wallIndex];
+  const prevWall = room.walls[(wallIndex - 1 + n) % n];
+  const nextWall = room.walls[(wallIndex + 1) % n];
+
+  const curEnds = getWallVertices(room, wall);
+  const prevEnds = getWallVertices(room, prevWall);
+  const nextEnds = getWallVertices(room, nextWall);
+  if (!curEnds || !prevEnds || !nextEnds) return [];
+
+  const curN = getWallOutwardNormal(curEnds.start, curEnds.end);
+  const curU = getWallUnitVector(curEnds.start, curEnds.end);
+  const curOutStart = {
+    x: curEnds.start.x + curN.x * wall.thickness,
+    y: curEnds.start.y + curN.y * wall.thickness,
+  };
+  const curOutEnd = {
+    x: curEnds.end.x + curN.x * wall.thickness,
+    y: curEnds.end.y + curN.y * wall.thickness,
+  };
+
+  const prevN = getWallOutwardNormal(prevEnds.start, prevEnds.end);
+  const prevU = getWallUnitVector(prevEnds.start, prevEnds.end);
+  const prevOutEnd = {
+    x: prevEnds.end.x + prevN.x * prevWall.thickness,
+    y: prevEnds.end.y + prevN.y * prevWall.thickness,
+  };
+
+  const nextN = getWallOutwardNormal(nextEnds.start, nextEnds.end);
+  const nextU = getWallUnitVector(nextEnds.start, nextEnds.end);
+  const nextOutStart = {
+    x: nextEnds.start.x + nextN.x * nextWall.thickness,
+    y: nextEnds.start.y + nextN.y * nextWall.thickness,
+  };
+
+  const miterStart = intersectLines(prevOutEnd, prevU, curOutStart, curU) ?? curOutStart;
+  const miterEnd = intersectLines(curOutEnd, curU, nextOutStart, nextU) ?? curOutEnd;
+
+  // Guard extreme miters on very sharp acute angles
+  const maxMiter = Math.max(wall.thickness, prevWall.thickness, nextWall.thickness) * 3;
+  const safeStart =
+    distanceFloat(miterStart, curEnds.start) > maxMiter ? curOutStart : miterStart;
+  const safeEnd =
+    distanceFloat(miterEnd, curEnds.end) > maxMiter ? curOutEnd : miterEnd;
+
+  return [
+    { x: curEnds.start.x, y: curEnds.start.y },
+    { x: curEnds.end.x, y: curEnds.end.y },
+    safeEnd,
+    safeStart,
+  ];
+}
+
+/**
+ * Net interior area in square meters (m²), subtracting columns/shafts inside the room.
+ */
+export function computeRoomNetAreaM2(room: RoomData): number {
+  const grossMm2 = Math.abs(signedAreaScreen(room.vertices));
+  let columnDeductionMm2 = 0;
+  for (const col of room.columns) {
+    columnDeductionMm2 += col.width * col.depth;
+  }
+  const netMm2 = Math.max(0, grossMm2 - columnDeductionMm2);
+  return Math.round((netMm2 / 1_000_000) * 100) / 100;
+}
+
+export function computeRoomCentroid(vertices: Point2D[]): Point2D {
+  if (vertices.length === 0) return { x: 0, y: 0 };
+  let area = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < vertices.length; i++) {
+    const p1 = vertices[i];
+    const p2 = vertices[(i + 1) % vertices.length];
+    const cross = p1.x * p2.y - p2.x * p1.y;
+    area += cross;
+    cx += (p1.x + p2.x) * cross;
+    cy += (p1.y + p2.y) * cross;
+  }
+  area *= 0.5;
+  if (Math.abs(area) < 1e-3) {
+    const sx = vertices.reduce((acc, p) => acc + p.x, 0) / vertices.length;
+    const sy = vertices.reduce((acc, p) => acc + p.y, 0) / vertices.length;
+    return { x: sx, y: sy };
+  }
+  return { x: cx / (6 * area), y: cy / (6 * area) };
+}
+
+export function getBoundingBox(points: Point2D[]): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+} {
+  if (points.length === 0) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+// --- Ramer-Douglas-Peucker simplification ---
+function perpendicularDistance(point: Point2D, lineStart: Point2D, lineEnd: Point2D): number {
+  const dx = lineEnd.x - lineStart.x;
+  const dy = lineEnd.y - lineStart.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return distanceFloat(point, lineStart);
+  const t = Math.max(0, Math.min(1, ((point.x - lineStart.x) * dx + (point.y - lineStart.y) * dy) / lenSq));
+  const projX = lineStart.x + t * dx;
+  const projY = lineStart.y + t * dy;
+  return Math.hypot(point.x - projX, point.y - projY);
+}
+
+export function simplifyRDP(points: Point2D[], epsilon: number): Point2D[] {
+  if (points.length <= 2) return [...points];
+  let maxDist = 0;
+  let index = 0;
+  const end = points.length - 1;
+  for (let i = 1; i < end; i++) {
+    const dist = perpendicularDistance(points[i], points[0], points[end]);
+    if (dist > maxDist) {
+      maxDist = dist;
+      index = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = simplifyRDP(points.slice(0, index + 1), epsilon);
+    const right = simplifyRDP(points.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [points[0], points[end]];
+}
+
+/**
+ * Converts a raw freehand stroke (in mm) into a clean closed CW polygon.
+ * When freeAngleMode is false, segments within snapAngleDeg (default 15°) of H/V are snapped
+ * to exact 90° and closed cleanly at 0mm.
+ */
+export function freehandToPolygon(
+  rawPoints: Point2D[],
+  options: { freeAngleMode?: boolean; snapAngleDeg?: number; roundGridMm?: number } = {}
+): Vertex[] {
+  const { freeAngleMode = false, snapAngleDeg = 15, roundGridMm = 50 } = options;
+  if (rawPoints.length < 3) return [];
+
+  const bbox = getBoundingBox(rawPoints);
+  const diag = Math.hypot(bbox.width, bbox.height);
+  if (diag < 200) return [];
+
+  const epsilon = Math.max(80, diag * 0.035);
+  let pts = simplifyRDP(rawPoints, epsilon);
+
+  // Drop closing duplicate if near start
+  if (pts.length > 3 && distanceFloat(pts[0], pts[pts.length - 1]) < Math.max(250, diag * 0.12)) {
+    pts = pts.slice(0, -1);
+  }
+  if (pts.length < 3) return [];
+
+  if (!freeAngleMode) {
+    const snapRad = (snapAngleDeg * Math.PI) / 180;
+    const snapped: Point2D[] = [{ ...pts[0] }];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = snapped[snapped.length - 1];
+      const cur = pts[i];
+      const dx = cur.x - prev.x;
+      const dy = cur.y - prev.y;
+      const angle = Math.atan2(dy, dx);
+      // Distance to nearest multiple of PI/2
+      const nearestRight = Math.round(angle / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(angle - nearestRight) <= snapRad) {
+        const isHorizontal = Math.abs(Math.cos(nearestRight)) > 0.5;
+        if (isHorizontal) {
+          snapped.push({ x: cur.x, y: prev.y });
+        } else {
+          snapped.push({ x: prev.x, y: cur.y });
+        }
+      } else {
+        snapped.push({ ...cur });
+      }
+    }
+
+    // Close cleanly if the closing edge is near horizontal or vertical
+    if (snapped.length >= 4) {
+      const first = snapped[0];
+      const last = snapped[snapped.length - 1];
+      const prevLast = snapped[snapped.length - 2];
+      const dx = first.x - last.x;
+      const dy = first.y - last.y;
+      const closeAngle = Math.atan2(dy, dx);
+      const nearestRight = Math.round(closeAngle / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(closeAngle - nearestRight) <= snapRad) {
+        const isClosingHorizontal = Math.abs(Math.cos(nearestRight)) > 0.5;
+        if (isClosingHorizontal) {
+          last.y = first.y;
+          // Keep prevLast->last orthogonal if it was vertical
+          if (Math.abs(last.x - prevLast.x) < 1) {
+            // already vertical
+          }
+        } else {
+          last.x = first.x;
+        }
+      }
+    }
+    pts = snapped;
+  }
+
+  // Merge collinear consecutive vertices
+  const cleaned: Point2D[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const prev = pts[(i - 1 + pts.length) % pts.length];
+    const cur = pts[i];
+    const next = pts[(i + 1) % pts.length];
+    if (distanceFloat(prev, cur) < 50) continue;
+    const v1x = cur.x - prev.x;
+    const v1y = cur.y - prev.y;
+    const v2x = next.x - cur.x;
+    const v2y = next.y - cur.y;
+    const cross = Math.abs(v1x * v2y - v1y * v2x);
+    const lenProd = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+    if (lenProd > 0 && cross / lenProd < 0.02) {
+      continue; // collinear
+    }
+    cleaned.push(cur);
+  }
+
+  if (cleaned.length < 3) return [];
+
+  // Normalize origin to (0, 0) & round to grid
+  const cw = ensureClockwise(cleaned);
+  const box = getBoundingBox(cw);
+  return cw.map((p) => ({
+    id: uuidv4(),
+    x: Math.round((p.x - box.minX) / roundGridMm) * roundGridMm,
+    y: Math.round((p.y - box.minY) / roundGridMm) * roundGridMm,
+  }));
+}
+
+// --- Self-intersection check ---
+function ccw(a: Point2D, b: Point2D, c: Point2D): number {
+  return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x);
+}
+
+export function segmentsStrictlyIntersect(a: Point2D, b: Point2D, c: Point2D, d: Point2D): boolean {
+  const d1 = ccw(a, b, c);
+  const d2 = ccw(a, b, d);
+  const d3 = ccw(c, d, a);
+  const d4 = ccw(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+export function isPolygonSelfIntersecting(vertices: Point2D[]): boolean {
+  const n = vertices.length;
+  if (n < 4) return false;
+  for (let i = 0; i < n; i++) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue; // adjacent
+      const c = vertices[j];
+      const d = vertices[(j + 1) % n];
+      if (segmentsStrictlyIntersect(a, b, c, d)) return true;
+    }
+  }
+  return false;
+}

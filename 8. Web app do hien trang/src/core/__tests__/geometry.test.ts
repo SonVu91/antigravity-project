@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeOuterWallQuad,
+  computeRoomNetAreaM2,
+  ensureClockwise,
+  freehandToPolygon,
+  getWallOutwardNormal,
+  isPolygonSelfIntersecting,
+  signedAreaScreen,
+} from '../geometry';
+import { createLShapeRoom, createRectRoom } from '../schema';
+
+describe('geometry.ts — Inner-Face CW & Freehand-to-Ortho', () => {
+  it('normalizes CCW polygons to CW in screen coordinates', () => {
+    const ccw = [
+      { x: 0, y: 0 },
+      { x: 0, y: 4000 },
+      { x: 3000, y: 4000 },
+      { x: 3000, y: 0 },
+    ];
+    expect(signedAreaScreen(ccw)).toBeLessThan(0);
+    const cw = ensureClockwise(ccw);
+    expect(signedAreaScreen(cw)).toBeGreaterThan(0);
+  });
+
+  it('computes outward normal pointing outside for every wall of a CW room', () => {
+    const room = createRectRoom('Test', 3600, 4200);
+    // Top wall: (0,0)->(3600,0) => outward normal (0, -1)
+    expect(getWallOutwardNormal(room.vertices[0], room.vertices[1])).toEqual({ x: 0, y: -1 });
+    // Right wall: (3600,0)->(3600,4200) => outward normal (1, 0)
+    expect(getWallOutwardNormal(room.vertices[1], room.vertices[2])).toEqual({ x: 1, y: 0 });
+    // Bottom wall: (3600,4200)->(0,4200) => outward normal (0, 1)
+    expect(getWallOutwardNormal(room.vertices[2], room.vertices[3])).toEqual({ x: 0, y: 1 });
+    // Left wall: (0,4200)->(0,0) => outward normal (-1, 0)
+    expect(getWallOutwardNormal(room.vertices[3], room.vertices[0])).toEqual({ x: -1, y: 0 });
+  });
+
+  it('extrudes outer wall quad outward by exact wall thickness with 0mm corner miter', () => {
+    const room = createRectRoom('Test', 3600, 4200);
+    room.walls[0].thickness = 200; // Top wall
+    room.walls[1].thickness = 110; // Right wall
+    room.walls[3].thickness = 110; // Left wall
+    const quad = computeOuterWallQuad(room, 0);
+    expect(quad).toHaveLength(4);
+    // Inner start (0,0), inner end (3600,0)
+    expect(quad[0]).toEqual({ x: 0, y: 0 });
+    expect(quad[1]).toEqual({ x: 3600, y: 0 });
+    // Outer mitered end: x = 3600 + 110 = 3710, y = -200
+    expect(Math.round(quad[2].x)).toBe(3710);
+    expect(Math.round(quad[2].y)).toBe(-200);
+    // Outer mitered start: x = -110, y = -200
+    expect(Math.round(quad[3].x)).toBe(-110);
+    expect(Math.round(quad[3].y)).toBe(-200);
+  });
+
+  it('computes net interior area accurately for Rect, L-shape, and deducts columns', () => {
+    const rect = createRectRoom('R', 3600, 4200);
+    expect(computeRoomNetAreaM2(rect)).toBe(15.12);
+
+    rect.columns.push({
+      id: 'c1',
+      kind: 'column',
+      x: 0,
+      y: 0,
+      width: 500,
+      depth: 400,
+      rotationDeg: 0,
+      label: 'C1',
+    });
+    // 15.12 - 0.20 = 14.92
+    expect(computeRoomNetAreaM2(rect)).toBe(14.92);
+
+    const lRoom = createLShapeRoom('L');
+    // 4.5*2.4 + 2.4*1.8 = 10.8 + 4.32 = 15.12
+    expect(computeRoomNetAreaM2(lRoom)).toBe(15.12);
+  });
+
+  it('snaps a rough freehand rectangle within <15 deg into an exact orthogonal CW polygon', () => {
+    const roughStroke = [
+      { x: 100, y: 100 },
+      { x: 1900, y: 150 },
+      { x: 3700, y: 200 },
+      { x: 3650, y: 2200 },
+      { x: 3600, y: 4200 },
+      { x: 1800, y: 4150 },
+      { x: 120, y: 4100 },
+      { x: 110, y: 2100 },
+      { x: 105, y: 120 },
+    ];
+    const poly = freehandToPolygon(roughStroke, { freeAngleMode: false, roundGridMm: 50 });
+    expect(poly.length).toBe(4);
+    expect(signedAreaScreen(poly)).toBeGreaterThan(0);
+    // Top edge should be perfectly horizontal (y equal)
+    expect(poly[0].y).toBe(poly[1].y);
+    // Right edge perfectly vertical (x equal)
+    expect(poly[1].x).toBe(poly[2].x);
+  });
+
+  it('detects self-intersecting bowtie polygons', () => {
+    const bowtie = [
+      { x: 0, y: 0 },
+      { x: 3000, y: 3000 },
+      { x: 3000, y: 0 },
+      { x: 0, y: 3000 },
+    ];
+    expect(isPolygonSelfIntersecting(bowtie)).toBe(true);
+    expect(isPolygonSelfIntersecting(createRectRoom().vertices)).toBe(false);
+  });
+});

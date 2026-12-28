@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #0f172a;
+  --bg-surface: #1e293b;
+  --bg-elevated: #334155;
+  --border-color: #334155;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --accent: #38bdf8;
+  --accent-strong: #0284c7;
+  --canvas-bg: #0b1120;
+  --canvas-grid: #1e293b;
+  --wall-fill: #475569;
+  --wall-stroke: #e2e8f0;
+  --dim-color: #94a3b8;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --success: #10b981;
+}
+
+[data-theme="sunlight"] {
+  --bg-app: #ffffff;
+  --bg-surface: #f8fafc;
+  --bg-elevated: #e2e8f0;
+  --border-color: #94a3b8;
+  --text-primary: #000000;
+  --text-secondary: #1e293b;
+  --accent: #0369a1;
+  --accent-strong: #0c4a6e;
+  --canvas-bg: #ffffff;
+  --canvas-grid: #e2e8f0;
+  --wall-fill: #1e293b;
+  --wall-stroke: #000000;
+  --dim-color: #000000;
+  --danger: #b91c1c;
+  --warning: #b45309;
+  --success: #047857;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* Touch targets >= 44px on touch devices */
+.touch-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Hide scrollbars on horizontal tool strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Container queries support for Samsung Multi-Window / Split-View */
+.app-workspace {
+  container-type: inline-size;
+}

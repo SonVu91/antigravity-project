@@ -1,0 +1,19 @@
+{
+  "name": "Site-Survey Pro — Đo hiện trạng nội thất",
+  "short_name": "Site-Survey",
+  "description": "Ứng dụng đo đạc hiện trạng nội thất Offline-First PWA chuẩn 0mm cho AutoCAD & SketchUp",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

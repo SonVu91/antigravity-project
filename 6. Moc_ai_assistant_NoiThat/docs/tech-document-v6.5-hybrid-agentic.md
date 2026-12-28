@@ -99,6 +99,14 @@ Các lệnh chuẩn:
 - `python scripts/su_bridge.py exec --file path/to/script.rb --op "MOC Build"`
 - `python scripts/su_bridge.py undo`
 
+### 3.5. Lõi `MocGeo` Ruby SDK — 4 Trụ cột (GĐ B)
+- **Lõi toán & đường dẫn (`moc_geo.rb`):** `fillet_polyline_2d` (bo cong nhiều lần tại nhiều đỉnh, tự kẹp bán kính an toàn `<= 45%` cạnh kề), `offset_polyline_2d` (có `miter_limit` chống văng đỉnh), `sample_along_2d_path`, `add_clean_face` (chống ngược mặt), `extrude_polygon_z`, `build_ribbon_solid`.
+- **Trụ cột 1 (`moc_geo/curved_walls.rb`):** `curved_wall_layers` (vách bo cong đa lớp giật cấp + khe LED `ABF_LED7`), `slat_array_along_curve` (rải lam vuông/`half_round` bám cung cong), `rounded_box`.
+- **Trụ cột 2 (`moc_geo/moldings_ceiling.rb`):** `extrude_profile_along_path` (`FollowMe` hệ trục `(T, U, V)` + 8 `PROFILE_PRESETS`), `molding_frame` (áp theo `wall_normal`), `ceiling_tray` (tự chuẩn hóa chiều CCW, hỗ trợ bo góc lõi + gờ khe hắt sáng + LED `ABF_LED7`).
+- **Trụ cột 3 (`moc_geo/walls_openings.rb`):** `wall_with_openings` (trổ cửa đi/sổ/vòm `rect|arch`, 0 `ProBoolean`), `walls_from_polyline`, `walls_from_cad_segments`.
+- **Trụ cột 4 (`moc_geo/staircase.rb`):** `staircase` (`straight` / `l_shape` / `u_shape`, công thức Blondel Việt Nam, bản thang đỡ dưới, mặt bậc gỗ mũi 20mm, chiếu nghỉ, lan can kính 12mm + tay vịn gỗ `FollowMe`).
+- **Catalog & Prompt SDK (`agents/moc_geo_catalog.py` + `GET /v6/moc_geo/catalog`):** Nạp sẵn `geo.*` / `MocGeo.*` trực tiếp trong `RubySandbox`.
+
 ---
 
 ## 4. LỘ TRÌNH 4 GIAI ĐOẠN & TRẠNG THÁI
@@ -106,6 +114,6 @@ Các lệnh chuẩn:
 | Giai đoạn | Phạm vi | Trạng thái |
 | :--- | :--- | :--- |
 | **GĐ A** | Live Bridge Hub (`/v6/bridge/*`), Ruby Sandbox 2 lớp, Deep Selection Reader, Lưu Spec Tầng 1 (`MOC_V6`), CLI `scripts/su_bridge.py` | **Hoàn thành (226/226 pytest PASS)** |
-| **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | Kế hoạch |
+| **GĐ B** | Lõi `MocGeo` Ruby SDK (4 trụ cột: Vách bo cong nhiều lớp + lam + LED; Phào chỉ `FollowMe` + nẹp + trần giật cấp; Tường & ô cửa CAD; Cầu thang thẳng/L/U + lan can) | **Hoàn thành (231/231 pytest PASS)** |
 | **GĐ C** | Thư viện `library/ruby_skills/` có tham số + ảnh preview, Smart Router bảo vệ ABF, Dual-Brain Gemini API + vòng lặp tự vá lỗi & tùy chọn `Tự soi ảnh REV.02` | Kế hoạch |
 | **GĐ D** | Cửa sổ nổi `MỘC Agent` (`380 × 640`) trong SketchUp 2023 (chat, đính kèm ảnh mẫu/mặt bằng, chip Selection, công tắc `REV.02`, nút `⭐ Lưu Hàm`, đèn Live Bridge) | Kế hoạch |

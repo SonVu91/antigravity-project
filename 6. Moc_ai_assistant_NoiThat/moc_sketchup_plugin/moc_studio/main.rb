@@ -13,12 +13,14 @@ require "tmpdir"
 require "fileutils"
 
 require_relative "selection_reader"
+require_relative "moc_geo"
 require_relative "ruby_sandbox"
 require_relative "live_bridge"
 
 module MocStudioV6
   LAYER_NAMES = [
     "Layer0",
+    "00_TUONG_COT_DAM",
     "2. Canh",
     "3. ngan keo",
     "TAM BO CONG",

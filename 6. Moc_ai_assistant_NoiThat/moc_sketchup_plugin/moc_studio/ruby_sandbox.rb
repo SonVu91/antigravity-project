@@ -29,6 +29,8 @@ module MocStudioV6
     ].freeze
 
     class SandboxContext
+      MocGeo = MocStudioV6::MocGeo
+
       attr_reader :model, :entities, :selection, :selection_context, :layers, :materials, :result, :logs
 
       def initialize(model, layers, materials, selection_context)
@@ -40,6 +42,10 @@ module MocStudioV6
         @selection_context = selection_context
         @result = {}
         @logs = []
+      end
+
+      def geo
+        MocStudioV6::MocGeo
       end
 
       def log(msg)

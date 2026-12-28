@@ -23,6 +23,7 @@ from agents.auto_solver import rebalance_on_width_edit, solve_layout
 from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
 from agents.floorplan_reader import parse_floorplan_file
+from agents.moc_geo_catalog import get_moc_geo_catalog
 from agents.schemas import CabinetSpec, ModuleSpec
 from agents.skp_exporter import (
     DEFAULT_EXPORTS_DIR,
@@ -245,6 +246,12 @@ def _resolve_export_dir(spec: CabinetSpec, output_dir: Optional[str]) -> Path:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
+@router.get("/moc_geo/catalog")
+def get_v6_moc_geo_catalog() -> Dict[str, Any]:
+    """Trả danh mục 4 trụ cột & 10 hàm nguyên thủy của MocGeo Ruby SDK (MỘC v6.5 GĐ B)."""
+    return get_moc_geo_catalog()
+
 
 @router.get("/catalog")
 def get_v6_catalog() -> Dict[str, Any]:

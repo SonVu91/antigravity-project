@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from agents.catalog_loader import find_best_item, get_item_by_code
+from agents.config_loader import load_standards
 from agents.schemas import (
     CabinetOverrides,
     CabinetSpec,
@@ -442,7 +443,12 @@ def _solve_kitchen(
     ]
     locked = {k.strip().upper(): float(v) for k, v in (locked_widths or {}).items()}
     has_dw = any(f.strip().upper() == "DISHWASHER" for f in features)
-    counter_h = 850.0 if has_dw else 820.0
+    kitchen_std = (load_standards(base_dir=base_dir).get("kitchen") or {})
+    counter_h = (
+        float(kitchen_std.get("counter_height_dishwasher", 890.0))
+        if has_dw
+        else float(kitchen_std.get("counter_height", 860.0))
+    )
     seg_id = "SEG_1"
 
     results: Dict[str, CabinetSpec] = {}
@@ -741,9 +747,14 @@ def _solve_kitchen_l_shape(
     has_pantry = "TALL_PANTRY" in feat_set
     has_oven = "OVEN_TOWER" in feat_set or "OVEN" in feat_set
 
-    counter_h = 850.0 if has_dw else 820.0
-    cf_base = 60.0
-    cf_upper = 40.0
+    kitchen_std = (load_standards(base_dir=base_dir).get("kitchen") or {})
+    counter_h = (
+        float(kitchen_std.get("counter_height_dishwasher", 890.0))
+        if has_dw
+        else float(kitchen_std.get("counter_height", 860.0))
+    )
+    cf_base = float(kitchen_std.get("corner_filler_base", 60.0))
+    cf_upper = float(kitchen_std.get("corner_filler_upper", 60.0))
 
     l1 = float(seg1_width)
     l2 = float(seg2_width)
@@ -1228,13 +1239,19 @@ def solve_layout(
     """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho đủ 4 hệ tủ xưởng."""
     ctype = str(cabinet_type).strip().lower()
     if ctype == "kitchen":
+        kitchen_std = (load_standards(base_dir=base_dir).get("kitchen") or {})
+        has_dw_req = any(str(f).strip().upper() == "DISHWASHER" for f in (required_features or []))
+        carcass_base_d = float(kitchen_std.get("base_depth", 560.0))
+        # seg.base_depth là phủ bì cả cánh (= thùng 560 + khe 2.5 + cánh 17.5 = 580mm); có MRB tối thiểu 600mm
+        default_base_d = max(600.0, carcass_base_d + 20.0) if has_dw_req else max(580.0, carcass_base_d + 20.0)
+        default_upper_d = float(kitchen_std.get("upper_depth", 350.0))
         if str(shape).strip().upper() == "L_SHAPE":
             seg2_w = float(segment2_width) if segment2_width is not None else max(1800.0, float(total_width) * 0.7)
             return _solve_kitchen_l_shape(
                 seg1_width=float(total_width),
                 seg2_width=seg2_w,
-                base_depth=float(depth) if depth is not None else 600.0,
-                upper_depth=350.0,
+                base_depth=float(depth) if depth is not None else default_base_d,
+                upper_depth=default_upper_d,
                 height=float(height),
                 brand=brand,
                 required_features=required_features,
@@ -1248,8 +1265,8 @@ def solve_layout(
             )
         return _solve_kitchen(
             total_width=float(total_width),
-            base_depth=float(depth) if depth is not None else 600.0,
-            upper_depth=350.0,
+            base_depth=float(depth) if depth is not None else default_base_d,
+            upper_depth=default_upper_d,
             height=float(height),
             brand=brand,
             required_features=required_features,

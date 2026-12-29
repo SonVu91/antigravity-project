@@ -807,6 +807,7 @@ class CellPopulator:
         back_t: float = 8.0,
         door_gap: float = 2.0,
         finger_gap: float = 25.0,
+        base_door_top_drop: Optional[float] = None,
         door_stop: float = 50.0,
         anti_warp_h: float = 2000.0,
         kitchen_handle_mode: str = "HANDLELESS",
@@ -816,6 +817,9 @@ class CellPopulator:
         self.back_t = float(back_t)
         self.door_gap = float(door_gap)
         self.finger_gap = float(finger_gap)
+        self.base_door_top_drop = (
+            float(base_door_top_drop) if base_door_top_drop is not None else float(finger_gap)
+        )
         self.door_stop = float(door_stop)
         self.anti_warp_h = float(anti_warp_h)
         self.kitchen_handle_mode = str(kitchen_handle_mode or "HANDLELESS").strip().upper()
@@ -966,11 +970,12 @@ class CellPopulator:
             if outer_fronts:
                 # Mặt ngăn kéo ngoài thay cánh cửa
                 gap = self.door_gap
-                fg = max(gap, float(top_finger_gap)) if (beveled_45_front and top_finger_gap > 0.0) else gap
+                top_clear = max(gap, float(top_finger_gap)) if top_finger_gap > 0.0 else gap
+                between_fg = max(gap, self.finger_gap) if beveled_45_front else gap
                 run_h = cell.run_z1 - cell.run_z0
-                # Chừa khe móc 25mm ở đỉnh mặt ngăn kéo trên cùng (và giữa các tầng ngăn kéo vát 45°)
-                front_slot = (run_h - gap - count * fg) / count
-                fz0 = cell.run_z0 + gap + idx * (front_slot + fg)
+                # Chừa khoảng hạ đỉnh (lợi đá + khe móc) ở trên cùng và khe móc giữa các tầng ngăn kéo
+                front_slot = (run_h - gap - top_clear - (count - 1) * between_fg) / count
+                fz0 = cell.run_z0 + gap + idx * (front_slot + between_fg)
                 fx0 = cell.module_x0 + 0.5 * gap
                 fw = cell.module_w - gap
                 fy0 = cell.carcass_d + gap
@@ -1410,7 +1415,7 @@ class CellPopulator:
             is_ceiling = cell.tier in ("CEILING", "TALL_OVER")
             is_base = cell.tier == "BASE"
             door_beveled = handleless and is_base
-            base_finger_gap = self.finger_gap if (handleless and is_base) else 0.0
+            base_finger_gap = self.base_door_top_drop if is_base else 0.0
             door_overhang = 20.0 if (handleless and is_upper) else 0.0
 
             if rules.get("door_mode") == "DRAWER_FRONT" or role in {"COOKTOP", "POT_DRAWER"}:
@@ -1772,6 +1777,7 @@ def _build_countertop_and_backsplash(
     backsplash_x1: Optional[float] = None,
     id_prefix: str = "KITCHEN",
     include_backsplash: bool = True,
+    stone_apron_h: float = 0.0,
 ) -> Tuple[List[PartIR], List[MepPoint]]:
     """Tạo mặt đá COUNTERTOP (EXTRUDED_POLY đục lỗ chậu/bếp từ), kính ốp BACKSPLASH và điểm MEP."""
     parts: List[PartIR] = []
@@ -1889,6 +1895,24 @@ def _build_countertop_and_backsplash(
                 max_only=False,
             )
         )
+        apron_drop = max(0.0, float(stone_apron_h) - float(stone_t))
+        if apron_drop > 1.0:
+            apron_d = max(12.0, min(20.0, float(stone_overhang)))
+            parts.append(
+                _make_box(
+                    part_id=f"{id_prefix}_STONE_APRON",
+                    module_id=None,
+                    group="COUNTERTOP",
+                    role="STONE_APRON",
+                    material_group="DA_MAT_BEP",
+                    x=sx0,
+                    y=stone_d - apron_d,
+                    z=stone_z0 - apron_drop,
+                    w=stone_w,
+                    d=apron_d,
+                    h=apron_drop,
+                )
+            )
 
     if include_backsplash:
         bx0 = float(backsplash_x0)
@@ -2045,6 +2069,13 @@ def compile_universal(
     back_recess = float(params.get("back_panel_recess", 10.0))
     door_gap = float(params.get("door_gap", 2.0))
     finger_gap = float(params.get("drawer_finger_gap", 25.0))
+    stone_t_cfg = float(params.get("stone_thickness", 20.0))
+    stone_apron_cfg = float(params.get("stone_apron_height", 0.0))
+    door_drop_below_apron_cfg = float(params.get("door_drop_below_apron", 0.0))
+    if spec.cabinet_type == "kitchen" and stone_apron_cfg > stone_t_cfg and door_drop_below_apron_cfg > 0.0:
+        base_door_top_drop = (stone_apron_cfg - stone_t_cfg) + door_drop_below_apron_cfg
+    else:
+        base_door_top_drop = finger_gap
     plinth_step = float(params.get("plinth_brace_max_step_mm", 500.0))
 
     shell_builder = ShellBuilder(
@@ -2058,6 +2089,7 @@ def compile_universal(
         back_t=back_t,
         door_gap=door_gap,
         finger_gap=finger_gap,
+        base_door_top_drop=base_door_top_drop,
         door_stop=50.0,
         anti_warp_h=float(params.get("anti_warp_door_height_threshold", 2000.0)),
         kitchen_handle_mode=str(spec.overrides.kitchen_handle_mode or "HANDLELESS"),
@@ -2143,7 +2175,7 @@ def compile_universal(
             seg_ceil_d = (
                 float(raw_ceil_d)
                 if (raw_ceil_d is not None and float(raw_ceil_d) > 0.0)
-                else float(seg.base_depth)
+                else float(params.get("upper_t2_depth", seg.base_depth))
             )
 
             # Trên nhánh thứ 2 của bếp chữ L: chừa đúng vùng giao góc của nhánh 1 + nẹp góc
@@ -2152,7 +2184,7 @@ def compile_universal(
                 prev_ceil_d = (
                     float(raw_ceil_d)
                     if (raw_ceil_d is not None and float(raw_ceil_d) > 0.0)
-                    else float(prev_seg.base_depth)
+                    else float(params.get("upper_t2_depth", prev_seg.base_depth))
                 )
                 cf_ceil = cf_base if seg_ceil_d > float(seg.upper_depth) + 10.0 else cf_upper
                 base_start_x = float(prev_seg.base_depth) + cf_base
@@ -2532,6 +2564,7 @@ def compile_universal(
                     backsplash_x0=bs_x0,
                     backsplash_x1=bs_x1,
                     id_prefix=f"KITCHEN_{seg.id}" if is_l_shape else "KITCHEN",
+                    stone_apron_h=stone_apron_cfg,
                 )
                 seg_parts.extend(stone_parts)
                 seg_mep.extend(stone_mep)

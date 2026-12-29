@@ -250,7 +250,7 @@ module MocStudioV6
       when "ALL_4_EDGES"
         f.set_attribute("ABF", "edge-band-id", 0)
       when "BEVELED_45"
-        if (f.normal.z.abs > 0.4 && f.normal.y > 0.4) || f.normal.z < -0.9
+        if (f.normal.z.abs > 0.4 && f.normal.y.abs > 0.4) || f.normal.z < -0.9
           f.set_attribute("ABF", "edge-band-id", 1)
         else
           f.set_attribute("ABF", "edge-band-id", 0)

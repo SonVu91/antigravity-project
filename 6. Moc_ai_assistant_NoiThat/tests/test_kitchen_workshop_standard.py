@@ -160,6 +160,9 @@ def test_kitchen_default_handleless_beveled_45_and_upper_door_overhang() -> None
     assert handles == []
 
     # Cánh tủ dưới & mặt ngăn kéo đều là EXTRUDED_POLY vát cạnh 45° 3D thật (mặt cắt YZ 5 đỉnh)
+    # Mặt tiền (y = t) phải phẳng thẳng đứng từ 0 -> h; mặt vát 45° quay VÀO TRONG (y = 0)
+    # và đỉnh cánh tủ dưới phải chừa khe móc 25mm dưới đỉnh thùng!
+    base_side_z1 = max(p.origin.z + p.size.h for p in compiled.parts if p.group == "KITCHEN_BASE" and p.role == "SIDE_LEFT")
     beveled_base = [
         p for p in compiled.parts
         if p.group == "KITCHEN_BASE" and p.role in ("DOOR_BEVELED_45", "OUTER_DRAWER_BOX")
@@ -169,6 +172,12 @@ def test_kitchen_default_handleless_beveled_45_and_upper_door_overhang() -> None
         assert p.geom_type == "EXTRUDED_POLY"
         assert p.extrude_plane == "YZ"
         assert p.outer_2d is not None and len(p.outer_2d) == 5
+        t_val = round(p.size.d, 4)
+        h_val = round(p.size.h, 4)
+        assert (t_val, 0.0) in p.outer_2d and (t_val, h_val) in p.outer_2d, "Mặt tiền (y=t) phải phẳng 100%!"
+        assert (0.0, h_val) not in p.outer_2d, "Mặt vát 45° phải cắt ở mặt trong (y=0), không được ngược ra ngoài!"
+        if p.role == "DOOR_BEVELED_45":
+            assert base_side_z1 - (p.origin.z + p.size.h) == pytest.approx(25.0, abs=0.5)
 
     # Cánh tủ trên thò đáy 20mm vượt dưới đáy thùng để móc tay & che LED
     upper_side_z0 = min(p.origin.z for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "SIDE_LEFT")

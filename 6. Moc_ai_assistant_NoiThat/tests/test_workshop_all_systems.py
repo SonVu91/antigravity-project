@@ -47,9 +47,10 @@ def test_wardrobe_upper_beveled_bottom_and_clean_top_filler() -> None:
         assert ud.geom_type == "EXTRUDED_POLY"
         assert ud.extrude_plane == "YZ"
         assert ud.outer_2d is not None and len(ud.outer_2d) == 5
-        # Đỉnh thứ 2 ở z=0 phải là (t - bevel, 0) < 17mm (vát cạnh dưới)
-        assert ud.outer_2d[1][1] == pytest.approx(0.0)
-        assert ud.outer_2d[1][0] < 17.0
+        # Đỉnh đầu ở z=0 phải là (bevel, 0) > 0 (vát mặt TRONG cạnh dưới), còn mặt tiền (17, 0) giữ phẳng 100%
+        assert ud.outer_2d[0][1] == pytest.approx(0.0)
+        assert 0.0 < ud.outer_2d[0][0] < 17.0
+        assert ud.outer_2d[1] == (pytest.approx(17.0), pytest.approx(0.0))
 
     # Phào nóc đóng kín 4 mặt (không lộ lưới brace)
     assert [p for p in compiled.parts if "TOP_FILLER_BRACE" in p.id] == []

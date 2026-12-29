@@ -170,23 +170,28 @@ def _make_beveled_door_45(
     opening_symbol: Optional[OpeningSymbol] = None,
     bevel_edge: str = "TOP",
 ) -> PartIR:
-    """Tạo cánh/mặt ngăn kéo vát cạnh 45° 3D thật (EXTRUDED_POLY mặt cắt YZ dọc theo chiều rộng X)."""
+    """Tạo cánh/mặt ngăn kéo vát cạnh 45° 3D thật (EXTRUDED_POLY mặt cắt YZ dọc theo chiều rộng X).
+
+    Quy ước trục Y: `y = 0` là mặt TRONG (sát thùng tủ), `y = t` là mặt TIỀN (quay ra ngoài phòng).
+    Mặt tiền (`y = t`) luôn phẳng thẳng đứng 100%; mặt vát 45° cắt ở MẶT TRONG (`y = 0 -> bevel`)
+    để móc tay vào sau cánh (không bị lật ngược ra mặt tiền).
+    """
     bevel = min(14.0, max(6.0, t - 3.0), h * 0.18)
     if str(bevel_edge).upper() == "BOTTOM":
         outer_2d: List[Tuple[float, float]] = [
-            (0.0, 0.0),
-            (round(t - bevel, 4), 0.0),
-            (round(t, 4), round(bevel, 4)),
+            (round(bevel, 4), 0.0),
+            (round(t, 4), 0.0),
             (round(t, 4), round(h, 4)),
             (0.0, round(h, 4)),
+            (0.0, round(bevel, 4)),
         ]
     else:
         outer_2d = [
             (0.0, 0.0),
             (round(t, 4), 0.0),
-            (round(t, 4), round(h - bevel, 4)),
-            (round(t - bevel, 4), round(h, 4)),
-            (0.0, round(h, 4)),
+            (round(t, 4), round(h, 4)),
+            (round(bevel, 4), round(h, 4)),
+            (0.0, round(h - bevel, 4)),
         ]
     return PartIR(
         id=part_id,
@@ -856,6 +861,7 @@ class CellPopulator:
         add_hinge_spacer: bool = False,
         beveled_45_front: bool = False,
         add_handles: bool = False,
+        top_finger_gap: float = 0.0,
     ) -> Tuple[List[PartIR], float]:
         """Sinh cụm `count` ngăn kéo chuẩn xưởng (đáy 8mm lọt giữa 4 thành 17mm — 0 giao cắt)."""
         if count <= 0:
@@ -960,9 +966,11 @@ class CellPopulator:
             if outer_fronts:
                 # Mặt ngăn kéo ngoài thay cánh cửa
                 gap = self.door_gap
+                fg = max(gap, float(top_finger_gap)) if (beveled_45_front and top_finger_gap > 0.0) else gap
                 run_h = cell.run_z1 - cell.run_z0
-                front_slot = (run_h - (count + 1) * gap) / count
-                fz0 = cell.run_z0 + gap + idx * (front_slot + gap)
+                # Chừa khe móc 25mm ở đỉnh mặt ngăn kéo trên cùng (và giữa các tầng ngăn kéo vát 45°)
+                front_slot = (run_h - gap - count * fg) / count
+                fz0 = cell.run_z0 + gap + idx * (front_slot + fg)
                 fx0 = cell.module_x0 + 0.5 * gap
                 fw = cell.module_w - gap
                 fy0 = cell.carcass_d + gap
@@ -1054,6 +1062,7 @@ class CellPopulator:
         bottom_overhang: float = 0.0,
         add_handles: Optional[bool] = None,
         bevel_edge: str = "TOP",
+        top_finger_gap: float = 0.0,
     ) -> List[PartIR]:
         if count <= 0:
             return []
@@ -1069,8 +1078,9 @@ class CellPopulator:
             dz0 = cell.run_z0 - float(bottom_overhang)
             door_h = (cell.run_z1 - gap) - dz0
         else:
+            top_clear = max(gap, float(top_finger_gap)) if top_finger_gap > 0.0 else gap
             dz0 = cell.run_z0 + gap
-            door_h = (cell.run_z1 - cell.run_z0) - 2.0 * gap
+            door_h = (cell.run_z1 - top_clear) - dz0
         dy0 = cell.carcass_d + gap
 
         parts: List[PartIR] = []
@@ -1400,6 +1410,7 @@ class CellPopulator:
             is_ceiling = cell.tier in ("CEILING", "TALL_OVER")
             is_base = cell.tier == "BASE"
             door_beveled = handleless and is_base
+            base_finger_gap = self.finger_gap if (handleless and is_base) else 0.0
             door_overhang = 20.0 if (handleless and is_upper) else 0.0
 
             if rules.get("door_mode") == "DRAWER_FRONT" or role in {"COOKTOP", "POT_DRAWER"}:
@@ -1415,6 +1426,7 @@ class CellPopulator:
                     outer_fronts=True,
                     beveled_45_front=handleless,
                     add_handles=add_handles,
+                    top_finger_gap=base_finger_gap,
                 )
                 parts.extend(drw_parts)
                 parts.extend(self._build_kitchen_cell_appliances(cell, group=group, counter_height=counter_height))
@@ -1428,6 +1440,7 @@ class CellPopulator:
                     outer_fronts=True,
                     beveled_45_front=handleless,
                     add_handles=add_handles,
+                    top_finger_gap=base_finger_gap,
                 )
                 parts.extend(drw_parts)
                 return parts
@@ -1442,6 +1455,7 @@ class CellPopulator:
                         audit_items=audit_items,
                         bottom_overhang=door_overhang,
                         add_handles=add_handles,
+                        top_finger_gap=base_finger_gap,
                     )
                 )
                 parts.extend(self._build_kitchen_cell_appliances(cell, group=group, counter_height=counter_height))
@@ -1513,6 +1527,7 @@ class CellPopulator:
                     audit_items=audit_items,
                     bottom_overhang=door_overhang,
                     add_handles=add_handles,
+                    top_finger_gap=base_finger_gap,
                 )
             )
             return parts

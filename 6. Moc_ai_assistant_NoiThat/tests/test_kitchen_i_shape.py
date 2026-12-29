@@ -79,34 +79,34 @@ def test_compile_kitchen_i_shape_structure_and_elevations() -> None:
     assert compiled.audit_report.status == "OK"
     assert all(p.max_only is False for p in compiled.parts)
 
-    # Mặt đá COUNTERTOP: dày 20mm, nhô 15mm (600 + 15 = 615mm), z = 800..820
+    # Mặt đá COUNTERTOP: dày 20mm, nhô 15mm (600 + 15 = 615mm), z = 840..860 (chuẩn xưởng mới)
     countertops = [p for p in compiled.parts if p.role == "COUNTERTOP"]
     assert len(countertops) == 1
     ct = countertops[0]
     assert ct.material_group == "DA_MAT_BEP"
-    assert ct.origin.z == pytest.approx(800.0)
+    assert ct.origin.z == pytest.approx(840.0)
     assert ct.size.w == pytest.approx(3000.0)
     assert ct.size.d == pytest.approx(615.0)
     assert ct.size.h == pytest.approx(20.0)
 
-    # Kính ốp BACKSPLASH: dày 8mm, cao 620mm, z = 820..1440
+    # Kính ốp BACKSPLASH: dày 8mm, cao 600mm, z = 860..1460
     backsplashes = [p for p in compiled.parts if p.role == "BACKSPLASH"]
     assert len(backsplashes) == 1
     bs = backsplashes[0]
     assert bs.material_group == "KINH_OP_BEP"
-    assert bs.origin.z == pytest.approx(820.0)
+    assert bs.origin.z == pytest.approx(860.0)
     assert bs.size.w == pytest.approx(3000.0)
     assert bs.size.d == pytest.approx(8.0)
-    assert bs.size.h == pytest.approx(620.0)
+    assert bs.size.h == pytest.approx(600.0)
 
-    # Bếp trên: sâu tổng 350mm (thùng 333 + cánh 17), cao 800mm (z = 1440..2240)
+    # Bếp trên: sâu tổng 350mm (thùng 333 + cánh 17), cao 800mm (z = 1460..2260)
     upper_sides = [
         p for p in compiled.parts
         if p.role in {"SIDE_LEFT", "SIDE_RIGHT"} and p.origin.z >= 1400.0
     ]
     assert len(upper_sides) > 0
     for s in upper_sides:
-        assert s.origin.z == pytest.approx(1440.0)
+        assert s.origin.z == pytest.approx(1460.0)
         assert s.size.d == pytest.approx(333.0)
         assert s.size.h == pytest.approx(800.0)
 
@@ -114,9 +114,9 @@ def test_compile_kitchen_i_shape_structure_and_elevations() -> None:
     fillers = [p for p in compiled.parts if p.role == "TOP_FILLER"]
     assert len(fillers) == 2
     for f in fillers:
-        assert f.origin.z == pytest.approx(2240.0)
+        assert f.origin.z == pytest.approx(2260.0)
         assert f.size.d == pytest.approx(17.0)
-        assert f.size.h == pytest.approx(50.0)
+        assert f.size.h == pytest.approx(60.0)
 
     # Thanh giằng đỉnh bếp dưới thay cho tấm nóc đặc
     stretchers = [p for p in compiled.parts if p.role in {"TOP_STRETCHER_FRONT", "TOP_STRETCHER_BACK"}]
@@ -125,7 +125,7 @@ def test_compile_kitchen_i_shape_structure_and_elevations() -> None:
     # Summary2D có đủ thông tin tổng hợp
     assert compiled.summary_2d.plan_2d["total_width"] == pytest.approx(3000.0)
     assert compiled.summary_2d.plan_2d["max_depth"] == pytest.approx(615.0)
-    assert compiled.summary_2d.plan_2d["total_height"] == pytest.approx(2290.0)
+    assert compiled.summary_2d.plan_2d["total_height"] == pytest.approx(2320.0)
     assert compiled.summary_2d.plan_2d["module_count"] == len(spec.modules)
 
 
@@ -267,6 +267,7 @@ def test_kitchen_dishwasher_cavity_and_height_warning() -> None:
             ModuleSpec(id="B2", segment_id="SEG_A", tier="BASE", role="DISHWASHER", width=600.0),
             ModuleSpec(id="B3", segment_id="SEG_A", tier="BASE", role="COOKTOP", width=800.0, drawer_count=2),
         ],
+        overrides={"counter_height": 820.0},
     )
     compiled = compile_cabinet(spec)
     # Với counter_height=820, stone=20 -> clear_h = 800 < 815 -> phải có WARN

@@ -4,13 +4,13 @@
   "schema_version": "5.5.1",
   "board_thickness": 17.0,
   "back_panel_thickness": 8.0,
-  "default_base_depth": 600.0,
+  "default_base_depth": 560.0,
   "default_upper_depth": 350.0,
-  "default_plinth_height": 100.0,
-  "default_top_filler": 50.0,
+  "default_plinth_height": 60.0,
+  "default_top_filler": 60.0,
   "kitchen_l_meter_formula": "DEDUCT_CORNER_ONCE",
   "stone_front_overhang": 15.0,
-  "corner_filler_base": 50.0,
-  "corner_filler_upper": 50.0,
+  "corner_filler_base": 60.0,
+  "corner_filler_upper": 60.0,
   "exposed_panel_mode": "REPLACE_SIDE"
 }

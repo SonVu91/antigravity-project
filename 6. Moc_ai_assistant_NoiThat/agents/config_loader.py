@@ -72,7 +72,6 @@ def resolve_cabinet_params(spec: CabinetSpec, base_dir: Optional[Path] = None) -
     factory_map: Dict[str, Any] = {
         "board_thickness": factory.board_thickness,
         "back_panel_thickness": factory.back_panel_thickness,
-        "top_filler": factory.default_top_filler,
         "exposed_panel_mode": factory.exposed_panel_mode,
         "stone_front_overhang": factory.stone_front_overhang,
         "corner_filler_base": factory.corner_filler_base,
@@ -80,6 +79,7 @@ def resolve_cabinet_params(spec: CabinetSpec, base_dir: Optional[Path] = None) -
     }
     if spec.cabinet_type != "wardrobe":
         factory_map["plinth_height"] = factory.default_plinth_height
+        factory_map["top_filler"] = factory.default_top_filler
     resolved.update(factory_map)
 
     # Tầng 3: Boss Style Rules (bỏ qua khóa có giá trị None)

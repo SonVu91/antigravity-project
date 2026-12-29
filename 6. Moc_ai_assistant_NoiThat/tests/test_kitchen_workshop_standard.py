@@ -177,7 +177,7 @@ def test_kitchen_default_handleless_beveled_45_and_upper_door_overhang() -> None
         assert (t_val, 0.0) in p.outer_2d and (t_val, h_val) in p.outer_2d, "Mặt tiền (y=t) phải phẳng 100%!"
         assert (0.0, h_val) not in p.outer_2d, "Mặt vát 45° phải cắt ở mặt trong (y=0), không được ngược ra ngoài!"
         if p.role == "DOOR_BEVELED_45":
-            assert base_side_z1 - (p.origin.z + p.size.h) == pytest.approx(25.0, abs=0.5)
+            assert base_side_z1 - (p.origin.z + p.size.h) == pytest.approx(27.0, abs=0.5)
 
     # Cánh tủ trên thò đáy 20mm vượt dưới đáy thùng để móc tay & che LED
     upper_side_z0 = min(p.origin.z for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "SIDE_LEFT")

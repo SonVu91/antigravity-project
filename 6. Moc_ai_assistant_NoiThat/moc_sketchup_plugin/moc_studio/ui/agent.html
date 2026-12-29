@@ -455,8 +455,12 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
     resolvers.forEach((fn) => fn(res));
   };
 
+  let _backendBridgeConnected = false;
+
   window.onMocBridgeStatus = function (st) {
-    updateBridgeDot(Boolean(st && st.running), Boolean(st && st.connected));
+    const running = Boolean(st && st.running);
+    const connected = Boolean(st && st.connected) || _backendBridgeConnected;
+    updateBridgeDot(running || _backendBridgeConnected, connected);
   };
 
   window.onSketchUpBuildResult = function (res) {
@@ -518,11 +522,14 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
       const r = await fetch(`${API_BASE}/v6/bridge/status`);
       if (r.ok) {
         const data = await r.json();
-        updateBridgeDot(true, Boolean(data.connected));
+        _backendBridgeConnected = Boolean(data.connected);
+        updateBridgeDot(true, _backendBridgeConnected);
       } else {
+        _backendBridgeConnected = false;
         updateBridgeDot(false, false);
       }
     } catch (_e) {
+      _backendBridgeConnected = false;
       updateBridgeDot(false, false);
     }
     if (hasSketchUp() && window.sketchup.get_bridge_status) {
@@ -685,7 +692,11 @@ Chào anh! Anh có thể chọn mặt tường, đường cong, nhóm CAD 2D ho�
           label: "📐 Mở Sơ đồ 2D",
           onClick: () => {
             if (hasSketchUp() && window.sketchup.open_studio_dialog) {
-              window.sketchup.open_studio_dialog();
+              const handoff = JSON.stringify({
+                parsed_intent: data.parsed_intent || null,
+                spec: data.spec || null
+              });
+              window.sketchup.open_studio_dialog(handoff);
             }
           }
         });

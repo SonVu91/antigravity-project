@@ -158,4 +158,26 @@ def test_agent_html_async_selection_and_skill_thumb() -> None:
     assert "skill-thumb" in html
     assert "preview.png" in html
     assert "Thay thế tủ ABF tại chỗ" in html
+    assert "open_studio_dialog(handoff)" in html
     assert "auto_extract_params: true" in html
+
+
+def test_studio_index_run_solve_defines_is_kitchen_and_agent_handoff() -> None:
+    studio_html = (BASE_DIR / "moc_sketchup_plugin" / "moc_studio" / "ui" / "index.html").read_text(encoding="utf-8")
+    run_solve_start = studio_html.index("async function runSolve()")
+    run_solve_end = studio_html.index("function getModuleSeverity(", run_solve_start)
+    run_solve_body = studio_html[run_solve_start:run_solve_end]
+    assert "const isKitchen" in run_solve_body, "runSolve() phai khai bao `const isKitchen` truoc khi dung!"
+    assert "window.loadFromAgent" in studio_html
+    assert "studio_ready" in studio_html
+
+
+def test_gemini_error_sanitization_redacts_api_key() -> None:
+    from agents.agentic_router import _sanitize_error_text as sanitize_router
+    from agents.ai_renderer import _sanitize_error_text as sanitize_renderer
+
+    sample = "Client error '404' for url 'https://generativelanguage.googleapis.com/v1beta/models/x?key=AQ.SecretKey999&alt=json'"
+    for fn in (sanitize_router, sanitize_renderer):
+        cleaned = fn(sample)
+        assert "AQ.SecretKey999" not in cleaned
+        assert "key=***" in cleaned

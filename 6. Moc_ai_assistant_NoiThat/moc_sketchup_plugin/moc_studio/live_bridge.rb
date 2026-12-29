@@ -74,6 +74,7 @@ module MocStudioV6
       @current_interval = ACTIVE_INTERVAL_S
       schedule_timer(@current_interval)
       poll_once
+      MocStudioV6.notify_agent_bridge_status if MocStudioV6.respond_to?(:notify_agent_bridge_status)
     end
 
     def stop
@@ -84,6 +85,7 @@ module MocStudioV6
         UI.stop_timer(@timer_id) rescue nil
         @timer_id = nil
       end
+      MocStudioV6.notify_agent_bridge_status if MocStudioV6.respond_to?(:notify_agent_bridge_status)
     end
 
     def toggle
@@ -146,11 +148,14 @@ module MocStudioV6
           @connected = true
           @last_error = nil
           schedule_timer(ACTIVE_INTERVAL_S) if !was_connected && @current_interval != ACTIVE_INTERVAL_S
+          MocStudioV6.notify_agent_bridge_status if !was_connected && MocStudioV6.respond_to?(:notify_agent_bridge_status)
           handle_heartbeat_response(response.body)
         else
+          was_connected = @connected
           @connected = false
           @last_error = response ? "HTTP #{response.status_code}" : "Offline"
           schedule_timer(OFFLINE_BACKOFF_S) if @current_interval != OFFLINE_BACKOFF_S
+          MocStudioV6.notify_agent_bridge_status if was_connected && MocStudioV6.respond_to?(:notify_agent_bridge_status)
         end
       end
       unless started

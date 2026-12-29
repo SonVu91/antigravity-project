@@ -34,8 +34,46 @@ from agents.universal_engine import check_aabb_overlaps, compile_universal
 from agents.v6_nl_planner import parse_vietnamese_command
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_AGENT_MODEL = "gemini-2.5-flash"
+DEFAULT_AGENT_MODEL = "gemini-3.5-flash"
+FALLBACK_AGENT_MODELS = ("gemini-3.5-flash-lite", "gemini-flash-latest")
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+def _sanitize_error_text(text: str) -> str:
+    """Che giấu tham số ?key=... trong thông báo lỗi HTTP để không lộ GEMINI_API_KEY."""
+    return re.sub(r"([?&]key=)[^&\s'\"]+", r"\1***", str(text or ""))
+
+
+def _post_gemini_with_fallback(
+    api_key: str,
+    primary_model: str,
+    payload: Dict[str, Any],
+    timeout: float = 45.0,
+) -> Dict[str, Any]:
+    """Gọi Gemini generateContent, tự lùi sang model dự phòng khi gặp 404/503."""
+    candidates: List[str] = [primary_model]
+    for fb in FALLBACK_AGENT_MODELS:
+        if fb not in candidates:
+            candidates.append(fb)
+
+    last_exc: Optional[Exception] = None
+    with httpx.Client(timeout=timeout) as client:
+        for idx, mdl in enumerate(candidates):
+            url = f"{GEMINI_API_BASE}/{mdl}:generateContent?key={api_key}"
+            try:
+                resp = client.post(url, json=payload)
+                resp.raise_for_status()
+                return resp.json()
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                status = exc.response.status_code if exc.response is not None else 0
+                if status in (404, 503) and idx + 1 < len(candidates):
+                    continue
+                raise RuntimeError(_sanitize_error_text(str(exc))) from exc
+            except Exception as exc:
+                last_exc = exc
+                raise RuntimeError(_sanitize_error_text(str(exc))) from exc
+    raise RuntimeError(_sanitize_error_text(str(last_exc or "Gemini API error")))
 
 RouteKind = Literal["tier1_abf_protected", "skill_library", "tier2_agentic_ruby"]
 BrainMode = Literal["gemini_api", "antigravity_bridge"]
@@ -254,11 +292,7 @@ def call_gemini_generate_ruby(
             "responseMimeType": "application/json",
         },
     }
-    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={api_key}"
-    with httpx.Client(timeout=45.0) as client:
-        resp = client.post(url, json=payload)
-        resp.raise_for_status()
-        body = resp.json()
+    body = _post_gemini_with_fallback(api_key, model, payload, timeout=45.0)
 
     text = body["candidates"][0]["content"]["parts"][0]["text"]
     parsed = _parse_json_object(text)
@@ -311,11 +345,7 @@ def call_gemini_visual_review(
             "responseMimeType": "application/json",
         },
     }
-    url = f"{GEMINI_API_BASE}/{model}:generateContent?key={api_key}"
-    with httpx.Client(timeout=45.0) as client:
-        resp = client.post(url, json=payload)
-        resp.raise_for_status()
-        body = resp.json()
+    body = _post_gemini_with_fallback(api_key, model, payload, timeout=45.0)
 
     text = body["candidates"][0]["content"]["parts"][0]["text"]
     parsed = _parse_json_object(text)

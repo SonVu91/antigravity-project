@@ -23,7 +23,13 @@ import httpx
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_RENDERS_DIR = BASE_DIR / "output" / "renders"
-DEFAULT_GEMINI_IMAGE_MODEL = "gemini-2.0-flash-exp-image-generation"
+DEFAULT_GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image"
+FALLBACK_GEMINI_IMAGE_MODELS = ("gemini-3.1-flash-image", "gemini-3.1-flash-lite-image")
+
+
+def _sanitize_error_text(text: str) -> str:
+    """Che giấu tham số ?key=... trong thông báo lỗi HTTP để không lộ GEMINI_API_KEY."""
+    return re.sub(r"([?&]key=)[^&\s'\"]+", r"\1***", str(text or ""))
 
 # 4 phong cách nội thất xưởng phổ thông
 RENDER_STYLE_PRESETS: List[Dict[str, str]] = [
@@ -185,10 +191,6 @@ def _call_gemini_image_api(
     timeout_sec: float = 60.0,
 ) -> bytes:
     """Gọi Gemini Image Generation REST API (tách riêng để dễ mock trong unit test)."""
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
-    )
     req_parts: List[Dict[str, Any]] = [
         {"text": prompt},
         {
@@ -213,10 +215,32 @@ def _call_gemini_image_api(
         "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
     }
 
+    primary_model = os.getenv("GEMINI_IMAGE_MODEL", model).strip() or model
+    candidates: List[str] = [primary_model]
+    for fb in FALLBACK_GEMINI_IMAGE_MODELS:
+        if fb not in candidates:
+            candidates.append(fb)
+
+    data: Optional[Dict[str, Any]] = None
     with httpx.Client(timeout=timeout_sec) as client:
-        resp = client.post(url, json=body)
-        resp.raise_for_status()
-        data = resp.json()
+        for idx, mdl in enumerate(candidates):
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{mdl}:generateContent?key={api_key}"
+            )
+            try:
+                resp = client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                break
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code if exc.response is not None else 0
+                if status == 404 and idx + 1 < len(candidates):
+                    continue
+                raise
+
+    if not isinstance(data, dict):
+        raise RuntimeError("Gemini Image API không trả về phản hồi hợp lệ.")
 
     candidates = data.get("candidates") or []
     for cand in candidates:
@@ -308,12 +332,38 @@ def render_viewport(
                 "prompt_used": prompt_used,
                 "message": f"Đã AI Render thành công và lưu tại {render_path.name}.",
             }
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else 0
+            if status == 429:
+                vp_path = out_dir / f"viewport_{ts}.png"
+                vp_path.write_bytes(vp_bytes)
+                return {
+                    "ok": False,
+                    "mode": "gemini_api",
+                    "error_code": "QUOTA_EXCEEDED",
+                    "message": (
+                        "API Key hiện tại đang hết hạn mức tạo ảnh (HTTP 429 — gói Free AI Studio chưa cấp quota Image). "
+                        "Đã lưu sẵn ảnh Viewport; anh hãy bấm chuyển sang 'Google Flow (AI Pro)' rồi Copy Prompt để render miễn phí, "
+                        "hoặc bật Billing trên Google AI Studio."
+                    ),
+                    "viewport_path": str(vp_path),
+                    "output_dir": str(out_dir),
+                    "prompt_used": prompt_used,
+                }
+            return {
+                "ok": False,
+                "mode": "gemini_api",
+                "error_code": "GEMINI_API_ERROR",
+                "message": f"Lỗi gọi Gemini Image API: {_sanitize_error_text(str(exc))}",
+                "output_dir": str(out_dir),
+                "prompt_used": prompt_used,
+            }
         except Exception as exc:
             return {
                 "ok": False,
                 "mode": "gemini_api",
                 "error_code": "GEMINI_API_ERROR",
-                "message": f"Lỗi gọi Gemini Image API: {exc}",
+                "message": f"Lỗi gọi Gemini Image API: {_sanitize_error_text(str(exc))}",
                 "output_dir": str(out_dir),
                 "prompt_used": prompt_used,
             }

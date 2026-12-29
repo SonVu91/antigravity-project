@@ -52,8 +52,18 @@ module MocStudioV6
 
   @dialog = nil
   @agent_dialog = nil
+  @pending_studio_handoff_json = nil
 
   module_function
+
+  def notify_agent_bridge_status
+    return unless @agent_dialog && @agent_dialog.visible?
+
+    res = MocStudioV6::LiveBridge.status_summary
+    @agent_dialog.execute_script("window.onMocBridgeStatus && window.onMocBridgeStatus(#{JSON.generate(res)})")
+  rescue => _e
+    # ignore
+  end
 
   def ui_html_path
     File.join(File.dirname(__FILE__), "ui", "index.html")
@@ -501,11 +511,17 @@ module MocStudioV6
     UI.openURL("file:///#{target}") rescue nil
   end
 
-  def show_dialog
+  def show_dialog(handoff_json = nil)
+    has_handoff = handoff_json && !handoff_json.to_s.strip.empty?
     if @dialog && @dialog.visible?
       @dialog.bring_to_front
+      if has_handoff
+        @dialog.execute_script("window.loadFromAgent && window.loadFromAgent(#{handoff_json})")
+      end
       return
     end
+
+    @pending_studio_handoff_json = has_handoff ? handoff_json.to_s : nil
 
     @dialog = UI::HtmlDialog.new(
       dialog_title: "MỘC Studio v6 — SketchUp Builder",
@@ -557,6 +573,14 @@ module MocStudioV6
 
     @dialog.add_action_callback("open_folder") do |_ctx, folder_path|
       open_folder_native(folder_path)
+    end
+
+    @dialog.add_action_callback("studio_ready") do |_ctx|
+      if @pending_studio_handoff_json && !@pending_studio_handoff_json.empty?
+        payload = @pending_studio_handoff_json
+        @pending_studio_handoff_json = nil
+        @dialog.execute_script("window.loadFromAgent && window.loadFromAgent(#{payload})")
+      end
     end
 
     @dialog.set_file(ui_html_path)
@@ -632,8 +656,8 @@ module MocStudioV6
       @agent_dialog.execute_script("window.onViewportCaptured && window.onViewportCaptured(#{JSON.generate(res)})")
     end
 
-    @agent_dialog.add_action_callback("open_studio_dialog") do |_ctx|
-      show_dialog
+    @agent_dialog.add_action_callback("open_studio_dialog") do |_ctx, handoff_json = nil|
+      show_dialog(handoff_json)
     end
 
     @agent_dialog.set_file(agent_ui_html_path)

@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from dotenv import load_dotenv
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 # Tập kích thước TV hợp lệ trong living_and_bath.json
@@ -313,9 +313,15 @@ def parse_vietnamese_command_rule_based(prompt: str) -> Dict[str, Any]:
     }
 
 
-def _call_gemini_assist(prompt: str, baseline: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _call_gemini_assist(
+    prompt: str,
+    baseline: Dict[str, Any],
+    base_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
     """Gọi Gemini REST API bổ trợ phân tích câu phức tạp; trả None nếu thiếu key hoặc lỗi."""
-    load_dotenv()
+    env_path = (Path(base_dir) / ".env") if base_dir is not None else (Path(__file__).resolve().parent.parent / ".env")
+    if env_path.exists():
+        load_dotenv(env_path, override=False)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
@@ -368,7 +374,7 @@ def parse_vietnamese_command(
     if not use_ai:
         return result
 
-    ai_data = _call_gemini_assist(prompt, result)
+    ai_data = _call_gemini_assist(prompt, result, base_dir=base_dir)
     if not ai_data:
         return result
 

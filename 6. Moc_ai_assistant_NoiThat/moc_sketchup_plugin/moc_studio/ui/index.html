@@ -755,6 +755,7 @@
       const uiType = $("cabinetType").value;
       const isL = uiType === "kitchen_l";
       const apiType = (uiType === "kitchen_i" || isL) ? "kitchen" : uiType;
+      const isKitchen = apiType === "kitchen";
       const ceilVal = $("ceilingDepthSelect").value;
       const upperCeilingDepth = ceilVal === "auto" ? null : Number(ceilVal);
       const body = {
@@ -1615,9 +1616,59 @@
     setToast("Đã lưu ảnh dự án tại: " + res.path, "ok");
   };
 
+  // Nhận dữ liệu tủ Tầng 1 từ MỘC Agent khi bấm "Mở Sơ đồ 2D"
+  window.loadFromAgent = async function(payload) {
+    if (!payload || typeof payload !== "object") return;
+    // Chuyển về Tab 1: MỘC Builder
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "builder"));
+    document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === "pane-builder"));
+
+    const p = payload.parsed_intent || {};
+    const spec = payload.spec || null;
+    const ctype = p.cabinet_type || (spec && spec.cabinet_type) || "kitchen";
+    const shape = p.shape || (spec && spec.placement && spec.placement.shape) || "I_SHAPE";
+    const uiType = ctype === "kitchen" ? (shape === "L_SHAPE" ? "kitchen_l" : "kitchen_i") : ctype;
+
+    $("cabinetType").value = uiType;
+    syncCabinetTypeUI();
+
+    if (p.raw_prompt) $("nlPromptInput").value = p.raw_prompt;
+    if (p.width) $("inputW").value = Math.round(Number(p.width));
+    if (p.segment2_width) $("inputW2").value = Math.round(Number(p.segment2_width));
+    if (p.depth) $("inputD").value = Math.round(Number(p.depth));
+    if (p.height) $("inputH").value = Math.round(Number(p.height));
+    if (p.brand && Array.from($("brandSelect").options).some((o) => o.value === p.brand)) {
+      $("brandSelect").value = p.brand;
+    }
+    if (Array.isArray(p.features) && p.features.length) {
+      const featSet = new Set(p.features.map((f) => String(f).toUpperCase()));
+      document.querySelectorAll("#featureChips .chip").forEach((c) => {
+        c.classList.toggle("on", featSet.has((c.dataset.feat || "").toUpperCase()));
+      });
+    }
+
+    if (spec) {
+      state.spec = JSON.parse(JSON.stringify(spec));
+      state.plans = { PA1_BALANCED: { spec: state.spec, validation: null, audit_items: [] } };
+      state.activeVariant = "PA1_BALANCED";
+      state.selectedModuleId = null;
+      initDefaultLocks(state.spec);
+      $("btnPA1").classList.add("active-pa");
+      $("btnPA2").classList.remove("active-pa");
+      renderAll();
+      setToast("Đã nạp sơ đồ 2D từ MỘC Agent. Đang đồng bộ thêm PA2...", "ok");
+    }
+    // Tự gọi lại runSolve để đủ cả PA1 & PA2 + bảng kiểm định sống
+    await runSolve();
+  };
+
   // Boot
   syncCabinetTypeUI();
-  checkHealthAndLoadCatalog();
+  checkHealthAndLoadCatalog().then(() => {
+    if (window.sketchup && typeof window.sketchup.studio_ready === "function") {
+      window.sketchup.studio_ready();
+    }
+  });
 })();
 </script>
 </body>

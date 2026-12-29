@@ -238,10 +238,10 @@ def test_plan_from_text_4_cabinet_systems(
     assert solve_res["plans"]["PA2_WIDE_BAYS"]["total_parts"] > 0
 
 
-def test_nl_planner_use_ai_fallback_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nl_planner_use_ai_fallback_offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Khi use_ai=True nhưng không có GEMINI_API_KEY, phải fallback êm về rule_based không crash."""
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    res = parse_vietnamese_command("Tủ bếp chữ I 3.4m có thùng gạo", use_ai=True)
+    res = parse_vietnamese_command("Tủ bếp chữ I 3.4m có thùng gạo", use_ai=True, base_dir=tmp_path)
     assert res["cabinet_type"] == "kitchen"
     assert res["width"] == 3400.0
     assert "RICE_BIN" in res["features"]

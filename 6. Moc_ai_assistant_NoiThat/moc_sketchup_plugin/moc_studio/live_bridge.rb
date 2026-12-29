@@ -91,11 +91,12 @@ module MocStudioV6
     def toggle
       if running?
         stop
-        UI.messagebox("MOC Live Bridge da TAM DUNG.")
+        Sketchup.status_text = "MOC Live Bridge da TAM DUNG."
       else
         start
-        UI.messagebox("MOC Live Bridge da BAT (#{resolve_base_url}).")
+        Sketchup.status_text = "MOC Live Bridge da BAT (#{resolve_base_url})."
       end
+      MocStudioV6.notify_agent_bridge_status if MocStudioV6.respond_to?(:notify_agent_bridge_status)
     end
 
     def schedule_timer(interval_s)

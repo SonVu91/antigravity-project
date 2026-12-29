@@ -34,8 +34,8 @@ from agents.universal_engine import check_aabb_overlaps, compile_universal
 from agents.v6_nl_planner import parse_vietnamese_command
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_AGENT_MODEL = "gemini-3.5-flash"
-FALLBACK_AGENT_MODELS = ("gemini-3.5-flash-lite", "gemini-flash-latest")
+DEFAULT_AGENT_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_AGENT_MODELS = ("gemini-3.5-flash", "gemini-flash-latest")
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -48,9 +48,9 @@ def _post_gemini_with_fallback(
     api_key: str,
     primary_model: str,
     payload: Dict[str, Any],
-    timeout: float = 45.0,
+    timeout: float = 60.0,
 ) -> Dict[str, Any]:
-    """Gọi Gemini generateContent, tự lùi sang model dự phòng khi gặp 404/503."""
+    """Gọi Gemini generateContent, tự lùi sang model dự phòng khi gặp 404/503/429 hoặc timeout."""
     candidates: List[str] = [primary_model]
     for fb in FALLBACK_AGENT_MODELS:
         if fb not in candidates:
@@ -64,10 +64,15 @@ def _post_gemini_with_fallback(
                 resp = client.post(url, json=payload)
                 resp.raise_for_status()
                 return resp.json()
+            except httpx.TimeoutException as exc:
+                last_exc = exc
+                if idx + 1 < len(candidates):
+                    continue
+                raise RuntimeError(f"Gemini API quá thời gian phản hồi ({int(timeout)}s): {_sanitize_error_text(str(exc))}") from exc
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
                 status = exc.response.status_code if exc.response is not None else 0
-                if status in (404, 503) and idx + 1 < len(candidates):
+                if status in (404, 429, 503) and idx + 1 < len(candidates):
                     continue
                 raise RuntimeError(_sanitize_error_text(str(exc))) from exc
             except Exception as exc:
@@ -292,7 +297,7 @@ def call_gemini_generate_ruby(
             "responseMimeType": "application/json",
         },
     }
-    body = _post_gemini_with_fallback(api_key, model, payload, timeout=45.0)
+    body = _post_gemini_with_fallback(api_key, model, payload, timeout=60.0)
 
     text = body["candidates"][0]["content"]["parts"][0]["text"]
     parsed = _parse_json_object(text)
@@ -345,7 +350,7 @@ def call_gemini_visual_review(
             "responseMimeType": "application/json",
         },
     }
-    body = _post_gemini_with_fallback(api_key, model, payload, timeout=45.0)
+    body = _post_gemini_with_fallback(api_key, model, payload, timeout=60.0)
 
     text = body["candidates"][0]["content"]["parts"][0]["text"]
     parsed = _parse_json_object(text)

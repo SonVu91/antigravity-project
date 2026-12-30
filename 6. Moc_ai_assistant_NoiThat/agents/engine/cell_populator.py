@@ -38,6 +38,8 @@ class CellPopulator:
         wardrobe_door_style: str = "WOOD_HINGED",
         wardrobe_led_mode: str = "HORIZONTAL",
         wardrobe_lower_handle_mode: str = "HANDLE",
+        wardrobe_upper_door_style: str = "BEVELED_45",
+        wardrobe_door_type: str = "HINGED",
         wardrobe_end_shelf_levels: int = 5,
     ) -> None:
         self.board_t = float(board_t)
@@ -54,6 +56,8 @@ class CellPopulator:
         self.wardrobe_door_style = str(wardrobe_door_style or "WOOD_HINGED").strip().upper()
         self.wardrobe_led_mode = str(wardrobe_led_mode or "HORIZONTAL").strip().upper()
         self.wardrobe_lower_handle_mode = str(wardrobe_lower_handle_mode or "HANDLE").strip().upper()
+        self.wardrobe_upper_door_style = str(wardrobe_upper_door_style or "BEVELED_45").strip().upper()
+        self.wardrobe_door_type = str(wardrobe_door_type or "HINGED").strip().upper()
         self.wardrobe_end_shelf_levels = max(3, min(7, int(wardrobe_end_shelf_levels or 5)))
 
     def add_shelves(self, cell: Cell, count: int, group: str, z_min: Optional[float] = None) -> List[PartIR]:
@@ -199,11 +203,12 @@ class CellPopulator:
             )
 
             if outer_fronts:
-                # Mặt ngăn kéo ngoài thay cánh cửa
+                # Mặt ngăn kéo ngoài thay cánh cửa (nếu có z_top_limit thì chỉ chiếm từ run_z0 lên z_top_limit)
                 gap = self.door_gap
                 top_clear = max(gap, float(top_finger_gap)) if top_finger_gap > 0.0 else gap
                 between_fg = max(gap, self.finger_gap) if beveled_45_front else gap
-                run_h = cell.run_z1 - cell.run_z0
+                front_top = min(cell.run_z1, float(z_top_limit)) if z_top_limit is not None else cell.run_z1
+                run_h = front_top - cell.run_z0
                 # Chừa khoảng hạ đỉnh (lợi đá + khe móc) ở trên cùng và khe móc giữa các tầng ngăn kéo
                 front_slot = (run_h - gap - top_clear - (count - 1) * between_fg) / count
                 fz0 = cell.run_z0 + gap + idx * (front_slot + between_fg)
@@ -271,7 +276,8 @@ class CellPopulator:
                 gap = self.door_gap
                 top_clear = max(gap, float(top_finger_gap)) if top_finger_gap > 0.0 else gap
                 between_fg = max(gap, self.finger_gap)
-                run_h = cell.run_z1 - cell.run_z0
+                front_top = min(cell.run_z1, float(z_top_limit)) if z_top_limit is not None else cell.run_z1
+                run_h = front_top - cell.run_z0
                 front_slot = (run_h - gap - top_clear - (count - 1) * between_fg) / count
                 fz0 = cell.run_z0 + gap + idx * (front_slot + between_fg)
                 mid_z = fz0 + front_slot + 0.5 * between_fg
@@ -443,6 +449,7 @@ class CellPopulator:
         group: str,
         style: str = "GLASS_ALUMINUM_20",
         audit_items: Optional[List[AuditItem]] = None,
+        bottom_raise: float = 0.0,
     ) -> List[PartIR]:
         """Sinh cánh kính Tủ Áo (chuẩn DC_01/DC_07 & Tang 4 aTruong):
         - GLASS_ALUMINUM_20 (mặc định): 4 thanh khung nhôm mảnh 21x20mm (NHOM_KHUNG) + kính 5mm (CANH_KINH).
@@ -456,7 +463,7 @@ class CellPopulator:
         if total_w <= 60.0:
             return []
         single_w = total_w / count
-        dz0 = cell.run_z0 + gap
+        dz0 = cell.run_z0 + gap + max(0.0, float(bottom_raise))
         door_h = (cell.run_z1 - gap) - dz0
         if door_h <= 120.0:
             return []
@@ -1337,16 +1344,17 @@ class CellPopulator:
                             )
                         )
                     return parts
-                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° cạnh dưới + khe móc 25mm
+                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° khe móc 25mm hoặc tay nắm nổi
+                upper_bevel = self.wardrobe_upper_door_style != "HANDLE"
                 parts.extend(
                     self.add_doors(
                         cell,
                         count=default_doors,
                         group=group,
-                        beveled_45=True,
+                        beveled_45=upper_bevel,
                         audit_items=audit_items,
-                        bottom_raise=self.finger_gap,
-                        add_handles=False,
+                        bottom_raise=self.finger_gap if upper_bevel else 0.0,
+                        add_handles=(not upper_bevel),
                         bevel_edge="BOTTOM",
                     )
                 )
@@ -1412,10 +1420,50 @@ class CellPopulator:
                     )
                 return parts
 
-            # 2) Cụm ngăn kéo âm trong khoang cánh mở (kèm cặp thanh đệm bản lề 17x60mm)
-            inner_drw = mod.inner_drawers if (mod is not None and mod.inner_drawers) else 0
+            # 2) Cụm ngăn kéo ngoài (nếu drawer_count > 0) hoặc ngăn kéo âm (inner_drawers > 0)
+            is_sliding_cell = (
+                str(mod_ov.get("door_type") or self.wardrobe_door_type).strip().upper() == "SLIDING"
+            )
+            outer_drw = int(mod.drawer_count or 0) if (mod is not None and not is_sliding_cell) else 0
+            inner_drw = int(mod.inner_drawers or 0) if (mod is not None and outer_drw == 0) else 0
             used_z = cell.z0
-            if inner_drw > 0:
+            door_bottom_raise = 0.0
+
+            if outer_drw > 0:
+                drw_zone_h = min(outer_drw * 195.0 + 30.0, cell.inner_h * 0.45)
+                outer_top_z = cell.z0 + drw_zone_h
+                use_bevel_drw = self.wardrobe_lower_handle_mode == "BEVELED_45"
+                drw_parts, used_z = self.add_drawer_bank(
+                    cell,
+                    count=outer_drw,
+                    group=group,
+                    outer_fronts=True,
+                    z_top_limit=outer_top_z,
+                    add_hinge_spacer=False,
+                    beveled_45_front=use_bevel_drw,
+                    add_handles=(not use_bevel_drw),
+                    top_finger_gap=self.finger_gap if use_bevel_drw else self.door_gap,
+                )
+                parts.extend(drw_parts)
+                if outer_top_z + self.board_t < cell.z1 - 120.0:
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_OUTER_DRW_TOP_SHELF",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="SHELF",
+                            material_group=cell.material_group,
+                            x=cell.x0,
+                            y=cell.y0,
+                            z=outer_top_z,
+                            w=cell.inner_w,
+                            d=max(cell.inner_d - 10.0, 40.0),
+                            h=self.board_t,
+                        )
+                    )
+                    used_z = outer_top_z + self.board_t
+                door_bottom_raise = max(0.0, (outer_top_z - cell.run_z0) + self.door_gap)
+            elif inner_drw > 0:
                 drw_zone_h = min(inner_drw * 190.0 + 40.0, cell.inner_h * 0.45)
                 drw_parts, used_z = self.add_drawer_bank(
                     cell,
@@ -1423,7 +1471,7 @@ class CellPopulator:
                     group=group,
                     outer_fronts=False,
                     z_top_limit=cell.z0 + drw_zone_h,
-                    add_hinge_spacer=True,
+                    add_hinge_spacer=(not is_sliding_cell),
                 )
                 parts.extend(drw_parts)
                 # Tấm đợt chắn trên cụm ngăn kéo âm
@@ -1549,13 +1597,23 @@ class CellPopulator:
                     )
                 )
 
-            # 5) Cánh khoang dưới: Cánh kính (ALUMINUM_SLIM_20 / GLASS_FRAME_80) hoặc Cánh gỗ
+            # 5) Cánh khoang dưới: Bỏ qua nếu hệ cánh lùa (dựng chung dải ray+cánh lồng ở wardrobe.py)
+            if is_sliding_cell:
+                return parts
+
+            mod_dm = str(mod.door_material or "").strip().upper() if mod is not None else ""
             if mod_ov.get("door_style"):
                 mod_door_style = str(mod_ov.get("door_style")).strip().upper()
+            elif mod_dm == "WOOD":
+                mod_door_style = "WOOD_HINGED"
+            elif mod_dm in {"CANH_KINH", "GLASS"}:
+                mod_door_style = (
+                    self.wardrobe_door_style
+                    if self.wardrobe_door_style in {"GLASS_ALUMINUM_20", "GLASS_FRAME_80"}
+                    else "GLASS_ALUMINUM_20"
+                )
             elif self.wardrobe_door_style in {"GLASS_ALUMINUM_20", "GLASS_FRAME_80"}:
                 mod_door_style = self.wardrobe_door_style
-            elif mod is not None and mod.door_material == "CANH_KINH":
-                mod_door_style = "GLASS_ALUMINUM_20"
             else:
                 mod_door_style = self.wardrobe_door_style
             if mod_door_style in {"GLASS_ALUMINUM_20", "GLASS_FRAME_80"}:
@@ -1566,6 +1624,7 @@ class CellPopulator:
                         group=group,
                         style=mod_door_style,
                         audit_items=audit_items,
+                        bottom_raise=door_bottom_raise,
                     )
                 )
             else:
@@ -1577,6 +1636,7 @@ class CellPopulator:
                         group=group,
                         beveled_45=use_bevel,
                         audit_items=audit_items,
+                        bottom_raise=door_bottom_raise,
                         add_handles=(not use_bevel),
                     )
                 )

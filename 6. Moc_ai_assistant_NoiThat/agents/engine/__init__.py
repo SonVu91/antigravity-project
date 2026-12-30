@@ -81,6 +81,8 @@ def compile_universal(
         wardrobe_door_style=str(getattr(spec.overrides, "wardrobe_door_style", "WOOD_HINGED") or "WOOD_HINGED"),
         wardrobe_led_mode=str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL"),
         wardrobe_lower_handle_mode=str(getattr(spec.overrides, "wardrobe_lower_handle_mode", "HANDLE") or "HANDLE"),
+        wardrobe_upper_door_style=str(getattr(spec.overrides, "wardrobe_upper_door_style", "BEVELED_45") or "BEVELED_45"),
+        wardrobe_door_type=str(getattr(spec.overrides, "door_type", "HINGED") or "HINGED"),
         wardrobe_end_shelf_levels=int(getattr(spec.overrides, "wardrobe_end_shelf_levels", 5) or 5),
     )
 

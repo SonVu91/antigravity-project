@@ -20,8 +20,12 @@ from pydantic import BaseModel, Field
 
 from agents.ai_renderer import LIGHTING_PRESETS, RENDER_STYLE_PRESETS, render_viewport
 from agents.auto_solver import (
+    WARDROBE_PRESETS,
+    _rebuild_wardrobe_upper_modules,
     add_module_in_spec,
+    build_wardrobe_quick_combo,
     delete_or_merge_module,
+    flip_wardrobe_spec,
     move_module_in_spec,
     rebalance_on_width_edit,
     solve_layout,
@@ -88,6 +92,47 @@ class V6SolveRequest(BaseModel):
     wardrobe_end_shelf_width: float = Field(default=350.0, ge=200.0, le=500.0)
     wardrobe_end_shelf_levels: int = Field(default=5, ge=3, le=7)
     wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
+    wardrobe_door_type: Literal["HINGED", "SLIDING"] = "HINGED"
+    wardrobe_full_height: bool = True
+    wardrobe_upper_door_style: Literal["BEVELED_45", "HANDLE"] = "BEVELED_45"
+    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "OPEN_CURVED"
+    wardrobe_rounded_radius: float = Field(default=120.0, ge=30.0, le=300.0)
+    wardrobe_rounded_lower_height: float = Field(default=850.0, ge=400.0, le=1400.0)
+    wardrobe_rounded_lower_mode: Literal["HINGED_BEVELED", "DRAWERS_3"] = "HINGED_BEVELED"
+    left_wall_filler: float = Field(default=0.0, ge=0.0, le=300.0)
+    right_wall_filler: float = Field(default=0.0, ge=0.0, le=300.0)
+    wardrobe_preset: Optional[str] = None
+
+
+class V6WardrobeQuickComboRequest(BaseModel):
+    total_width: float = Field(..., gt=0.0)
+    depth: float = Field(default=600.0, gt=0.0)
+    height: float = Field(default=2700.0, gt=0.0)
+    door_type: Literal["HINGED", "SLIDING"] = "HINGED"
+    left_end_type: Literal["NONE", "OPEN_SHELF", "END_CURVED_SHELF"] = "NONE"
+    left_end_width: float = Field(default=350.0, ge=200.0, le=500.0)
+    center_bays: int = Field(default=3, ge=1, le=8)
+    glass_count: int = Field(default=0, ge=0, le=8)
+    right_end_type: Literal["NONE", "OPEN_SHELF", "END_CURVED_SHELF"] = "NONE"
+    right_end_width: float = Field(default=350.0, ge=200.0, le=500.0)
+    wardrobe_door_style: Literal["WOOD_HINGED", "GLASS_ALUMINUM_20", "GLASS_FRAME_80"] = "WOOD_HINGED"
+    wardrobe_led_mode: Literal["NONE", "HORIZONTAL", "VERTICAL", "BOTH"] = "HORIZONTAL"
+    wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
+    wardrobe_full_height: bool = True
+    wardrobe_upper_door_style: Literal["BEVELED_45", "HANDLE"] = "BEVELED_45"
+    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "CUTOUT_MID"
+    wardrobe_rounded_radius: float = Field(default=120.0, ge=30.0, le=300.0)
+    wardrobe_rounded_lower_height: float = Field(default=850.0, ge=400.0, le=1400.0)
+    wardrobe_rounded_lower_mode: Literal["HINGED_BEVELED", "DRAWERS_3"] = "HINGED_BEVELED"
+    wardrobe_end_shelf_levels: int = Field(default=5, ge=3, le=7)
+    left_wall_filler: float = Field(default=0.0, ge=0.0, le=300.0)
+    right_wall_filler: float = Field(default=0.0, ge=0.0, le=300.0)
+    room_name: str = Field(default="Phòng Ngủ")
+
+
+class V6WardrobeSpecRequest(BaseModel):
+    spec: CabinetSpec
+    sync_upper: bool = True
 
 
 class V6RenderRequest(BaseModel):
@@ -379,6 +424,16 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             wardrobe_end_shelf_width=req.wardrobe_end_shelf_width,
             wardrobe_end_shelf_levels=req.wardrobe_end_shelf_levels,
             wardrobe_lower_handle_mode=req.wardrobe_lower_handle_mode,
+            wardrobe_door_type=req.wardrobe_door_type,
+            wardrobe_full_height=req.wardrobe_full_height,
+            wardrobe_upper_door_style=req.wardrobe_upper_door_style,
+            wardrobe_rounded_style=req.wardrobe_rounded_style,
+            wardrobe_rounded_radius=req.wardrobe_rounded_radius,
+            wardrobe_rounded_lower_height=req.wardrobe_rounded_lower_height,
+            wardrobe_rounded_lower_mode=req.wardrobe_rounded_lower_mode,
+            left_wall_filler=req.left_wall_filler,
+            right_wall_filler=req.right_wall_filler,
+            wardrobe_preset=req.wardrobe_preset,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -394,6 +449,7 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
             "validation": fit_validation,
             "elevations": compiled.summary_2d.elevations,
+            "parts": [p.model_dump(mode="json") for p in compiled.parts],
             "total_parts": len(compiled.parts),
         }
 
@@ -428,6 +484,102 @@ def post_v6_rebalance(req: V6RebalanceRequest) -> Dict[str, Any]:
         "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
         "validation": fit_validation,
         "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
+    }
+
+
+@router.get("/wardrobe/presets")
+def get_v6_wardrobe_presets() -> Dict[str, Any]:
+    """Trả danh sách 6 mẫu Preset Tủ Áo nhanh (kế thừa 3ds Max)."""
+    return {
+        "presets": [{"id": pid, "label": lbl} for pid, lbl in WARDROBE_PRESETS],
+    }
+
+
+@router.post("/wardrobe/quick_combo")
+def post_v6_wardrobe_quick_combo(req: V6WardrobeQuickComboRequest) -> Dict[str, Any]:
+    """Tạo tổ hợp Tủ Áo nhanh 1 dòng (Đầu trái / Giữa / Kính / Đầu phải) + biên dịch parts thật."""
+    try:
+        spec = build_wardrobe_quick_combo(
+            total_width=req.total_width,
+            depth=req.depth,
+            height=req.height,
+            door_type=req.door_type,
+            left_end_type=req.left_end_type,
+            left_end_width=req.left_end_width,
+            center_bays=req.center_bays,
+            glass_count=req.glass_count,
+            right_end_type=req.right_end_type,
+            right_end_width=req.right_end_width,
+            wardrobe_door_style=req.wardrobe_door_style,
+            wardrobe_led_mode=req.wardrobe_led_mode,
+            wardrobe_lower_handle_mode=req.wardrobe_lower_handle_mode,
+            wardrobe_full_height=req.wardrobe_full_height,
+            wardrobe_upper_door_style=req.wardrobe_upper_door_style,
+            wardrobe_rounded_style=req.wardrobe_rounded_style,
+            wardrobe_rounded_radius=req.wardrobe_rounded_radius,
+            wardrobe_rounded_lower_height=req.wardrobe_rounded_lower_height,
+            wardrobe_rounded_lower_mode=req.wardrobe_rounded_lower_mode,
+            wardrobe_end_shelf_levels=req.wardrobe_end_shelf_levels,
+            left_wall_filler=req.left_wall_filler,
+            right_wall_filler=req.right_wall_filler,
+            room_name=req.room_name,
+        )
+        compiled = compile_universal(spec, base_dir=BASE_DIR)
+        fit_validation = _validate_spec_modules_fit(spec)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "spec": spec.model_dump(mode="json"),
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
+    }
+
+
+@router.post("/wardrobe/flip")
+def post_v6_wardrobe_flip(req: V6WardrobeSpecRequest) -> Dict[str, Any]:
+    """Đảo vế Trái <-> Phải toàn bộ Tủ Áo và biên dịch lại 2D/3D."""
+    try:
+        flipped = flip_wardrobe_spec(req.spec)
+        compiled = compile_universal(flipped, base_dir=BASE_DIR)
+        fit_validation = _validate_spec_modules_fit(flipped)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "spec": flipped.model_dump(mode="json"),
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
+    }
+
+
+@router.post("/wardrobe/compile")
+def post_v6_wardrobe_compile(req: V6WardrobeSpecRequest) -> Dict[str, Any]:
+    """Biên dịch trực tiếp spec Tủ Áo sau khi người dùng sửa trên bảng khoang -> trả parts thật."""
+    try:
+        spec = req.spec.model_copy(deep=True)
+        if req.sync_upper and spec.cabinet_type == "wardrobe":
+            _rebuild_wardrobe_upper_modules(spec)
+        compiled = compile_universal(spec, base_dir=BASE_DIR)
+        fit_validation = _validate_spec_modules_fit(spec)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "spec": spec.model_dump(mode="json"),
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
     }
 
 
@@ -456,6 +608,8 @@ def post_v6_delete_module(req: V6DeleteModuleRequest) -> Dict[str, Any]:
         "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
         "validation": fit_validation,
         "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
     }
 
 
@@ -484,6 +638,8 @@ def post_v6_move_module(req: V6MoveModuleRequest) -> Dict[str, Any]:
         "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
         "validation": fit_validation,
         "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
     }
 
 
@@ -518,6 +674,8 @@ def post_v6_add_module(req: V6AddModuleRequest) -> Dict[str, Any]:
         "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
         "validation": fit_validation,
         "elevations": compiled.summary_2d.elevations,
+        "parts": [p.model_dump(mode="json") for p in compiled.parts],
+        "total_parts": len(compiled.parts),
     }
 
 

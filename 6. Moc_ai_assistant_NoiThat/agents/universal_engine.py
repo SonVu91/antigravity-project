@@ -367,11 +367,12 @@ class DividerPlanner:
         carcass_d: float,
         run_z0: float,
         run_z1: float,
+        omit_bottom: bool = False,
     ) -> Tuple[List[PartIR], List[Cell]]:
         """Tạo vách ngăn chung 17mm và danh sách `Cell` lọt lòng cho 1 dải thùng liên tục."""
         t = self.board_t
         y_inner_0 = self.back_recess + self.back_t
-        z_inner_0 = run_z0 + t
+        z_inner_0 = run_z0 if omit_bottom else (run_z0 + t)
         z_inner_1 = run_z1 - t
         mat = placements[0].material_group
 
@@ -472,11 +473,13 @@ class ShellBuilder:
         back_t: float = 8.0,
         back_recess: float = 10.0,
         plinth_brace_step: float = 500.0,
+        door_gap: float = 2.0,
     ) -> None:
         self.board_t = float(board_t)
         self.back_t = float(back_t)
         self.back_recess = float(back_recess)
         self.plinth_brace_step = float(plinth_brace_step)
+        self.door_gap = float(door_gap)
         self.divider_planner = DividerPlanner(
             board_t=self.board_t,
             back_t=self.back_t,
@@ -496,6 +499,14 @@ class ShellBuilder:
         plinth_h: float = 0.0,
         plinth_recess: float = 0.0,
         top_filler_h: float = 0.0,
+        plinth_front_y: Optional[float] = None,
+        side_to_floor: bool = False,
+        double_plinth_front: bool = False,
+        top_finger_stop_h: float = 0.0,
+        add_wall_cleats: bool = False,
+        wall_cleat_h: float = 60.0,
+        omit_bottom_with_60mm_rails: bool = False,
+        add_front_joint_blocker_60: bool = False,
     ) -> Tuple[List[PartIR], List[Cell]]:
         """Dựng toàn bộ vỏ + vách ngăn chung + hậu + chân đế/phào rỗng cho 1 dải thùng."""
         t = self.board_t
@@ -505,6 +516,12 @@ class ShellBuilder:
         run_h = run_z1 - run_z0
         mat = placements[0].material_group
         first_mod_id = placements[0].module.id
+
+        extend_sides_to_floor = (
+            side_to_floor and plinth_h > 0.0 and run_z0 >= plinth_h - 1e-6
+        )
+        side_z0 = 0.0 if extend_sides_to_floor else run_z0
+        side_h = run_z1 if extend_sides_to_floor else run_h
 
         parts: List[PartIR] = []
 
@@ -518,10 +535,10 @@ class ShellBuilder:
                 material_group=mat,
                 x=run_x0,
                 y=0.0,
-                z=run_z0,
+                z=side_z0,
                 w=t,
                 d=carcass_d,
-                h=run_h,
+                h=side_h,
             )
         )
         parts.append(
@@ -533,35 +550,38 @@ class ShellBuilder:
                 material_group=mat,
                 x=run_x1 - t,
                 y=0.0,
-                z=run_z0,
+                z=side_z0,
                 w=t,
                 d=carcass_d,
-                h=run_h,
+                h=side_h,
             )
         )
 
         inner_span_w = run_w - 2.0 * t
 
-        # 2. Đáy thùng (17mm, lọt giữa 2 hồi)
-        parts.append(
-            _make_box(
-                part_id=f"{run_id}_BOTTOM",
-                module_id=first_mod_id,
-                group=group,
-                role="BOTTOM_PANEL",
-                material_group=mat,
-                x=run_x0 + t,
-                y=0.0,
-                z=run_z0,
-                w=inner_span_w,
-                d=carcass_d,
-                h=t,
+        # 2. Đáy thùng (17mm, lọt giữa 2 hồi) — bỏ đáy khi nối trực tiếp lên nóc khối dưới bằng 2 thanh 60mm
+        if not omit_bottom_with_60mm_rails:
+            parts.append(
+                _make_box(
+                    part_id=f"{run_id}_BOTTOM",
+                    module_id=first_mod_id,
+                    group=group,
+                    role="BOTTOM_PANEL",
+                    material_group=mat,
+                    x=run_x0 + t,
+                    y=0.0,
+                    z=run_z0,
+                    w=inner_span_w,
+                    d=carcass_d,
+                    h=t,
+                )
             )
-        )
 
         # 3. Nóc thùng hoặc 2 thanh giằng đỉnh 80x17mm (bếp dưới)
+        stop_h = min(float(top_finger_stop_h), max(0.0, run_h - 2.0 * t)) if use_top_rails else 0.0
         if use_top_rails:
             rail_d = min(80.0, carcass_d * 0.25)
+            front_rail_y1 = (carcass_d - 2.0 * t) if stop_h > 0.0 else carcass_d
             parts.append(
                 _make_box(
                     part_id=f"{run_id}_TOP_RAIL_BACK",
@@ -585,7 +605,7 @@ class ShellBuilder:
                     role="TOP_RAIL_FRONT",
                     material_group=mat,
                     x=run_x0 + t,
-                    y=carcass_d - rail_d,
+                    y=front_rail_y1 - rail_d,
                     z=run_z1 - t,
                     w=inner_span_w,
                     d=rail_d,
@@ -621,6 +641,9 @@ class ShellBuilder:
                     plinth_h=plinth_h,
                     plinth_recess=plinth_recess,
                     material_group=mat,
+                    plinth_front_y=plinth_front_y,
+                    inset_between_sides=extend_sides_to_floor,
+                    double_front=double_plinth_front,
                 )
             )
 
@@ -648,8 +671,147 @@ class ShellBuilder:
             carcass_d=carcass_d,
             run_z0=run_z0,
             run_z1=run_z1,
+            omit_bottom=omit_bottom_with_60mm_rails,
         )
         parts.extend(div_parts)
+
+        # 6a. Khớp nối 2 khối trên-dưới chuẩn xưởng (Khach bep aTruong):
+        # - Trùng chiều sâu (omit_bottom_with_60mm_rails): bỏ đáy, gắn thanh chặn khe trước 60mm + thanh giằng sau 60mm (MDF_THUNG)
+        # - Lệch chiều sâu (add_front_joint_blocker_60): giữ đáy kín che gầm nhô ra + thanh chặn khe trước lên đủ cao độ 60mm
+        if omit_bottom_with_60mm_rails:
+            cleat_y = self.back_recess + self.back_t
+            for c in cells:
+                if c.inner_w < 2.0 * t or c.inner_h < 40.0:
+                    continue
+                jh = min(60.0, max(20.0, c.inner_h - 10.0))
+                parts.append(
+                    _make_box(
+                        part_id=f"{c.module_id}_JOINT_BLOCKER_60",
+                        module_id=c.module_id,
+                        group=group,
+                        role="JOINT_BLOCKER_60",
+                        material_group=c.material_group,
+                        x=c.x0,
+                        y=carcass_d - t,
+                        z=run_z0,
+                        w=c.inner_w,
+                        d=t,
+                        h=jh,
+                    )
+                )
+                if carcass_d - t > cleat_y + t + 5.0:
+                    parts.append(
+                        _make_box(
+                            part_id=f"{c.module_id}_JOINT_CLEAT_BACK_60",
+                            module_id=c.module_id,
+                            group=group,
+                            role="WALL_CLEAT",
+                            material_group=c.material_group,
+                            x=c.x0,
+                            y=cleat_y,
+                            z=run_z0,
+                            w=c.inner_w,
+                            d=t,
+                            h=jh,
+                        )
+                    )
+        elif add_front_joint_blocker_60:
+            for c in cells:
+                if c.inner_w < 2.0 * t or c.inner_h < 40.0:
+                    continue
+                bh = min(max(20.0, 60.0 - t), max(20.0, c.inner_h - 10.0))
+                parts.append(
+                    _make_box(
+                        part_id=f"{c.module_id}_JOINT_BLOCKER_60",
+                        module_id=c.module_id,
+                        group=group,
+                        role="JOINT_BLOCKER_60",
+                        material_group=c.material_group,
+                        x=c.x0,
+                        y=carcass_d - t,
+                        z=run_z0 + t,
+                        w=c.inner_w,
+                        d=t,
+                        h=bh,
+                    )
+                )
+
+        # 6b. Tấm chặn khe trên 80mm ghép đôi 2 tấm (lọt từng khoang, đỡ dưới mặt đá — 0 giao cắt DIV/TOP_RAIL)
+        if stop_h > 0.0:
+            for c in cells:
+                if c.inner_w < 2.0 * t:
+                    continue
+                parts.append(
+                    _make_box(
+                        part_id=f"{c.module_id}_FINGER_STOP_TOP_OUTER",
+                        module_id=c.module_id,
+                        group=group,
+                        role="FINGER_STOP_TOP",
+                        material_group=c.material_group,
+                        x=c.x0,
+                        y=carcass_d - t,
+                        z=run_z1 - stop_h,
+                        w=c.inner_w,
+                        d=t,
+                        h=stop_h,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        part_id=f"{c.module_id}_FINGER_STOP_TOP_INNER",
+                        module_id=c.module_id,
+                        group=group,
+                        role="FINGER_STOP_TOP",
+                        material_group=c.material_group,
+                        x=c.x0,
+                        y=carcass_d - 2.0 * t,
+                        z=run_z1 - stop_h,
+                        w=c.inner_w,
+                        d=t,
+                        h=stop_h,
+                    )
+                )
+
+        # 7. Thanh giằng treo tường sau (chuẩn Bep aNhat: 60mm sát sau hậu tủ trên T1/T2)
+        if add_wall_cleats and wall_cleat_h > 0.0:
+            cleat_y = self.back_recess + self.back_t
+            for c in cells:
+                if c.inner_h < 2.2 * wall_cleat_h or c.inner_w < 2.0 * t:
+                    continue
+                if c.role == "HOOD":
+                    continue
+                if not omit_bottom_with_60mm_rails:
+                    parts.append(
+                        _make_box(
+                            part_id=f"{c.module_id}_WALL_CLEAT_BOT",
+                            module_id=c.module_id,
+                            group=group,
+                            role="WALL_CLEAT",
+                            material_group=c.material_group,
+                            x=c.x0,
+                            y=cleat_y,
+                            z=c.z0,
+                            w=c.inner_w,
+                            d=t,
+                            h=wall_cleat_h,
+                        )
+                    )
+                parts.append(
+                    _make_box(
+                        part_id=f"{c.module_id}_WALL_CLEAT_TOP",
+                        module_id=c.module_id,
+                        group=group,
+                        role="WALL_CLEAT",
+                        material_group=c.material_group,
+                        x=c.x0,
+                        y=cleat_y,
+                        z=c.z1 - wall_cleat_h,
+                        w=c.inner_w,
+                        d=t,
+                        h=wall_cleat_h,
+                    )
+                )
+
         return parts, cells
 
     def _build_hollow_plinth(
@@ -662,10 +824,16 @@ class ShellBuilder:
         plinth_h: float,
         plinth_recess: float,
         material_group: str,
+        plinth_front_y: Optional[float] = None,
+        inset_between_sides: bool = False,
+        double_front: bool = False,
     ) -> List[PartIR]:
         t = self.board_t
-        w = x1 - x0
-        front_y = max(carcass_d - plinth_recess, 2.0 * t + 20.0)
+        px0 = x0 + t if inset_between_sides else x0
+        pw = (x1 - x0) - (2.0 * t if inset_between_sides else 0.0)
+        ref_y = float(plinth_front_y) if plinth_front_y is not None else carcass_d
+        front_t_total = 2.0 * t if double_front else t
+        front_y = max(ref_y - plinth_recess, front_t_total + t + 20.0)
         parts: List[PartIR] = [
             _make_box(
                 part_id=f"{run_id}_PLINTH_FRONT",
@@ -673,10 +841,10 @@ class ShellBuilder:
                 group=group,
                 role="PLINTH",
                 material_group=material_group,
-                x=x0,
+                x=px0,
                 y=front_y - t,
                 z=0.0,
-                w=w,
+                w=pw,
                 d=t,
                 h=plinth_h,
             ),
@@ -686,20 +854,58 @@ class ShellBuilder:
                 group=group,
                 role="PLINTH",
                 material_group=material_group,
-                x=x0,
+                x=px0,
                 y=0.0,
                 z=0.0,
-                w=w,
+                w=pw,
                 d=t,
                 h=plinth_h,
             ),
         ]
-        brace_d = front_y - 2.0 * t
-        if brace_d > 10.0 and w >= 2.0 * t:
-            num_spans = max(1, int(math.ceil((w - t) / self.plinth_brace_step)))
-            step = (w - t) / num_spans
+        if double_front:
+            parts.append(
+                _make_box(
+                    part_id=f"{run_id}_PLINTH_FRONT_INNER",
+                    module_id=None,
+                    group=group,
+                    role="PLINTH",
+                    material_group=material_group,
+                    x=px0,
+                    y=front_y - 2.0 * t,
+                    z=0.0,
+                    w=pw,
+                    d=t,
+                    h=plinth_h,
+                )
+            )
+        brace_d = front_y - t - front_t_total
+        if inset_between_sides:
+            if brace_d > 10.0 and pw > t:
+                num_spans = max(1, int(math.ceil(pw / self.plinth_brace_step)))
+                step = pw / num_spans
+                for i in range(1, num_spans):
+                    bx = px0 + i * step - 0.5 * t
+                    if bx > px0 and bx + t < px0 + pw:
+                        parts.append(
+                            _make_box(
+                                part_id=f"{run_id}_PLINTH_BRACE_{i}",
+                                module_id=None,
+                                group=group,
+                                role="PLINTH",
+                                material_group=material_group,
+                                x=bx,
+                                y=t,
+                                z=0.0,
+                                w=t,
+                                d=brace_d,
+                                h=plinth_h,
+                            )
+                        )
+        elif brace_d > 10.0 and pw >= 2.0 * t:
+            num_spans = max(1, int(math.ceil((pw - t) / self.plinth_brace_step)))
+            step = (pw - t) / num_spans
             for i in range(num_spans + 1):
-                bx = x0 + i * step
+                bx = px0 + i * step
                 parts.append(
                     _make_box(
                         part_id=f"{run_id}_PLINTH_BRACE_{i + 1}",
@@ -727,10 +933,14 @@ class ShellBuilder:
         z0: float,
         filler_h: float,
         material_group: str,
+        flush_with_door: bool = True,
+        door_gap: Optional[float] = None,
     ) -> List[PartIR]:
-        """Phào nóc kịch trần đóng kín 4 mặt (trước + sau + 2 đầu hồi 17mm), không lộ khung lưới thô."""
+        """Phào nóc kịch trần đóng kín 4 mặt, mặt trước phẳng bằng mặt cánh tủ (carcass_d + door_gap + t)."""
         t = self.board_t
         w = x1 - x0
+        gap = self.door_gap if door_gap is None else float(door_gap)
+        front_y = (carcass_d + gap) if flush_with_door else (carcass_d - t)
         parts: List[PartIR] = [
             _make_box(
                 part_id=f"{run_id}_TOP_FILLER_FRONT",
@@ -739,7 +949,7 @@ class ShellBuilder:
                 role="TOP_FILLER",
                 material_group=material_group,
                 x=x0,
-                y=carcass_d - t,
+                y=front_y,
                 z=z0,
                 w=w,
                 d=t,
@@ -759,7 +969,7 @@ class ShellBuilder:
                 h=filler_h,
             ),
         ]
-        side_d = carcass_d - 2.0 * t
+        side_d = front_y - t
         if side_d > 10.0 and w >= 2.0 * t:
             parts.append(
                 _make_box(
@@ -1035,6 +1245,36 @@ class CellPopulator:
                         )
                     )
 
+            # Nẹp/chặn khe giữa các mặt ngăn kéo vát cạnh (chuẩn Bep aNhat: cao 60mm, mặt trước bằng mặt thùng)
+            if outer_fronts and beveled_45_front and idx < count - 1:
+                gap = self.door_gap
+                top_clear = max(gap, float(top_finger_gap)) if top_finger_gap > 0.0 else gap
+                between_fg = max(gap, self.finger_gap)
+                run_h = cell.run_z1 - cell.run_z0
+                front_slot = (run_h - gap - top_clear - (count - 1) * between_fg) / count
+                fz0 = cell.run_z0 + gap + idx * (front_slot + between_fg)
+                mid_z = fz0 + front_slot + 0.5 * between_fg
+                mid_h = 60.0
+                next_bz0 = cell.z0 + (idx + 1) * slot_h + 10.0
+                sz0 = max(mid_z - 0.5 * mid_h, bz0 + box_h + 1.0)
+                sz1 = min(mid_z + 0.5 * mid_h, next_bz0 - 1.0)
+                if sz1 - sz0 >= 15.0:
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_FINGER_STOP_MID_{idx + 1}",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="FINGER_STOP_MID",
+                            material_group=cell.material_group,
+                            x=cell.x0,
+                            y=cell.carcass_d - t,
+                            z=sz0,
+                            w=cell.inner_w,
+                            d=t,
+                            h=sz1 - sz0,
+                        )
+                    )
+
         # Đợt che đỉnh cụm ngăn kéo âm (trong tủ áo)
         used_top_z = top_z
         if not outer_fronts and top_z + t < cell.z1 - 40.0:
@@ -1065,6 +1305,7 @@ class CellPopulator:
         beveled_45: bool = False,
         audit_items: Optional[List[AuditItem]] = None,
         bottom_overhang: float = 0.0,
+        bottom_raise: float = 0.0,
         add_handles: Optional[bool] = None,
         bevel_edge: str = "TOP",
         top_finger_gap: float = 0.0,
@@ -1079,7 +1320,10 @@ class CellPopulator:
         if total_w <= 20.0:
             return []
         single_w = total_w / count
-        if bottom_overhang > 0.0:
+        if bottom_raise > 0.0:
+            dz0 = (cell.run_z0 - float(bottom_overhang)) + float(bottom_raise)
+            door_h = (cell.run_z1 - gap) - dz0
+        elif bottom_overhang > 0.0:
             dz0 = cell.run_z0 - float(bottom_overhang)
             door_h = (cell.run_z1 - gap) - dz0
         else:
@@ -1335,6 +1579,7 @@ class CellPopulator:
         if role == "HOOD":
             hood_w = max(200.0, cell.inner_w - 10.0)
             hood_d = max(160.0, cell.inner_d - 10.0)
+            # Thân motor hút mùi nằm phía trên tấm đáy nâng +70mm (0 va chạm đáy nâng)
             parts.append(
                 _make_box(
                     f"{cell.module_id}_APPL_HOOD_BODY", cell.module_id, group,
@@ -1342,11 +1587,14 @@ class CellPopulator:
                     cell.x0 + 5.0, cell.y0 + 5.0, cell.z0 + 4.0, hood_w, hood_d, 175.0,
                 )
             )
+            # Mặt hút âm tủ lộ ra ở khoảng nâng +70mm phía dưới tấm đáy nâng
+            visor_z0 = cell.run_z0 + 4.0
+            visor_h = max(28.0, min(58.0, (cell.z0 - self.board_t) - visor_z0 - 4.0))
             parts.append(
                 _make_box(
                     f"{cell.module_id}_APPL_HOOD_VISOR", cell.module_id, group,
                     "APPLIANCE_HOOD", "THIET_BI_DEN",
-                    cell.x0 + 5.0, cell.y0 + hood_d, cell.z0 + 4.0, hood_w, 28.0, 42.0,
+                    cell.x0 + 5.0, max(20.0, cell.y0), visor_z0, hood_w, max(160.0, cell.carcass_d - max(20.0, cell.y0) + 12.0), visor_h,
                 )
             )
             return parts
@@ -1450,6 +1698,119 @@ class CellPopulator:
                 parts.extend(drw_parts)
                 return parts
 
+            if role in {"CORNER_BLIND", "CORNER_LAZY_SUSAN", "CORNER_UNIT"} and is_base:
+                blind_w = float(getattr(self, "_corner_blind_w", 0.0) or 0.0)
+                if blind_w > 0.0 and cell.module_w > blind_w + 180.0:
+                    open_w = cell.module_w - blind_w
+                    corner_doors = (
+                        mod.door_count
+                        if (mod is not None and mod.door_count is not None and mod.door_count > 0)
+                        else (2 if open_w >= 550.0 else 1)
+                    )
+                    if open_w < 360.0:
+                        corner_doors = 1
+                    gap = self.door_gap
+                    t = self.board_t
+                    top_clear = max(gap, float(base_finger_gap)) if base_finger_gap > 0.0 else gap
+                    dz0 = cell.run_z0 + gap
+                    door_h = (cell.run_z1 - top_clear) - dz0
+                    dy0 = cell.carcass_d + gap
+                    l_dir = str(getattr(self, "_l_direction", "RIGHT")).upper()
+                    if l_dir == "LEFT":
+                        blind_x0 = cell.module_x0 + gap
+                        open_x0 = cell.module_x0 + blind_w
+                    else:
+                        open_x0 = cell.module_x0
+                        blind_x0 = cell.module_x0 + open_w + gap
+                    # Tấm mù che phần góc chết (sâu nhánh 2 + nẹp góc)
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_CORNER_BLIND_PANEL",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="CORNER_FILLER",
+                            material_group=cell.door_material,
+                            x=blind_x0,
+                            y=dy0,
+                            z=dz0,
+                            w=max(20.0, blind_w - 2.0 * gap),
+                            d=t,
+                            h=door_h,
+                        )
+                    )
+                    # Phần mặt thoáng mở cửa (1 hoặc 2 cánh)
+                    avail_door_w = open_w - (corner_doors + 1) * gap
+                    if avail_door_w > 40.0:
+                        single_w = avail_door_w / corner_doors
+                        for d_idx in range(corner_doors):
+                            dx0 = open_x0 + gap + d_idx * (single_w + gap)
+                            if corner_doors == 1:
+                                swing = "LEFT" if l_dir != "LEFT" else "RIGHT"
+                                hinge = swing
+                            else:
+                                swing = "LEFT" if d_idx == 0 else "RIGHT"
+                                hinge = swing
+                            if door_beveled:
+                                parts.append(
+                                    _make_beveled_door_45(
+                                        part_id=f"{cell.module_id}_DOOR_{d_idx + 1}",
+                                        module_id=cell.module_id,
+                                        group=group,
+                                        role="DOOR_BEVELED_45",
+                                        material_group=cell.door_material,
+                                        x=dx0,
+                                        y=dy0,
+                                        z=dz0,
+                                        w=single_w,
+                                        t=t,
+                                        h=door_h,
+                                        opening_symbol=OpeningSymbol(
+                                            swing_dir=swing, hinge_side=hinge, door_count=1
+                                        ),
+                                        bevel_edge="TOP",
+                                    )
+                                )
+                            else:
+                                parts.append(
+                                    _make_box(
+                                        part_id=f"{cell.module_id}_DOOR_{d_idx + 1}",
+                                        module_id=cell.module_id,
+                                        group=group,
+                                        role="DOOR_WOOD",
+                                        material_group=cell.door_material,
+                                        x=dx0,
+                                        y=dy0,
+                                        z=dz0,
+                                        w=single_w,
+                                        d=t,
+                                        h=door_h,
+                                        opening_symbol=OpeningSymbol(
+                                            swing_dir=swing, hinge_side=hinge, door_count=1
+                                        ),
+                                    )
+                                )
+                    parts.extend(self._build_kitchen_cell_appliances(cell, group=group, counter_height=counter_height))
+                    return parts
+
+            if role == "HOOD" and is_upper:
+                # Khoang hút mùi: 2 cánh gỗ che máy hút mùi, nâng đáy cánh lên 70mm (7cm) so với cánh xung quanh
+                hood_doors = max(2, default_doors) if cell.module_w >= 500.0 else max(1, default_doors)
+                parts.extend(
+                    self.add_doors(
+                        cell,
+                        count=hood_doors,
+                        group=group,
+                        beveled_45=False,
+                        audit_items=audit_items,
+                        bottom_overhang=door_overhang,
+                        bottom_raise=70.0,
+                        add_handles=add_handles,
+                        top_finger_gap=0.0,
+                    )
+                )
+                parts.extend(self._build_kitchen_cell_appliances(cell, group=group, counter_height=counter_height))
+                return parts
+
             if role in {"SINK", "RICE_BIN", "DISH_RACK", "HOOD", "CORNER_BLIND", "CORNER_LAZY_SUSAN", "CORNER_UNIT", "TALL_PANTRY"} or rules.get("no_middle_shelf"):
                 parts.extend(
                     self.add_doors(
@@ -1523,15 +1884,19 @@ class CellPopulator:
             else:
                 shelf_n = 1 if cell.inner_h < 680.0 else 2
             parts.extend(self.add_shelves(cell, count=shelf_n, group=group))
+            # Cánh khối kịch trần (T2): khi không tay nắm luôn vát cạnh đáy 45° + khe móc 25mm với T1
+            ceil_bevel = handleless and is_ceiling
             parts.extend(
                 self.add_doors(
                     cell,
                     count=default_doors,
                     group=group,
-                    beveled_45=door_beveled,
+                    beveled_45=(door_beveled or ceil_bevel),
                     audit_items=audit_items,
                     bottom_overhang=door_overhang,
+                    bottom_raise=(self.finger_gap if ceil_bevel else 0.0),
                     add_handles=add_handles,
+                    bevel_edge=("BOTTOM" if ceil_bevel else "TOP"),
                     top_finger_gap=base_finger_gap,
                 )
             )
@@ -1624,7 +1989,7 @@ class CellPopulator:
         # ---- Nhánh Tủ Áo ----
         if cabinet_type == "wardrobe":
             if cell.tier == "UPPER":
-                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° cạnh dưới
+                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° cạnh dưới + khe móc 25mm
                 parts.extend(
                     self.add_doors(
                         cell,
@@ -1632,6 +1997,7 @@ class CellPopulator:
                         group=group,
                         beveled_45=True,
                         audit_items=audit_items,
+                        bottom_raise=self.finger_gap,
                         add_handles=False,
                         bevel_edge="BOTTOM",
                     )
@@ -1704,8 +2070,9 @@ def _group_into_runs(
     base_dir: Optional[Path] = None,
     start_x: float = 0.0,
     force_material_group: Optional[str] = None,
+    max_run_length_mm: Optional[float] = None,
 ) -> List[List[_ModulePlacement]]:
-    """Gom dãy khoang theo trục X thành các dải thùng liên tục (tách riêng khi separate_carcass hoặc floor_cavity)."""
+    """Gom dãy khoang theo trục X thành các dải thùng liên tục (tách riêng khi separate_carcass, floor_cavity, hoặc vượt khổ ván)."""
     runs: List[List[_ModulePlacement]] = []
     current_run: List[_ModulePlacement] = []
     cursor_x = float(start_x)
@@ -1727,7 +2094,7 @@ def _group_into_runs(
         separate_carcass = bool(
             rules.get("separate_carcass")
             or mod.module_overrides.get("separate_carcass")
-            or role_u == "SINK"
+            or role_u in {"SINK", "HOOD"}
         )
         mat_group = str(
             force_material_group
@@ -1752,7 +2119,12 @@ def _group_into_runs(
                 current_run = []
             runs.append([pl])
         else:
-            if current_run and current_run[-1].material_group != mat_group:
+            exceeds_sheet = (
+                max_run_length_mm is not None
+                and current_run
+                and (pl.x1 - current_run[0].x0) > float(max_run_length_mm) + 1e-6
+            )
+            if current_run and (current_run[-1].material_group != mat_group or exceeds_sheet):
                 runs.append(current_run)
                 current_run = [pl]
             else:
@@ -1958,6 +2330,15 @@ def _compile_tier(
     start_x: float = 0.0,
     run_prefix: str = "",
     force_material_group: Optional[str] = None,
+    plinth_flush_to_door: bool = False,
+    side_to_floor: bool = False,
+    double_plinth_front: bool = False,
+    top_finger_stop_h: float = 0.0,
+    max_run_length_mm: Optional[float] = None,
+    add_wall_cleats: bool = False,
+    wall_cleat_h: float = 60.0,
+    omit_bottom_with_60mm_rails: bool = False,
+    add_front_joint_blocker_60: bool = False,
 ) -> Tuple[List[PartIR], List[Cell]]:
     t = shell_builder.board_t
     door_gap = populator.door_gap
@@ -1967,6 +2348,7 @@ def _compile_tier(
         base_dir=base_dir,
         start_x=start_x,
         force_material_group=force_material_group,
+        max_run_length_mm=max_run_length_mm,
     )
     all_parts: List[PartIR] = []
     all_cells: List[Cell] = []
@@ -2029,6 +2411,107 @@ def _compile_tier(
             )
             continue
 
+        if len(run) == 1 and str(run[0].module.role or "").strip().upper() == "HOOD" and tier_name == "UPPER":
+            # Tách khối khoang hút mùi (chuẩn SX Bep aNguyen):
+            # - 2 khối tủ trên trái/phải có hồi riêng kết thúc sát mép hút mùi
+            # - Ở giữa KHÔNG có đáy thấp ở z0; có đáy nâng cao +70mm + nóc + hậu 8mm + 2 cánh nâng +70mm bắt vào hồi 2 khối kế bên
+            pl = run[0]
+            has_left_adj = run_idx > 1
+            has_right_adj = run_idx < len(runs)
+            hx0 = pl.x0 if has_left_adj else (pl.x0 + t)
+            hx1 = pl.x1 if has_right_adj else (pl.x1 - t)
+            hw = max(100.0, hx1 - hx0)
+            hood_raise = 70.0
+            mat_h = pl.material_group
+            if not has_left_adj:
+                all_parts.append(
+                    _make_box(
+                        f"{run_id}_HOOD_SIDE_L", pl.module.id, group_name,
+                        "SIDE_LEFT", mat_h,
+                        pl.x0, 0.0, z0, t, carcass_d, z1 - z0,
+                    )
+                )
+            if not has_right_adj:
+                all_parts.append(
+                    _make_box(
+                        f"{run_id}_HOOD_SIDE_R", pl.module.id, group_name,
+                        "SIDE_RIGHT", mat_h,
+                        pl.x1 - t, 0.0, z0, t, carcass_d, z1 - z0,
+                    )
+                )
+            # Đáy nâng cao +70mm (bắt máy hút mùi âm tủ & chừa lỗ thoát ống Ø150)
+            all_parts.append(
+                _make_box(
+                    f"{run_id}_HOOD_BOTTOM_RAISED", pl.module.id, group_name,
+                    "BOTTOM_PANEL", mat_h,
+                    hx0, 0.0, z0 + hood_raise, hw, carcass_d, t,
+                )
+            )
+            # Nóc khoang hút mùi
+            all_parts.append(
+                _make_box(
+                    f"{run_id}_HOOD_TOP", pl.module.id, group_name,
+                    "TOP_PANEL", mat_h,
+                    hx0, 0.0, z1 - t, hw, carcass_d, t,
+                )
+            )
+            # Hậu 8mm từ trên đáy nâng đến dưới nóc
+            h_back_z0 = z0 + hood_raise + t
+            h_back_h = max(60.0, (z1 - t) - h_back_z0)
+            all_parts.append(
+                _make_box(
+                    f"{pl.module.id}_BACK", pl.module.id, group_name,
+                    "BACK_PANEL", "MDF_HAU",
+                    hx0, shell_builder.back_recess, h_back_z0, hw, shell_builder.back_t, h_back_h,
+                )
+            )
+            if top_filler_h > 0.0:
+                all_parts.extend(
+                    shell_builder._build_hollow_top_filler(
+                        run_id=run_id,
+                        group=group_name,
+                        x0=pl.x0,
+                        x1=pl.x1,
+                        carcass_d=carcass_d,
+                        z0=z1,
+                        filler_h=top_filler_h,
+                        material_group=pl.module.door_material or "MDF_CANH",
+                    )
+                )
+            hood_cell = Cell(
+                module_id=pl.module.id,
+                role="HOOD",
+                tier=tier_name,
+                x0=hx0,
+                x1=hx1,
+                y0=shell_builder.back_recess + shell_builder.back_t,
+                y1=carcass_d,
+                z0=h_back_z0,
+                z1=z1 - t,
+                module_x0=pl.x0,
+                module_x1=pl.x1,
+                carcass_d=carcass_d,
+                run_z0=z0,
+                run_z1=z1,
+                material_group=mat_h,
+                door_material=str(pl.module.door_material or "MDF_CANH"),
+                module=pl.module,
+                catalog_item=pl.catalog_item,
+                is_floor_cavity=False,
+                is_separate_carcass=True,
+            )
+            all_cells.append(hood_cell)
+            all_parts.extend(
+                populator.populate_cell(
+                    cell=hood_cell,
+                    group=group_name,
+                    cabinet_type=cabinet_type,
+                    counter_height=counter_height,
+                    audit_items=audit_items,
+                )
+            )
+            continue
+
         run_parts, run_cells = shell_builder.build_run_shell(
             run_id=run_id,
             group=group_name,
@@ -2041,6 +2524,14 @@ def _compile_tier(
             plinth_h=plinth_h,
             plinth_recess=plinth_recess,
             top_filler_h=top_filler_h,
+            plinth_front_y=depth if plinth_flush_to_door else None,
+            side_to_floor=side_to_floor,
+            double_plinth_front=double_plinth_front,
+            top_finger_stop_h=top_finger_stop_h,
+            add_wall_cleats=add_wall_cleats,
+            wall_cleat_h=wall_cleat_h,
+            omit_bottom_with_60mm_rails=omit_bottom_with_60mm_rails,
+            add_front_joint_blocker_60=add_front_joint_blocker_60,
         )
         all_parts.extend(run_parts)
         for cell in run_cells:
@@ -2056,6 +2547,122 @@ def _compile_tier(
             )
 
     return all_parts, all_cells
+
+
+def _apply_flush_outer_end_panels(
+    parts_list: List[PartIR],
+    groups: Sequence[str],
+    end_sides: Sequence[str],
+    board_t: float,
+    door_gap: float,
+    z_bottom_override: Optional[float] = None,
+    z_top_override: Optional[float] = None,
+) -> None:
+    """Biến hồi ngoài cùng (trái/phải) thành 'Hồi phủ nguyên tấm' (MDF_CANH, sâu bằng mặt cánh, kéo kịch dưới-trên).
+
+    - Gộp các hồi đứng chồng tầng + hồi phào nóc ở đúng mép ngoài thành 1 tấm nguyên khối.
+    - Thu gọn nhẹ mép cánh / mặt ngăn kéo / phào nóc tiếp giáp để lọt trong lòng hồi phủ -> 0 va chạm AABB.
+    """
+    group_set = set(groups)
+    eps = 1.5
+
+    for side in end_sides:
+        role_target = "SIDE_LEFT" if side == "LEFT" else "SIDE_RIGHT"
+        filler_side_suffix = "_TOP_FILLER_SIDE_L" if side == "LEFT" else "_TOP_FILLER_SIDE_R"
+        side_candidates = [
+            p for p in parts_list
+            if p.group in group_set and p.role == role_target and p.geom_type == "BOX"
+        ]
+        if not side_candidates:
+            continue
+
+        edge_x = (
+            min(p.origin.x for p in side_candidates)
+            if side == "LEFT"
+            else max(p.origin.x for p in side_candidates)
+        )
+        matched = [
+            p for p in parts_list
+            if p.group in group_set
+            and p.geom_type == "BOX"
+            and abs(p.origin.x - edge_x) <= eps
+            and (p.role == role_target or p.id.endswith(filler_side_suffix))
+        ]
+        if not matched:
+            continue
+
+        # Chỉ gộp nếu các hồi cùng chiều sâu (chênh <= 2mm)
+        max_carcass_d = max(p.size.d for p in matched if p.role == role_target)
+        same_depth = [
+            p for p in matched
+            if p.id.endswith(filler_side_suffix) or abs(p.size.d - max_carcass_d) <= 2.0
+        ]
+        if not same_depth:
+            continue
+
+        z0_min = min(p.origin.z for p in same_depth)
+        z1_max = max(p.origin.z + p.size.h for p in same_depth)
+        if z_bottom_override is not None:
+            z0_min = min(z0_min, float(z_bottom_override))
+        if z_top_override is not None:
+            z1_max = max(z1_max, float(z_top_override))
+
+        full_d = round(max_carcass_d + door_gap + board_t, 2)
+        keeper = next((p for p in same_depth if p.role == role_target), same_depth[0])
+        keeper.origin.z = round(z0_min, 2)
+        keeper.size.h = round(z1_max - z0_min, 2)
+        keeper.size.d = full_d
+        keeper.material_group = "MDF_CANH"
+
+        to_remove = {id(p) for p in same_depth if p is not keeper}
+        # Nếu hồi phủ kéo xuống sàn Z=0, loại bỏ xương chân (PLINTH_BRACE) trùng vị trí x ở mép ngoài
+        if keeper.origin.z <= 1.0:
+            for p in parts_list:
+                if (
+                    p is not keeper
+                    and p.group in group_set
+                    and p.role == "PLINTH"
+                    and "_PLINTH_BRACE_" in p.id
+                    and abs(p.origin.x - edge_x) <= eps
+                ):
+                    to_remove.add(id(p))
+        if to_remove:
+            parts_list[:] = [p for p in parts_list if id(p) not in to_remove]
+
+        # Thu gọn mép ngoài của cánh / mặt ngăn kéo / phào nóc để lọt trong lòng hồi phủ (0 va chạm)
+        panel_x0 = keeper.origin.x
+        panel_x1 = keeper.origin.x + keeper.size.w
+        panel_z0 = keeper.origin.z
+        panel_z1 = keeper.origin.z + keeper.size.h
+        panel_y1 = keeper.origin.y + keeper.size.d
+
+        trim_roles = {"DOOR_WOOD", "DOOR_BEVELED_45", "DRAWER_FRONT", "OUTER_DRAWER_BOX", "TOP_FILLER", "PLINTH"}
+        for p in parts_list:
+            if p is keeper or p.group not in group_set or p.role not in trim_roles:
+                continue
+            # Kiểm tra chồng lấn theo Z và Y
+            if (p.origin.z + p.size.h) <= panel_z0 + 0.05 or p.origin.z >= panel_z1 - 0.05:
+                continue
+            if p.origin.y >= panel_y1 - 0.05 or (p.origin.y + p.size.d) <= keeper.origin.y + 0.05:
+                continue
+
+            is_door = p.role in {"DOOR_WOOD", "DOOR_BEVELED_45", "DRAWER_FRONT", "OUTER_DRAWER_BOX"}
+            clearance = door_gap if is_door else 0.0
+            if side == "LEFT":
+                min_allowed_x = panel_x1 + clearance
+                if p.origin.x < min_allowed_x - 0.05 and (p.origin.x + p.size.w) > min_allowed_x + 20.0:
+                    shift = min_allowed_x - p.origin.x
+                    p.origin.x = round(min_allowed_x, 2)
+                    p.size.w = round(p.size.w - shift, 2)
+                    if p.geom_type == "EXTRUDED_POLY" and p.thickness is not None:
+                        p.thickness = round(p.thickness - shift, 2)
+            else:
+                max_allowed_x = panel_x0 - clearance
+                if (p.origin.x + p.size.w) > max_allowed_x + 0.05 and p.origin.x < max_allowed_x - 20.0:
+                    new_w = max_allowed_x - p.origin.x
+                    p.size.w = round(new_w, 2)
+                    if p.geom_type == "EXTRUDED_POLY" and p.thickness is not None:
+                        p.thickness = round(new_w, 2)
 
 
 def compile_universal(
@@ -2083,6 +2690,7 @@ def compile_universal(
         back_t=back_t,
         back_recess=back_recess,
         plinth_brace_step=plinth_step,
+        door_gap=door_gap,
     )
     populator = CellPopulator(
         board_t=board_t,
@@ -2119,18 +2727,23 @@ def compile_universal(
         stone_t = float(params.get("stone_thickness", 20.0))
         stone_overhang = float(params.get("stone_front_overhang", 15.0))
         plinth_h = float(params.get("plinth_height", 100.0))
-        plinth_recess = float(params.get("plinth_recess", 50.0))
+        plinth_recess = float(params.get("plinth_recess", 0.0))
+        plinth_flush_to_carcass = bool(params.get("plinth_flush_to_carcass", True))
+        double_plinth_front = bool(params.get("plinth_double_thickness", True))
+        finger_stop_top_h = float(params.get("finger_stop_top_height", 80.0))
+        max_run_len = float(params.get("max_run_length_mm", 2400.0))
+        wall_cleat_h = float(params.get("wall_cleat_height", 60.0))
         backsplash_h = float(params.get("backsplash_height", 620.0))
         top_filler_h = float(params.get("top_filler", 50.0))
         cf_base = float(
             spec.overrides.corner_filler_base
             if spec.overrides.corner_filler_base is not None
-            else 60.0
+            else 25.0
         )
         cf_upper = float(
             spec.overrides.corner_filler_upper
             if spec.overrides.corner_filler_upper is not None
-            else 40.0
+            else 25.0
         )
 
         is_l_shape = (
@@ -2138,6 +2751,12 @@ def compile_universal(
             and len(spec.placement.segments) >= 2
             and len(spec.placement.wall_polyline) >= 3
         )
+        populator._corner_blind_w = (
+            float(spec.placement.segments[1].base_depth) + cf_base
+            if is_l_shape
+            else 0.0
+        )
+        populator._l_direction = str(spec.overrides.l_direction or "RIGHT").upper()
         base_z0 = plinth_h
         base_z1 = counter_h - stone_t
         upper_z0 = counter_h + backsplash_h
@@ -2197,12 +2816,26 @@ def compile_universal(
                 upper_start_x = 0.0
                 ceiling_start_x = 0.0
 
+            # Nếu nhánh bắt đầu bằng khối TALL (vd Tủ lạnh ở ĐẦU TRÁI), dịch upper_start_x & ceiling_start_x ra sau khối TALL
+            leading_tall_w = 0.0
+            for m_bt in seg_base_tall:
+                if m_bt.tier == "TALL":
+                    leading_tall_w += float(m_bt.width)
+                else:
+                    break
+            if leading_tall_w > 0.0 and seg_upper:
+                upper_total_w = sum(float(m.width) for m in seg_upper)
+                if upper_start_x + leading_tall_w + upper_total_w <= float(seg.length) + 2.0:
+                    upper_start_x += leading_tall_w
+                    ceiling_start_x = max(ceiling_start_x, upper_start_x)
+
             seg_parts: List[PartIR] = []
             seg_mep: List[MepPoint] = []
             seg_base_cells: List[Cell] = []
             seg_upper_cells: List[Cell] = []
 
-            # Tấm nẹp góc chữ L (CORNER_FILLER dày 17mm) cho nhánh 2
+            # Tấm nẹp góc chữ L vuông 90° (CORNER_FILLER dày 17mm, thụt âm bằng mặt thùng — chuẩn SX Bep aNguyen)
+            same_uc_depth_seg = enable_ceiling_tier and abs(seg_ceil_d - float(seg.upper_depth)) <= 2.0
             if is_l_shape and seg_idx > 0:
                 prev_seg = spec.placement.segments[seg_idx - 1]
                 if cf_base > 0.0:
@@ -2215,13 +2848,29 @@ def compile_universal(
                             role="CORNER_FILLER",
                             material_group="MDF_CANH",
                             x=float(prev_seg.base_depth),
-                            y=carcass_d_b + door_gap,
+                            y=carcass_d_b - board_t,
                             z=base_z0,
                             w=cf_base,
                             d=board_t,
                             h=base_z1 - base_z0,
                         )
                     )
+                    if plinth_h > 0.0:
+                        seg_parts.append(
+                            _make_box(
+                                part_id=f"{seg_prefix}CORNER_FILLER_BASE_PLINTH",
+                                module_id=None,
+                                group="KITCHEN_BASE",
+                                role="PLINTH",
+                                material_group="MDF_THUNG",
+                                x=float(prev_seg.base_depth),
+                                y=carcass_d_b - board_t,
+                                z=0.0,
+                                w=cf_base,
+                                d=board_t,
+                                h=plinth_h,
+                            )
+                        )
                 if cf_upper > 0.0 and seg_upper:
                     carcass_d_u = float(seg.upper_depth) - board_t - door_gap
                     seg_parts.append(
@@ -2232,15 +2881,31 @@ def compile_universal(
                             role="CORNER_FILLER",
                             material_group="MDF_CANH",
                             x=float(prev_seg.upper_depth),
-                            y=carcass_d_u + door_gap,
-                            z=upper_z0,
+                            y=carcass_d_u - board_t,
+                            z=upper_z0 + board_t,
                             w=cf_upper,
                             d=board_t,
-                            h=upper_z1 - upper_z0,
+                            h=max(40.0, upper_z1 - upper_z0 - board_t),
+                        )
+                    )
+                    seg_parts.append(
+                        _make_box(
+                            part_id=f"{seg_prefix}CORNER_FILLER_UPPER_BOTTOM",
+                            module_id=None,
+                            group="KITCHEN_UPPER",
+                            role="BOTTOM_PANEL",
+                            material_group="MDF_THUNG",
+                            x=float(prev_seg.upper_depth),
+                            y=0.0,
+                            z=upper_z0,
+                            w=cf_upper,
+                            d=carcass_d_u,
+                            h=board_t,
                         )
                     )
                 if enable_ceiling_tier and cf_ceil > 0.0 and seg_upper:
                     carcass_d_c = seg_ceil_d - board_t - door_gap
+                    c_fill_z0 = ceiling_z0 if same_uc_depth_seg else (ceiling_z0 + board_t)
                     seg_parts.append(
                         _make_box(
                             part_id=f"{seg_prefix}CORNER_FILLER_CEILING",
@@ -2249,13 +2914,45 @@ def compile_universal(
                             role="CORNER_FILLER",
                             material_group="MDF_CANH",
                             x=prev_ceil_d,
-                            y=carcass_d_c + door_gap,
-                            z=ceiling_z0,
+                            y=carcass_d_c - board_t,
+                            z=c_fill_z0,
                             w=cf_ceil,
                             d=board_t,
-                            h=ceiling_z1 - ceiling_z0,
+                            h=max(40.0, ceiling_z1 - c_fill_z0),
                         )
                     )
+                    if not same_uc_depth_seg:
+                        seg_parts.append(
+                            _make_box(
+                                part_id=f"{seg_prefix}CORNER_FILLER_CEILING_BOTTOM",
+                                module_id=None,
+                                group="KITCHEN_CEILING",
+                                role="BOTTOM_PANEL",
+                                material_group="MDF_THUNG",
+                                x=prev_ceil_d,
+                                y=0.0,
+                                z=ceiling_z0,
+                                w=cf_ceil,
+                                d=carcass_d_c,
+                                h=board_t,
+                            )
+                        )
+                    if top_filler_h > 0.0:
+                        seg_parts.append(
+                            _make_box(
+                                part_id=f"{seg_prefix}CORNER_FILLER_CEILING_TOP",
+                                module_id=None,
+                                group="KITCHEN_CEILING",
+                                role="TOP_FILLER",
+                                material_group="MDF_CANH",
+                                x=prev_ceil_d,
+                                y=carcass_d_c + door_gap,
+                                z=ceiling_z1,
+                                w=cf_ceil,
+                                d=board_t,
+                                h=top_filler_h,
+                            )
+                        )
 
             # Phân đoạn theo trục X: nhóm các khoang BASE liên tiếp và các khoang TALL riêng biệt
             cursor_x = base_start_x
@@ -2288,6 +2985,11 @@ def compile_universal(
                     base_dir=base_dir,
                     start_x=pending_base_x0,
                     run_prefix=f"{seg_prefix}G{run_seq}_" if (is_l_shape or run_seq > 1) else "",
+                    plinth_flush_to_door=(not plinth_flush_to_carcass),
+                    side_to_floor=True,
+                    double_plinth_front=double_plinth_front,
+                    top_finger_stop_h=finger_stop_top_h,
+                    max_run_length_mm=max_run_len,
                 )
                 seg_parts.extend(bp)
                 seg_base_cells.extend(bc)
@@ -2304,16 +3006,41 @@ def compile_universal(
                     cursor_x += tall_w
 
                     if role_u == "FRIDGE":
-                        # Khối bao tủ lạnh chuẩn xưởng: 2 hồi bao kịch trần 17mm + tủ trên tủ lạnh kẹp giữa + phào nóc
+                        # Khối bao tủ lạnh Side-by-Side tiêu chuẩn (Khach bep aTruong sx.skp + chốt xưởng):
+                        # - Mặc định lọt lòng 1000x1800, hồi phủ sâu 700 (thùng 680, cánh lọt hồi)
+                        # - Hốc tủ lạnh để trống hậu + 3 thanh giằng sau 80mm (đáy - giữa - đỉnh hốc)
+                        # - Khoang giữa trên tủ lạnh: hậu 8mm, khóa nóc bằng đỉnh T1 (hoặc 2280mm), 1 cánh lật ngang (<=550mm)
+                        # - Khối trên cùng: nối trực tiếp không đáy riêng + 2 thanh 60mm (chặn trước & giằng sau) + 2 cánh vát 45° khe 25mm + phào chữ U
                         cat_item = get_item_by_code(mod.hardware_code, base_dir=base_dir) if mod.hardware_code else None
-                        fridge_h = float(cat_item.inner_h_min) if cat_item is not None else 1850.0
-                        encl_d = max(float(seg.base_depth), seg_ceil_d if enable_ceiling_tier else float(seg.base_depth))
+                        mod_ov = mod.module_overrides or {}
+                        extra_ov = spec.overrides.model_extra or {}
+                        is_cavity_dim = bool(mod_ov.get("fridge_is_cavity", extra_ov.get("fridge_is_cavity", False)))
+                        raw_fh = mod_ov.get("fridge_height", extra_ov.get("fridge_height"))
+                        raw_fd = mod_ov.get("fridge_depth", extra_ov.get("fridge_depth"))
+                        if raw_fh is not None and float(raw_fh) > 0.0:
+                            fridge_h = float(raw_fh) if is_cavity_dim else (float(raw_fh) + 40.0)
+                        elif cat_item is not None and cat_item.inner_h_min:
+                            fridge_h = float(cat_item.inner_h_min)
+                        else:
+                            fridge_h = 1800.0
+                        if raw_fd is not None and float(raw_fd) > 0.0:
+                            encl_d = max(700.0, float(raw_fd))
+                        else:
+                            encl_d = max(700.0, float(seg.base_depth), seg_ceil_d if enable_ceiling_tier else 700.0)
                         encl_carcass_d = encl_d - board_t - door_gap
                         inner_x0 = tall_x0 + board_t
                         inner_x1 = tall_x0 + tall_w - board_t
                         inner_w = max(200.0, inner_x1 - inner_x0)
 
-                        # 2 tấm hồi bao tủ lạnh chạy suốt từ sàn (Z=0) lên đỉnh tủ kịch trần (top_z_limit)
+                        # Cao độ khớp nối 2 khối trên-dưới: khóa bằng đỉnh T1 (upper_z1) để khe móc 25mm thẳng hàng liền mạch
+                        has_any_upper = bool(seg_upper) or any(m.tier == "UPPER" for m in spec.modules)
+                        joint_z = float(upper_z1) if has_any_upper else 2280.0
+                        if joint_z < fridge_h + 220.0:
+                            joint_z = min(top_z_limit, fridge_h + 220.0)
+                        has_upper_block = (top_z_limit - joint_z) >= 200.0
+                        lower_top_z = joint_z if has_upper_block else top_z_limit
+
+                        # 2 hồi phủ khối dưới (sâu 700mm, Z = 0 .. lower_top_z — tách tại joint_z tránh vượt khổ 2440mm)
                         seg_parts.append(
                             _make_box(
                                 part_id=f"{seg_prefix}{mod.id}_ENCL_SIDE_L",
@@ -2325,8 +3052,8 @@ def compile_universal(
                                 y=0.0,
                                 z=0.0,
                                 w=board_t,
-                                d=encl_carcass_d,
-                                h=top_z_limit,
+                                d=encl_d,
+                                h=lower_top_z,
                             )
                         )
                         seg_parts.append(
@@ -2340,21 +3067,77 @@ def compile_universal(
                                 y=0.0,
                                 z=0.0,
                                 w=board_t,
-                                d=encl_carcass_d,
-                                h=top_z_limit,
+                                d=encl_d,
+                                h=lower_top_z,
                             )
                         )
-                        if top_filler_h > 0.0:
-                            seg_parts.extend(
-                                shell_builder._build_hollow_top_filler(
-                                    run_id=f"{seg_prefix}{mod.id}_TOP",
+
+                        # 3 thanh giằng sau 80mm trong hốc tủ lạnh (đáy - giữa - đỉnh hốc, để trống hậu thoáng khí)
+                        cleat_80 = 80.0
+                        mid_cleat_z = round(max(cleat_80 + 20.0, (fridge_h - cleat_80) * 0.5), 1)
+                        top_cleat_z = max(mid_cleat_z + cleat_80 + 20.0, fridge_h - cleat_80)
+                        for c_idx, cz in enumerate((0.0, mid_cleat_z, top_cleat_z), start=1):
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_BACK_CLEAT_80_{c_idx}",
+                                    module_id=mod.id,
                                     group="KITCHEN_TALL",
-                                    x0=tall_x0,
-                                    x1=tall_x0 + tall_w,
-                                    carcass_d=encl_carcass_d,
-                                    z0=top_z_limit,
-                                    filler_h=top_filler_h,
+                                    role="WALL_CLEAT",
+                                    material_group="MDF_THUNG",
+                                    x=inner_x0,
+                                    y=0.0,
+                                    z=cz,
+                                    w=inner_w,
+                                    d=board_t,
+                                    h=cleat_80,
+                                )
+                            )
+
+                        # Phào nóc chữ U (1 thanh trước bằng mặt hồi + 2 thanh hông trái/phải)
+                        if top_filler_h > 0.0:
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_TOP_FILLER_FRONT",
+                                    module_id=mod.id,
+                                    group="KITCHEN_TALL",
+                                    role="TOP_FILLER",
                                     material_group=mod.door_material or "MDF_CANH",
+                                    x=tall_x0,
+                                    y=encl_d - board_t,
+                                    z=top_z_limit,
+                                    w=tall_w,
+                                    d=board_t,
+                                    h=top_filler_h,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_TOP_FILLER_SIDE_L",
+                                    module_id=mod.id,
+                                    group="KITCHEN_TALL",
+                                    role="TOP_FILLER",
+                                    material_group=mod.door_material or "MDF_CANH",
+                                    x=tall_x0,
+                                    y=0.0,
+                                    z=top_z_limit,
+                                    w=board_t,
+                                    d=encl_d - board_t,
+                                    h=top_filler_h,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_TOP_FILLER_SIDE_R",
+                                    module_id=mod.id,
+                                    group="KITCHEN_TALL",
+                                    role="TOP_FILLER",
+                                    material_group=mod.door_material or "MDF_CANH",
+                                    x=tall_x0 + tall_w - board_t,
+                                    y=0.0,
+                                    z=top_z_limit,
+                                    w=board_t,
+                                    d=encl_d - board_t,
+                                    h=top_filler_h,
                                 )
                             )
 
@@ -2364,7 +3147,7 @@ def compile_universal(
                             tier="TALL",
                             x0=inner_x0,
                             x1=inner_x1,
-                            y0=0.0,
+                            y0=board_t,
                             y1=encl_d,
                             z0=0.0,
                             z1=fridge_h,
@@ -2391,33 +3174,33 @@ def compile_universal(
                                     module_id=mod.id,
                                 )
                             )
-                        # Khối 3D Tủ lạnh minh họa (layer 9. Phu kien, is_board=False)
+                        # Khối 3D Tủ lạnh Side-by-Side minh họa (layer 9. Phu kien, is_board=False)
                         if spec.overrides.include_3d_appliances:
-                            fr_w = max(200.0, inner_w - 40.0)
-                            fr_d = max(450.0, encl_carcass_d - 20.0)
-                            fr_h = max(1200.0, fridge_h - 40.0)
-                            fr_x0 = inner_x0 + 20.0
+                            fr_w = max(200.0, inner_w - 60.0)
+                            fr_d = max(450.0, encl_carcass_d - 30.0)
+                            fr_h = max(1200.0, fridge_h - 35.0)
+                            fr_x0 = inner_x0 + (inner_w - fr_w) * 0.5
+                            fr_y0 = board_t + 10.0
                             seg_parts.append(
                                 _make_box(
                                     f"{seg_prefix}{mod.id}_APPL_FRIDGE_BODY", mod.id, "KITCHEN_TALL",
                                     "APPLIANCE_FRIDGE", "THIET_BI_TU_LANH",
-                                    fr_x0, 20.0, 0.0, fr_w, fr_d - 28.0, fr_h,
+                                    fr_x0, fr_y0, 0.0, fr_w, fr_d - 28.0, fr_h,
                                 )
                             )
-                            # Cánh tủ lạnh trên & dưới
-                            split_z = round(fr_h * 0.36, 1)
+                            half_fw = (fr_w - 8.0) * 0.5
                             seg_parts.append(
                                 _make_box(
-                                    f"{seg_prefix}{mod.id}_APPL_FRIDGE_DOOR_BOT", mod.id, "KITCHEN_TALL",
+                                    f"{seg_prefix}{mod.id}_APPL_FRIDGE_DOOR_L", mod.id, "KITCHEN_TALL",
                                     "APPLIANCE_FRIDGE", "THIET_BI_TU_LANH",
-                                    fr_x0 + 2.0, 20.0 + fr_d - 26.0, 8.0, fr_w - 4.0, 26.0, split_z - 14.0,
+                                    fr_x0 + 2.0, fr_y0 + fr_d - 26.0, 8.0, half_fw, 26.0, fr_h - 16.0,
                                 )
                             )
                             seg_parts.append(
                                 _make_box(
-                                    f"{seg_prefix}{mod.id}_APPL_FRIDGE_DOOR_TOP", mod.id, "KITCHEN_TALL",
+                                    f"{seg_prefix}{mod.id}_APPL_FRIDGE_DOOR_R", mod.id, "KITCHEN_TALL",
                                     "APPLIANCE_FRIDGE", "THIET_BI_TU_LANH",
-                                    fr_x0 + 2.0, 20.0 + fr_d - 26.0, split_z + 6.0, fr_w - 4.0, 26.0, fr_h - split_z - 10.0,
+                                    fr_x0 + 6.0 + half_fw, fr_y0 + fr_d - 26.0, 8.0, half_fw, 26.0, fr_h - 16.0,
                                 )
                             )
 
@@ -2432,30 +3215,148 @@ def compile_universal(
                                 label=f"Ổ cắm tủ lạnh ({mod.id})",
                             )
                         )
-                        # Tủ trên tủ lạnh kẹp khít giữa 2 hồi bao (0 giao cắt!)
-                        over_z0 = fridge_h + 30.0
-                        if top_z_limit - over_z0 >= 250.0:
-                            # Đáy, nóc & hậu tủ trên tủ lạnh lọt lòng [inner_x0, inner_x1]
+
+                        # Khoang giữa trên tủ lạnh (Z = fridge_h .. lower_top_z): đáy + nóc + hậu 8mm + 1 cánh lật ngang (<=550mm)
+                        mid_h = lower_top_z - fridge_h
+                        if mid_h >= 180.0:
                             seg_parts.append(
                                 _make_box(
-                                    f"{seg_prefix}{mod.id}_OVER_BOTTOM", mod.id, "KITCHEN_TALL",
+                                    f"{seg_prefix}{mod.id}_MID_BOTTOM", mod.id, "KITCHEN_TALL",
                                     "BOTTOM_PANEL", "MDF_THUNG",
-                                    inner_x0, 0.0, over_z0, inner_w, encl_carcass_d, board_t,
+                                    inner_x0, 0.0, fridge_h, inner_w, encl_carcass_d, board_t,
                                 )
                             )
                             seg_parts.append(
                                 _make_box(
-                                    f"{seg_prefix}{mod.id}_OVER_TOP", mod.id, "KITCHEN_TALL",
+                                    f"{seg_prefix}{mod.id}_MID_TOP", mod.id, "KITCHEN_TALL",
+                                    "TOP_PANEL", "MDF_THUNG",
+                                    inner_x0, 0.0, lower_top_z - board_t, inner_w, encl_carcass_d, board_t,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    f"{seg_prefix}{mod.id}_MID_BACK", mod.id, "KITCHEN_TALL",
+                                    "BACK_PANEL", "MDF_HAU",
+                                    inner_x0, back_recess, fridge_h + board_t,
+                                    inner_w, back_t, max(40.0, mid_h - 2.0 * board_t),
+                                )
+                            )
+                            mid_is_flap = mid_h <= 550.0
+                            mid_door_count = 1 if mid_is_flap else (2 if inner_w >= 550.0 else 1)
+                            mid_cell = Cell(
+                                module_id=f"{mod.id}_MID",
+                                role="FRIDGE_MID",
+                                tier="UPPER",
+                                x0=inner_x0,
+                                x1=inner_x1,
+                                y0=back_recess + back_t,
+                                y1=encl_carcass_d,
+                                z0=fridge_h + board_t,
+                                z1=lower_top_z - board_t,
+                                module_x0=inner_x0,
+                                module_x1=inner_x1,
+                                carcass_d=encl_carcass_d,
+                                run_z0=fridge_h,
+                                run_z1=lower_top_z,
+                                material_group="MDF_THUNG",
+                                door_material=mod.door_material or "MDF_CANH",
+                                module=ModuleSpec(
+                                    id=f"{mod.id}_MID",
+                                    segment_id=seg.id,
+                                    tier="UPPER",
+                                    role="FRIDGE_MID",
+                                    width=inner_w,
+                                    door_count=mid_door_count,
+                                ),
+                            )
+                            seg_upper_cells.append(mid_cell)
+                            if mid_is_flap:
+                                seg_parts.append(
+                                    _make_box(
+                                        f"{seg_prefix}{mod.id}_MID_DOOR_FLAP", f"{mod.id}_MID", "KITCHEN_TALL",
+                                        "DOOR_WOOD", mod.door_material or "MDF_CANH",
+                                        inner_x0 + door_gap * 0.5, encl_carcass_d + door_gap, fridge_h + door_gap * 0.5,
+                                        max(80.0, inner_w - door_gap), board_t, max(80.0, mid_h - door_gap),
+                                        opening_symbol=OpeningSymbol(swing_dir="UP", hinge_side="TOP", door_count=1),
+                                    )
+                                )
+                            else:
+                                seg_parts.extend(
+                                    populator.add_doors(
+                                        mid_cell,
+                                        count=mid_door_count,
+                                        group="KITCHEN_TALL",
+                                        beveled_45=False,
+                                        audit_items=audit_items,
+                                        bottom_overhang=0.0,
+                                        add_handles=(populator.kitchen_handle_mode == "HANDLES"),
+                                    )
+                                )
+
+                        # Khối trên cùng (Z = joint_z .. top_z_limit): đặt trực tiếp không đáy riêng + 2 thanh 60mm + 2 cánh mở vát 45°
+                        if has_upper_block:
+                            up_h = top_z_limit - joint_z
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_UP_SIDE_L",
+                                    module_id=f"{mod.id}_OVER",
+                                    group="KITCHEN_TALL",
+                                    role="SIDE_LEFT",
+                                    material_group=mod.door_material or "MDF_CANH",
+                                    x=tall_x0,
+                                    y=0.0,
+                                    z=joint_z,
+                                    w=board_t,
+                                    d=encl_d,
+                                    h=up_h,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}{mod.id}_UP_SIDE_R",
+                                    module_id=f"{mod.id}_OVER",
+                                    group="KITCHEN_TALL",
+                                    role="SIDE_RIGHT",
+                                    material_group=mod.door_material or "MDF_CANH",
+                                    x=tall_x0 + tall_w - board_t,
+                                    y=0.0,
+                                    z=joint_z,
+                                    w=board_t,
+                                    d=encl_d,
+                                    h=up_h,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    f"{seg_prefix}{mod.id}_OVER_TOP", f"{mod.id}_OVER", "KITCHEN_TALL",
                                     "TOP_PANEL", "MDF_THUNG",
                                     inner_x0, 0.0, top_z_limit - board_t, inner_w, encl_carcass_d, board_t,
                                 )
                             )
                             seg_parts.append(
                                 _make_box(
-                                    f"{seg_prefix}{mod.id}_OVER_BACK", mod.id, "KITCHEN_TALL",
+                                    f"{seg_prefix}{mod.id}_OVER_BACK", f"{mod.id}_OVER", "KITCHEN_TALL",
                                     "BACK_PANEL", "MDF_HAU",
-                                    inner_x0, back_recess, over_z0 + board_t,
-                                    inner_w, back_t, (top_z_limit - board_t) - (over_z0 + board_t),
+                                    inner_x0, back_recess, joint_z,
+                                    inner_w, back_t, max(40.0, up_h - board_t),
+                                )
+                            )
+                            # 2 thanh khớp nối 60mm (chặn khe trước & giằng sau, vật liệu MDF_THUNG)
+                            jh_fr = min(60.0, max(20.0, up_h - board_t - 10.0))
+                            seg_parts.append(
+                                _make_box(
+                                    f"{seg_prefix}{mod.id}_OVER_JOINT_BLOCKER_60", f"{mod.id}_OVER", "KITCHEN_TALL",
+                                    "JOINT_BLOCKER_60", "MDF_THUNG",
+                                    inner_x0, encl_carcass_d - board_t, joint_z,
+                                    inner_w, board_t, jh_fr,
+                                )
+                            )
+                            seg_parts.append(
+                                _make_box(
+                                    f"{seg_prefix}{mod.id}_OVER_JOINT_CLEAT_BACK_60", f"{mod.id}_OVER", "KITCHEN_TALL",
+                                    "WALL_CLEAT", "MDF_THUNG",
+                                    inner_x0, back_recess + back_t, joint_z,
+                                    inner_w, board_t, jh_fr,
                                 )
                             )
                             over_cell = Cell(
@@ -2466,12 +3367,12 @@ def compile_universal(
                                 x1=inner_x1,
                                 y0=back_recess + back_t,
                                 y1=encl_carcass_d,
-                                z0=over_z0 + board_t,
+                                z0=joint_z,
                                 z1=top_z_limit - board_t,
-                                module_x0=tall_x0,
-                                module_x1=tall_x0 + tall_w,
+                                module_x0=inner_x0,
+                                module_x1=inner_x1,
                                 carcass_d=encl_carcass_d,
-                                run_z0=over_z0,
+                                run_z0=joint_z,
                                 run_z1=top_z_limit,
                                 material_group="MDF_THUNG",
                                 door_material=mod.door_material or "MDF_CANH",
@@ -2480,20 +3381,23 @@ def compile_universal(
                                     segment_id=seg.id,
                                     tier="UPPER",
                                     role="FRIDGE_OVER",
-                                    width=tall_w,
-                                    door_count=2 if tall_w >= 550.0 else 1,
+                                    width=inner_w,
+                                    door_count=2 if inner_w >= 550.0 else 1,
                                 ),
                             )
                             seg_upper_cells.append(over_cell)
+                            is_hl = populator.kitchen_handle_mode != "HANDLES"
                             seg_parts.extend(
                                 populator.add_doors(
                                     over_cell,
-                                    count=2 if tall_w >= 550.0 else 1,
+                                    count=2 if inner_w >= 550.0 else 1,
                                     group="KITCHEN_TALL",
-                                    beveled_45=False,
+                                    beveled_45=is_hl,
                                     audit_items=audit_items,
                                     bottom_overhang=0.0,
-                                    add_handles=(populator.kitchen_handle_mode == "HANDLES"),
+                                    bottom_raise=(finger_gap if is_hl else 0.0),
+                                    add_handles=(not is_hl),
+                                    bevel_edge=("BOTTOM" if is_hl else "TOP"),
                                 )
                             )
                     else:
@@ -2517,6 +3421,9 @@ def compile_universal(
                             base_dir=base_dir,
                             start_x=tall_x0,
                             run_prefix=f"{seg_prefix}{mod.id}_",
+                            plinth_flush_to_door=(not plinth_flush_to_carcass),
+                            side_to_floor=True,
+                            double_plinth_front=double_plinth_front,
                         )
                         seg_parts.extend(tp)
                         seg_base_cells.extend(tc)
@@ -2590,30 +3497,52 @@ def compile_universal(
                     base_dir=base_dir,
                     start_x=upper_start_x,
                     run_prefix=seg_prefix,
+                    max_run_length_mm=max_run_len,
+                    add_wall_cleats=True,
+                    wall_cleat_h=wall_cleat_h,
                 )
                 seg_parts.extend(up)
                 seg_upper_cells.extend(uc)
 
-                # Thanh đèn LED gầm tủ trên (layer ABF_LED7, is_board=False)
+                # Thanh đèn LED gầm tủ trên (layer ABF_LED7, is_board=False) — cắt dừng hai bên khoang hút mùi & góc chữ L
                 if spec.overrides.include_3d_appliances:
-                    upper_span_w = sum(float(m.width) for m in seg_upper)
-                    if upper_span_w > 120.0:
-                        led_y = max(40.0, float(seg.upper_depth) - board_t - door_gap - 55.0)
-                        seg_parts.append(
-                            _make_box(
-                                part_id=f"{seg_prefix}LED_UNDER_UPPER",
-                                module_id=None,
-                                group="KITCHEN_UPPER",
-                                role="LED_STRIP_UNDER",
-                                material_group="LED_GAM_TU",
-                                x=upper_start_x + 25.0,
-                                y=led_y,
-                                z=upper_z0 - 7.0,
-                                w=upper_span_w - 50.0,
-                                d=14.0,
-                                h=7.0,
+                    led_y = max(40.0, float(seg.upper_depth) - board_t - door_gap - 55.0)
+                    led_spans: List[Tuple[float, float]] = []
+                    cur_led_x0: Optional[float] = None
+                    cur_led_x1: float = upper_start_x
+                    scan_x = upper_start_x
+                    for um in seg_upper:
+                        ux0 = scan_x
+                        ux1 = scan_x + float(um.width)
+                        scan_x = ux1
+                        if str(um.role or "").strip().upper() == "HOOD":
+                            if cur_led_x0 is not None and (cur_led_x1 - cur_led_x0) > 80.0:
+                                led_spans.append((cur_led_x0, cur_led_x1))
+                            cur_led_x0 = None
+                        else:
+                            if cur_led_x0 is None:
+                                cur_led_x0 = ux0
+                            cur_led_x1 = ux1
+                    if cur_led_x0 is not None and (cur_led_x1 - cur_led_x0) > 80.0:
+                        led_spans.append((cur_led_x0, cur_led_x1))
+                    for l_idx, (lx0, lx1) in enumerate(led_spans, start=1):
+                        lw = (lx1 - lx0) - 30.0
+                        if lw > 60.0:
+                            seg_parts.append(
+                                _make_box(
+                                    part_id=f"{seg_prefix}LED_UNDER_UPPER_{l_idx}",
+                                    module_id=None,
+                                    group="KITCHEN_UPPER",
+                                    role="LED_STRIP_UNDER",
+                                    material_group="LED_GAM_TU",
+                                    x=lx0 + 15.0,
+                                    y=led_y,
+                                    z=upper_z0 - 7.0,
+                                    w=lw,
+                                    d=14.0,
+                                    h=7.0,
+                                )
                             )
-                        )
 
                 # Khối 3: Tủ kịch trần (CEILING tier) thẳng mạch cánh đứng với tủ trên
                 if enable_ceiling_tier and (ceiling_z1 - ceiling_z0) >= 200.0:
@@ -2684,6 +3613,11 @@ def compile_universal(
                             base_dir=base_dir,
                             start_x=ceiling_start_x,
                             run_prefix=f"{seg_prefix}CEIL_",
+                            max_run_length_mm=max_run_len,
+                            add_wall_cleats=True,
+                            wall_cleat_h=wall_cleat_h,
+                            omit_bottom_with_60mm_rails=same_uc_depth_seg,
+                            add_front_joint_blocker_60=(not same_uc_depth_seg),
                         )
                         seg_parts.extend(cp)
                         seg_upper_cells.extend(cc)
@@ -2700,6 +3634,59 @@ def compile_universal(
                                 label=f"Ổ cắm máy hút mùi ({ucell.module_id})",
                             )
                         )
+
+            # Hồi phủ ngoài cùng nguyên tấm (MDF_CANH, sâu bằng mặt cánh, kéo kịch dưới và trên)
+            is_handleless_k = populator.kitchen_handle_mode != "HANDLES"
+            u_overhang = 20.0 if is_handleless_k else 0.0
+            if not is_l_shape:
+                exposed_ends = ["LEFT", "RIGHT"]
+            elif seg_idx == 0:
+                exposed_ends = ["RIGHT"] if populator._l_direction == "LEFT" else ["LEFT"]
+            else:
+                exposed_ends = ["RIGHT"]
+
+            _apply_flush_outer_end_panels(
+                seg_parts,
+                groups=["KITCHEN_BASE"],
+                end_sides=exposed_ends,
+                board_t=board_t,
+                door_gap=door_gap,
+                z_bottom_override=0.0,
+                z_top_override=base_z1,
+            )
+            same_uc_depth = enable_ceiling_tier and abs(
+                float(raw_ceil_d if raw_ceil_d is not None else seg.base_depth) - float(seg.upper_depth)
+            ) <= 2.0
+            if same_uc_depth:
+                _apply_flush_outer_end_panels(
+                    seg_parts,
+                    groups=["KITCHEN_UPPER", "KITCHEN_CEILING"],
+                    end_sides=exposed_ends,
+                    board_t=board_t,
+                    door_gap=door_gap,
+                    z_bottom_override=upper_z0 - u_overhang,
+                    z_top_override=ceiling_h,
+                )
+            else:
+                _apply_flush_outer_end_panels(
+                    seg_parts,
+                    groups=["KITCHEN_UPPER"],
+                    end_sides=exposed_ends,
+                    board_t=board_t,
+                    door_gap=door_gap,
+                    z_bottom_override=upper_z0 - u_overhang,
+                    z_top_override=upper_z1 if enable_ceiling_tier else ceiling_h,
+                )
+                if enable_ceiling_tier:
+                    _apply_flush_outer_end_panels(
+                        seg_parts,
+                        groups=["KITCHEN_CEILING"],
+                        end_sides=exposed_ends,
+                        board_t=board_t,
+                        door_gap=door_gap,
+                        z_bottom_override=ceiling_z0,
+                        z_top_override=ceiling_h,
+                    )
 
             # Biến đổi tọa độ sang World cho nhánh xoay (seg_idx > 0 hoặc polyline không ở gốc 0)
             if abs(seg_rot) > 1e-6 or abs(p0[0]) > 1e-6 or abs(p0[1]) > 1e-6:
@@ -2777,8 +3764,20 @@ def compile_universal(
                 populator=populator,
                 audit_items=audit_items,
                 base_dir=base_dir,
+                omit_bottom_with_60mm_rails=True,
             )
             parts.extend(upper_parts)
+
+        # Hồi phủ ngoài cùng nguyên tấm kéo kịch sàn Z=0 lên trần cho Tủ Áo
+        _apply_flush_outer_end_panels(
+            parts,
+            groups=["WARDROBE_LOWER", "WARDROBE_UPPER"],
+            end_sides=["LEFT", "RIGHT"],
+            board_t=board_t,
+            door_gap=door_gap,
+            z_bottom_override=0.0,
+            z_top_override=total_h,
+        )
 
         for c in base_cells + upper_cells:
             elevation_cells.append(

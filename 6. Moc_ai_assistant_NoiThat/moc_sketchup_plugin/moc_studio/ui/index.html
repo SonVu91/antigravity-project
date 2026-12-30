@@ -57,9 +57,24 @@
   }
 
   /* Main content */
-  main { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
-  .tab-pane { display: none; flex-direction: column; gap: 10px; flex: 1; }
+  main { flex: 1; overflow: hidden; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .tab-pane { display: none; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: hidden; }
   .tab-pane.active { display: flex; }
+
+  /* 2-Column Builder Layout: Left controls (~410px scrollable) | Right full-height 2D CAD viewport */
+  .builder-split {
+    display: grid; grid-template-columns: 410px 1fr; gap: 10px; flex: 1; min-height: 0; height: 100%;
+  }
+  .builder-split.expanded { grid-template-columns: 0px 1fr; gap: 0; }
+  .builder-split.expanded .left-sidebar { display: none; }
+  .left-sidebar {
+    display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 4px; min-height: 0;
+  }
+  .left-sidebar::-webkit-scrollbar { width: 6px; }
+  .left-sidebar::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  .right-viewport {
+    display: flex; flex-direction: column; min-height: 0; height: 100%;
+  }
 
   .card {
     background: var(--panel); border: 1px solid var(--border);
@@ -101,19 +116,27 @@
     background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: #e0f2fe; font-weight: 600;
   }
 
-  /* Workspace split: 2D Elevation SVG + Inspector */
-  .workspace { display: grid; grid-template-columns: 1fr 310px; gap: 10px; flex: 1; min-height: 310px; }
+  /* 2D CAD Viewport (Right Column) */
   .svg-card {
     background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; height: 100%;
   }
-  .svg-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .svg-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
   #svgContainer {
-    flex: 1; display: flex; align-items: center; justify-content: center;
-    background: #0b1220; border-radius: 6px; border: 1px solid #1e293b; overflow: hidden;
-    min-height: 260px;
+    flex: 1; display: flex; align-items: flex-start; justify-content: center;
+    background: #ffffff; border-radius: 6px; border: 1px solid #cbd5e1; overflow: auto;
+    min-height: 0; padding: 8px;
   }
-  #svgContainer svg { width: 100%; height: 100%; max-height: 350px; }
+  #svgContainer svg { display: block; flex-shrink: 0; }
+  .zoom-controls { display: inline-flex; align-items: center; gap: 4px; background: #0f172a; padding: 2px 5px; border-radius: 6px; border: 1px solid var(--border); }
+  .zoom-btn { border: none; background: transparent; color: var(--text); font-size: 11.5px; font-weight: 700; padding: 3px 7px; border-radius: 4px; cursor: pointer; }
+  .zoom-btn:hover { background: #1e293b; }
+  .zoom-label { font-size: 11px; color: var(--accent); min-width: 38px; text-align: center; font-weight: 700; }
+  .btn.danger { background: #3f1d24; border-color: #ef4444; color: #fecaca; }
+  .btn.danger:hover { background: #7f1d1d; color: #fff; }
+  .view-tabs { display: inline-flex; gap: 4px; background: #0f172a; padding: 3px; border-radius: 7px; border: 1px solid var(--border); }
+  .view-tab { border: none; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 5px; cursor: pointer; }
+  .view-tab.active { background: var(--accent-2); color: #fff; }
   .bay-rect { cursor: pointer; transition: filter 0.12s; }
   .bay-rect:hover { filter: brightness(1.18); }
 
@@ -243,153 +266,174 @@
   <main>
     <!-- TAB 1: MỘC BUILDER -->
     <section class="tab-pane active" id="pane-builder">
-      <div class="nl-bar">
-        <input type="text" id="nlPromptInput" placeholder="Nhập lệnh nhanh tiếng Việt: VD 'Tủ bếp chữ L 3m2 x 2m1, hãng Garis, có máy rửa bát, tủ lạnh' hoặc 'Kệ TV 3m2 TV 65 inch có soundbar'..." />
-        <button class="btn primary" id="btnPlanFromText">✨ Chia từ câu chữ</button>
-      </div>
-      <div class="card">
-        <div class="row">
-          <div class="field">
-            <label>Hệ tủ</label>
-            <select id="cabinetType">
-              <option value="kitchen_i">Tủ Bếp chữ I</option>
-              <option value="kitchen_l">Tủ Bếp chữ L</option>
-              <option value="wardrobe">Tủ Áo</option>
-              <option value="tv_unit">Kệ TV / Vách TV</option>
-              <option value="vanity">Tủ Lavabo</option>
-            </select>
+      <div class="builder-split" id="builderSplit">
+        <!-- CỘT TRÁI: THÔNG SỐ TỦ + CÔNG NĂNG + CHỈNH NHANH KHOANG -->
+        <div class="left-sidebar">
+          <div class="nl-bar">
+            <input type="text" id="nlPromptInput" placeholder="Lệnh nhanh TV: VD 'Tủ bếp L 3m x 2m2, Eurogold'..." />
+            <button class="btn primary" id="btnPlanFromText" style="padding:6px 10px;">✨ Chia</button>
           </div>
-          <div class="field">
-            <label id="labelW">Rộng (mm)</label>
-            <input type="number" id="inputW" value="3450" min="600" max="12000" step="10" />
-          </div>
-          <div class="field" id="fieldW2" style="display:none;">
-            <label>Cạnh 2 (mm)</label>
-            <input type="number" id="inputW2" value="2200" min="1400" max="10000" step="10" />
-          </div>
-          <div class="field">
-            <label>Sâu (mm)</label>
-            <input type="number" id="inputD" value="600" min="300" max="900" step="10" />
-          </div>
-          <div class="field">
-            <label>Cao (mm)</label>
-            <input type="number" id="inputH" value="2700" min="1800" max="3600" step="10" />
-          </div>
-          <div class="field">
-            <label>&nbsp;</label>
-            <div class="row" style="gap:6px;">
-              <button class="btn" id="btnPickSu" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
-              <button class="btn" id="btnReadFloorplan" title="Đọc mặt bằng 2D DXF/PDF để trích chiều dài tường">📄 Đọc DXF/PDF</button>
+          <div class="card">
+            <div class="row">
+              <div class="field" style="flex:1; min-width:130px;">
+                <label>Hệ tủ</label>
+                <select id="cabinetType">
+                  <option value="kitchen_i">Tủ Bếp chữ I</option>
+                  <option value="kitchen_l">Tủ Bếp chữ L</option>
+                  <option value="wardrobe">Tủ Áo</option>
+                  <option value="tv_unit">Kệ TV / Vách TV</option>
+                  <option value="vanity">Tủ Lavabo</option>
+                </select>
+              </div>
+              <div class="field" id="fieldBrand" style="min-width:105px;">
+                <label>Hãng mặc định</label>
+                <select id="brandSelect">
+                  <option value="Eurogold">Eurogold</option>
+                  <option value="Garis">Garis</option>
+                  <option value="Hafele">Hafele</option>
+                  <option value="Bosch">Bosch</option>
+                  <option value="Konox">Konox</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row" style="margin-top:6px;">
+              <div class="field" style="flex:1;">
+                <label id="labelW">Rộng (mm)</label>
+                <input type="number" id="inputW" value="3450" min="600" max="12000" step="10" style="width:100%;" />
+              </div>
+              <div class="field" id="fieldW2" style="display:none; flex:1;">
+                <label>Cạnh 2 (mm)</label>
+                <input type="number" id="inputW2" value="2200" min="1400" max="10000" step="10" style="width:100%;" />
+              </div>
+              <div class="field" style="width:70px;">
+                <label>Sâu</label>
+                <input type="number" id="inputD" value="600" min="300" max="900" step="10" style="width:100%;" />
+              </div>
+              <div class="field" style="width:76px;">
+                <label>Cao</label>
+                <input type="number" id="inputH" value="2700" min="1800" max="3600" step="10" style="width:100%;" />
+              </div>
+            </div>
+
+            <div class="row" style="margin-top:6px;">
+              <button class="btn" id="btnPickSu" style="flex:1; justify-content:center; padding:5px 8px; font-size:11.5px;" title="Đọc Bounding Box của đối tượng đang chọn trong SketchUp">📐 Lấy từ SketchUp</button>
+              <button class="btn" id="btnReadFloorplan" style="flex:1; justify-content:center; padding:5px 8px; font-size:11.5px;" title="Đọc mặt bằng 2D DXF/PDF để trích chiều dài tường">📄 Đọc DXF/PDF</button>
               <input type="file" id="floorplanFileInput" accept=".dxf,.pdf" style="display:none;" />
             </div>
-          </div>
-          <div class="field" id="fieldBrand">
-            <label>Hãng mặc định</label>
-            <select id="brandSelect">
-              <option value="Eurogold">Eurogold</option>
-              <option value="Garis">Garis</option>
-              <option value="Hafele">Hafele</option>
-              <option value="Bosch">Bosch</option>
-              <option value="Konox">Konox</option>
-            </select>
-          </div>
-          <div class="field" id="fieldTvOpts" style="display:none;">
-            <label>Kích thước TV</label>
-            <div class="row" style="gap:6px;">
-              <select id="tvCodeSelect">
-                <option value="TV-43">TV 43"</option>
-                <option value="TV-50">TV 50"</option>
-                <option value="TV-55">TV 55"</option>
-                <option value="TV-65" selected>TV 65"</option>
-                <option value="TV-75">TV 75"</option>
-                <option value="TV-85">TV 85"</option>
-              </select>
-              <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
-                <input type="checkbox" id="chkSoundbar" /> Soundbar
-              </label>
+
+            <div class="row" id="fieldTvOpts" style="display:none; margin-top:6px;">
+              <div class="field" style="flex:1;">
+                <label>Kích thước TV</label>
+                <div class="row" style="gap:6px;">
+                  <select id="tvCodeSelect">
+                    <option value="TV-43">TV 43"</option>
+                    <option value="TV-50">TV 50"</option>
+                    <option value="TV-55">TV 55"</option>
+                    <option value="TV-65" selected>TV 65"</option>
+                    <option value="TV-75">TV 75"</option>
+                    <option value="TV-85">TV 85"</option>
+                  </select>
+                  <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
+                    <input type="checkbox" id="chkSoundbar" /> Soundbar
+                  </label>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="field" id="fieldVanityOpts" style="display:none;">
-            <label>Chậu Lavabo &amp; Gương</label>
-            <div class="row" style="gap:6px;">
-              <select id="basinCodeSelect">
-                <option value="TOTO-LT548">TOTO LT548 (Âm bàn)</option>
-                <option value="INAX-AL293V">Inax AL-293V (Dương bàn)</option>
-                <option value="KOHLER-K2214X">Kohler Ladena (Bán âm)</option>
-              </select>
-              <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
-                <input type="checkbox" id="chkMirror" checked /> Gương LED
-              </label>
+
+            <div class="row" id="fieldVanityOpts" style="display:none; margin-top:6px;">
+              <div class="field" style="flex:1;">
+                <label>Chậu Lavabo &amp; Gương</label>
+                <div class="row" style="gap:6px;">
+                  <select id="basinCodeSelect">
+                    <option value="TOTO-LT548">TOTO LT548 (Âm bàn)</option>
+                    <option value="INAX-AL293V">Inax AL-293V (Dương bàn)</option>
+                    <option value="KOHLER-K2214X">Kohler Ladena (Bán âm)</option>
+                  </select>
+                  <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--text);">
+                    <input type="checkbox" id="chkMirror" checked /> Gương LED
+                  </label>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="field" style="flex:1; min-width:190px;">
-            <label>Bộ vật liệu xưởng (Cánh / Chủ đạo)</label>
-            <select id="materialSelect"></select>
-          </div>
-          <div class="field">
-            <label>&nbsp;</label>
-            <button class="btn primary" id="btnSolve">⚡ Tự chia phương án</button>
-          </div>
-        </div>
 
-        <div class="chips" id="featureChips">
-          <div class="chip on" data-feat="SINK">Chậu rửa</div>
-          <div class="chip on" data-feat="COOKTOP">Bếp từ</div>
-          <div class="chip" data-feat="DISHWASHER">Máy rửa bát</div>
-          <div class="chip on" data-feat="KNIFE_BOARD">Giá dao thớt</div>
-          <div class="chip on" data-feat="PULLOUT_SPICE">Giá gia vị</div>
-          <div class="chip on" data-feat="RICE_BIN">Thùng gạo</div>
-          <div class="chip" data-feat="TRASH_BIN">Thùng rác</div>
-          <div class="chip l-only" data-feat="CORNER_LAZY_SUSAN" style="display:none;">Giá góc liên hoàn</div>
-          <div class="chip l-only" data-feat="FRIDGE" style="display:none;">Tủ lạnh</div>
-          <div class="chip l-only" data-feat="TALL_PANTRY" style="display:none;">Tủ đồ khô</div>
-          <div class="chip l-only" data-feat="OVEN_TOWER" style="display:none;">Lò nướng</div>
-        </div>
-
-        <div class="row" id="kitchenWorkshopOpts" style="gap:10px; margin-top:4px; padding-top:6px; border-top:1px solid var(--border); flex-wrap:wrap; align-items:center;">
-          <div class="field" style="flex-direction:row; align-items:center; gap:5px;">
-            <label style="white-space:nowrap;">Tầng kịch trần:</label>
-            <select id="ceilingDepthSelect" style="padding:3px 7px; font-size:11.5px;">
-              <option value="auto" selected>Sâu 600mm (phẳng tủ lạnh)</option>
-              <option value="350">Sâu 350mm (bằng tủ trên)</option>
-              <option value="0">Không làm tầng kịch trần</option>
-            </select>
-          </div>
-          <div class="field" style="flex-direction:row; align-items:center; gap:5px;">
-            <label style="white-space:nowrap;">Cánh tủ:</label>
-            <select id="handleModeSelect" style="padding:3px 7px; font-size:11.5px;">
-              <option value="HANDLELESS" selected>Không tay nắm (Vát 45° + Thò đáy 20mm)</option>
-              <option value="HANDLES">Gắn tay nắm inox</option>
-            </select>
-          </div>
-          <div class="field" id="fieldLDirection" style="display:none; flex-direction:row; align-items:center; gap:5px;">
-            <label style="white-space:nowrap;">Hướng chữ L:</label>
-            <select id="lDirectionSelect" style="padding:3px 7px; font-size:11.5px;">
-              <option value="RIGHT" selected>L-Phải</option>
-              <option value="LEFT">L-Trái</option>
-            </select>
-          </div>
-          <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text); cursor:pointer;">
-            <input type="checkbox" id="chk3dAppliances" checked /> Thiết bị 3D + LED gầm
-          </label>
-        </div>
-      </div>
-
-      <div class="workspace">
-        <div class="svg-card">
-          <div class="svg-toolbar">
-            <div class="row">
-              <button class="btn active-pa" id="btnPA1">PA1: Chuẩn công năng</button>
-              <button class="btn" id="btnPA2">PA2: Khoang rộng ít hồi</button>
+            <div class="row" style="margin-top:6px;">
+              <div class="field" style="flex:1;">
+                <label>Bộ vật liệu xưởng (Cánh / Chủ đạo)</label>
+                <select id="materialSelect" style="width:100%;"></select>
+              </div>
             </div>
-            <div id="planMeta" style="font-size:11.5px; color:var(--muted);">Bấm "Tự chia phương án" để khởi tạo sơ đồ 2D</div>
-          </div>
-          <div id="svgContainer">
-            <div style="color:var(--muted); font-size:12.5px;">Chưa có phương án. Hãy bấm ⚡ Tự chia phương án.</div>
-          </div>
-        </div>
 
-        <aside class="inspector">
+            <div class="chips" id="featureChips">
+              <div class="chip on" data-feat="SINK">Chậu rửa</div>
+              <div class="chip on" data-feat="COOKTOP">Bếp từ</div>
+              <div class="chip" data-feat="DISHWASHER">Máy rửa bát</div>
+              <div class="chip on" data-feat="KNIFE_BOARD">Giá dao thớt</div>
+              <div class="chip on" data-feat="PULLOUT_SPICE">Giá gia vị</div>
+              <div class="chip on" data-feat="RICE_BIN">Thùng gạo</div>
+              <div class="chip" data-feat="TRASH_BIN">Thùng rác</div>
+              <div class="chip l-only" data-feat="CORNER_LAZY_SUSAN" style="display:none;">Giá góc liên hoàn</div>
+              <div class="chip" data-feat="FRIDGE">Tủ lạnh</div>
+              <div class="chip l-only" data-feat="TALL_PANTRY" style="display:none;">Tủ đồ khô</div>
+              <div class="chip l-only" data-feat="OVEN_TOWER" style="display:none;">Lò nướng</div>
+            </div>
+
+            <div class="row" id="fridgeOptsRow" style="gap:6px; margin-top:6px; padding:6px 8px; background:#0f172a; border:1px solid var(--border); border-radius:8px; flex-wrap:wrap; align-items:center;">
+              <div class="field" style="flex-direction:row; align-items:center; gap:5px;">
+                <label style="white-space:nowrap;">Vị trí tủ lạnh:</label>
+                <select id="fridgePosSelect" style="padding:3px 6px; font-size:11.5px;">
+                  <option value="LEFT" selected>Đầu trái</option>
+                  <option value="RIGHT">Đầu phải</option>
+                </select>
+              </div>
+              <div class="field" style="flex-direction:row; align-items:center; gap:4px; flex:1; min-width:190px;">
+                <label style="white-space:nowrap;" title="Để trống = mặc định Side-by-Side lọt lòng 1000×1800×700mm; nhập kích thước máy sẽ tự cộng khe tản nhiệt +80R/+40C">KT máy (mm):</label>
+                <input type="number" id="inputFridgeW" placeholder="R (1000)" min="500" max="1400" step="10" style="width:62px; padding:3px 4px; font-size:11px;" />
+                <input type="number" id="inputFridgeH" placeholder="C (1800)" min="1200" max="2200" step="10" style="width:62px; padding:3px 4px; font-size:11px;" />
+                <input type="number" id="inputFridgeD" placeholder="S (700)" min="550" max="900" step="10" style="width:58px; padding:3px 4px; font-size:11px;" />
+              </div>
+            </div>
+
+            <div class="row" id="kitchenWorkshopOpts" style="gap:6px; margin-top:7px; padding-top:6px; border-top:1px solid var(--border); flex-wrap:wrap;">
+              <div class="field" style="flex:1; min-width:170px;">
+                <label>Tầng kịch trần (phào trần bằng mặt cánh)</label>
+                <select id="ceilingDepthSelect" style="padding:4px 6px; font-size:11.5px; width:100%;">
+                  <option value="350" selected>Phẳng tủ bếp trên (cùng sâu 350mm)</option>
+                  <option value="auto">Sâu 600mm (phẳng tủ lạnh)</option>
+                  <option value="0">Không làm tầng kịch trần</option>
+                </select>
+              </div>
+              <div class="field" style="flex:1; min-width:155px;">
+                <label>Cánh tủ</label>
+                <select id="handleModeSelect" style="padding:4px 6px; font-size:11.5px; width:100%;">
+                  <option value="HANDLELESS" selected>Không tay nắm (Vát 45° + Thò 20mm)</option>
+                  <option value="HANDLES">Gắn tay nắm inox</option>
+                </select>
+              </div>
+              <div class="row" style="width:100%; justify-content:space-between;">
+                <div class="field" id="fieldLDirection" style="display:none; flex-direction:row; align-items:center; gap:5px;">
+                  <label style="white-space:nowrap;">Hướng L:</label>
+                  <select id="lDirectionSelect" style="padding:3px 6px; font-size:11.5px;">
+                    <option value="RIGHT" selected>L-Phải</option>
+                    <option value="LEFT">L-Trái</option>
+                  </select>
+                  <label style="white-space:nowrap; margin-left:4px;">Nẹp góc:</label>
+                  <select id="cornerFillerSelect" style="padding:3px 6px; font-size:11.5px;">
+                    <option value="20">20mm</option>
+                    <option value="25" selected>25mm</option>
+                    <option value="30">30mm</option>
+                  </select>
+                </div>
+                <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text); cursor:pointer;">
+                  <input type="checkbox" id="chk3dAppliances" checked /> Thiết bị 3D + LED gầm
+                </label>
+              </div>
+            </div>
+
+            <button class="btn primary" id="btnSolve" style="width:100%; justify-content:center; margin-top:8px; padding:8px;">⚡ Tự chia phương án</button>
+          </div>
+
+          <aside class="inspector">
           <h3>Chỉnh nhanh khoang đang chọn</h3>
           <div id="inspectorEmpty" style="color:var(--muted); font-size:12px;">
             Bấm trực tiếp vào bất kỳ khoang nào trên sơ đồ mặt đứng 2D để đổi chiều rộng, mã phụ kiện hãng, vị trí hoặc khóa 🔒.
@@ -412,6 +456,15 @@
             </div>
 
             <div class="field">
+              <label>Số cánh mở</label>
+              <select id="selDoorCount">
+                <option value="auto">Tự động (theo chiều rộng mặt thoáng)</option>
+                <option value="1">1 cánh mở</option>
+                <option value="2">2 cánh mở</option>
+              </select>
+            </div>
+
+            <div class="field">
               <label>Mã phụ kiện / thiết bị hãng (lọc lắp vừa)</label>
               <select id="selHardware"></select>
             </div>
@@ -425,15 +478,58 @@
               <button class="btn" id="btnMoveLeft" style="flex:1; justify-content:center;">← Đổi sang trái</button>
               <button class="btn" id="btnMoveRight" style="flex:1; justify-content:center;">Đổi sang phải →</button>
             </div>
+
+            <div class="row">
+              <button class="btn" id="btnMergeLeft" style="flex:1; justify-content:center;" title="Xóa khoang này và cộng chiều rộng vào khoang bên trái">⟸ Gộp sang trái</button>
+              <button class="btn" id="btnMergeRight" style="flex:1; justify-content:center;" title="Xóa khoang này và cộng chiều rộng vào khoang bên phải">Gộp sang phải ⟹</button>
+            </div>
+
+            <button class="btn danger" id="btnDeleteModule" style="width:100%; justify-content:center;" title="Xóa khoang này và chia đều chiều rộng cho các khoang đang mở khóa">🗑 Xóa khoang (bù đều khoang mở khóa)</button>
           </div>
 
-          <div style="margin-top:auto;">
+          <div style="margin-top:6px;">
             <div style="font-size:11px; color:var(--muted); font-weight:600; margin-bottom:4px;">KIỂM ĐỊNH KỸ THUẬT SỐNG</div>
             <div class="audit-box" id="auditBox">
               <span class="audit-ok">● Sẵn sàng kiểm định lọt lòng hãng &amp; ABF.</span>
             </div>
           </div>
         </aside>
+        </div>
+
+        <!-- CỘT PHẢI: KHUNG XEM TRƯỚC 2D ĐÚNG TỈ LỆ 1:1 -->
+        <div class="right-viewport">
+          <div class="svg-card">
+            <div class="svg-toolbar">
+              <div class="row" style="gap:6px;">
+                <button class="btn active-pa" id="btnPA1" style="padding:5px 10px; font-size:12px;">PA1: Chuẩn công năng</button>
+                <button class="btn" id="btnPA2" style="padding:5px 10px; font-size:12px;">PA2: Khoang rộng</button>
+                <div class="view-tabs" id="viewModeTabs">
+                  <button class="view-tab active" data-view="front">Mặt đứng cánh</button>
+                  <button class="view-tab" data-view="section">Mặt cắt kết cấu</button>
+                  <button class="view-tab" data-view="plan">Mặt bằng &amp; góc L</button>
+                </div>
+                <div class="view-tabs" id="branchTabs" style="display:none;">
+                  <button class="view-tab active" data-branch="all">Cả 2 nhánh</button>
+                  <button class="view-tab" data-branch="0">Nhánh 1</button>
+                  <button class="view-tab" data-branch="1">Nhánh 2</button>
+                </div>
+              </div>
+              <div class="row" style="gap:6px;">
+                <div class="zoom-controls">
+                  <button class="zoom-btn" id="btnZoomOut" title="Thu nhỏ (hoặc cuộn chuột xuống)">−</button>
+                  <span class="zoom-label" id="zoomLabel">Vừa</span>
+                  <button class="zoom-btn" id="btnZoomIn" title="Phóng to (hoặc cuộn chuột lên)">+</button>
+                  <button class="zoom-btn" id="btnZoomFit" title="Tự động vừa khung nhìn">Vừa khung</button>
+                </div>
+                <button class="btn" id="btnToggleExpand" style="padding:4px 9px; font-size:11.5px;" title="Mở rộng khung 2D toàn màn hình">⛶ Mở rộng</button>
+              </div>
+            </div>
+            <div id="planMeta" style="font-size:11px; color:var(--muted);">Bấm "⚡ Tự chia phương án" ở cột trái để khởi tạo sơ đồ 2D đúng tỉ lệ 1:1</div>
+            <div id="svgContainer">
+              <div style="color:#64748b; font-size:13px; margin:auto;">Chưa có phương án. Hãy bấm <strong>⚡ Tự chia phương án</strong>.</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -601,6 +697,11 @@
     validation: null,
     auditItems: [],
     selectedModuleId: null,
+    viewMode: "front",
+    branchFilter: "all",
+    zoom: 1.0,
+    fitMode: true,
+    expanded: false,
     lockedIds: new Set(),
     origin: { x: 0, y: 0, z: 0 },
     lastExportPath: "",
@@ -772,9 +873,14 @@
         basin_code: uiType === "vanity" ? $("basinCodeSelect").value : null,
         include_mirror: uiType === "vanity" ? $("chkMirror").checked : true,
         l_direction: isL ? $("lDirectionSelect").value : "RIGHT",
+        corner_filler_mm: isL ? Number($("cornerFillerSelect").value) : null,
         upper_ceiling_depth: isKitchen ? upperCeilingDepth : null,
         kitchen_handle_mode: isKitchen ? $("handleModeSelect").value : "HANDLELESS",
-        include_3d_appliances: isKitchen ? $("chk3dAppliances").checked : true
+        include_3d_appliances: isKitchen ? $("chk3dAppliances").checked : true,
+        fridge_position: isKitchen && $("fridgePosSelect") ? $("fridgePosSelect").value : "LEFT",
+        fridge_width: (isKitchen && $("inputFridgeW") && Number($("inputFridgeW").value) > 0) ? Number($("inputFridgeW").value) : null,
+        fridge_height: (isKitchen && $("inputFridgeH") && Number($("inputFridgeH").value) > 0) ? Number($("inputFridgeH").value) : null,
+        fridge_depth: (isKitchen && $("inputFridgeD") && Number($("inputFridgeD").value) > 0) ? Number($("inputFridgeD").value) : null
       };
       const data = await apiFetch("/v6/solve", { method: "POST", body: JSON.stringify(body) });
       state.plans = data.plans;
@@ -796,96 +902,765 @@
   function renderElevationSVG() {
     const container = $("svgContainer");
     if (!state.spec) {
-      container.innerHTML = '<div style="color:var(--muted);">Chưa có dữ liệu sơ đồ 2D.</div>';
+      container.innerHTML = '<div style="color:#64748b;">Chưa có dữ liệu sơ đồ 2D.</div>';
       return;
     }
 
+    const viewMode = state.viewMode || "front";
     const segs = state.spec.placement.segments || [];
     const isLShape = state.spec.placement.shape === "L_SHAPE" && segs.length >= 2;
     const baseDepth0 = Number(segs[0] ? segs[0].base_depth : 600);
+    const upperDepth0 = Number(segs[0] ? segs[0].upper_depth : 350);
+    const seg2Depth = isLShape ? Number(segs[1].base_depth || 600) : baseDepth0;
+    const cfBase = Number(state.spec.overrides.corner_filler_base != null ? state.spec.overrides.corner_filler_base : 25);
+    const cfUpper = Number(state.spec.overrides.corner_filler_upper != null ? state.spec.overrides.corner_filler_upper : 25);
+    const lDir = String((state.spec.overrides && state.spec.overrides.l_direction) || "RIGHT").toUpperCase();
     const totalW = isLShape
       ? Math.max(0, Number(segs[0].length) + Number(segs[1].length) - baseDepth0)
       : segs.reduce((s, seg) => s + Number(seg.length), 0);
     const totalH = Number(state.spec.overrides.total_height || state.spec.ceiling_height || 2700);
     const ctype = state.spec.cabinet_type;
     const isKitchen = ctype === "kitchen";
+    const hasDw = state.spec.modules.some((m) => String(m.role || "").toUpperCase() === "DISHWASHER");
+    const counterH = Number(state.spec.overrides.counter_height || (hasDw ? 850 : 820));
+    const plinthH = isKitchen ? 100 : 80;
+    const stoneT = 20;
+    const backsplashH = 600;
     const ceilDepthOverride = state.spec.overrides ? state.spec.overrides.upper_ceiling_depth : null;
     const hasCeilingTier = isKitchen && totalH >= 2400 && (ceilDepthOverride === null || ceilDepthOverride === undefined || Number(ceilDepthOverride) > 0);
-    const ceilDepthLabel = ceilDepthOverride ? `${Math.round(Number(ceilDepthOverride))}mm` : `${Math.round(baseDepth0)}mm`;
+    const ceilDepthNum = ceilDepthOverride ? Number(ceilDepthOverride) : baseDepth0;
+    const topFillerH = 50;
+    const availAboveBs = Math.max(600, totalH - topFillerH - counterH - backsplashH);
+    const ceilH_mm = (hasCeilingTier && availAboveBs >= 1000) ? Math.max(300, Math.round(availAboveBs - 800)) : 0;
+    const upperH_mm = isKitchen ? Math.max(550, Math.round(availAboveBs - ceilH_mm)) : 600;
+    const isHandleless = !state.spec.overrides || state.spec.overrides.kitchen_handle_mode !== "HANDLES";
+    const boardT = 17;
+    const maxRunLen = 2400;
+
+    // Show/hide L-shape branch filter tabs
+    const branchTabsEl = $("branchTabs");
+    if (branchTabsEl) {
+      branchTabsEl.style.display = (isLShape && viewMode !== "plan") ? "inline-flex" : "none";
+    }
 
     const allBaseMods = state.spec.modules.filter((m) => m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL");
     const allUpperMods = state.spec.modules.filter((m) => m.tier === "UPPER");
 
-    const svgW = 760;
-    const padL = 32, padR = 20;
-    const drawW = svgW - padL - padR;
-
-    function buildModuleColor(role) {
-      if (role === "SINK" || role === "VANITY_BASIN") return "#0c4a6e";
-      if (role === "DISHWASHER" || role === "FRIDGE") return "#3b0764";
-      if (role === "COOKTOP" || role === "HOOD" || role === "OVEN_TOWER") return "#7c2d12";
-      if (role === "DISH_RACK" || role === "TALL_PANTRY") return "#14532d";
-      return "#1e293b";
+    function isCornerRole(role) {
+      const r = String(role || "").toUpperCase();
+      return r === "CORNER_BLIND" || r === "CORNER_LAZY_SUSAN" || r === "CORNER_UNIT";
     }
 
-    function renderSegmentBlock(seg, segIndex, yOffset, blockH) {
+    function getCornerBlindInfo(mod) {
+      const w = Number(mod.width);
+      const blindW = isLShape ? (seg2Depth + cfBase) : 0;
+      if (!isLShape || !isCornerRole(mod.role) || mod.tier !== "BASE" || w <= blindW + 180) {
+        return { hasBlind: false, blindW: 0, openW: w };
+      }
+      return { hasBlind: true, blindW, openW: Math.round(w - blindW) };
+    }
+
+    function getEffectiveDoorCount(mod) {
+      const role = String(mod.role || "").toUpperCase();
+      if (["DISHWASHER", "FRIDGE", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "TRASH_BIN", "TV", "SOUNDBAR", "TV_DRAWER", "VANITY_DRAWER"].includes(role)) {
+        return 0;
+      }
+      if (mod.door_count !== null && mod.door_count !== undefined && Number(mod.door_count) > 0) {
+        return Number(mod.door_count);
+      }
+      const cInfo = getCornerBlindInfo(mod);
+      if (cInfo.hasBlind) return cInfo.openW >= 550 ? 2 : 1;
+      return Number(mod.width) >= 550 ? 2 : 1;
+    }
+
+    function getLightFill(role, mode) {
+      const r = String(role || "").toUpperCase();
+      if (mode === "section") {
+        if (r === "SINK" || r === "VANITY_BASIN") return "#ecfeff";
+        if (r === "COOKTOP" || r === "HOOD") return "#fff7ed";
+        if (r === "DISHWASHER" || r === "FRIDGE" || r === "OVEN_TOWER") return "#e2e8f0";
+        return "#faf6f1";
+      }
+      if (r === "FRIDGE" || r === "DISHWASHER" || r === "OVEN_TOWER") return "#d6e2ec";
+      if (r === "HOOD") return "#cbd5e1";
+      if (r === "SINK" || r === "VANITY_BASIN") return "#e8dccb";
+      if (r === "COOKTOP" || r === "POT_DRAWER") return "#f0dec8";
+      if (r === "DISH_RACK") return "#f5e6d3";
+      if (r === "TV" || r === "SOUNDBAR") return "#1e293b";
+      if (r === "LED_MIRROR") return "#e0f2fe";
+      return "#f3dec6";
+    }
+
+    function computeSplitIndices(mods) {
+      const splits = new Set();
+      let runStart = 0;
+      let acc = 0;
+      for (let i = 0; i < mods.length; i++) {
+        const w = Number(mods[i].width);
+        const roleU = String(mods[i].role || "").toUpperCase();
+        const isSep = roleU === "SINK" || roleU === "DISHWASHER" || roleU === "FRIDGE" || mods[i].tier === "TALL";
+        if (isSep) {
+          if (i > runStart) splits.add(i);
+          runStart = i + 1;
+          acc = 0;
+          continue;
+        }
+        if (acc > 0 && acc + w > maxRunLen + 0.1) {
+          splits.add(i);
+          runStart = i;
+          acc = w;
+        } else {
+          acc += w;
+        }
+      }
+      return splits;
+    }
+
+    function drawDimH(x1, x2, y, label, bold = false) {
+      const mid = (x1 + x2) / 2;
+      let s = `<line x1="${x1.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#334155" stroke-width="${bold ? 1.3 : 1}"/>`;
+      s += `<line x1="${(x1 - 3.5).toFixed(1)}" y1="${(y + 3.5).toFixed(1)}" x2="${(x1 + 3.5).toFixed(1)}" y2="${(y - 3.5).toFixed(1)}" stroke="#334155" stroke-width="1.1"/>`;
+      s += `<line x1="${(x2 - 3.5).toFixed(1)}" y1="${(y + 3.5).toFixed(1)}" x2="${(x2 + 3.5).toFixed(1)}" y2="${(y - 3.5).toFixed(1)}" stroke="#334155" stroke-width="1.1"/>`;
+      s += `<text x="${mid.toFixed(1)}" y="${(y - 3.5).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="${bold ? 13 : 11.5}" font-weight="${bold ? 800 : 700}">${label}</text>`;
+      return s;
+    }
+
+    function drawDimV(x, y1, y2, label) {
+      const mid = (y1 + y2) / 2;
+      let s = `<line x1="${x.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#334155" stroke-width="1"/>`;
+      s += `<line x1="${(x - 3.5).toFixed(1)}" y1="${(y1 + 3.5).toFixed(1)}" x2="${(x + 3.5).toFixed(1)}" y2="${(y1 - 3.5).toFixed(1)}" stroke="#334155" stroke-width="1.1"/>`;
+      s += `<line x1="${(x - 3.5).toFixed(1)}" y1="${(y2 + 3.5).toFixed(1)}" x2="${(x + 3.5).toFixed(1)}" y2="${(y2 - 3.5).toFixed(1)}" stroke="#334155" stroke-width="1.1"/>`;
+      s += `<text x="${(x - 5.5).toFixed(1)}" y="${mid.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700" transform="rotate(-90 ${(x - 5.5).toFixed(1)} ${mid.toFixed(1)})">${label}</text>`;
+      return s;
+    }
+
+    function drawBadgeLabel(cx, cy, line1, line2 = "", line3 = "", maxW = 999) {
+      const charW = 6.6;
+      const longest = Math.max(line1.length, line2.length, line3.length);
+      const pillW = Math.min(maxW - 6, Math.max(44, longest * charW + 12));
+      const rows = 1 + (line2 ? 1 : 0) + (line3 ? 1 : 0);
+      const pillH = rows === 3 ? 40 : (rows === 2 ? 29 : 18);
+      let s = `<rect x="${(cx - pillW / 2).toFixed(1)}" y="${(cy - pillH / 2).toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="4" fill="#ffffff" fill-opacity="0.86" stroke="#cbd5e1" stroke-width="0.6"/>`;
+      if (rows === 1) {
+        s += `<text x="${cx.toFixed(1)}" y="${(cy + 4).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="11.5" font-weight="800">${line1}</text>`;
+      } else if (rows === 2) {
+        s += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="11.5" font-weight="800">${line1}</text>`;
+        s += `<text x="${cx.toFixed(1)}" y="${(cy + 11).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="11" font-weight="700">${line2}</text>`;
+      } else {
+        s += `<text x="${cx.toFixed(1)}" y="${(cy - 7).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="11.2" font-weight="800">${line1}</text>`;
+        s += `<text x="${cx.toFixed(1)}" y="${(cy + 5).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="10.8" font-weight="700">${line2}</text>`;
+        s += `<text x="${cx.toFixed(1)}" y="${(cy + 16).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="600">${line3}</text>`;
+      }
+      return s;
+    }
+
+    function computeFitDisplaySize(svgW, svgH) {
+      if (state.fitMode) {
+        const cw = Math.max(360, container.clientWidth - 20);
+        const ch = Math.max(320, container.clientHeight - 20);
+        const fitScale = Math.min(cw / svgW, ch / svgH);
+        const effScale = Math.max(0.45, Math.min(1.6, fitScale));
+        return { w: Math.round(svgW * effScale), h: Math.round(svgH * effScale) };
+      }
+      return { w: Math.round(svgW * state.zoom), h: Math.round(svgH * state.zoom) };
+    }
+
+    function drawPlanAppliance(x, y, w, h, role, vertical) {
+      const r = String(role || "").toUpperCase();
+      let s = "";
+      if (r === "SINK" || r === "VANITY_BASIN") {
+        const pad = Math.min(w, h) * 0.14;
+        const sw = w - pad * 2;
+        const sh = h - pad * 2;
+        s += `<rect x="${(x + pad).toFixed(1)}" y="${(y + pad).toFixed(1)}" width="${sw.toFixed(1)}" height="${sh.toFixed(1)}" rx="4" fill="#e2eef5" stroke="#475569" stroke-width="1"/>`;
+        if (!vertical && sw > 30) {
+          const bw = (sw - 6) / 2;
+          s += `<rect x="${(x + pad + 2).toFixed(1)}" y="${(y + pad + 3).toFixed(1)}" width="${bw.toFixed(1)}" height="${(sh - 6).toFixed(1)}" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="0.8"/>`;
+          s += `<rect x="${(x + pad + 4 + bw).toFixed(1)}" y="${(y + pad + 3).toFixed(1)}" width="${bw.toFixed(1)}" height="${(sh - 6).toFixed(1)}" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="0.8"/>`;
+          s += `<circle cx="${(x + pad + 2 + bw / 2).toFixed(1)}" cy="${(y + pad + sh / 2).toFixed(1)}" r="2.2" fill="#94a3b8"/>`;
+          s += `<circle cx="${(x + pad + 4 + bw * 1.5).toFixed(1)}" cy="${(y + pad + sh / 2).toFixed(1)}" r="2.2" fill="#94a3b8"/>`;
+        } else if (vertical && sh > 30) {
+          const bh = (sh - 6) / 2;
+          s += `<rect x="${(x + pad + 3).toFixed(1)}" y="${(y + pad + 2).toFixed(1)}" width="${(sw - 6).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="0.8"/>`;
+          s += `<rect x="${(x + pad + 3).toFixed(1)}" y="${(y + pad + 4 + bh).toFixed(1)}" width="${(sw - 6).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#ffffff" stroke="#64748b" stroke-width="0.8"/>`;
+        }
+      } else if (r === "COOKTOP") {
+        const pad = Math.min(w, h) * 0.14;
+        const cw = w - pad * 2;
+        const ch = h - pad * 2;
+        s += `<rect x="${(x + pad).toFixed(1)}" y="${(y + pad).toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="3" fill="#1e293b" stroke="#0f172a" stroke-width="1"/>`;
+        const rad = Math.max(3, Math.min(cw, ch) * 0.18);
+        const pts = [
+          [x + pad + cw * 0.28, y + pad + ch * 0.3],
+          [x + pad + cw * 0.72, y + pad + ch * 0.3],
+          [x + pad + cw * 0.28, y + pad + ch * 0.7],
+          [x + pad + cw * 0.72, y + pad + ch * 0.7]
+        ];
+        pts.forEach(([bx, by]) => {
+          s += `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="${rad.toFixed(1)}" fill="none" stroke="#f59e0b" stroke-width="1"/>`;
+        });
+      }
+      return s;
+    }
+
+    function renderPlanView() {
+      const svgW = 860;
+      const svgH = isLShape ? 540 : 320;
+      const disp = computeFitDisplaySize(svgW, svgH);
+      let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" width="${disp.w}" height="${disp.h}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff;">`;
+      svg += `<defs><pattern id="hatchCorner" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/></pattern></defs>`;
+      // Header bar
+      svg += `<rect x="0" y="0" width="${svgW}" height="32" fill="#102a43"/>`;
+      svg += `<text x="14" y="15" fill="#ffffff" font-size="11" font-weight="700">MẶT BẰNG BỐ TRÍ &amp; GÓC L — ${state.spec.moc_cabinet_id} (DÀI THỰC ${Math.round(totalW)}mm)</text>`;
+      svg += `<text x="14" y="27" fill="#bae6fd" font-size="8.5">Thùng dưới sâu ${Math.round(baseDepth0)}mm · Nét đứt xanh = Tủ trên sâu ${Math.round(upperDepth0)}mm · Nẹp góc ${Math.round(cfBase)}mm · Vạch cam = Tách khối &gt; 2400mm</text>`;
+
+      const s0 = segs[0];
+      const l1 = Number(s0.length);
+      const d1 = Number(s0.base_depth || 600);
+      const u1 = Number(s0.upper_depth || 350);
+      const s1 = isLShape ? segs[1] : null;
+      const l2 = s1 ? Number(s1.length) : 0;
+      const d2 = s1 ? Number(s1.base_depth || 600) : 0;
+
+      const scale = Math.min((svgW - 170) / Math.max(l1, 1000), (svgH - 120) / Math.max(isLShape ? l2 : d1 * 1.9, 950));
+      const ox = 72, oy = 62;
+
+      // Wall 1 (top thick architectural wall)
+      svg += `<rect x="${ox - 6}" y="${oy - 10}" width="${(l1 * scale + 12).toFixed(1)}" height="10" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>`;
+      svg += drawDimH(ox, ox + l1 * scale, oy - 16, `NHÁNH 1: ${Math.round(l1)} mm`, true);
+
+      const s1Base = state.spec.modules.filter((m) => m.segment_id === s0.id && (m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL"));
+      const s1Splits = computeSplitIndices(s1Base);
+      let cx = 0;
+      s1Base.forEach((m, idx) => {
+        const w = Number(m.width);
+        const xPx = ox + cx * scale;
+        const wPx = w * scale;
+        const dPx = (String(m.role || "").toUpperCase() === "FRIDGE" ? Math.max(d1, 700) : d1) * scale;
+        const isSel = m.id === state.selectedModuleId;
+        const sev = getModuleSeverity(m.id);
+        const stroke = isSel ? "#0284c7" : (sev === "BLOCK" ? "#dc2626" : (sev === "WARN" ? "#d97706" : "#334155"));
+        const cInfo = getCornerBlindInfo(m);
+
+        svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
+        svg += `<rect x="${xPx.toFixed(1)}" y="${oy}" width="${wPx.toFixed(1)}" height="${dPx.toFixed(1)}" fill="${getLightFill(m.role, "front")}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.1}"/>`;
+        // Side boards 17mm
+        const bt = Math.max(1.8, boardT * scale);
+        svg += `<rect x="${xPx.toFixed(1)}" y="${oy}" width="${bt.toFixed(1)}" height="${dPx.toFixed(1)}" fill="#d6bfa6" stroke="#64748b" stroke-width="0.5"/>`;
+        svg += `<rect x="${(xPx + wPx - bt).toFixed(1)}" y="${oy}" width="${bt.toFixed(1)}" height="${dPx.toFixed(1)}" fill="#d6bfa6" stroke="#64748b" stroke-width="0.5"/>`;
+
+        if (cInfo.hasBlind) {
+          const bwPx = cInfo.blindW * scale;
+          const owPx = cInfo.openW * scale;
+          const blindX = lDir === "LEFT" ? xPx : (xPx + owPx);
+          const openX = lDir === "LEFT" ? (xPx + bwPx) : xPx;
+          svg += `<rect x="${blindX.toFixed(1)}" y="${oy}" width="${bwPx.toFixed(1)}" height="${dPx.toFixed(1)}" fill="url(#hatchCorner)" stroke="#64748b" stroke-dasharray="3,2" stroke-width="0.8"/>`;
+          // Door swing arcs on clear opening
+          const dc = getEffectiveDoorCount(m);
+          const frontY = oy + dPx;
+          if (dc >= 2) {
+            const hw = owPx / 2;
+            svg += `<path d="M ${openX.toFixed(1)} ${frontY.toFixed(1)} L ${openX.toFixed(1)} ${(frontY + hw * 0.65).toFixed(1)} A ${(hw * 0.65).toFixed(1)} ${(hw * 0.65).toFixed(1)} 0 0 0 ${(openX + hw).toFixed(1)} ${frontY.toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1" stroke-dasharray="2,2"/>`;
+            svg += `<path d="M ${(openX + owPx).toFixed(1)} ${frontY.toFixed(1)} L ${(openX + owPx).toFixed(1)} ${(frontY + hw * 0.65).toFixed(1)} A ${(hw * 0.65).toFixed(1)} ${(hw * 0.65).toFixed(1)} 0 0 1 ${(openX + hw).toFixed(1)} ${frontY.toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1" stroke-dasharray="2,2"/>`;
+          } else {
+            const r = Math.min(owPx * 0.7, 36);
+            svg += `<path d="M ${openX.toFixed(1)} ${frontY.toFixed(1)} L ${openX.toFixed(1)} ${(frontY + r).toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 0 ${(openX + r).toFixed(1)} ${frontY.toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1" stroke-dasharray="2,2"/>`;
+          }
+          svg += `<text x="${(openX + owPx / 2).toFixed(1)}" y="${(oy + dPx * 0.74).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="7.5" font-weight="700">Mở ${cInfo.openW} (${dc}C)</text>`;
+        } else {
+          svg += drawPlanAppliance(xPx, oy, wPx, dPx, m.role, false);
+        }
+
+        if (wPx >= 28) {
+          const labelY = (m.role === "SINK" || m.role === "COOKTOP") ? (oy + dPx + 12) : (oy + dPx * 0.56);
+          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="8" font-weight="700">${ROLE_LABELS[m.role] || m.role}</text>`;
+          svg += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(labelY + 10).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="7.8" font-weight="600">${Math.round(w)}</text>`;
+        }
+        svg += `</g>`;
+        if (s1Splits.has(idx)) {
+          svg += `<line x1="${xPx.toFixed(1)}" y1="${oy - 3}" x2="${xPx.toFixed(1)}" y2="${(oy + dPx + 4).toFixed(1)}" stroke="#ea580c" stroke-width="2" stroke-dasharray="3,2"/>`;
+        }
+        cx += w;
+      });
+      // Upper T1 overlay dashed
+      svg += `<rect x="${ox}" y="${oy}" width="${(l1 * scale).toFixed(1)}" height="${(u1 * scale).toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="5,3"/>`;
+      svg += drawDimV(ox - 12, oy, oy + d1 * scale, `${Math.round(d1)}`);
+
+      if (isLShape && s1) {
+        const cornerX = ox + (l1 - d2) * scale;
+        svg += `<rect x="${(ox + l1 * scale).toFixed(1)}" y="${oy - 10}" width="10" height="${(l2 * scale + 16).toFixed(1)}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>`;
+        svg += drawDimV(ox + l1 * scale + 26, oy, oy + l2 * scale, `NHÁNH 2: ${Math.round(l2)} mm`);
+        // Corner filler marker
+        const cfY = oy + d1 * scale;
+        svg += `<rect x="${cornerX.toFixed(1)}" y="${cfY.toFixed(1)}" width="${(d2 * scale).toFixed(1)}" height="${(cfBase * scale).toFixed(1)}" fill="#dcfce7" stroke="#16a34a" stroke-dasharray="3,2" stroke-width="1"/>`;
+        svg += `<text x="${(cornerX + d2 * scale / 2).toFixed(1)}" y="${(cfY + cfBase * scale / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#15803d" font-size="7.2" font-weight="700">Nẹp góc ${Math.round(cfBase)}</text>`;
+
+        const s2Base = state.spec.modules.filter((m) => m.segment_id === s1.id && (m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL"));
+        const s2Splits = computeSplitIndices(s2Base);
+        let cy = d1 + cfBase;
+        s2Base.forEach((m, idx) => {
+          const w = Number(m.width);
+          const yPx = oy + cy * scale;
+          const hPx = w * scale;
+          const isSel = m.id === state.selectedModuleId;
+          const sev = getModuleSeverity(m.id);
+          const stroke = isSel ? "#0284c7" : (sev === "BLOCK" ? "#dc2626" : (sev === "WARN" ? "#d97706" : "#334155"));
+          svg += `<g class="bay-rect" data-mod-id="${m.id}">`;
+          svg += `<rect x="${cornerX.toFixed(1)}" y="${yPx.toFixed(1)}" width="${(d2 * scale).toFixed(1)}" height="${hPx.toFixed(1)}" fill="${getLightFill(m.role, "front")}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.1}"/>`;
+          svg += drawPlanAppliance(cornerX, yPx, d2 * scale, hPx, m.role, true);
+          if (hPx >= 22) {
+            const tx = (m.role === "COOKTOP" || m.role === "SINK") ? (cornerX - 8) : (cornerX + d2 * scale * 0.45);
+            const anchor = (m.role === "COOKTOP" || m.role === "SINK") ? "end" : "middle";
+            svg += `<text x="${tx.toFixed(1)}" y="${(yPx + hPx / 2 + 2).toFixed(1)}" text-anchor="${anchor}" fill="#0f172a" font-size="8" font-weight="700">${ROLE_LABELS[m.role] || m.role} (${Math.round(w)})</text>`;
+          }
+          svg += `</g>`;
+          if (s2Splits.has(idx)) {
+            svg += `<line x1="${cornerX - 4}" y1="${yPx.toFixed(1)}" x2="${(cornerX + d2 * scale + 6).toFixed(1)}" y2="${yPx.toFixed(1)}" stroke="#ea580c" stroke-width="2" stroke-dasharray="3,2"/>`;
+          }
+          cy += w;
+        });
+        svg += `<rect x="${(ox + (l1 - Number(s1.upper_depth || 350)) * scale).toFixed(1)}" y="${oy}" width="${(Number(s1.upper_depth || 350) * scale).toFixed(1)}" height="${(l2 * scale).toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="5,3"/>`;
+      }
+
+      svg += `</svg>`;
+      container.innerHTML = svg;
+      container.querySelectorAll(".bay-rect").forEach((g) => {
+        g.addEventListener("click", () => {
+          state.selectedModuleId = g.dataset.modId;
+          renderAll();
+        });
+      });
+      $("planMeta").textContent = `Mặt bằng & góc L | ${allBaseMods.length} khoang dưới/cao | Nẹp góc ${Math.round(cfBase)}mm | Bấm khoang để chỉnh/gộp`;
+    }
+
+    if (viewMode === "plan") {
+      renderPlanView();
+      return;
+    }
+
+    function drawDoorDetails(xPx, yPx, wPx, hPx, mod, tier) {
+      let s = "";
+      const role = String(mod.role || "").toUpperCase();
+      // Subtle 17mm side boards visual on edges
+      if (wPx >= 26) {
+        s += `<line x1="${(xPx + 2).toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${(xPx + 2).toFixed(1)}" y2="${(yPx + hPx).toFixed(1)}" stroke="#cbd5e1" stroke-width="0.6"/>`;
+        s += `<line x1="${(xPx + wPx - 2).toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${(xPx + wPx - 2).toFixed(1)}" y2="${(yPx + hPx).toFixed(1)}" stroke="#cbd5e1" stroke-width="0.6"/>`;
+      }
+
+      if (role === "FRIDGE") {
+        // Khối Tủ lạnh Side-by-Side tiêu chuẩn (Khach bep aTruong):
+        // 2 hồi phủ 17mm + hốc tủ lạnh dưới + khoang giữa 1 cánh lật ngang (đỉnh khóa bằng T1) + khe móc 25mm + khối trên 2 cánh mở
+        const btPx = Math.max(3, boardT * scale);
+        const inX = xPx + btPx;
+        const inW = Math.max(8, wPx - 2 * btPx);
+        const ov = mod.module_overrides || {};
+        const fhMm = ov.fridge_height ? (ov.fridge_is_cavity ? Number(ov.fridge_height) : Number(ov.fridge_height) + 40) : 1800;
+        const jointMm = isKitchen ? (counterH + backsplashH + upperH_mm) : 2280;
+        const fridgeTopY = sy(fhMm);
+        const jointY = sy(jointMm);
+        const gapPx = isHandleless ? Math.max(3.5, 25 * scale) : 0;
+        // 2 hồi phủ ngoài 17mm kéo suốt từ sàn lên dưới phào trần
+        s += `<rect x="${xPx.toFixed(1)}" y="${yPx.toFixed(1)}" width="${btPx.toFixed(1)}" height="${(floorY - yPx).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>`;
+        s += `<rect x="${(xPx + wPx - btPx).toFixed(1)}" y="${yPx.toFixed(1)}" width="${btPx.toFixed(1)}" height="${(floorY - yPx).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>`;
+        // Khối trên cùng (2 cánh mở vát 45° + khe móc 25mm)
+        const upDoorH = Math.max(10, (jointY - yPx) - gapPx);
+        if (jointY > yPx + 14) {
+          s += `<rect x="${inX.toFixed(1)}" y="${yPx.toFixed(1)}" width="${inW.toFixed(1)}" height="${upDoorH.toFixed(1)}" fill="#ebd8c3" stroke="#334155" stroke-width="1"/>`;
+          if (inW >= 24) {
+            const umid = inX + inW / 2;
+            s += `<line x1="${umid.toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${umid.toFixed(1)}" y2="${(yPx + upDoorH).toFixed(1)}" stroke="#334155" stroke-width="1.2"/>`;
+            s += `<polyline points="${umid.toFixed(1)},${yPx.toFixed(1)} ${inX.toFixed(1)},${(yPx + upDoorH / 2).toFixed(1)} ${umid.toFixed(1)},${(yPx + upDoorH).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+            s += `<polyline points="${umid.toFixed(1)},${yPx.toFixed(1)} ${(inX + inW).toFixed(1)},${(yPx + upDoorH / 2).toFixed(1)} ${umid.toFixed(1)},${(yPx + upDoorH).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+          }
+          if (gapPx > 0) {
+            s += `<rect x="${inX.toFixed(1)}" y="${(yPx + upDoorH).toFixed(1)}" width="${inW.toFixed(1)}" height="${gapPx.toFixed(1)}" fill="#334155" fill-opacity="0.78"/>`;
+          }
+        }
+        // Khoang giữa trên tủ lạnh: 1 cánh lật ngang (<=550mm) hoặc 2 cánh mở
+        const midHpx = Math.max(8, fridgeTopY - jointY);
+        if (midHpx > 10) {
+          s += `<rect x="${inX.toFixed(1)}" y="${jointY.toFixed(1)}" width="${inW.toFixed(1)}" height="${midHpx.toFixed(1)}" fill="#f3dec6" stroke="#334155" stroke-width="1"/>`;
+          if ((jointMm - fhMm) <= 550) {
+            s += `<polyline points="${(inX + 2).toFixed(1)},${fridgeTopY.toFixed(1)} ${(inX + inW / 2).toFixed(1)},${(jointY + 3).toFixed(1)} ${(inX + inW - 2).toFixed(1)},${fridgeTopY.toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.75" stroke-dasharray="3,2"/>`;
+          } else {
+            const mmid = inX + inW / 2;
+            s += `<line x1="${mmid.toFixed(1)}" y1="${jointY.toFixed(1)}" x2="${mmid.toFixed(1)}" y2="${fridgeTopY.toFixed(1)}" stroke="#334155" stroke-width="1.2"/>`;
+          }
+        }
+        // Hốc tủ lạnh Side-by-Side (Z = 0 .. fhMm)
+        const cavH = Math.max(20, floorY - fridgeTopY);
+        s += `<rect x="${inX.toFixed(1)}" y="${fridgeTopY.toFixed(1)}" width="${inW.toFixed(1)}" height="${cavH.toFixed(1)}" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>`;
+        const fMid = inX + inW * 0.5;
+        s += `<line x1="${fMid.toFixed(1)}" y1="${(fridgeTopY + 4).toFixed(1)}" x2="${fMid.toFixed(1)}" y2="${(floorY - 4).toFixed(1)}" stroke="#475569" stroke-width="1.2"/>`;
+        s += `<rect x="${(fMid - 4).toFixed(1)}" y="${(fridgeTopY + cavH * 0.25).toFixed(1)}" width="1.8" height="${(cavH * 0.25).toFixed(1)}" fill="#334155"/>`;
+        s += `<rect x="${(fMid + 2.2).toFixed(1)}" y="${(fridgeTopY + cavH * 0.25).toFixed(1)}" width="1.8" height="${(cavH * 0.25).toFixed(1)}" fill="#334155"/>`;
+        return s;
+      }
+
+      if (role === "HOOD" && tier === "UPPER") {
+        // 2 cánh gỗ che hút mùi nâng đáy lên 70mm (7cm) so với cánh xung quanh + máy hút mùi âm tủ ở phần hở 70mm
+        const raisePx = Math.max(7, Math.min(hPx * 0.22, hPx * (70 / Math.max(upperH_mm, 500))));
+        const doorH = Math.max(10, hPx - raisePx);
+        const hoodY = yPx + doorH;
+        // Phần hở 70mm dưới đáy: thân máy hút mùi âm tủ màu xám thép
+        s += `<rect x="${(xPx + 2).toFixed(1)}" y="${hoodY.toFixed(1)}" width="${Math.max(4, wPx - 4).toFixed(1)}" height="${raisePx.toFixed(1)}" fill="#94a3b8" stroke="#334155" stroke-width="1"/>`;
+        s += `<line x1="${(xPx + 4).toFixed(1)}" y1="${(hoodY + raisePx * 0.5).toFixed(1)}" x2="${(xPx + wPx - 4).toFixed(1)}" y2="${(hoodY + raisePx * 0.5).toFixed(1)}" stroke="#1e293b" stroke-width="0.9"/>`;
+        // 2 cánh gỗ phía trên (đáy nâng lên 70mm)
+        s += `<rect x="${xPx.toFixed(1)}" y="${yPx.toFixed(1)}" width="${wPx.toFixed(1)}" height="${doorH.toFixed(1)}" fill="#f3dec6" stroke="#334155" stroke-width="1.1"/>`;
+        const mid = xPx + wPx / 2;
+        s += `<line x1="${mid.toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${mid.toFixed(1)}" y2="${(yPx + doorH).toFixed(1)}" stroke="#334155" stroke-width="1.3"/>`;
+        s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${xPx.toFixed(1)},${(yPx + doorH / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + doorH).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${(xPx + wPx).toFixed(1)},${(yPx + doorH / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + doorH).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        if (wPx >= 48) {
+          s += `<text x="${mid.toFixed(1)}" y="${(hoodY - 3).toFixed(1)}" text-anchor="middle" fill="#b45309" font-size="9.5" font-weight="800">nâng 70</text>`;
+        }
+        return s;
+      }
+
+      if (role === "DISH_RACK" && tier === "UPPER") {
+        // Lift-up doors (Cánh lật ↑) — chỉ áp dụng cho tầng bếp trên UPPER, KHÔNG áp dụng tầng KHO kịch trần!
+        const midY = yPx + hPx * 0.42;
+        s += `<line x1="${xPx.toFixed(1)}" y1="${midY.toFixed(1)}" x2="${(xPx + wPx).toFixed(1)}" y2="${midY.toFixed(1)}" stroke="#334155" stroke-width="1.3"/>`;
+        s += `<polyline points="${(xPx + 2).toFixed(1)},${midY.toFixed(1)} ${(xPx + wPx / 2).toFixed(1)},${(yPx + 3).toFixed(1)} ${(xPx + wPx - 2).toFixed(1)},${midY.toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.7" stroke-dasharray="3,2"/>`;
+        s += `<polyline points="${(xPx + 2).toFixed(1)},${(yPx + hPx).toFixed(1)} ${(xPx + wPx / 2).toFixed(1)},${(midY + 3).toFixed(1)} ${(xPx + wPx - 2).toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.7" stroke-dasharray="3,2"/>`;
+        return s;
+      }
+
+      if (role === "COOKTOP" || role === "POT_DRAWER" || role === "TV_DRAWER" || role === "VANITY_DRAWER") {
+        const rows = role === "COOKTOP" ? 3 : 2;
+        const ratios = rows === 3 ? [0.22, 0.39, 0.39] : [0.45, 0.55];
+        let cy = yPx;
+        ratios.forEach((rt, rIdx) => {
+          const rh = hPx * rt;
+          if (rIdx > 0) {
+            s += `<line x1="${xPx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${(xPx + wPx).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="#334155" stroke-width="1.4"/>`;
+          }
+          if (isKitchen && isHandleless) {
+            s += `<line x1="${(xPx + 3).toFixed(1)}" y1="${(cy + 2.5).toFixed(1)}" x2="${(xPx + wPx - 3).toFixed(1)}" y2="${(cy + 2.5).toFixed(1)}" stroke="#94a3b8" stroke-width="1"/>`;
+          } else {
+            s += `<line x1="${(xPx + wPx * 0.35).toFixed(1)}" y1="${(cy + rh * 0.35).toFixed(1)}" x2="${(xPx + wPx * 0.65).toFixed(1)}" y2="${(cy + rh * 0.35).toFixed(1)}" stroke="#334155" stroke-width="2" stroke-linecap="round"/>`;
+          }
+          cy += rh;
+        });
+        return s;
+      }
+
+      // Corner blind panel + clear opening doors
+      const cInfo = getCornerBlindInfo(mod);
+      if (cInfo.hasBlind && tier === "BASE") {
+        const blindRatio = cInfo.blindW / Number(mod.width);
+        const bwPx = wPx * blindRatio;
+        const owPx = wPx - bwPx;
+        const blindX = lDir === "LEFT" ? xPx : (xPx + owPx);
+        const openX = lDir === "LEFT" ? (xPx + bwPx) : xPx;
+        s += `<rect x="${blindX.toFixed(1)}" y="${yPx.toFixed(1)}" width="${bwPx.toFixed(1)}" height="${hPx.toFixed(1)}" fill="#e2e8f0" stroke="#64748b" stroke-width="1" stroke-dasharray="3,2"/>`;
+        if (bwPx >= 32) {
+          s += `<text x="${(blindX + bwPx / 2).toFixed(1)}" y="${(yPx + hPx / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="7.5" font-weight="600">Mù ${Math.round(cInfo.blindW)}</text>`;
+        }
+        const dc = getEffectiveDoorCount(mod);
+        if (dc >= 2 && owPx >= 20) {
+          const mid = openX + owPx / 2;
+          s += `<line x1="${mid.toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${mid.toFixed(1)}" y2="${(yPx + hPx).toFixed(1)}" stroke="#334155" stroke-width="1.4"/>`;
+          s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${openX.toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+          s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${(openX + owPx).toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        } else if (owPx >= 14) {
+          s += `<polyline points="${(openX + owPx).toFixed(1)},${yPx.toFixed(1)} ${openX.toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${(openX + owPx).toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        }
+        if (isKitchen && isHandleless) {
+          s += `<line x1="${(openX + 2).toFixed(1)}" y1="${(yPx + 3).toFixed(1)}" x2="${(openX + owPx - 2).toFixed(1)}" y2="${(yPx + 3).toFixed(1)}" stroke="#64748b" stroke-width="1"/>`;
+        }
+        return s;
+      }
+
+      const dCount = (tier === "CEILING")
+        ? ((mod.door_count && mod.door_count > 0) ? Number(mod.door_count) : (Number(mod.width) >= 550 ? 2 : 1))
+        : getEffectiveDoorCount(mod);
+      if (dCount >= 2 && wPx >= 24) {
+        const mid = xPx + wPx / 2;
+        s += `<line x1="${mid.toFixed(1)}" y1="${yPx.toFixed(1)}" x2="${mid.toFixed(1)}" y2="${(yPx + hPx).toFixed(1)}" stroke="#334155" stroke-width="1.3"/>`;
+        s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${xPx.toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        s += `<polyline points="${mid.toFixed(1)},${yPx.toFixed(1)} ${(xPx + wPx).toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${mid.toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+        if (!isHandleless || ctype === "wardrobe") {
+          const hy = tier === "BASE" ? yPx + 10 : yPx + hPx - 22;
+          s += `<rect x="${(mid - 5).toFixed(1)}" y="${hy.toFixed(1)}" width="1.8" height="14" fill="#334155"/>`;
+          s += `<rect x="${(mid + 3.2).toFixed(1)}" y="${hy.toFixed(1)}" width="1.8" height="14" fill="#334155"/>`;
+        }
+      } else if (dCount === 1 && wPx >= 16) {
+        s += `<polyline points="${(xPx + wPx).toFixed(1)},${yPx.toFixed(1)} ${xPx.toFixed(1)},${(yPx + hPx / 2).toFixed(1)} ${(xPx + wPx).toFixed(1)},${(yPx + hPx).toFixed(1)}" fill="none" stroke="#64748b" stroke-width="0.65" stroke-dasharray="3,2"/>`;
+      }
+      if (isKitchen && isHandleless && tier === "BASE" && dCount > 0) {
+        s += `<line x1="${(xPx + 2).toFixed(1)}" y1="${(yPx + 2.8).toFixed(1)}" x2="${(xPx + wPx - 2).toFixed(1)}" y2="${(yPx + 2.8).toFixed(1)}" stroke="#64748b" stroke-width="1"/>`;
+      }
+      return s;
+    }
+
+    function drawSectionInternals(xPx, yPx, wPx, hPx, mod, tier) {
+      let s = "";
+      const role = String(mod.role || "").toUpperCase();
+      const bt = Math.max(2.2, Math.min(4.2, wPx * 0.055));
+      // Actual 17mm vertical side panels + top/bottom carcass boards
+      s += `<rect x="${xPx.toFixed(1)}" y="${yPx.toFixed(1)}" width="${bt.toFixed(1)}" height="${hPx.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+      s += `<rect x="${(xPx + wPx - bt).toFixed(1)}" y="${yPx.toFixed(1)}" width="${bt.toFixed(1)}" height="${hPx.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+      s += `<rect x="${(xPx + bt).toFixed(1)}" y="${(yPx + hPx - bt).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${bt.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+
+      if (isKitchen && tier === "BASE") {
+        // 80mm double top finger stop
+        const stopH = Math.max(4, hPx * 0.1);
+        s += `<rect x="${(xPx + bt).toFixed(1)}" y="${yPx.toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${stopH.toFixed(1)}" fill="#bae6fd" stroke="#0284c7" stroke-width="0.8"/>`;
+        if (role === "COOKTOP" || role === "POT_DRAWER") {
+          const midY = yPx + hPx * 0.5;
+          s += `<rect x="${(xPx + bt).toFixed(1)}" y="${(midY - 3).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="6" fill="#fed7aa" stroke="#ea580c" stroke-width="0.8"/>`;
+          s += `<rect x="${(xPx + bt + 3).toFixed(1)}" y="${(yPx + hPx * 0.2).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt - 6).toFixed(1)}" height="${(hPx * 0.22).toFixed(1)}" fill="#ffffff" stroke="#64748b" stroke-width="0.9"/>`;
+          s += `<rect x="${(xPx + bt + 3).toFixed(1)}" y="${(yPx + hPx * 0.65).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt - 6).toFixed(1)}" height="${(hPx * 0.24).toFixed(1)}" fill="#ffffff" stroke="#64748b" stroke-width="0.9"/>`;
+        } else if (role === "SINK") {
+          // Sink bowl + siphon schematic
+          s += `<rect x="${(xPx + bt + 4).toFixed(1)}" y="${(yPx + 2).toFixed(1)}" width="${Math.max(4, wPx - 2 * bt - 8).toFixed(1)}" height="${(hPx * 0.24).toFixed(1)}" rx="3" fill="#e0f2fe" stroke="#0284c7" stroke-width="0.9"/>`;
+          s += `<path d="M ${(xPx + wPx / 2).toFixed(1)} ${(yPx + hPx * 0.26).toFixed(1)} L ${(xPx + wPx / 2).toFixed(1)} ${(yPx + hPx * 0.55).toFixed(1)} Q ${(xPx + wPx / 2).toFixed(1)} ${(yPx + hPx * 0.65).toFixed(1)} ${(xPx + wPx * 0.65).toFixed(1)} ${(yPx + hPx * 0.65).toFixed(1)}" fill="none" stroke="#0284c7" stroke-width="1.2"/>`;
+        } else if (role === "BASE_STORAGE" || role === "PREP" || isCornerRole(role)) {
+          s += `<rect x="${(xPx + bt).toFixed(1)}" y="${(yPx + hPx * 0.5).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${bt.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+        }
+      } else if (isKitchen && (tier === "UPPER" || tier === "CEILING") && role !== "HOOD") {
+        // Top board + 60mm wall cleats
+        s += `<rect x="${(xPx + bt).toFixed(1)}" y="${yPx.toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${bt.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+        const ch = Math.max(3, hPx * 0.08);
+        s += `<rect x="${(xPx + bt).toFixed(1)}" y="${(yPx + bt).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${ch.toFixed(1)}" fill="#fef3c7" stroke="#d97706" stroke-width="0.7"/>`;
+        if (tier === "UPPER" && role === "DISH_RACK") {
+          s += `<line x1="${(xPx + bt + 2).toFixed(1)}" y1="${(yPx + hPx * 0.45).toFixed(1)}" x2="${(xPx + wPx - bt - 2).toFixed(1)}" y2="${(yPx + hPx * 0.45).toFixed(1)}" stroke="#0284c7" stroke-width="1.1" stroke-dasharray="3,2"/>`;
+          s += `<line x1="${(xPx + bt + 2).toFixed(1)}" y1="${(yPx + hPx * 0.72).toFixed(1)}" x2="${(xPx + wPx - bt - 2).toFixed(1)}" y2="${(yPx + hPx * 0.72).toFixed(1)}" stroke="#0284c7" stroke-width="1.1" stroke-dasharray="3,2"/>`;
+        } else if (tier === "UPPER") {
+          s += `<rect x="${(xPx + bt).toFixed(1)}" y="${(yPx + hPx * 0.5).toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${bt.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.7"/>`;
+        }
+      } else if (ctype === "wardrobe" && tier === "BASE") {
+        if (role === "HANGING_LONG" || role === "HANGING_DOUBLE") {
+          s += `<line x1="${(xPx + bt + 2).toFixed(1)}" y1="${(yPx + hPx * 0.14).toFixed(1)}" x2="${(xPx + wPx - bt - 2).toFixed(1)}" y2="${(yPx + hPx * 0.14).toFixed(1)}" stroke="#0284c7" stroke-width="2"/>`;
+          if (role === "HANGING_DOUBLE") {
+            s += `<line x1="${(xPx + bt + 2).toFixed(1)}" y1="${(yPx + hPx * 0.56).toFixed(1)}" x2="${(xPx + wPx - bt - 2).toFixed(1)}" y2="${(yPx + hPx * 0.56).toFixed(1)}" stroke="#0284c7" stroke-width="2"/>`;
+          }
+        } else {
+          for (let i = 1; i <= 4; i++) {
+            const sy = yPx + (hPx / 5) * i;
+            s += `<rect x="${(xPx + bt).toFixed(1)}" y="${sy.toFixed(1)}" width="${Math.max(1, wPx - 2 * bt).toFixed(1)}" height="${bt.toFixed(1)}" fill="#d6bfa6" stroke="#475569" stroke-width="0.6"/>`;
+          }
+        }
+      }
+      return s;
+    }
+
+    function renderSideCrossSections(startX, topY, boxW, boxH) {
+      // 2 Mặt cắt ngang A-A (Qua chậu) & B-B (Qua bếp) gọn bên phải
+      const gap = 10;
+      const eachW = (boxW - gap) / 2;
+      let out = "";
+
+      function drawOneSection(ox, title, kind) {
+        let s = "";
+        s += `<rect x="${ox.toFixed(1)}" y="${topY.toFixed(1)}" width="${eachW.toFixed(1)}" height="${boxH.toFixed(1)}" rx="4" fill="#fcfbf9" stroke="#cbd5e1" stroke-width="1"/>`;
+        s += `<text x="${(ox + eachW / 2).toFixed(1)}" y="${(topY + 13).toFixed(1)}" text-anchor="middle" fill="#102a43" font-size="8.5" font-weight="700">${title}</text>`;
+
+        const wallX = ox + 18;
+        const floorY = topY + boxH - 34;
+        const usableH = boxH - 58;
+        // True 1:1 scale for side cross section!
+        const scaleS = Math.min(usableH / Math.max(totalH, 2400), (eachW - 44) / Math.max(baseDepth0 + 120, 720));
+
+        const wallTopY = floorY - totalH * scaleS;
+        // Wall + floor lines
+        s += `<line x1="${wallX}" y1="${wallTopY.toFixed(1)}" x2="${wallX}" y2="${floorY.toFixed(1)}" stroke="#334155" stroke-width="2.2"/>`;
+        s += `<line x1="${wallX - 4}" y1="${floorY.toFixed(1)}" x2="${(ox + eachW - 10).toFixed(1)}" y2="${floorY.toFixed(1)}" stroke="#334155" stroke-width="1.5"/>`;
+
+        const baseDpx = baseDepth0 * scaleS;
+        const doorTpx = Math.max(3, 17 * scaleS);
+        const carcassDpx = (baseDepth0 - 40) * scaleS;
+        const upperCarcassDpx = (upperDepth0 - 19) * scaleS;
+        const upperFullDpx = upperDepth0 * scaleS;
+        const ceilFullDpx = (hasCeilingTier ? ceilDepthNum : upperDepth0) * scaleS;
+        const ceilCarcassDpx = Math.max(10, ceilFullDpx - doorTpx);
+
+        const plinthY = floorY - plinthH * scaleS;
+        const counterY = floorY - counterH * scaleS;
+        const stoneTopY = counterY;
+        const stoneBotY = counterY + stoneT * scaleS;
+        const upperBotY = floorY - (counterH + backsplashH) * scaleS;
+        const upperTopY = upperBotY - upperH_mm * scaleS;
+        const ceilTopY = floorY - (totalH - topFillerH) * scaleS;
+        const fillerTopY = floorY - totalH * scaleS;
+
+        // Phào trần 50mm phẳng bằng mặt cánh tủ!
+        const topFullDpx = hasCeilingTier ? ceilFullDpx : upperFullDpx;
+        s += `<rect x="${wallX}" y="${fillerTopY.toFixed(1)}" width="${topFullDpx.toFixed(1)}" height="${(topFillerH * scaleS).toFixed(1)}" fill="#e6ccb2" stroke="#334155" stroke-width="0.9"/>`;
+        s += `<text x="${(wallX + topFullDpx + 3).toFixed(1)}" y="${(fillerTopY + topFillerH * scaleS * 0.8).toFixed(1)}" fill="#475569" font-size="6.2" font-weight="600">Phào ${topFillerH}</text>`;
+
+        // Plinth recessed 60mm
+        const plinthW = Math.max(12, carcassDpx - 60 * scaleS);
+        s += `<rect x="${wallX}" y="${plinthY.toFixed(1)}" width="${plinthW.toFixed(1)}" height="${(plinthH * scaleS).toFixed(1)}" fill="#334155"/>`;
+        // Base carcass + door 17mm
+        const baseHpx = plinthY - stoneBotY;
+        s += `<rect x="${wallX}" y="${stoneBotY.toFixed(1)}" width="${carcassDpx.toFixed(1)}" height="${baseHpx.toFixed(1)}" fill="#f7ede2" stroke="#475569" stroke-width="1"/>`;
+        s += `<rect x="${(wallX + carcassDpx).toFixed(1)}" y="${(stoneBotY + 2).toFixed(1)}" width="${doorTpx.toFixed(1)}" height="${(baseHpx - 2).toFixed(1)}" fill="#e6ccb2" stroke="#334155" stroke-width="0.8"/>`;
+        // Countertop stone 20mm
+        s += `<rect x="${wallX}" y="${stoneTopY.toFixed(1)}" width="${baseDpx.toFixed(1)}" height="${Math.max(3, stoneT * scaleS).toFixed(1)}" fill="#334155"/>`;
+
+        if (kind === "SINK") {
+          const bowlW = carcassDpx * 0.68;
+          const bowlX = wallX + carcassDpx * 0.16;
+          s += `<path d="M ${(bowlX + bowlW * 0.25).toFixed(1)} ${stoneTopY.toFixed(1)} L ${(bowlX + bowlW * 0.25).toFixed(1)} ${(stoneTopY - 16).toFixed(1)} Q ${(bowlX + bowlW * 0.25).toFixed(1)} ${(stoneTopY - 24).toFixed(1)} ${(bowlX + bowlW * 0.55).toFixed(1)} ${(stoneTopY - 18).toFixed(1)}" fill="none" stroke="#334155" stroke-width="1.3"/>`;
+          s += `<rect x="${bowlX.toFixed(1)}" y="${stoneBotY.toFixed(1)}" width="${bowlW.toFixed(1)}" height="${(baseHpx * 0.3).toFixed(1)}" fill="#e0f2fe" stroke="#0284c7" stroke-width="1"/>`;
+          s += `<text x="${(bowlX + bowlW / 2).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.2).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="6.5" font-weight="700">CHẬU</text>`;
+          s += `<rect x="${(wallX + 4).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.55).toFixed(1)}" width="${(carcassDpx * 0.42).toFixed(1)}" height="${(baseHpx * 0.4).toFixed(1)}" fill="#dcfce7" stroke="#16a34a" stroke-width="0.8"/>`;
+          s += `<text x="${(wallX + 4 + carcassDpx * 0.21).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.78).toFixed(1)}" text-anchor="middle" fill="#15803d" font-size="6">LỌC</text>`;
+          s += `<rect x="${(wallX + carcassDpx * 0.52).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.58).toFixed(1)}" width="${(carcassDpx * 0.4).toFixed(1)}" height="${(baseHpx * 0.37).toFixed(1)}" fill="#fef3c7" stroke="#d97706" stroke-width="0.8"/>`;
+          s += `<text x="${(wallX + carcassDpx * 0.72).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.79).toFixed(1)}" text-anchor="middle" fill="#b45309" font-size="6">RÁC</text>`;
+
+          // Upper dish rack (carcass + front door flush to upperDepth0)
+          s += `<rect x="${wallX}" y="${upperTopY.toFixed(1)}" width="${upperCarcassDpx.toFixed(1)}" height="${(upperBotY - upperTopY).toFixed(1)}" fill="#f5e6d3" stroke="#475569" stroke-width="1"/>`;
+          s += `<rect x="${(wallX + upperCarcassDpx).toFixed(1)}" y="${upperTopY.toFixed(1)}" width="${doorTpx.toFixed(1)}" height="${(upperBotY - upperTopY + 3).toFixed(1)}" fill="#e6ccb2" stroke="#334155" stroke-width="0.8"/>`;
+          s += `<line x1="${(wallX + 3).toFixed(1)}" y1="${(upperBotY - (upperBotY - upperTopY) * 0.35).toFixed(1)}" x2="${(wallX + upperCarcassDpx - 3).toFixed(1)}" y2="${(upperBotY - (upperBotY - upperTopY) * 0.35).toFixed(1)}" stroke="#0284c7" stroke-width="1"/>`;
+          s += `<text x="${(wallX + upperCarcassDpx / 2).toFixed(1)}" y="${(upperBotY - (upperBotY - upperTopY) * 0.42).toFixed(1)}" text-anchor="middle" fill="#0369a1" font-size="6.5" font-weight="700">GIÁ BÁT</text>`;
+        } else {
+          // Cooktop + shallow drawer (hở gió >=50) + lower zone
+          s += `<rect x="${(wallX + carcassDpx * 0.14).toFixed(1)}" y="${(stoneTopY - 2).toFixed(1)}" width="${(carcassDpx * 0.72).toFixed(1)}" height="3" fill="#0f172a"/>`;
+          s += `<rect x="${(wallX + 4).toFixed(1)}" y="${(stoneBotY + 8).toFixed(1)}" width="${(carcassDpx - 8).toFixed(1)}" height="${(baseHpx * 0.16).toFixed(1)}" fill="#fff7ed" stroke="#ea580c" stroke-width="0.9"/>`;
+          s += `<text x="${(wallX + carcassDpx / 2).toFixed(1)}" y="${(stoneBotY + 8 + baseHpx * 0.12).toFixed(1)}" text-anchor="middle" fill="#c2410c" font-size="5.8" font-weight="700">HỞ GIÓ ≥50</text>`;
+          s += `<rect x="${(wallX + 4).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.34).toFixed(1)}" width="${(carcassDpx - 8).toFixed(1)}" height="${(baseHpx * 0.58).toFixed(1)}" fill="#ffffff" stroke="#64748b" stroke-dasharray="2,2" stroke-width="0.8"/>`;
+          s += `<text x="${(wallX + carcassDpx / 2).toFixed(1)}" y="${(stoneBotY + baseHpx * 0.65).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="6.2">XOONG / ĐIỆN</text>`;
+
+          // Hood cabinet: 2 wood doors raised 70mm + built-in hood visor below
+          const raisePx = 70 * scaleS;
+          const hoodDoorBotY = upperBotY - raisePx;
+          s += `<rect x="${wallX}" y="${upperTopY.toFixed(1)}" width="${upperCarcassDpx.toFixed(1)}" height="${(hoodDoorBotY - upperTopY).toFixed(1)}" fill="#f5e6d3" stroke="#475569" stroke-width="1"/>`;
+          s += `<rect x="${(wallX + upperCarcassDpx).toFixed(1)}" y="${upperTopY.toFixed(1)}" width="${doorTpx.toFixed(1)}" height="${(hoodDoorBotY - upperTopY).toFixed(1)}" fill="#e6ccb2" stroke="#334155" stroke-width="0.8"/>`;
+          s += `<rect x="${wallX}" y="${hoodDoorBotY.toFixed(1)}" width="${upperFullDpx.toFixed(1)}" height="${raisePx.toFixed(1)}" fill="#94a3b8" stroke="#334155" stroke-width="0.9"/>`;
+          s += `<text x="${(wallX + upperFullDpx / 2).toFixed(1)}" y="${(hoodDoorBotY + raisePx * 0.68).toFixed(1)}" text-anchor="middle" fill="#0f172a" font-size="5.6" font-weight="700">HÚT MÙI +70</text>`;
+        }
+
+        // Ceiling tier (flat 350mm with upper OR 600mm with fridge)
+        if (hasCeilingTier && ceilH_mm > 0 && upperTopY > ceilTopY + 4) {
+          s += `<rect x="${wallX}" y="${ceilTopY.toFixed(1)}" width="${ceilCarcassDpx.toFixed(1)}" height="${(upperTopY - ceilTopY).toFixed(1)}" fill="#ede0d4" stroke="#475569" stroke-width="1"/>`;
+          s += `<rect x="${(wallX + ceilCarcassDpx).toFixed(1)}" y="${ceilTopY.toFixed(1)}" width="${doorTpx.toFixed(1)}" height="${(upperTopY - ceilTopY).toFixed(1)}" fill="#e6ccb2" stroke="#334155" stroke-width="0.8"/>`;
+          s += `<text x="${(wallX + ceilCarcassDpx / 2).toFixed(1)}" y="${((ceilTopY + upperTopY) / 2 + 2).toFixed(1)}" text-anchor="middle" fill="#334155" font-size="6.2" font-weight="600">KHO ${Math.round(ceilDepthNum)}</text>`;
+        }
+
+        // Bottom depth dim
+        s += drawDimH(wallX, wallX + baseDpx, floorY + 14, `ĐÁ ${Math.round(baseDepth0)}`, false);
+        s += `<text x="${(ox + eachW / 2).toFixed(1)}" y="${(floorY + 25).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="6.2">Trên ${Math.round(upperDepth0)} · Kho ${hasCeilingTier ? Math.round(ceilDepthNum) : 0}</text>`;
+        return s;
+      }
+
+      out += drawOneSection(startX, "MẶT CẮT A-A (CHẬU)", "SINK");
+      out += drawOneSection(startX + eachW + gap, "MẶT CẮT B-B (BẾP)", "COOKTOP");
+      return out;
+    }
+
+    // TRUE 1:1 UNIFORM SCALE (scaleX === scaleY) so height & width are 100% proportional!
+    const isSectionWithCross = viewMode === "section" && isKitchen;
+    const segIndicesToShow = isLShape
+      ? (state.branchFilter === "0" ? [0] : (state.branchFilter === "1" ? [1] : [0, 1]))
+      : [0];
+    const maxSegLen = Math.max(...segIndicesToShow.map((i) => Number(segs[i].length)), 1200);
+    const padL = 62;
+    const padR = 24;
+    const crossPanelW = isSectionWithCross ? 310 : 0;
+    const baseElevW = isSectionWithCross ? 620 : 760;
+    const uniformScale = baseElevW / maxSegLen; // px per mm (IDENTICAL for X and Y!)
+    const elevDrawH = totalH * uniformScale;
+    const segBlockH = Math.round(elevDrawH + 62); // header + 1:1 elevation + bottom dim lines
+    const svgW = padL + baseElevW + padR + crossPanelW;
+    const svgH = 44 + segIndicesToShow.length * segBlockH + 10;
+
+    function renderSegmentBlock(seg, segIndex, yOffset) {
       const segBase = state.spec.modules.filter((m) => m.segment_id === seg.id && (m.tier === "BASE" || m.tier === "FULL" || m.tier === "TALL"));
       const segUpper = state.spec.modules.filter((m) => m.segment_id === seg.id && m.tier === "UPPER");
       const segLen = Number(seg.length);
-      const cfBase = Number(state.spec.overrides.corner_filler_base || 60);
-      const cfUpper = Number(state.spec.overrides.corner_filler_upper || 40);
       const baseStartMm = (isLShape && segIndex > 0) ? (baseDepth0 + cfBase) : 0;
-      const upperStartMm = (isLShape && segIndex > 0) ? (Number(segs[0].upper_depth || 350) + cfUpper) : 0;
-      const scaleX = drawW / Math.max(segLen, 1000);
+      let upperStartMm = (isLShape && segIndex > 0) ? (upperDepth0 + cfUpper) : 0;
+      // Nếu nhánh bắt đầu bằng khối TALL (Tủ lạnh ở ĐẦU TRÁI), dịch upperStartMm & kính/đá ra sau khối TALL khớp 100% 3D
+      let leadingTallMm = 0;
+      for (const bm of segBase) {
+        if (bm.tier === "TALL") leadingTallMm += Number(bm.width);
+        else break;
+      }
+      if (leadingTallMm > 0 && segUpper.length) {
+        const uSum = segUpper.reduce((acc, um) => acc + Number(um.width), 0);
+        if (upperStartMm + leadingTallMm + uSum <= segLen + 2) {
+          upperStartMm += leadingTallMm;
+        }
+      }
+      const scale = uniformScale; // 1:1 X and Y!
+      const baseSplits = computeSplitIndices(segBase);
+      const upperSplits = computeSplitIndices(segUpper);
 
       const headerY = yOffset + 14;
       const topY = yOffset + 22;
-      const availH = blockH - 28;
-      let ceilTop = topY, ceilH = 0, upperTop = topY, upperH = 0, gapH = 0, baseTop = topY, baseH = 0;
+      const floorY = topY + totalH * scale;
+      const sy = (zMm) => floorY - zMm * scale;
 
-      if (isKitchen && hasCeilingTier) {
-        ceilH = availH * 0.19;
-        upperTop = ceilTop + ceilH + 2;
-        upperH = availH * 0.28;
-        gapH = availH * 0.16;
-        baseTop = upperTop + upperH + gapH;
-        baseH = availH - ceilH - upperH - gapH - 4;
-      } else if (isKitchen) {
-        upperH = availH * 0.34;
-        gapH = availH * 0.18;
-        baseTop = upperTop + upperH + gapH;
-        baseH = availH - upperH - gapH - 4;
-      } else {
-        upperH = ctype === "wardrobe" ? availH * 0.24 : availH * 0.42;
-        gapH = ctype === "wardrobe" ? 2 : availH * 0.12;
-        baseTop = upperTop + upperH + gapH;
-        baseH = availH - upperH - gapH - 4;
-      }
+      const fillerTopY = sy(totalH);
+      const fillerBotY = sy(totalH - topFillerH);
+      const ceilTop = fillerBotY;
+      const ceilH = (hasCeilingTier && ceilH_mm > 0) ? (ceilH_mm * scale) : 0;
+      const upperTop = isKitchen ? sy(counterH + backsplashH + upperH_mm) : sy(totalH - topFillerH);
+      const upperH = isKitchen ? (upperH_mm * scale) : (ctype === "wardrobe" ? 500 * scale : 650 * scale);
+      const baseTop = isKitchen ? sy(counterH - stoneT) : (upperTop + upperH + (ctype === "wardrobe" ? 0 : 180 * scale));
+      const baseH = sy(plinthH) - baseTop;
+      const plinthPx = plinthH * scale;
 
       let out = "";
       const segTitle = isLShape
-        ? (segIndex === 0 ? `Nhánh 1 (${seg.id} — ${Math.round(segLen)}mm)` : `Nhánh 2 (${seg.id} — ${Math.round(segLen)}mm, trừ góc ${Math.round(baseStartMm)}mm)`)
-        : `${state.spec.moc_cabinet_id} — Phủ bì ${Math.round(totalW)} × ${Math.round(totalH)} mm`;
-      out += `<text x="${padL}" y="${headerY}" fill="#94a3b8" font-size="10.8" font-weight="600">${segTitle}</text>`;
+        ? (segIndex === 0 ? `NHÁNH 1 (${seg.id} — ${Math.round(segLen)} × ${Math.round(totalH)} mm · Tỉ lệ 1:1)` : `NHÁNH 2 (${seg.id} — ${Math.round(segLen)} × ${Math.round(totalH)} mm · trừ góc ${Math.round(baseStartMm)} mm · Tỉ lệ 1:1)`)
+        : `1 · MẶT ĐỨNG — PHỦ BÌ ${Math.round(totalW)} × ${Math.round(totalH)} mm (Tỉ lệ chuẩn 1:1)`;
+      out += `<text x="${padL}" y="${headerY}" fill="#102a43" font-size="10.5" font-weight="700">${segTitle}</text>`;
 
-      // Nếu là nhánh 2 chữ L, vẽ vùng góc đã trừ để không gây hiểu nhầm
-      if (isLShape && segIndex > 0) {
-        const cornerWpx = baseStartMm * scaleX;
-        out += `<rect x="${padL}" y="${baseTop.toFixed(1)}" width="${cornerWpx.toFixed(1)}" height="${baseH.toFixed(1)}" rx="3" fill="#0f172a" stroke="#334155" stroke-dasharray="3,3"/>`;
-        out += `<text x="${(padL + cornerWpx / 2).toFixed(1)}" y="${(baseTop + baseH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="9">Góc L</text>`;
+      // Left vertical dimension chain (1:1 accurate heights!)
+      const dimX = padL - 14;
+      out += drawDimV(dimX - 24, topY, floorY, `${Math.round(totalH)}`);
+      if (isKitchen) {
+        if (ceilH > 0) out += drawDimV(dimX, ceilTop, ceilTop + ceilH, `${ceilH_mm}`);
+        out += drawDimV(dimX, upperTop, upperTop + upperH, `${upperH_mm}`);
+        out += drawDimV(dimX, upperTop + upperH, sy(counterH), `${backsplashH}`);
+        out += drawDimV(dimX, baseTop, sy(plinthH), `${Math.round(counterH - stoneT - plinthH)}`);
+        out += drawDimV(dimX, sy(plinthH), floorY, `${plinthH}`);
       }
 
-      // 1. Tầng kịch trần (Khối 3) minh họa thẳng mạch với tủ trên
-      if (hasCeilingTier && segUpper.length) {
+      // Phào trần 50mm phẳng mặt cánh
+      const fillerStartX = padL + upperStartMm * scale;
+      const fillerW = Math.max(0, (segLen - upperStartMm) * scale);
+      if (fillerW > 10) {
+        out += `<rect x="${fillerStartX.toFixed(1)}" y="${fillerTopY.toFixed(1)}" width="${fillerW.toFixed(1)}" height="${(topFillerH * scale).toFixed(1)}" fill="#e6ccb2" stroke="#475569" stroke-width="0.9"/>`;
+        if (fillerW > 80) {
+          out += `<text x="${(fillerStartX + fillerW / 2).toFixed(1)}" y="${(fillerTopY + topFillerH * scale * 0.72).toFixed(1)}" text-anchor="middle" fill="#475569" font-size="7" font-weight="600">PHÀO TRẦN ${topFillerH} (bằng mặt cánh)</text>`;
+        }
+      }
+
+      if (isLShape && segIndex > 0) {
+        const cornerWpx = baseStartMm * scale;
+        out += `<rect x="${padL}" y="${baseTop.toFixed(1)}" width="${cornerWpx.toFixed(1)}" height="${(baseH + plinthPx).toFixed(1)}" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="3,2"/>`;
+        out += `<text x="${(padL + cornerWpx / 2).toFixed(1)}" y="${(baseTop + baseH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="8.5">Góc L (${Math.round(baseStartMm)})</text>`;
+      }
+
+      // 1. Tầng kịch trần (Khối 3) + khe móc tay 25mm vát 45° với T1
+      if (hasCeilingTier && ceilH > 0 && segUpper.length) {
+        const bevelGapPx = isHandleless ? Math.max(4, 25 * scale) : 0;
         let cx = upperStartMm;
-        segUpper.forEach((m) => {
+        segUpper.forEach((m, idx) => {
           const w = Number(m.width);
-          const xPx = padL + cx * scaleX;
-          const wPx = w * scaleX;
+          const xPx = padL + cx * scale;
+          const wPx = w * scale;
           cx += w;
-          out += `<rect x="${xPx.toFixed(1)}" y="${ceilTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${ceilH.toFixed(1)}" rx="3" fill="#172554" stroke="#475569" stroke-width="1"/>`;
-          if (wPx >= 42) {
-            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(ceilTop + ceilH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#93c5fd" font-size="8.5">Kịch trần (${ceilDepthLabel})</text>`;
+          const doorH_c = Math.max(8, ceilH - bevelGapPx);
+          out += `<rect x="${xPx.toFixed(1)}" y="${ceilTop.toFixed(1)}" width="${wPx.toFixed(1)}" height="${ceilH.toFixed(1)}" fill="${viewMode === "section" ? "#faf6f1" : "#ebd8c3"}" stroke="#475569" stroke-width="1"/>`;
+          if (bevelGapPx > 0 && viewMode === "front") {
+            out += `<rect x="${(xPx + 0.5).toFixed(1)}" y="${(ceilTop + doorH_c).toFixed(1)}" width="${Math.max(2, wPx - 1).toFixed(1)}" height="${bevelGapPx.toFixed(1)}" fill="#334155" fill-opacity="0.78"/>`;
+          }
+          if (viewMode === "section") {
+            out += drawSectionInternals(xPx, ceilTop, wPx, ceilH, m, "CEILING");
+          } else {
+            out += drawDoorDetails(xPx, ceilTop, wPx, doorH_c, m, "CEILING");
+            if (wPx >= 52) {
+              out += drawBadgeLabel(xPx + wPx / 2, ceilTop + doorH_c / 2, `KHO ${Math.round(ceilDepthNum)}`, "", "", wPx);
+            }
+          }
+          if (upperSplits.has(idx)) {
+            out += `<line x1="${xPx.toFixed(1)}" y1="${ceilTop}" x2="${xPx.toFixed(1)}" y2="${(ceilTop + ceilH).toFixed(1)}" stroke="#ea580c" stroke-width="2"/>`;
           }
         });
       }
@@ -896,90 +1671,160 @@
           segUpper.forEach((m) => {
             const w = Number(m.width);
             const centerX = m.module_overrides && m.module_overrides.center_x ? Number(m.module_overrides.center_x) : segLen / 2;
-            const xPx = padL + (centerX - w / 2) * scaleX;
-            const wPx = w * scaleX;
+            const xPx = padL + (centerX - w / 2) * scale;
+            const wPx = w * scale;
             const label = ROLE_LABELS[m.role] || m.role;
             out += `<g class="bay-rect" data-mod-id="${m.id}">`;
-            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${Math.max(24, wPx).toFixed(1)}" height="${upperH.toFixed(1)}" rx="6" fill="#0f2942" stroke="#38bdf8" stroke-width="1.8" />`;
-            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 - 4).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700">${label}</text>`;
-            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 + 12).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="10">${m.hardware_code || Math.round(w) + "mm"}</text>`;
+            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${Math.max(24, wPx).toFixed(1)}" height="${upperH.toFixed(1)}" rx="5" fill="${getLightFill(m.role, "front")}" stroke="#0284c7" stroke-width="1.6" />`;
+            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 - 2).toFixed(1)}" text-anchor="middle" fill="${m.role === "TV" ? "#f8fafc" : "#0f172a"}" font-size="10" font-weight="700">${label}</text>`;
+            out += `<text x="${(xPx + wPx / 2).toFixed(1)}" y="${(upperTop + upperH / 2 + 11).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9">${m.hardware_code || Math.round(w) + "mm"}</text>`;
             out += `</g>`;
           });
         } else {
           let cx = upperStartMm;
-          segUpper.forEach((m) => {
+          segUpper.forEach((m, idx) => {
             const w = Number(m.width);
-            const xPx = padL + cx * scaleX;
-            const wPx = w * scaleX;
+            const xPx = padL + cx * scale;
+            const wPx = w * scale;
             cx += w;
             const sev = getModuleSeverity(m.id);
             const isSel = m.id === state.selectedModuleId;
             const isLocked = state.lockedIds.has(m.id);
-            let stroke = sev === "BLOCK" ? "#ef4444" : (sev === "WARN" ? "#f59e0b" : "#22c55e");
-            if (isSel) stroke = "#38bdf8";
+            let stroke = sev === "BLOCK" ? "#dc2626" : (sev === "WARN" ? "#d97706" : "#334155");
+            if (isSel) stroke = "#0284c7";
             const label = ROLE_LABELS[m.role] || m.role;
             const midX = xPx + wPx / 2;
             const midY = upperTop + upperH / 2;
+            const dimLabel = viewMode === "section" ? `lọt ${Math.round(w - 2 * boardT)}` : `${Math.round(w)}${isLocked ? "🔒" : ""}`;
             out += `<g class="bay-rect" data-mod-id="${m.id}">`;
-            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${upperH.toFixed(1)}" rx="4" fill="${buildModuleColor(m.role)}" stroke="${stroke}" stroke-width="${isSel ? 2.6 : 1.5}" />`;
-            out += `<text x="${midX.toFixed(1)}" y="${(midY - 6).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="9.5" font-weight="700">${label}</text>`;
-            out += `<text x="${midX.toFixed(1)}" y="${(midY + 7).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9">${Math.round(w)}mm ${isLocked ? "🔒" : "🔓"}</text>`;
+            out += `<rect x="${xPx.toFixed(1)}" y="${upperTop.toFixed(1)}" width="${wPx.toFixed(1)}" height="${upperH.toFixed(1)}" fill="${getLightFill(m.role, viewMode)}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.1}" />`;
+            if (viewMode === "section") {
+              out += drawSectionInternals(xPx, upperTop, wPx, upperH, m, "UPPER");
+            } else {
+              out += drawDoorDetails(xPx, upperTop, wPx, upperH, m, "UPPER");
+            }
+            if (upperSplits.has(idx)) {
+              out += `<line x1="${xPx.toFixed(1)}" y1="${upperTop}" x2="${xPx.toFixed(1)}" y2="${(upperTop + upperH).toFixed(1)}" stroke="#ea580c" stroke-width="2"/>`;
+            }
+            if (wPx >= 36) {
+              out += drawBadgeLabel(midX, midY, label, dimLabel, "", wPx);
+            }
             out += `</g>`;
           });
         }
       }
 
-      // 3. Dải Kính ốp + Mặt đá (chỉ phủ vùng không có TALL)
+      // 3. Kính ốp + Mặt đá 20mm
       if (isKitchen) {
         const nonTallW = segBase.filter((m) => m.tier !== "TALL").reduce((s, m) => s + Number(m.width), 0);
-        const bsX = padL + baseStartMm * scaleX;
-        const bsW = Math.max(0, nonTallW * scaleX);
+        const bsX = padL + (baseStartMm + leadingTallMm) * scale;
+        const bsW = Math.max(0, nonTallW * scale);
         if (bsW > 20) {
-          out += `<rect x="${bsX.toFixed(1)}" y="${(upperTop + upperH + 3).toFixed(1)}" width="${bsW.toFixed(1)}" height="${Math.max(8, gapH - 6).toFixed(1)}" fill="#0f172a" stroke="#334155" stroke-dasharray="4,3"/>`;
-          out += `<text x="${(bsX + bsW / 2).toFixed(1)}" y="${(upperTop + upperH + gapH / 2 + 3).toFixed(1)}" text-anchor="middle" fill="#64748b" font-size="9.5">Kính ốp + Mặt đá</text>`;
+          const stonePx = Math.max(3.5, stoneT * scale);
+          out += `<rect x="${bsX.toFixed(1)}" y="${(upperTop + upperH).toFixed(1)}" width="${bsW.toFixed(1)}" height="${(backsplashH * scale).toFixed(1)}" fill="#f0f9ff" stroke="#cbd5e1" stroke-width="0.8"/>`;
+          out += `<rect x="${bsX.toFixed(1)}" y="${sy(counterH).toFixed(1)}" width="${bsW.toFixed(1)}" height="${stonePx.toFixed(1)}" fill="#334155"/>`;
+          out += `<text x="${(bsX + bsW - 4).toFixed(1)}" y="${(sy(counterH) - 4).toFixed(1)}" text-anchor="end" fill="#334155" font-size="7.8" font-weight="700">ĐÁ ${stoneT}</text>`;
         }
       }
 
-      // 4. Tầng dưới & Tủ cao (BASE / TALL)
+      // 4. Tầng dưới & Tủ cao (BASE / TALL) + Len chân kép + Dim ngang dưới
       let bx = baseStartMm;
-      segBase.forEach((m) => {
+      const dimY1 = floorY + 14;
+      segBase.forEach((m, idx) => {
         const w = Number(m.width);
-        const xPx = padL + bx * scaleX;
-        const wPx = w * scaleX;
+        const xPx = padL + bx * scale;
+        const wPx = w * scale;
         bx += w;
         const sev = getModuleSeverity(m.id);
         const isSel = m.id === state.selectedModuleId;
         const isLocked = state.lockedIds.has(m.id);
-        let stroke = sev === "BLOCK" ? "#ef4444" : (sev === "WARN" ? "#f59e0b" : "#22c55e");
-        if (isSel) stroke = "#38bdf8";
+        let stroke = sev === "BLOCK" ? "#dc2626" : (sev === "WARN" ? "#d97706" : "#334155");
+        if (isSel) stroke = "#0284c7";
         const label = ROLE_LABELS[m.role] || m.role;
         const isTall = m.tier === "TALL";
-        const rectY = isTall ? topY : baseTop;
-        const rectH = isTall ? (baseTop + baseH - topY) : baseH;
+        const rectY = isTall ? fillerBotY : baseTop;
+        const rectH = isTall ? (sy(plinthH) - fillerBotY) : baseH;
         const midX = xPx + wPx / 2;
         const midY = rectY + rectH / 2;
+        const cInfo = getCornerBlindInfo(m);
+        const dc = getEffectiveDoorCount(m);
+        const dimLabel = viewMode === "section"
+          ? `lọt ${Math.round(w - 2 * boardT)}`
+          : (cInfo.hasBlind ? `Mở ${cInfo.openW} (${dc}C)` : `${Math.round(w)}${isLocked ? "🔒" : ""}`);
 
         out += `<g class="bay-rect" data-mod-id="${m.id}">`;
-        out += `<rect x="${xPx.toFixed(1)}" y="${rectY.toFixed(1)}" width="${Math.max(4, wPx - 2).toFixed(1)}" height="${rectH.toFixed(1)}" rx="4" fill="${buildModuleColor(m.role)}" stroke="${stroke}" stroke-width="${isSel ? 2.6 : 1.5}" />`;
-        out += `<text x="${midX.toFixed(1)}" y="${(midY - 7).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="9.8" font-weight="700">${label}</text>`;
-        out += `<text x="${midX.toFixed(1)}" y="${(midY + 7).toFixed(1)}" text-anchor="middle" fill="#38bdf8" font-size="9.2">${Math.round(w)}mm ${isLocked ? "🔒" : "🔓"}</text>`;
-        if (m.hardware_code) {
-          out += `<text x="${midX.toFixed(1)}" y="${(midY + 19).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="8.2">${m.hardware_code}</text>`;
+        out += `<rect x="${xPx.toFixed(1)}" y="${rectY.toFixed(1)}" width="${wPx.toFixed(1)}" height="${rectH.toFixed(1)}" fill="${getLightFill(m.role, viewMode)}" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.1}" />`;
+        if (viewMode === "section") {
+          out += drawSectionInternals(xPx, rectY, wPx, rectH, m, "BASE");
+        } else {
+          out += drawDoorDetails(xPx, rectY, wPx, rectH, m, "BASE");
+        }
+        // Plinth strip (riêng khối tủ lạnh hở sàn Z=0 không vẽ len chân)
+        if (String(m.role || "").toUpperCase() !== "FRIDGE") {
+          out += `<rect x="${xPx.toFixed(1)}" y="${sy(plinthH).toFixed(1)}" width="${wPx.toFixed(1)}" height="${plinthPx.toFixed(1)}" fill="#334155" stroke="#1e293b" stroke-width="0.6"/>`;
+        }
+        if (baseSplits.has(idx)) {
+          out += `<line x1="${xPx.toFixed(1)}" y1="${rectY}" x2="${xPx.toFixed(1)}" y2="${floorY.toFixed(1)}" stroke="#ea580c" stroke-width="2.2"/>`;
+        }
+        if (wPx >= 36) {
+          const codeTxt = (m.hardware_code && viewMode === "front" && wPx >= 58) ? String(m.hardware_code) : "";
+          out += drawBadgeLabel(midX, midY, label, dimLabel, codeTxt, wPx);
         }
         out += `</g>`;
+        out += drawDimH(xPx, xPx + wPx, dimY1, `${Math.round(w)}`, false);
       });
 
+      // 5. Vẽ rõ HỒI PHỦ NGOÀI CÙNG 17mm (khớp 100% 3D SketchUp) ở 2 đầu hở của Tủ dưới, Tủ trên T1 & Kho T2
+      if (isKitchen || ctype === "wardrobe") {
+        const endTpx = Math.max(3.2, boardT * scale);
+        const showLeftEnd = !isLShape || (segIndex === 0 && lDir !== "LEFT");
+        const showRightEnd = !isLShape || (segIndex === 0 && lDir === "LEFT") || segIndex > 0;
+        const firstBase = segBase[0];
+        const lastBase = segBase[segBase.length - 1];
+        // Hồi phủ tủ dưới (Z = 0 .. sát mặt đá)
+        if (firstBase && firstBase.tier !== "TALL" && showLeftEnd) {
+          const lx = padL + baseStartMm * scale;
+          out += `<rect x="${lx.toFixed(1)}" y="${baseTop.toFixed(1)}" width="${endTpx.toFixed(1)}" height="${(floorY - baseTop).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1.1"/>`;
+        }
+        if (lastBase && lastBase.tier !== "TALL" && showRightEnd) {
+          const rx = padL + bx * scale - endTpx;
+          out += `<rect x="${rx.toFixed(1)}" y="${baseTop.toFixed(1)}" width="${endTpx.toFixed(1)}" height="${(floorY - baseTop).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1.1"/>`;
+        }
+        // Hồi phủ tủ trên + tủ kho + phào trần (khi cùng chiều sâu kéo liền từ đáy T1 lên kịch trần)
+        if (segUpper.length) {
+          const uEndMm = upperStartMm + segUpper.reduce((a, m) => a + Number(m.width), 0);
+          const uTopY = fillerTopY;
+          const uBotY = upperTop + upperH;
+          if (showLeftEnd && leadingTallMm === 0) {
+            const lx = padL + upperStartMm * scale;
+            out += `<rect x="${lx.toFixed(1)}" y="${uTopY.toFixed(1)}" width="${endTpx.toFixed(1)}" height="${(uBotY - uTopY).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1.1"/>`;
+          }
+          if (showRightEnd && !(lastBase && lastBase.tier === "TALL")) {
+            const rx = padL + uEndMm * scale - endTpx;
+            out += `<rect x="${rx.toFixed(1)}" y="${uTopY.toFixed(1)}" width="${endTpx.toFixed(1)}" height="${(uBotY - uTopY).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1.1"/>`;
+          }
+        }
+      }
+
+      out += drawDimH(padL, padL + segLen * scale, dimY1 + 17, `TỔNG ${Math.round(segLen)} mm`, true);
       return out;
     }
 
-    const svgH = isLShape ? 460 : 310;
-    let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg">`;
-    if (isLShape) {
-      svg += `<text x="${padL}" y="15" fill="#38bdf8" font-size="11" font-weight="700">${state.spec.moc_cabinet_id} — Mét dài thực (trừ góc): ${Math.round(totalW)} × ${Math.round(totalH)} mm${hasCeilingTier ? " | 3 khối kịch trần" : ""}</text>`;
-      svg += renderSegmentBlock(segs[0], 0, 22, 212);
-      svg += renderSegmentBlock(segs[1], 1, 240, 212);
-    } else {
-      svg += renderSegmentBlock(segs[0], 0, 6, 296);
+    const disp = computeFitDisplaySize(svgW, svgH);
+    let svg = `<svg viewBox="0 0 ${svgW.toFixed(0)} ${svgH.toFixed(0)}" width="${disp.w}" height="${disp.h}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff;">`;
+    // Architectural title strip
+    svg += `<rect x="0" y="0" width="${svgW.toFixed(0)}" height="38" fill="#102a43"/>`;
+    const modeTitle = viewMode === "section" ? "MẶT CẮT KẾT CẤU & CHIỀU SÂU (TỈ LỆ 1:1)" : "MẶT ĐỨNG PHƯƠNG ÁN (TỈ LỆ 1:1)";
+    const ceilInfoTxt = (hasCeilingTier && ceilH_mm > 0) ? ` · Kho ${ceilH_mm} (sâu ${Math.round(ceilDepthNum)})` : "";
+    svg += `<text x="14" y="17" fill="#ffffff" font-size="13" font-weight="800">${modeTitle} — ${state.spec.moc_cabinet_id} (${Math.round(totalW)} × ${Math.round(totalH)} mm)</text>`;
+    svg += `<text x="14" y="32" fill="#bae6fd" font-size="10">Mặt đá ${counterH} · Kính ốp ${backsplashH} · Tủ trên ${upperH_mm} (sâu ${Math.round(upperDepth0)})${ceilInfoTxt} · Phào trần ${topFillerH} phẳng cánh · Khe móc 25 · Hút mùi nâng 70</text>`;
+
+    segIndicesToShow.forEach((sIdx, order) => {
+      svg += renderSegmentBlock(segs[sIdx], sIdx, 40 + order * segBlockH);
+    });
+
+    if (isSectionWithCross) {
+      svg += renderSideCrossSections(padL + baseElevW + 16, 44, crossPanelW - 22, Math.min(svgH - 54, Math.max(420, elevDrawH + 54)));
     }
     svg += `</svg>`;
     container.innerHTML = svg;
@@ -991,8 +1836,8 @@
       });
     });
 
-    const tierInfo = hasCeilingTier ? " | 3 khối kịch trần" : "";
-    $("planMeta").textContent = `${allBaseMods.length} khoang dưới/cao | ${allUpperMods.length} khoang trên${tierInfo} (dài thực ${Math.round(totalW)}mm)`;
+    const tierInfo = (hasCeilingTier && ceilH_mm > 0) ? ` | Kho sâu ${Math.round(ceilDepthNum)}mm` : "";
+    $("planMeta").textContent = `${allBaseMods.length} khoang dưới/cao | ${allUpperMods.length} khoang trên${tierInfo} (dài thực ${Math.round(totalW)}mm · Tỉ lệ 1:1)`;
   }
 
   function renderInspector() {
@@ -1009,6 +1854,14 @@
     $("selTitle").textContent = `${ROLE_LABELS[mod.role] || mod.role} (${mod.id})`;
     $("btnToggleLock").textContent = isLocked ? "🔒 Đang khóa" : "🔓 Mở khóa";
     $("selWidth").value = Math.round(Number(mod.width));
+    $("selDoorCount").value = (mod.door_count === 1 || mod.door_count === 2) ? String(mod.door_count) : "auto";
+
+    // Enable/disable merge buttons based on neighbor availability
+    const sameTier = state.spec.modules.filter((m) => m.tier === mod.tier && m.segment_id === mod.segment_id);
+    const pos = sameTier.findIndex((m) => m.id === mod.id);
+    $("btnMergeLeft").disabled = pos <= 0;
+    $("btnMergeRight").disabled = pos < 0 || pos >= sameTier.length - 1;
+    $("btnDeleteModule").disabled = sameTier.length <= 1;
 
     const innerW = Number(mod.width) - 34;
     const candidates = state.catalogItems.filter((it) => {
@@ -1127,10 +1980,105 @@
   $("btnMoveLeft").addEventListener("click", () => moveSelectedModule(-1));
   $("btnMoveRight").addEventListener("click", () => moveSelectedModule(1));
 
+  $("selDoorCount").addEventListener("change", () => {
+    const mod = state.spec && state.spec.modules.find((m) => m.id === state.selectedModuleId);
+    if (!mod) return;
+    const v = $("selDoorCount").value;
+    mod.door_count = v === "auto" ? null : Number(v);
+    renderAll();
+    setToast(`Đã đổi số cánh khoang ${mod.id}: ${v === "auto" ? "Tự động" : v + " cánh"}.`, "ok");
+  });
+
+  async function runDeleteOrMerge(mode) {
+    if (!state.spec || !state.selectedModuleId) return;
+    setToast("Đang xóa/gộp khoang và cân tim lại toàn hệ...");
+    try {
+      const data = await apiFetch("/v6/delete_module", {
+        method: "POST",
+        body: JSON.stringify({
+          spec: state.spec,
+          module_id: state.selectedModuleId,
+          mode,
+          locked_ids: Array.from(state.lockedIds),
+          brand: $("brandSelect").value
+        })
+      });
+      state.spec = data.spec;
+      state.selectedModuleId = data.focus_module_id || null;
+      state.validation = data.validation;
+      state.auditItems = data.audit_items || [];
+      renderAll();
+      const msgMap = {
+        merge_left: "Đã gộp khoang sang trái và cập nhật cánh thành công.",
+        merge_right: "Đã gộp khoang sang phải và cập nhật cánh thành công.",
+        delete_rebalance: "Đã xóa khoang và bù đều chiều rộng cho các khoang mở khóa."
+      };
+      setToast(msgMap[mode] || "Đã cập nhật khoang thành công.", "ok");
+    } catch (err) {
+      setToast("Không thể xóa/gộp khoang: " + err.message, "err");
+    }
+  }
+
+  $("btnMergeLeft").addEventListener("click", () => runDeleteOrMerge("merge_left"));
+  $("btnMergeRight").addEventListener("click", () => runDeleteOrMerge("merge_right"));
+  $("btnDeleteModule").addEventListener("click", () => runDeleteOrMerge("delete_rebalance"));
+
   // Tab 1 main buttons
   $("btnSolve").addEventListener("click", runSolve);
   $("btnPA1").addEventListener("click", () => selectVariant("PA1_BALANCED"));
+  document.querySelectorAll("#viewModeTabs .view-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#viewModeTabs .view-tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.viewMode = btn.dataset.view || "front";
+      renderElevationSVG();
+    });
+  });
   $("btnPA2").addEventListener("click", () => selectVariant("PA2_WIDE_BAYS"));
+
+  // Branch filter tabs (Cả 2 nhánh / Nhánh 1 / Nhánh 2)
+  document.querySelectorAll("#branchTabs .view-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#branchTabs .view-tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.branchFilter = btn.dataset.branch || "all";
+      renderElevationSVG();
+    });
+  });
+
+  // Zoom, Fit & Mouse-Wheel Zoom controls
+  function applyZoom(newZoom) {
+    state.fitMode = false;
+    state.zoom = Math.max(0.5, Math.min(2.6, Math.round(newZoom * 100) / 100));
+    $("zoomLabel").textContent = Math.round(state.zoom * 100) + "%";
+    renderElevationSVG();
+  }
+  function setFitMode() {
+    state.fitMode = true;
+    state.zoom = 1.0;
+    $("zoomLabel").textContent = "Vừa";
+    renderElevationSVG();
+  }
+  $("btnZoomIn").addEventListener("click", () => applyZoom((state.fitMode ? 1.0 : state.zoom) + 0.15));
+  $("btnZoomOut").addEventListener("click", () => applyZoom((state.fitMode ? 1.0 : state.zoom) - 0.15));
+  $("btnZoomFit").addEventListener("click", setFitMode);
+  $("btnToggleExpand").addEventListener("click", () => {
+    state.expanded = !state.expanded;
+    $("builderSplit").classList.toggle("expanded", state.expanded);
+    $("btnToggleExpand").textContent = state.expanded ? "◧ Thu gọn" : "⛶ Mở rộng";
+    setTimeout(renderElevationSVG, 30);
+  });
+  // Cuộn chuột trực tiếp trên khung 2D để phóng to / thu nhỏ mượt mà
+  $("svgContainer").addEventListener("wheel", (e) => {
+    if (!state.spec) return;
+    e.preventDefault();
+    const cur = state.fitMode ? 1.0 : state.zoom;
+    const step = e.deltaY < 0 ? 0.12 : -0.12;
+    applyZoom(cur + step);
+  }, { passive: false });
+  window.addEventListener("resize", () => {
+    if (state.spec && state.fitMode) renderElevationSVG();
+  });
 
   // Nhập lệnh nhanh tiếng Việt -> POST /v6/plan_from_text
   async function runPlanFromText() {

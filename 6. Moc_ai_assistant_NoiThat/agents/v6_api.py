@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from agents.ai_renderer import LIGHTING_PRESETS, RENDER_STYLE_PRESETS, render_viewport
-from agents.auto_solver import rebalance_on_width_edit, solve_layout
+from agents.auto_solver import delete_or_merge_module, rebalance_on_width_edit, solve_layout
 from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
 from agents.floorplan_reader import parse_floorplan_file
@@ -62,6 +62,12 @@ class V6SolveRequest(BaseModel):
     upper_ceiling_depth: Optional[float] = None
     kitchen_handle_mode: Literal["HANDLELESS", "HANDLES"] = "HANDLELESS"
     include_3d_appliances: bool = True
+    corner_filler_mm: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    fridge_position: Literal["LEFT", "RIGHT"] = "LEFT"
+    fridge_width: Optional[float] = Field(default=None, gt=0.0)
+    fridge_height: Optional[float] = Field(default=None, gt=0.0)
+    fridge_depth: Optional[float] = Field(default=None, gt=0.0)
+    fridge_is_cavity: bool = False
 
 
 class V6RenderRequest(BaseModel):
@@ -80,6 +86,14 @@ class V6RebalanceRequest(BaseModel):
     spec: CabinetSpec
     module_id: str
     new_width: float = Field(..., gt=0.0)
+    locked_ids: Optional[List[str]] = None
+    brand: str = Field(default="Eurogold")
+
+
+class V6DeleteModuleRequest(BaseModel):
+    spec: CabinetSpec
+    module_id: str
+    mode: Literal["merge_left", "merge_right", "delete_rebalance"] = "delete_rebalance"
     locked_ids: Optional[List[str]] = None
     brand: str = Field(default="Eurogold")
 
@@ -298,6 +312,12 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             upper_ceiling_depth=req.upper_ceiling_depth,
             kitchen_handle_mode=req.kitchen_handle_mode,
             include_3d_appliances=req.include_3d_appliances,
+            corner_filler_mm=req.corner_filler_mm,
+            fridge_position=req.fridge_position,
+            fridge_width=req.fridge_width,
+            fridge_height=req.fridge_height,
+            fridge_depth=req.fridge_depth,
+            fridge_is_cavity=req.fridge_is_cavity,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -343,6 +363,34 @@ def post_v6_rebalance(req: V6RebalanceRequest) -> Dict[str, Any]:
 
     return {
         "spec": updated_spec.model_dump(mode="json"),
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+    }
+
+
+@router.post("/delete_module")
+def post_v6_delete_module(req: V6DeleteModuleRequest) -> Dict[str, Any]:
+    """Xóa khoang và gộp sang trái/phải hoặc bù đều các khoang mở khóa + kiểm định lại."""
+    try:
+        updated_spec, focus_id = delete_or_merge_module(
+            spec=req.spec,
+            module_id=req.module_id,
+            mode=req.mode,
+            locked_ids=req.locked_ids,
+            brand=req.brand,
+            base_dir=BASE_DIR,
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    fit_validation = _validate_spec_modules_fit(updated_spec)
+    compiled = compile_universal(updated_spec, base_dir=BASE_DIR)
+
+    return {
+        "spec": updated_spec.model_dump(mode="json"),
+        "focus_module_id": focus_id,
         "audit_status": compiled.audit_report.status,
         "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
         "validation": fit_validation,

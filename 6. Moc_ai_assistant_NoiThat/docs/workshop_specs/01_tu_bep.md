@@ -21,7 +21,7 @@ Nguồn: `Bep aNhat sx.skp` (348 tấm — **mặc định kết cấu**), `Khac
 
 ## 2. Kết cấu bắt buộc (theo chốt `/grill-me`)
 
-1. **Hồi đầu hồi tách riêng từng tầng:** `KITCHEN_BASE` cắm thẳng xuống đất **`Z = 0 → 840 mm`**, kính hở bên hông, `KITCHEN_UPPER` (T1) và `KITCHEN_CEILING` (T2) có hồi riêng từng tầng.
+1. **Hồi phủ ngoài cùng nguyên tấm:** `KITCHEN_BASE` cắm thẳng xuống sàn **`Z = 0 → 840 mm`** (sát mặt đá), kính hở bên hông; `KITCHEN_UPPER` (T1) và `KITCHEN_CEILING` (T2) khi cùng sâu `350 mm` dùng **hồi phủ nguyên tấm liền từ đáy T1 lên kịch trần**; chỉ tách hồi khi T2 nhô sâu hơn T1 (`570–600 mm`).
 2. **Len chân trước ghép đôi (`2 × t`):** đặt **bằng mặt trước thùng tủ** (`Y = carcass_d`), lọt giữa 2 tấm hồi (`[x0 + t, x1 - t]`). Xương chân lùi lại chạm mặt sau lớp lót len chân (`Y = t .. carcass_d - 2t`).
 3. **Tấm chặn khe cánh:**
    - **Đỉnh tủ bếp dưới (chuẩn `SX Bep aNguyen`):** bỏ hoàn toàn 2 thanh đỡ mặt nằm ngang (`TOP_RAIL_FRONT` & `TOP_RAIL_BACK` nằm phẳng); mặt trước dùng **thanh chặn khe trên đứng ghép đôi `2 × 17 mm` cao `80 mm`** lọt từng khoang (`Y = carcass_d`), mặt sau dùng **1 thanh giằng đứng `17 mm` cao `80 mm`** sát sau ván hậu (`Y = back_recess + back_t`).

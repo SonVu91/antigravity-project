@@ -1,0 +1,874 @@
+{
+  "file_count": 3,
+  "files": [
+    "Bep aNhat sx.skp",
+    "Khach bep aTruong sx.skp",
+    "SX Bep aNguyen.skp"
+  ],
+  "diff_need_approval_count": 2,
+  "structural_summary": {
+    "base_carcass_style_mode": "SINGLE_DIVIDER_CONTINUOUS",
+    "back_panel_construction_mode": "GROOVED_ABF_SOI",
+    "waterproof_used_in_files": [
+      "Bep aNhat sx.skp",
+      "Khach bep aTruong sx.skp",
+      "SX Bep aNguyen.skp"
+    ],
+    "led_groove_used_in_files": [
+      "Bep aNhat sx.skp",
+      "Khach bep aTruong sx.skp",
+      "SX Bep aNguyen.skp"
+    ]
+  },
+  "metrics": [
+    {
+      "key": "primary_board_thickness_mm",
+      "label": "Độ dày ván chính (mm)",
+      "proposed_mode_mm": 17.5,
+      "min_mm": 17.0,
+      "max_mm": 17.5,
+      "gd1_standard_mm": 17.0,
+      "status": "DIFF_NEED_APPROVAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 17.5,
+        "Khach bep aTruong sx.skp": 17.5,
+        "SX Bep aNguyen.skp": 17.0
+      }
+    },
+    {
+      "key": "back_board_thickness_mm",
+      "label": "Độ dày hậu tủ (mm)",
+      "proposed_mode_mm": 8.0,
+      "min_mm": 8.0,
+      "max_mm": 8.0,
+      "gd1_standard_mm": 8.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 8.0,
+        "Khach bep aTruong sx.skp": 8.0,
+        "SX Bep aNguyen.skp": 8.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.plinth_height_mm",
+      "label": "Chiều cao len chân (mm)",
+      "proposed_mode_mm": 60.0,
+      "min_mm": 60.0,
+      "max_mm": 90.0,
+      "gd1_standard_mm": 60.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 80.0,
+        "Khach bep aTruong sx.skp": 90.0,
+        "SX Bep aNguyen.skp": 60.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.base_carcass_height_mm",
+      "label": "Chiều cao thùng dưới (chưa đá) (mm)",
+      "proposed_mode_mm": 840.0,
+      "min_mm": 840.0,
+      "max_mm": 870.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 840.0,
+        "Khach bep aTruong sx.skp": 855.0,
+        "SX Bep aNguyen.skp": 870.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.finished_counter_height_mm",
+      "label": "Cao độ mặt đá hoàn thiện (+20mm đá) (mm)",
+      "proposed_mode_mm": 860.0,
+      "min_mm": 860.0,
+      "max_mm": 890.0,
+      "gd1_standard_mm": 860.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 860.0,
+        "Khach bep aTruong sx.skp": 875.0,
+        "SX Bep aNguyen.skp": 890.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.actual_drop_below_apron_mm",
+      "label": "Độ hạ cánh dưới so với đáy lợi đá 40mm (mm)",
+      "proposed_mode_mm": 31.0,
+      "min_mm": 31.0,
+      "max_mm": 36.0,
+      "gd1_standard_mm": 30.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 31.0,
+        "Khach bep aTruong sx.skp": 36.0,
+        "SX Bep aNguyen.skp": 35.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.actual_drop_below_carcass_mm",
+      "label": "Độ hạ cánh dưới so với đỉnh thùng dưới (mm)",
+      "proposed_mode_mm": 51.0,
+      "min_mm": 51.0,
+      "max_mm": 56.0,
+      "gd1_standard_mm": 50.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 51.0,
+        "Khach bep aTruong sx.skp": 56.0,
+        "SX Bep aNguyen.skp": 55.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.backsplash_height_mm",
+      "label": "Khoảng hở kính bếp (từ mặt đá lên tủ trên) (mm)",
+      "proposed_mode_mm": 600.0,
+      "min_mm": 600.0,
+      "max_mm": 600.0,
+      "gd1_standard_mm": 600.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 600.0,
+        "Khach bep aTruong sx.skp": 600.0,
+        "SX Bep aNguyen.skp": 600.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.upper_t1_height_mm",
+      "label": "Chiều cao tủ trên tầng 1 (mm)",
+      "proposed_mode_mm": 800.0,
+      "min_mm": 780.0,
+      "max_mm": 800.0,
+      "gd1_standard_mm": 800.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 780.0,
+        "Khach bep aTruong sx.skp": 800.0,
+        "SX Bep aNguyen.skp": 800.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.upper_t2_height_mm",
+      "label": "Chiều cao tủ trên tầng 2 kịch trần (mm)",
+      "proposed_mode_mm": 390.0,
+      "min_mm": 390.0,
+      "max_mm": 695.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 390.0,
+        "Khach bep aTruong sx.skp": 695.0,
+        "SX Bep aNguyen.skp": 455.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.top_filler_height_mm",
+      "label": "Chiều cao phào trần (mm)",
+      "proposed_mode_mm": 60.0,
+      "min_mm": 60.0,
+      "max_mm": 110.0,
+      "gd1_standard_mm": 60.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 60.0,
+        "Khach bep aTruong sx.skp": 70.0,
+        "SX Bep aNguyen.skp": 110.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.base_depth_mm",
+      "label": "Chiều sâu thùng dưới (mm)",
+      "proposed_mode_mm": 560.0,
+      "min_mm": 560.0,
+      "max_mm": 680.0,
+      "gd1_standard_mm": 560.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 605.0,
+        "Khach bep aTruong sx.skp": 680.0,
+        "SX Bep aNguyen.skp": 560.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.upper_t1_depth_mm",
+      "label": "Chiều sâu tủ trên tầng 1 (mm)",
+      "proposed_mode_mm": 350.0,
+      "min_mm": 350.0,
+      "max_mm": 350.0,
+      "gd1_standard_mm": 350.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 350.0,
+        "Khach bep aTruong sx.skp": 350.0,
+        "SX Bep aNguyen.skp": 350.0
+      }
+    },
+    {
+      "key": "elevations_and_dimensions.upper_t2_depth_mm",
+      "label": "Chiều sâu tủ trên tầng 2 (mm)",
+      "proposed_mode_mm": 570.0,
+      "min_mm": 570.0,
+      "max_mm": 650.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 650.0,
+        "Khach bep aTruong sx.skp": 570.0,
+        "SX Bep aNguyen.skp": 570.0
+      }
+    },
+    {
+      "key": "doors_drawers_and_gaps.overall_door_gap_3d_mode_mm",
+      "label": "Khe hở cánh đo 3D (mm)",
+      "proposed_mode_mm": 4.5,
+      "min_mm": 0.0,
+      "max_mm": 4.5,
+      "gd1_standard_mm": 2.5,
+      "status": "DIFF_NEED_APPROVAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 4.5,
+        "Khach bep aTruong sx.skp": 4.5,
+        "SX Bep aNguyen.skp": 0.0
+      }
+    },
+    {
+      "key": "doors_drawers_and_gaps.base_doors.width_mode_mm",
+      "label": "Rộng cánh bếp dưới phổ biến (mm)",
+      "proposed_mode_mm": 310.0,
+      "min_mm": 310.0,
+      "max_mm": 370.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 310.0,
+        "Khach bep aTruong sx.skp": 365.0,
+        "SX Bep aNguyen.skp": 370.0
+      }
+    },
+    {
+      "key": "doors_drawers_and_gaps.upper_t1_doors.width_mode_mm",
+      "label": "Rộng cánh tủ trên T1 phổ biến (mm)",
+      "proposed_mode_mm": 305.0,
+      "min_mm": 305.0,
+      "max_mm": 360.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 305.0,
+        "Khach bep aTruong sx.skp": 360.0,
+        "SX Bep aNguyen.skp": 325.0
+      }
+    },
+    {
+      "key": "doors_drawers_and_gaps.drawer_vertical_gap_mode_mm",
+      "label": "Khe dọc giữa các mặt ngăn kéo / khe móc tay (mm)",
+      "proposed_mode_mm": 27.0,
+      "min_mm": 0.0,
+      "max_mm": 27.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 27.0,
+        "Khach bep aTruong sx.skp": 27.0,
+        "SX Bep aNguyen.skp": 0.0
+      }
+    },
+    {
+      "key": "corners_fillers_and_appliances.filler_width_mode_mm",
+      "label": "Rộng nẹp góc / filler (mm)",
+      "proposed_mode_mm": 60.0,
+      "min_mm": 60.0,
+      "max_mm": 60.0,
+      "gd1_standard_mm": 60.0,
+      "status": "MATCH",
+      "per_file": {
+        "Bep aNhat sx.skp": 60.0,
+        "Khach bep aTruong sx.skp": null,
+        "SX Bep aNguyen.skp": 60.0
+      }
+    },
+    {
+      "key": "corners_fillers_and_appliances.hood_recess_lift_mm",
+      "label": "Độ nâng đáy khoang hút mùi (mm)",
+      "proposed_mode_mm": 60.0,
+      "min_mm": 60.0,
+      "max_mm": 125.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 125.0,
+        "Khach bep aTruong sx.skp": 60.0,
+        "SX Bep aNguyen.skp": 60.0
+      }
+    },
+    {
+      "key": "corners_fillers_and_appliances.fridge_clear_width_mm",
+      "label": "Rộng lọt lòng khoang tủ lạnh (mm)",
+      "proposed_mode_mm": 770.0,
+      "min_mm": 773.3,
+      "max_mm": 1000.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 773.3,
+        "Khach bep aTruong sx.skp": 1000.0,
+        "SX Bep aNguyen.skp": 986.0
+      }
+    },
+    {
+      "key": "corners_fillers_and_appliances.fridge_depth_mm",
+      "label": "Chiều sâu tủ lạnh (mm)",
+      "proposed_mode_mm": 680.0,
+      "min_mm": 678.1,
+      "max_mm": 822.0,
+      "gd1_standard_mm": null,
+      "status": "NEW_PROPOSAL",
+      "per_file": {
+        "Bep aNhat sx.skp": 678.1,
+        "Khach bep aTruong sx.skp": 700.0,
+        "SX Bep aNguyen.skp": 822.0
+      }
+    }
+  ],
+  "per_file_reports": [
+    {
+      "source_name": "Bep aNhat sx.skp",
+      "board_count_kitchen": 158,
+      "primary_board_thickness_mm": 17.5,
+      "back_board_thickness_mm": 8.0,
+      "edge_band_styles": [
+        "Nẹp đơn",
+        "KHẤU 0.5",
+        "KHẤU 0.3"
+      ],
+      "stone_convention": {
+        "stone_thickness_mm": 20.0,
+        "stone_apron_height_mm": 40.0,
+        "door_drop_below_apron_mm": 30.0,
+        "expected_door_drop_below_carcass_mm": 50.0
+      },
+      "elevations_and_dimensions": {
+        "floor_z_mm": 0.0,
+        "plinth_height_mm": 80.0,
+        "base_carcass_height_mm": 840.0,
+        "finished_counter_height_mm": 860.0,
+        "apron_bottom_height_mm": 820.0,
+        "measured_base_door_bottom_mm": 61.0,
+        "measured_base_door_top_mm": 789.0,
+        "expected_base_door_top_mm": 790.0,
+        "actual_drop_below_carcass_mm": 51.0,
+        "actual_drop_below_apron_mm": 31.0,
+        "backsplash_height_mm": 600.0,
+        "upper_t1_bottom_mm": 1460.0,
+        "upper_t1_top_mm": 2240.0,
+        "upper_t1_height_mm": 780.0,
+        "upper_t2_height_mm": 390.0,
+        "top_filler_height_mm": 60.0,
+        "total_height_mm": 2690.0,
+        "base_depth_mm": 605.0,
+        "upper_t1_depth_mm": 350.0,
+        "upper_t2_depth_mm": 650.0
+      },
+      "carcass_and_compartments": {
+        "base_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "base_double_side_pairs": 1,
+        "base_clear_compartments_mm": [
+          287.3,
+          291.1,
+          296.2,
+          320.0,
+          523.0,
+          607.8,
+          739.0,
+          766.0,
+          800.0
+        ],
+        "upper_t1_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "upper_t1_clear_compartments_mm": [
+          311.0,
+          551.0,
+          591.2,
+          608.7,
+          657.5,
+          710.0,
+          766.0,
+          797.0
+        ],
+        "upper_t2_clear_compartments_mm": [
+          429.8,
+          447.2,
+          538.6,
+          538.6,
+          538.6,
+          547.3,
+          547.3,
+          1082.1
+        ],
+        "back_panel_construction": "GROOVED_ABF_SOI",
+        "has_led_groove": true,
+        "top_rail_height_mode_mm": 80.0,
+        "waterproof_board_count": 28
+      },
+      "doors_drawers_and_gaps": {
+        "base_doors": {
+          "count": 6,
+          "widths_mm": [
+            309.7,
+            309.8,
+            326.2,
+            342.5,
+            404.5,
+            404.5
+          ],
+          "width_min_mm": 309.7,
+          "width_max_mm": 404.5,
+          "width_mode_mm": 310.0,
+          "height_mode_mm": 728.0,
+          "z_min_mode_mm": 61.0,
+          "z_max_mode_mm": 789.0,
+          "gaps_3d_mm": [
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.5
+          ],
+          "gap_3d_mode_mm": 4.5
+        },
+        "upper_t1_doors": {
+          "count": 13,
+          "widths_mm": [
+            287.2,
+            288.5,
+            301.0,
+            302.2,
+            305.6,
+            305.6,
+            305.6,
+            305.6,
+            341.5,
+            341.7,
+            341.8,
+            761.0,
+            761.5
+          ],
+          "width_min_mm": 287.2,
+          "width_max_mm": 761.5,
+          "width_mode_mm": 305.0,
+          "height_mode_mm": 776.0,
+          "z_min_mode_mm": 1461.0,
+          "z_max_mode_mm": 2236.0,
+          "gaps_3d_mm": [
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.8,
+            4.8,
+            4.8,
+            4.9
+          ],
+          "gap_3d_mode_mm": 4.5
+        },
+        "upper_t2_doors": {
+          "count": 8,
+          "widths_mm": [
+            457.6,
+            457.6,
+            559.8,
+            559.8,
+            559.8,
+            559.8,
+            559.9,
+            559.9
+          ],
+          "width_min_mm": 457.6,
+          "width_max_mm": 559.9,
+          "width_mode_mm": 560.0,
+          "height_mode_mm": 385.0,
+          "z_min_mode_mm": 2242.0,
+          "z_max_mode_mm": 2628.0,
+          "gaps_3d_mm": [
+            4.8,
+            5.0,
+            5.0,
+            5.0,
+            5.0,
+            5.0
+          ],
+          "gap_3d_mode_mm": 5.0
+        },
+        "overall_door_gap_3d_mode_mm": 4.5,
+        "drawer_front_heights_mm": [
+          193.5,
+          218.5,
+          349.0,
+          350.5
+        ],
+        "drawer_vertical_gap_mode_mm": 27.0
+      },
+      "corners_fillers_and_appliances": {
+        "layout_shape": "L_OR_U_SHAPE",
+        "filler_widths_mm": [
+          60.0
+        ],
+        "filler_width_mode_mm": 60.0,
+        "hood_recess_lift_mm": 125.0,
+        "fridge_clear_width_mm": 773.3,
+        "fridge_depth_mm": 678.1,
+        "fridge_clear_height_mm": 1870.0
+      }
+    },
+    {
+      "source_name": "Khach bep aTruong sx.skp",
+      "board_count_kitchen": 141,
+      "primary_board_thickness_mm": 17.5,
+      "back_board_thickness_mm": 8.0,
+      "edge_band_styles": [
+        "Nẹp đơn",
+        "KHẤU 0.5",
+        "KHẤU 0.3"
+      ],
+      "stone_convention": {
+        "stone_thickness_mm": 20.0,
+        "stone_apron_height_mm": 40.0,
+        "door_drop_below_apron_mm": 30.0,
+        "expected_door_drop_below_carcass_mm": 50.0
+      },
+      "elevations_and_dimensions": {
+        "floor_z_mm": 5.0,
+        "plinth_height_mm": 90.0,
+        "base_carcass_height_mm": 855.0,
+        "finished_counter_height_mm": 875.0,
+        "apron_bottom_height_mm": 835.0,
+        "measured_base_door_bottom_mm": 91.0,
+        "measured_base_door_top_mm": 799.0,
+        "expected_base_door_top_mm": 805.0,
+        "actual_drop_below_carcass_mm": 56.0,
+        "actual_drop_below_apron_mm": 36.0,
+        "backsplash_height_mm": 600.0,
+        "upper_t1_bottom_mm": 1475.0,
+        "upper_t1_top_mm": 2275.0,
+        "upper_t1_height_mm": 800.0,
+        "upper_t2_height_mm": 695.0,
+        "top_filler_height_mm": 70.0,
+        "total_height_mm": 3040.0,
+        "base_depth_mm": 680.0,
+        "upper_t1_depth_mm": 350.0,
+        "upper_t2_depth_mm": 570.0
+      },
+      "carcass_and_compartments": {
+        "base_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "base_double_side_pairs": 0,
+        "base_clear_compartments_mm": [
+          339.2,
+          357.3,
+          603.0,
+          666.0,
+          766.0,
+          800.0
+        ],
+        "upper_t1_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "upper_t1_clear_compartments_mm": [
+          666.0,
+          695.0,
+          698.0,
+          710.0,
+          766.0
+        ],
+        "upper_t2_clear_compartments_mm": [
+          705.2,
+          705.3,
+          714.0
+        ],
+        "back_panel_construction": "GROOVED_ABF_SOI",
+        "has_led_groove": true,
+        "top_rail_height_mode_mm": 80.0,
+        "waterproof_board_count": 21
+      },
+      "doors_drawers_and_gaps": {
+        "base_doors": {
+          "count": 4,
+          "widths_mm": [
+            366.2,
+            366.3,
+            418.0,
+            418.0
+          ],
+          "width_min_mm": 366.2,
+          "width_max_mm": 418.0,
+          "width_mode_mm": 365.0,
+          "height_mode_mm": 708.0,
+          "z_min_mode_mm": 96.0,
+          "z_max_mode_mm": 804.0,
+          "gaps_3d_mm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gap_3d_mode_mm": 0.0
+        },
+        "upper_t1_doors": {
+          "count": 8,
+          "widths_mm": [
+            345.9,
+            346.0,
+            357.6,
+            357.7,
+            360.5,
+            360.5,
+            787.8,
+            787.8
+          ],
+          "width_min_mm": 345.9,
+          "width_max_mm": 787.8,
+          "width_mode_mm": 360.0,
+          "height_mode_mm": 798.0,
+          "z_min_mode_mm": 1481.0,
+          "z_max_mode_mm": 2279.0,
+          "gaps_3d_mm": [
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.5
+          ],
+          "gap_3d_mode_mm": 4.5
+        },
+        "upper_t2_doors": {
+          "count": 9,
+          "widths_mm": [
+            445.5,
+            495.4,
+            495.4,
+            495.4,
+            727.0,
+            727.0,
+            727.0,
+            727.0,
+            727.0
+          ],
+          "width_min_mm": 445.5,
+          "width_max_mm": 727.0,
+          "width_mode_mm": 725.0,
+          "height_mode_mm": 700.0,
+          "z_min_mode_mm": 2281.0,
+          "z_max_mode_mm": 2982.0,
+          "gaps_3d_mm": [
+            4.5,
+            4.5,
+            4.5,
+            4.5,
+            4.6,
+            4.6
+          ],
+          "gap_3d_mode_mm": 4.5
+        },
+        "overall_door_gap_3d_mode_mm": 4.5,
+        "drawer_front_heights_mm": [
+          156.7,
+          156.8,
+          340.5
+        ],
+        "drawer_vertical_gap_mode_mm": 27.0
+      },
+      "corners_fillers_and_appliances": {
+        "layout_shape": "I_SHAPE",
+        "filler_widths_mm": [],
+        "filler_width_mode_mm": null,
+        "hood_recess_lift_mm": 60.0,
+        "fridge_clear_width_mm": 1000.0,
+        "fridge_depth_mm": 700.0,
+        "fridge_clear_height_mm": 1800.0
+      }
+    },
+    {
+      "source_name": "SX Bep aNguyen.skp",
+      "board_count_kitchen": 194,
+      "primary_board_thickness_mm": 17.0,
+      "back_board_thickness_mm": 8.0,
+      "edge_band_styles": [
+        "Nẹp đơn",
+        "KHẤU 0.3",
+        "KHẤU 0.5",
+        "Nẹp Đôi 1mm"
+      ],
+      "stone_convention": {
+        "stone_thickness_mm": 20.0,
+        "stone_apron_height_mm": 40.0,
+        "door_drop_below_apron_mm": 30.0,
+        "expected_door_drop_below_carcass_mm": 50.0
+      },
+      "elevations_and_dimensions": {
+        "floor_z_mm": 0.0,
+        "plinth_height_mm": 60.0,
+        "base_carcass_height_mm": 870.0,
+        "finished_counter_height_mm": 890.0,
+        "apron_bottom_height_mm": 850.0,
+        "measured_base_door_bottom_mm": 60.0,
+        "measured_base_door_top_mm": 815.0,
+        "expected_base_door_top_mm": 820.0,
+        "actual_drop_below_carcass_mm": 55.0,
+        "actual_drop_below_apron_mm": 35.0,
+        "backsplash_height_mm": 600.0,
+        "upper_t1_bottom_mm": 1490.0,
+        "upper_t1_top_mm": 2290.0,
+        "upper_t1_height_mm": 800.0,
+        "upper_t2_height_mm": 455.0,
+        "top_filler_height_mm": 110.0,
+        "total_height_mm": 2855.0,
+        "base_depth_mm": 560.0,
+        "upper_t1_depth_mm": 350.0,
+        "upper_t2_depth_mm": 570.0
+      },
+      "carcass_and_compartments": {
+        "base_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "base_double_side_pairs": 1,
+        "base_clear_compartments_mm": [
+          266.0,
+          340.0,
+          346.5,
+          566.0,
+          610.0,
+          766.0,
+          830.0,
+          944.5
+        ],
+        "upper_t1_carcass_style": "SINGLE_DIVIDER_CONTINUOUS",
+        "upper_t1_clear_compartments_mm": [
+          302.5,
+          621.5,
+          626.0,
+          638.0,
+          639.0,
+          686.0,
+          710.0,
+          766.0
+        ],
+        "upper_t2_clear_compartments_mm": [
+          386.0,
+          587.0,
+          587.0,
+          595.5,
+          686.0,
+          766.0,
+          1141.5
+        ],
+        "back_panel_construction": "GROOVED_ABF_SOI",
+        "has_led_groove": true,
+        "top_rail_height_mode_mm": 80.0,
+        "waterproof_board_count": 74
+      },
+      "doors_drawers_and_gaps": {
+        "base_doors": {
+          "count": 7,
+          "widths_mm": [
+            349.0,
+            355.5,
+            370.5,
+            370.5,
+            415.5,
+            428.5,
+            428.5
+          ],
+          "width_min_mm": 349.0,
+          "width_max_mm": 428.5,
+          "width_mode_mm": 370.0,
+          "height_mode_mm": 755.0,
+          "z_min_mode_mm": 60.0,
+          "z_max_mode_mm": 815.0,
+          "gaps_3d_mm": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gap_3d_mode_mm": 0.0
+        },
+        "upper_t1_doors": {
+          "count": 12,
+          "widths_mm": [
+            317.2,
+            317.3,
+            323.5,
+            323.5,
+            323.5,
+            336.5,
+            336.5,
+            336.5,
+            347.3,
+            347.3,
+            783.0,
+            783.0
+          ],
+          "width_min_mm": 317.2,
+          "width_max_mm": 783.0,
+          "width_mode_mm": 325.0,
+          "height_mode_mm": 800.0,
+          "z_min_mode_mm": 1490.0,
+          "z_max_mode_mm": 2290.0,
+          "gaps_3d_mm": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gap_3d_mode_mm": 0.0
+        },
+        "upper_t2_doors": {
+          "count": 7,
+          "widths_mm": [
+            394.5,
+            612.5,
+            612.5,
+            612.5,
+            612.5,
+            694.5,
+            783.0
+          ],
+          "width_min_mm": 394.5,
+          "width_max_mm": 783.0,
+          "width_mode_mm": 610.0,
+          "height_mode_mm": 455.0,
+          "z_min_mode_mm": 2290.0,
+          "z_max_mode_mm": 2745.0,
+          "gaps_3d_mm": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "gap_3d_mode_mm": 0.0
+        },
+        "overall_door_gap_3d_mode_mm": 0.0,
+        "drawer_front_heights_mm": [
+          160.0,
+          251.6,
+          251.7,
+          297.5,
+          313.0
+        ],
+        "drawer_vertical_gap_mode_mm": 0.0
+      },
+      "corners_fillers_and_appliances": {
+        "layout_shape": "L_OR_U_SHAPE",
+        "filler_widths_mm": [
+          60.0
+        ],
+        "filler_width_mode_mm": 60.0,
+        "hood_recess_lift_mm": 60.0,
+        "fridge_clear_width_mm": 986.0,
+        "fridge_depth_mm": 822.0,
+        "fridge_clear_height_mm": 1830.0
+      }
+    }
+  ]
+}

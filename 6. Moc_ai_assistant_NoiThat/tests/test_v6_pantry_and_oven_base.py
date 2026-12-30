@@ -240,3 +240,33 @@ def test_auto_merge_small_bay_into_l_corner_and_move_add_modules():
     assert any(m.id == new_id and m.role == "PULLOUT_SPICE" and m.segment_id == "SEG_2" for m in added_spec.modules)
     comp_added = compile_universal(added_spec)
     assert comp_added.audit_report.status != "BLOCK", [a.message for a in comp_added.audit_report.items]
+
+
+def test_oven_base_at_outer_flush_side_no_apron_overlap():
+    """OVEN_BASE nằm sát hồi phủ ngoài cùng (SIDE_RIGHT / SIDE_LEFT): OVEN_TOP_APRON tự thu gọn lọt lòng, 0 va chạm AABB."""
+    spec = solve_layout(
+        cabinet_type="kitchen",
+        shape="L_SHAPE",
+        total_width=4000.0,
+        segment2_width=2200.0,
+        height=2700.0,
+        upper_ceiling_depth=350.0,
+        required_features=["FRIDGE", "DISHWASHER", "SINK", "KNIFE_BOARD", "CORNER_LAZY_SUSAN", "COOKTOP", "OVEN_BASE"],
+        oven_placement="BASE",
+        oven_width=600.0,
+        oven_height=450.0,
+    )["PA1_BALANCED"]
+
+    # Đảm bảo OVEN_BASE nằm ở cuối nhánh 2 (sát hồi phủ SIDE_RIGHT)
+    s2_base = [m for m in spec.modules if m.segment_id == "SEG_2" and m.tier == "BASE"]
+    assert s2_base[-1].role == "OVEN_BASE"
+
+    comp = compile_universal(spec)
+    assert comp.audit_report.status != "BLOCK", [a.message for a in comp.audit_report.items]
+
+    oven_mod = s2_base[-1]
+    apron = next(p for p in comp.parts if p.id.endswith(f"{oven_mod.id}_OVEN_TOP_APRON"))
+    drw_front = next(p for p in comp.parts if p.id.endswith(f"{oven_mod.id}_OVEN_DRW_FRONT"))
+    # OVEN_TOP_APRON phải thẳng mạch (cùng kích thước bề ngang với OVEN_DRW_FRONT đã thu gọn tránh hồi phủ)
+    assert abs(apron.size.w - drw_front.size.w) < 0.1
+    assert abs(apron.size.d - drw_front.size.d) < 0.1

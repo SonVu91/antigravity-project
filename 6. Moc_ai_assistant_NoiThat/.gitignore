@@ -23,6 +23,7 @@ library/production_samples/raw_skp/
 # Logs & runtime exports
 logs/
 memory/exports/
+output/
 
 # OS & IDE
 .DS_Store

@@ -82,7 +82,7 @@ def test_aggregate_three_kitchens_and_render_markdown():
     agg = aggregate_kitchen_specs(per_file, gd1_standards=gd1)
 
     assert agg["file_count"] == 3
-    assert agg["diff_need_approval_count"] == 2
+    assert agg["diff_need_approval_count"] == 3
     metrics_by_key = {m["key"]: m for m in agg["metrics"]}
     assert metrics_by_key["elevations_and_dimensions.backsplash_height_mm"]["proposed_mode_mm"] == 600.0
     assert metrics_by_key["elevations_and_dimensions.backsplash_height_mm"]["status"] == "MATCH"

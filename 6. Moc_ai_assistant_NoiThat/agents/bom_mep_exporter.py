@@ -272,26 +272,35 @@ def export_bom_report(
 # ---------------------------------------------------------------------------
 
 def _module_bounds_by_tier(spec: CabinetSpec) -> Dict[str, List[Dict[str, Any]]]:
-    """Tính tọa độ X (x0, x1, center_x) cho từng khoang BASE/FULL và UPPER."""
+    """Tính tọa độ X (toàn cục & theo từng nhánh SEG_1/SEG_2) cho BASE/FULL/TALL và UPPER."""
     result: Dict[str, List[Dict[str, Any]]] = {"BASE": [], "UPPER": []}
-    for tier_key, tier_filter in (("BASE", {"BASE", "FULL"}), ("UPPER", {"UPPER"})):
+    for tier_key, tier_filter in (("BASE", {"BASE", "FULL", "TALL"}), ("UPPER", {"UPPER"})):
         cursor = 0.0
+        seg_cursors: Dict[str, float] = {}
         for mod in spec.modules:
             if mod.tier not in tier_filter:
                 continue
+            seg_id = str(getattr(mod, "segment_id", None) or "SEG_1").upper()
             w = float(mod.width)
             x0 = cursor
             x1 = cursor + w
+            sx0 = seg_cursors.get(seg_id, 0.0)
+            sx1 = sx0 + w
+            seg_cursors[seg_id] = sx1
             result[tier_key].append(
                 {
                     "module": mod,
                     "id": mod.id,
                     "role": str(mod.role or "").strip().upper(),
                     "tier": mod.tier,
+                    "segment_id": seg_id,
                     "width": w,
                     "x0": round(x0, 2),
                     "x1": round(x1, 2),
                     "center_x": round(0.5 * (x0 + x1), 2),
+                    "seg_x0": round(sx0, 2),
+                    "seg_x1": round(sx1, 2),
+                    "seg_center_x": round(0.5 * (sx0 + sx1), 2),
                     "hardware_code": mod.hardware_code,
                 }
             )
@@ -299,167 +308,562 @@ def _module_bounds_by_tier(spec: CabinetSpec) -> Dict[str, List[Dict[str, Any]]]
     return result
 
 
+def _compute_mep_elevations(spec: CabinetSpec) -> Dict[str, float]:
+    """Tính 4 tầng cao độ MEP chuẩn xưởng MỘC v6 (neo tương đối theo chiều cao tủ, Z tính từ FLOOR)."""
+    is_kitchen = spec.cabinet_type == "kitchen"
+    has_dw = any(str(m.role or "").upper() == "DISHWASHER" for m in spec.modules)
+    counter_h = float(spec.overrides.counter_height or (860.0 if has_dw else 820.0))
+    backsplash_h = 600.0
+    total_h = float(spec.overrides.total_height or spec.ceiling_height or 2700.0)
+    z_lower = 580.0 if counter_h >= 780.0 else round(max(450.0, counter_h - 250.0), 1)
+    z_splash = round(min(1180.0, max(1120.0, counter_h + 290.0)), 1)
+    upper_z0 = counter_h + backsplash_h
+    z_hood_wire = round(upper_z0 + 400.0, 1)
+    top_filler_h = 50.0
+    ceil_d_ov = spec.overrides.upper_ceiling_depth
+    has_ceil_tier = is_kitchen and total_h >= 2400.0 and (ceil_d_ov is None or float(ceil_d_ov) > 0.0)
+    avail_above_bs = max(600.0, total_h - top_filler_h - upper_z0)
+    ceil_h = max(300.0, round(avail_above_bs - 800.0)) if has_ceil_tier and avail_above_bs >= 1000.0 else 0.0
+    upper_h = round(avail_above_bs - ceil_h) if is_kitchen else 500.0
+    upper_z1 = upper_z0 + upper_h
+    return {
+        "counter_h": round(counter_h, 1),
+        "backsplash_h": round(backsplash_h, 1),
+        "upper_z0": round(upper_z0, 1),
+        "upper_z1": round(upper_z1, 1),
+        "ceil_h": round(ceil_h, 1),
+        "total_h": round(total_h, 1),
+        "z_water_supply": 500.0,
+        "z_water_drain": 400.0,
+        "z_lower": round(z_lower, 1),
+        "z_splash": round(z_splash, 1),
+        "z_hood_wire": round(z_hood_wire, 1),
+    }
+
+
+def _subtract_intervals(
+    base_intervals: List[Tuple[float, float]],
+    blocked: List[Tuple[float, float]],
+) -> List[Tuple[float, float]]:
+    cur = list(base_intervals)
+    for b0, b1 in blocked:
+        nxt: List[Tuple[float, float]] = []
+        for a0, a1 in cur:
+            if b1 <= a0 or b0 >= a1:
+                nxt.append((a0, a1))
+            else:
+                if b0 > a0:
+                    nxt.append((a0, b0))
+                if b1 < a1:
+                    nxt.append((b1, a1))
+        cur = nxt
+    return [(round(a0, 1), round(a1, 1)) for a0, a1 in cur if (a1 - a0) >= 80.0]
+
+
 def compute_mep_points(spec: CabinetSpec, compiled: Optional[CompiledCabinet] = None) -> List[Dict[str, Any]]:
-    """Tính danh sách điểm chờ MEP chuẩn kỹ thuật (tọa độ X từ mép trái tủ, cao độ Z từ FLOOR)."""
+    """Tính danh sách điểm chờ MEP chuẩn xưởng MỘC v6 (xem docs/workshop_specs/05_dien_nuoc_bep_mep.md)."""
     bounds = _module_bounds_by_tier(spec)
     base_list = bounds["BASE"]
     upper_list = bounds["UPPER"]
+    elev = _compute_mep_elevations(spec)
+    z_lower = elev["z_lower"]
+    z_splash = elev["z_splash"]
+    z_hood_wire = elev["z_hood_wire"]
+    z_water_supply = elev["z_water_supply"]
+    z_water_drain = elev["z_water_drain"]
+    upper_z1 = elev["upper_z1"]
+    total_h = elev["total_h"]
 
-    sink_entry = next((b for b in base_list if b["role"] == "SINK"), None)
+    # Gom khoang theo nhánh để xử lý chuẩn cả bếp chữ I và chữ L
+    seg_ids: List[str] = []
+    for item in base_list + upper_list:
+        sid = item["segment_id"]
+        if sid not in seg_ids:
+            seg_ids.append(sid)
+    if not seg_ids:
+        seg_ids = ["SEG_1"]
+
     mep_list: List[Dict[str, Any]] = []
+    has_dw_global = any(b["role"] == "DISHWASHER" for b in base_list)
+    has_cooktop_global = any(b["role"] == "COOKTOP" for b in base_list)
+    splash_socket_idx = 0
+    at_combo_placed = False
 
-    for idx, b in enumerate(base_list):
-        role = b["role"]
-        cx = b["center_x"]
-        mod_id = b["id"]
+    segs = spec.placement.segments
+    is_l_shape = spec.placement.shape == "L_SHAPE" and len(segs) >= 2
+    base_d0 = float(segs[0].base_depth or 600.0) if segs else 600.0
+    cf_base = float(spec.overrides.corner_filler_base if spec.overrides.corner_filler_base is not None else 25.0)
+    seg2_corner_w = round(base_d0 + cf_base, 1) if is_l_shape else 0.0
 
-        if role == "SINK":
-            mep_list.append(
-                {
-                    "type": "NUOC",
-                    "code": "CAP_NUOC_NONG_LANH",
-                    "module_id": mod_id,
-                    "x": round(cx - 50.0, 1),
-                    "elevation_z": 550.0,
-                    "ref_z": "FLOOR",
-                    "label": "Cấp nước nóng/lạnh chậu rửa",
-                }
-            )
-            mep_list.append(
-                {
-                    "type": "NUOC",
-                    "code": "THOAT_NUOC_CHAU",
-                    "module_id": mod_id,
-                    "x": round(cx + 40.0, 1),
-                    "elevation_z": 450.0,
-                    "ref_z": "FLOOR",
-                    "label": "Thoát nước chậu rửa (Ø48/60)",
-                }
-            )
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_MAY_LOC_NUOC",
-                    "module_id": mod_id,
-                    "x": round(cx + 120.0 if b["width"] >= 500.0 else cx, 1),
-                    "elevation_z": 550.0,
-                    "ref_z": "FLOOR",
-                    "label": "Ổ cắm máy lọc nước (chống ẩm)",
-                }
-            )
-        elif role == "OVEN_BASE":
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "CB_LO_NUONG_20A",
-                    "module_id": mod_id,
-                    "x": round(cx, 1),
-                    "elevation_z": 550.0,
-                    "ref_z": "FLOOR",
-                    "label": f"Nguồn lò nướng / vi sóng 20A ({mod_id})",
-                }
-            )
-        elif role == "DISHWASHER":
-            # QUY TẮC BẮT BUỘC: Không đặt điện/nước sau lưng MRB! Đẩy sang khoang kề bên (ưu tiên SINK).
-            target = sink_entry
-            if target is None:
-                neighbors = []
-                if idx > 0:
-                    neighbors.append(base_list[idx - 1])
-                if idx + 1 < len(base_list):
-                    neighbors.append(base_list[idx + 1])
-                target = neighbors[0] if neighbors else None
+    # Tính offset để đối chiếu tọa độ X toàn cục và theo nhánh (wall_x đo từ mép tường góc L)
+    for seg_id in seg_ids:
+        seg_base = [b for b in base_list if b["segment_id"] == seg_id]
+        seg_upper = [u for u in upper_list if u["segment_id"] == seg_id]
+        sink_entry = next((b for b in seg_base if b["role"] == "SINK"), None)
+        dw_entry = next((b for b in seg_base if b["role"] == "DISHWASHER"), None)
+        cook_entry = next((b for b in seg_base if b["role"] == "COOKTOP"), None)
+        oven_entry = next((b for b in seg_base if b["role"] in {"OVEN_BASE", "OVEN"}), None)
+        wall_off = seg2_corner_w if (is_l_shape and seg_id != "SEG_1") else 0.0
 
-            if target is not None:
-                # Đặt lệch về phía mép gần máy rửa bát bên trong lòng khoang mục tiêu
-                if target["center_x"] > cx:
-                    mrb_elec_x = round(target["x0"] + min(120.0, target["width"] * 0.25), 1)
-                    mrb_water_x = round(target["x0"] + min(200.0, target["width"] * 0.40), 1)
-                else:
-                    mrb_elec_x = round(target["x1"] - min(120.0, target["width"] * 0.25), 1)
-                    mrb_water_x = round(target["x1"] - min(200.0, target["width"] * 0.40), 1)
-                target_id = target["id"]
-                target_role = target["role"]
+        # Offset của khoang UPPER trên nhánh nếu đầu nhánh là FRIDGE / TALL_PANTRY (tầng dưới có tủ cao)
+        seg_base_len = seg_base[-1]["seg_x1"] if seg_base else 0.0
+        seg_upper_len = seg_upper[-1]["seg_x1"] if seg_upper else 0.0
+        left_tall_w = 0.0
+        for b in seg_base:
+            if b["role"] in {"FRIDGE", "TALL_PANTRY", "OVEN_TOWER"}:
+                left_tall_w += b["width"]
             else:
-                mrb_elec_x = round(cx, 1)
-                mrb_water_x = round(cx, 1)
-                target_id = mod_id
-                target_role = role
+                break
+        upper_offset_x = 0.0
+        if seg_upper and seg_base_len > 0.0 and (seg_base_len - seg_upper_len) >= (left_tall_w - 50.0) and left_tall_w > 0.0:
+            upper_offset_x = left_tall_w
 
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_MAY_RUA_BAT",
-                    "module_id": mod_id,
-                    "placed_in_module_id": target_id,
-                    "x": mrb_elec_x,
-                    "elevation_z": 500.0,
-                    "ref_z": "FLOOR",
-                    "label": f"Ổ cắm Máy rửa bát (đẩy sang khoang {target_role} {target_id})",
-                }
-            )
-            mep_list.append(
-                {
-                    "type": "NUOC",
-                    "code": "CAP_THOAT_MAY_RUA_BAT",
-                    "module_id": mod_id,
-                    "placed_in_module_id": target_id,
-                    "x": mrb_water_x,
-                    "elevation_z": 450.0,
-                    "ref_z": "FLOOR",
-                    "label": f"Cấp/thoát nước Máy rửa bát (đẩy sang khoang {target_role} {target_id})",
-                }
-            )
-        elif role == "COOKTOP":
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_BEP_TU",
-                    "module_id": mod_id,
-                    "x": round(cx, 1),
-                    "elevation_z": 600.0,
-                    "ref_z": "FLOOR",
-                    "label": "Aptomat / Nguồn riêng Bếp từ (dây 4.0mm2)",
-                }
-            )
-        elif role == "OVEN":
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_LO_NUONG",
-                    "module_id": mod_id,
-                    "x": round(cx, 1),
-                    "elevation_z": 600.0,
-                    "ref_z": "FLOOR",
-                    "label": "Ổ cắm nguồn riêng Lò nướng",
-                }
-            )
-        elif role == "FRIDGE":
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_TU_LANH",
-                    "module_id": mod_id,
-                    "x": round(cx, 1),
-                    "elevation_z": 600.0,
-                    "ref_z": "FLOOR",
-                    "label": "Ổ cắm nguồn riêng Tủ lạnh (24/7)",
-                }
-            )
+        # Tính trước vị trí ổ cắm đôi gộp cho cặp SINK + DISHWASHER (đặt giữa 1 cánh khoang Chậu sát MRB)
+        sink_shared_sx: Optional[float] = None
+        sink_shared_x: Optional[float] = None
+        if sink_entry is not None:
+            if dw_entry is not None:
+                # Đặt đúng tim cánh khoang Chậu nằm sát Máy rửa bát (25% từ mép sát MRB)
+                frac = 0.25 if sink_entry["width"] >= 550.0 else 0.35
+                if dw_entry["seg_center_x"] < sink_entry["seg_center_x"]:
+                    sink_shared_sx = round(sink_entry["seg_x0"] + sink_entry["width"] * frac, 1)
+                    sink_shared_x = round(sink_entry["x0"] + sink_entry["width"] * frac, 1)
+                else:
+                    sink_shared_sx = round(sink_entry["seg_x1"] - sink_entry["width"] * frac, 1)
+                    sink_shared_x = round(sink_entry["x1"] - sink_entry["width"] * frac, 1)
+            else:
+                offset_sock = min(180.0, sink_entry["width"] * 0.25) if sink_entry["width"] >= 450.0 else 0.0
+                sink_shared_sx = round(sink_entry["seg_center_x"] + offset_sock, 1)
+                sink_shared_x = round(sink_entry["center_x"] + offset_sock, 1)
 
-    for u in upper_list:
-        if u["role"] == "HOOD":
-            mep_list.append(
-                {
-                    "type": "DIEN",
-                    "code": "O_CAM_HUT_MUI",
-                    "module_id": u["id"],
-                    "x": round(u["center_x"], 1),
-                    "elevation_z": 2150.0,
-                    "ref_z": "FLOOR",
-                    "label": "Ổ cắm máy hút mùi (trong lòng khoang hút mùi)",
-                }
+        # Tính trước vị trí nguồn gầm gộp cho cặp COOKTOP + OVEN_BASE (đặt tim nửa khoang/cánh Bếp từ phía sát Lò nướng)
+        cook_shared_sx: Optional[float] = None
+        cook_shared_x: Optional[float] = None
+        if cook_entry is not None:
+            if oven_entry is not None:
+                frac_c = 0.25 if cook_entry["width"] >= 550.0 else 0.35
+                if oven_entry["seg_center_x"] > cook_entry["seg_center_x"]:
+                    cook_shared_sx = round(cook_entry["seg_x1"] - cook_entry["width"] * frac_c, 1)
+                    cook_shared_x = round(cook_entry["x1"] - cook_entry["width"] * frac_c, 1)
+                else:
+                    cook_shared_sx = round(cook_entry["seg_x0"] + cook_entry["width"] * frac_c, 1)
+                    cook_shared_x = round(cook_entry["x0"] + cook_entry["width"] * frac_c, 1)
+            else:
+                cook_shared_sx = round(cook_entry["seg_center_x"], 1)
+                cook_shared_x = round(cook_entry["center_x"], 1)
+
+        # 1. TẦNG DƯỚI (NƯỚC Z=400/500 & ĐIỆN GẦM Z=580)
+        for idx, b in enumerate(seg_base):
+            role = b["role"]
+            cx = b["center_x"]
+            scx = b["seg_center_x"]
+            mod_id = b["id"]
+
+            if role == "SINK":
+                mrb_note = " (kèm van chia T cho MRB & lọc nước)" if has_dw_global else " (kèm van chia T cho lọc nước)"
+                mep_list.append(
+                    {
+                        "type": "NUOC",
+                        "layer": "WATER",
+                        "symbol": "WATER_POINT",
+                        "code": "CAP_NUOC_NONG_LANH",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "x": round(cx, 1),
+                        "seg_x": round(scx, 1),
+                        "wall_x": round(wall_off + scx, 1),
+                        "elevation_z": z_water_supply,
+                        "ref_z": "FLOOR",
+                        "spec_note": f"Cấp nóng Ø21 (trái) + Cấp lạnh Ø21 (phải){mrb_note}",
+                        "label": f"Cấp nước nóng/lạnh Ø21{mrb_note}",
+                    }
+                )
+                mep_list.append(
+                    {
+                        "type": "NUOC",
+                        "layer": "WATER",
+                        "symbol": "WATER_POINT",
+                        "code": "THOAT_NUOC_CHAU",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "x": round(cx, 1),
+                        "seg_x": round(scx, 1),
+                        "wall_x": round(wall_off + scx, 1),
+                        "elevation_z": z_water_drain,
+                        "ref_z": "FLOOR",
+                        "spec_note": "Ống thoát PVC Ø48/60 (+ nhánh chữ Y MRB)" if has_dw_global else "Ống thoát PVC Ø48/60",
+                        "label": "Thoát nước chậu rửa PVC Ø48/60 (gộp tim cấp nước)",
+                    }
+                )
+                sock_sx = sink_shared_sx if sink_shared_sx is not None else round(scx, 1)
+                sock_x = sink_shared_x if sink_shared_x is not None else round(cx, 1)
+                shared_lbl = (
+                    "Ổ cắm đôi (dùng chung MRB + Lọc nước)"
+                    if dw_entry is not None
+                    else "Ổ cắm đôi khoang chậu (Lọc nước RO)"
+                )
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "LOWER_ELEC",
+                        "symbol": "DOUBLE_SOCKET",
+                        "code": "O_CAM_MAY_LOC_NUOC",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "x": sock_x,
+                        "seg_x": sock_sx,
+                        "wall_x": round(wall_off + sock_sx, 1),
+                        "elevation_z": z_lower,
+                        "ref_z": "FLOOR",
+                        "short_label": "Ổ cắm đôi\n(MRB + Lọc nước)" if dw_entry is not None else "Ổ cắm đôi\n(Lọc nước)",
+                        "spec_note": "Ổ cắm đôi chống ẩm 16A, dây 2x2.5mm² + E (đặt giữa cánh sát MRB)" if dw_entry is not None else "Ổ cắm đôi chống ẩm, dây 2x2.5mm² + E",
+                        "label": shared_lbl,
+                    }
+                )
+            elif role in {"OVEN_BASE", "OVEN"}:
+                # QUY TẮC BẮT BIẾN: Cấm đặt ổ cắm sau lưng Lò nướng/vi sóng -> gộp chung ổ khoang Bếp từ (nếu cạnh nhau) hoặc đẩy sang khoang kề bên
+                target = cook_entry
+                if target is None:
+                    neighbors = []
+                    if idx > 0:
+                        neighbors.append(seg_base[idx - 1])
+                    if idx + 1 < len(seg_base):
+                        neighbors.append(seg_base[idx + 1])
+                    valid_nb = [n for n in neighbors if n["role"] not in {"DISHWASHER", "FRIDGE", "TALL_PANTRY", "OVEN_TOWER"}]
+                    target = valid_nb[0] if valid_nb else (neighbors[0] if neighbors else None)
+
+                is_shared_with_cook = target is not None and target["role"] == "COOKTOP" and cook_shared_sx is not None
+                if is_shared_with_cook:
+                    ov_sx = cook_shared_sx
+                    ov_x = cook_shared_x
+                    target_id = target["id"]
+                    target_role = target["role"]
+                elif target is not None:
+                    frac_n = 0.25 if target["width"] >= 550.0 else 0.35
+                    if target["seg_center_x"] > scx:
+                        ov_x = round(target["x0"] + target["width"] * frac_n, 1)
+                        ov_sx = round(target["seg_x0"] + target["width"] * frac_n, 1)
+                    else:
+                        ov_x = round(target["x1"] - target["width"] * frac_n, 1)
+                        ov_sx = round(target["seg_x1"] - target["width"] * frac_n, 1)
+                    target_id = target["id"]
+                    target_role = target["role"]
+                else:
+                    ov_x = round(cx, 1)
+                    ov_sx = round(scx, 1)
+                    target_id = mod_id
+                    target_role = role
+
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "LOWER_ELEC",
+                        "symbol": "DOUBLE_SOCKET",
+                        "code": "CB_LO_NUONG_20A",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "placed_in_module_id": target_id,
+                        "shared_with": "O_CAM_BEP_TU" if is_shared_with_cook else None,
+                        "x": ov_x,
+                        "seg_x": ov_sx,
+                        "wall_x": round(wall_off + ov_sx, 1),
+                        "elevation_z": z_lower,
+                        "ref_z": "FLOOR",
+                        "short_label": "Ổ cắm đôi\n(Lò nướng)",
+                        "spec_note": "Gộp chung 1 vị trí nguồn gầm với Bếp từ (tim cánh sát Lò), dây 2x2.5mm² + E" if is_shared_with_cook else "Ổ cắm đôi 20A, dây 2x2.5mm² + E (đẩy sang khoang kề bên)",
+                        "label": f"Nguồn Lò nướng / vi sóng (gộp chung khoang {target_role} {target_id})",
+                    }
+                )
+            elif role == "DISHWASHER":
+                # QUY TẮC BẮT BIẾN: Không đặt điện/nước sau lưng MRB -> gộp chung 1 ổ cắm đôi tại tim cánh khoang Chậu sát MRB
+                target = sink_entry
+                if target is None:
+                    neighbors = []
+                    if idx > 0:
+                        neighbors.append(seg_base[idx - 1])
+                    if idx + 1 < len(seg_base):
+                        neighbors.append(seg_base[idx + 1])
+                    target = neighbors[0] if neighbors else None
+
+                is_shared_with_sink = target is not None and target["role"] == "SINK" and sink_shared_sx is not None
+                if is_shared_with_sink:
+                    mrb_elec_sx = sink_shared_sx
+                    mrb_elec_x = sink_shared_x
+                    mrb_water_sx = round(target["seg_center_x"], 1)
+                    mrb_water_x = round(target["center_x"], 1)
+                    target_id = target["id"]
+                    target_role = target["role"]
+                elif target is not None:
+                    frac_m = 0.25 if target["width"] >= 550.0 else 0.35
+                    if target["seg_center_x"] > scx:
+                        mrb_elec_x = round(target["x0"] + target["width"] * frac_m, 1)
+                        mrb_elec_sx = round(target["seg_x0"] + target["width"] * frac_m, 1)
+                        mrb_water_x = round(target["x0"] + min(200.0, target["width"] * 0.40), 1)
+                        mrb_water_sx = round(target["seg_x0"] + min(200.0, target["width"] * 0.40), 1)
+                    else:
+                        mrb_elec_x = round(target["x1"] - target["width"] * frac_m, 1)
+                        mrb_elec_sx = round(target["seg_x1"] - target["width"] * frac_m, 1)
+                        mrb_water_x = round(target["x1"] - min(200.0, target["width"] * 0.40), 1)
+                        mrb_water_sx = round(target["seg_x1"] - min(200.0, target["width"] * 0.40), 1)
+                    target_id = target["id"]
+                    target_role = target["role"]
+                else:
+                    mrb_elec_x = round(cx, 1)
+                    mrb_elec_sx = round(scx, 1)
+                    mrb_water_x = round(cx, 1)
+                    mrb_water_sx = round(scx, 1)
+                    target_id = mod_id
+                    target_role = role
+
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "LOWER_ELEC",
+                        "symbol": "DOUBLE_SOCKET",
+                        "code": "O_CAM_MAY_RUA_BAT",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "placed_in_module_id": target_id,
+                        "shared_with": "O_CAM_MAY_LOC_NUOC" if is_shared_with_sink else None,
+                        "x": mrb_elec_x,
+                        "seg_x": mrb_elec_sx,
+                        "wall_x": round(wall_off + mrb_elec_sx, 1),
+                        "elevation_z": z_lower,
+                        "ref_z": "FLOOR",
+                        "short_label": "Ổ cắm đôi\n(Máy rửa bát)",
+                        "spec_note": "Gộp chung 1 mặt ổ cắm đôi khoang Chậu (đặt tim cánh sát MRB)" if is_shared_with_sink else "Ổ cắm đôi chống ẩm 16A, dây 2x2.5mm² + E",
+                        "label": f"Ổ cắm Máy rửa bát (dùng chung ổ khoang {target_role} {target_id})",
+                    }
+                )
+                mep_list.append(
+                    {
+                        "type": "NUOC",
+                        "layer": "WATER",
+                        "symbol": "WATER_POINT",
+                        "code": "CAP_THOAT_MAY_RUA_BAT",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "placed_in_module_id": target_id,
+                        "x": mrb_water_x,
+                        "seg_x": mrb_water_sx,
+                        "wall_x": round(wall_off + mrb_water_sx, 1),
+                        "elevation_z": z_water_drain,
+                        "ref_z": "FLOOR",
+                        "spec_note": "Chia T cấp lạnh Ø21 + nhánh Y thoát Ø48 tại tim khoang chậu",
+                        "label": f"Cấp/thoát nước Máy rửa bát (chia T tại khoang {target_role} {target_id})",
+                    }
+                )
+            elif role == "COOKTOP":
+                csx = cook_shared_sx if cook_shared_sx is not None else round(scx, 1)
+                cx_use = cook_shared_x if cook_shared_x is not None else round(cx, 1)
+                with_oven = oven_entry is not None
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "LOWER_ELEC",
+                        "symbol": "DOUBLE_SOCKET",
+                        "code": "O_CAM_BEP_TU",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "x": cx_use,
+                        "seg_x": csx,
+                        "wall_x": round(wall_off + csx, 1),
+                        "elevation_z": z_lower,
+                        "ref_z": "FLOOR",
+                        "short_label": "Ổ đôi + Dây 4.0\n(Bếp từ + Lò)" if with_oven else "Đầu chờ 4.0\n(Bếp từ)",
+                        "spec_note": "Gộp 1 vị trí (tim cánh sát Lò): Ổ đôi Lò nướng + Dây 2x4.0mm²+E từ AT 32A kính ốp" if with_oven else "Dây nguồn 2x4.0mm² + E nối từ AT 32A kính ốp",
+                        "label": "Nguồn Bếp từ + Ổ đôi Lò nướng (gộp 1 vị trí tim cánh sát Lò)" if with_oven else "Đầu chờ nguồn Bếp từ dưới gầm (dây 4.0mm² nối từ AT 32A kính ốp)",
+                    }
+                )
+            elif role == "FRIDGE":
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "LOWER_ELEC",
+                        "symbol": "DOUBLE_SOCKET",
+                        "code": "O_CAM_TU_LANH",
+                        "segment_id": seg_id,
+                        "module_id": mod_id,
+                        "x": round(cx, 1),
+                        "seg_x": round(scx, 1),
+                        "wall_x": round(wall_off + scx, 1),
+                        "elevation_z": z_lower,
+                        "ref_z": "FLOOR",
+                        "short_label": "Ổ cắm đôi\n(Tủ lạnh 24/7)",
+                        "spec_note": "Ổ cắm đôi 24/7 nguồn riêng, dây 2x2.5mm² + E, CB 16A",
+                        "label": "Ổ cắm đôi Tủ lạnh (nguồn riêng 24/7)",
+                    }
+                )
+
+        # 2. TẦNG KÍNH ỐP BẾP (Z ≈ 1150mm): Cụm 2 mặt ghép đôi (AT 32A + CT LED/hút mùi + Ổ cắm) & Ổ cắm đôi rải bàn
+        if spec.cabinet_type == "kitchen" and seg_base:
+            counter_runs: List[Tuple[float, float]] = []
+            for b in seg_base:
+                if b["role"] in {"FRIDGE", "TALL_PANTRY", "OVEN_TOWER"}:
+                    continue
+                if counter_runs and abs(b["seg_x0"] - counter_runs[-1][1]) <= 2.0:
+                    counter_runs[-1] = (counter_runs[-1][0], b["seg_x1"])
+                else:
+                    counter_runs.append((b["seg_x0"], b["seg_x1"]))
+
+            # Trừ vùng cấm Chậu rửa & Bếp từ (cách mép >= 150mm; fallback 60mm nếu bếp ngắn)
+            no_go_150: List[Tuple[float, float]] = []
+            no_go_60: List[Tuple[float, float]] = []
+            for b in seg_base:
+                if b["role"] in {"SINK", "COOKTOP"}:
+                    no_go_150.append((b["seg_x0"] - 150.0, b["seg_x1"] + 150.0))
+                    no_go_60.append((b["seg_x0"] - 60.0, b["seg_x1"] + 60.0))
+
+            free_zones = _subtract_intervals(counter_runs, no_go_150)
+            if not free_zones and counter_runs:
+                free_zones = _subtract_intervals(counter_runs, no_go_60)
+
+            seg_global_offset = seg_base[0]["x0"] - seg_base[0]["seg_x0"]
+            at_sx_in_seg: Optional[float] = None
+
+            should_place_at = (
+                not at_combo_placed
+                and free_zones
+                and (cook_entry is not None or (not has_cooktop_global and seg_id == seg_ids[0]))
             )
+            if should_place_at:
+                best_zone = None
+                if cook_entry is not None and sink_entry is not None:
+                    lo = min(sink_entry["seg_center_x"], cook_entry["seg_center_x"])
+                    hi = max(sink_entry["seg_center_x"], cook_entry["seg_center_x"])
+                    between = [z for z in free_zones if lo <= 0.5 * (z[0] + z[1]) <= hi]
+                    if between:
+                        best_zone = min(between, key=lambda z: abs(0.5 * (z[0] + z[1]) - cook_entry["seg_center_x"]))
+                if best_zone is None and cook_entry is not None:
+                    best_zone = min(free_zones, key=lambda z: abs(0.5 * (z[0] + z[1]) - cook_entry["seg_center_x"]))
+                if best_zone is None:
+                    best_zone = max(free_zones, key=lambda z: z[1] - z[0])
+
+                z0, z1 = best_zone
+                if cook_entry is not None and (z1 - z0) >= 650.0:
+                    if 0.5 * (z0 + z1) < cook_entry["seg_center_x"]:
+                        at_sx = round(z1 - 140.0, 1)
+                    else:
+                        at_sx = round(z0 + 140.0, 1)
+                else:
+                    at_sx = round(0.5 * (z0 + z1), 1)
+                at_sx_in_seg = at_sx
+                at_combo_placed = True
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "SPLASH_ELEC",
+                        "symbol": "AT_SWITCH_COMBO",
+                        "code": "CUM_AT_BEP_CONG_TAC_OCAM",
+                        "segment_id": seg_id,
+                        "module_id": cook_entry["id"] if cook_entry else seg_base[0]["id"],
+                        "x": round(seg_global_offset + at_sx, 1),
+                        "seg_x": at_sx,
+                        "wall_x": round(wall_off + at_sx, 1),
+                        "elevation_z": z_splash,
+                        "ref_z": "FLOOR",
+                        "spec_note": "2 mặt ghép đôi: Mặt 1 AT bếp từ 32A (4.0mm²) | Mặt 2 Công tắc LED, hút mùi + Ổ cắm",
+                        "label": "Cụm AT bếp từ 32A (Mặt 1) + Công tắc LED, hút mùi & Ổ cắm (Mặt 2)",
+                    }
+                )
+
+            placed_splash_xs: List[float] = [at_sx_in_seg] if at_sx_in_seg is not None else []
+            for z0, z1 in free_zones:
+                span = z1 - z0
+                if span < 180.0:
+                    continue
+                candidates: List[float] = []
+                if at_sx_in_seg is not None and z0 <= at_sx_in_seg <= z1:
+                    if (at_sx_in_seg - z0) >= 450.0:
+                        candidates.append(round(0.5 * (z0 + (at_sx_in_seg - 200.0)), 1))
+                    if (z1 - at_sx_in_seg) >= 450.0:
+                        candidates.append(round(0.5 * ((at_sx_in_seg + 200.0) + z1), 1))
+                else:
+                    candidates.append(round(0.5 * (z0 + z1), 1))
+
+                for cand_x in candidates:
+                    if any(abs(cand_x - px) < 320.0 for px in placed_splash_xs):
+                        continue
+                    placed_splash_xs.append(cand_x)
+                    splash_socket_idx += 1
+                    mep_list.append(
+                        {
+                            "type": "DIEN",
+                            "layer": "SPLASH_ELEC",
+                            "symbol": "DOUBLE_SOCKET",
+                            "code": f"O_CAM_KINH_OP_{splash_socket_idx}",
+                            "segment_id": seg_id,
+                            "module_id": f"{seg_id}_SPLASH_{splash_socket_idx}",
+                            "x": round(seg_global_offset + cand_x, 1),
+                            "seg_x": cand_x,
+                            "wall_x": round(wall_off + cand_x, 1),
+                            "elevation_z": z_splash,
+                            "ref_z": "FLOOR",
+                            "spec_note": "Ổ cắm đôi mặt bàn (nồi cơm/ấm siêu tốc), dây 2x2.5mm² + E, RCBO 20A",
+                            "label": f"Ổ cắm đôi kính ốp #{splash_socket_idx} (bàn thao tác)",
+                        }
+                    )
+
+        # 3. TẦNG TRÊN: Dây chờ hút mùi (Z≈1900), Ống nhựa D150 xuyên trần & Dây chờ LED 2x1.5 giấu Driver 12V
+        # Lưu ý: trên SEG_2 chữ L, tủ trên chạy sát tường góc L (tức seg_x0 bắt đầu từ 350mm sau tường góc, không phải 625mm!)
+        upper_d0 = float(segs[0].upper_depth or 350.0) if segs else 350.0
+        upper_wall_off = upper_d0 if (is_l_shape and seg_id != "SEG_1") else 0.0
+        for u in seg_upper:
+            if u["role"] == "HOOD":
+                hx = round(u["center_x"] + upper_offset_x, 1)
+                hsx = round(u["seg_center_x"] + upper_offset_x, 1)
+                hwx = round(upper_wall_off + hsx, 1)
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "UPPER_MEP",
+                        "symbol": "HOOD_WIRE",
+                        "code": "O_CAM_HUT_MUI",
+                        "segment_id": seg_id,
+                        "module_id": u["id"],
+                        "x": hx,
+                        "seg_x": hsx,
+                        "wall_x": hwx,
+                        "elevation_z": z_hood_wire,
+                        "ref_z": "FLOOR",
+                        "spec_note": "Dây chờ 2x1.5mm² cấp từ công tắc hút mùi kính ốp",
+                        "label": "Dây chờ hút mùi (tâm khoang hút mùi)",
+                    }
+                )
+                mep_list.append(
+                    {
+                        "type": "THONG_GIO",
+                        "layer": "VENT",
+                        "symbol": "HOOD_PIPE_D150",
+                        "code": "ONG_HUT_MUI_D150",
+                        "segment_id": seg_id,
+                        "module_id": u["id"],
+                        "x": hx,
+                        "seg_x": hsx,
+                        "wall_x": hwx,
+                        "elevation_z": total_h,
+                        "ref_z": "FLOOR",
+                        "spec_note": "Ống nhựa PVC D150 đục thẳng tâm hút mùi xuyên nóc/trần",
+                        "label": "Ống nhựa chờ hút mùi D150 xuyên trần",
+                    }
+                )
+                mep_list.append(
+                    {
+                        "type": "DIEN",
+                        "layer": "UPPER_MEP",
+                        "symbol": "LED_WIRE",
+                        "code": "DAY_CHO_LED_GAM",
+                        "segment_id": seg_id,
+                        "module_id": u["id"],
+                        "x": round(hx + 80.0, 1),
+                        "seg_x": round(hsx + 80.0, 1),
+                        "wall_x": round(hwx + 80.0, 1),
+                        "elevation_z": round(upper_z1, 1),
+                        "ref_z": "FLOOR",
+                        "spec_note": "Dây chờ 2x1.5mm² từ công tắc LED lên nóc tủ / khoang hút mùi giấu Driver 12V",
+                        "label": "Dây chờ nguồn LED gầm (đặt Driver 12V trên nóc tủ / khoang hút mùi)",
+                    }
+                )
 
     return mep_list
 
@@ -733,9 +1137,10 @@ def _render_mep_svg(
                 f'font-size="9.5" fill="#64748b">Góc L ({int(b_start)})</text>'
             )
 
-        # Phào trần 50mm phẳng mặt cánh
-        filler_x = ox + u_start * scale_x
-        filler_w = max(0.0, (seg_len - u_start) * scale_x)
+        # Phào trần 50mm phẳng mặt cánh — kéo liền phủ kín cả nóc Tủ lạnh & Tủ đồ khô
+        filler_start_mm = min(u_start, b_start) if (is_l_shape and seg_idx > 0) else 0.0
+        filler_x = ox + filler_start_mm * scale_x
+        filler_w = max(0.0, (seg_len - filler_start_mm) * scale_x)
         if filler_w > 12:
             lines.append(
                 f'<rect x="{filler_x:.1f}" y="{sy(total_h):.1f}" width="{filler_w:.1f}" '
@@ -1034,10 +1439,10 @@ def _render_mep_svg(
         return ox, scale_x
 
     if is_l_shape:
-        elev_ox, elev_sx = _draw_elev_segment(0, elev_y0 + 22.0, 268.0, draw_mep=True)
+        elev_ox, elev_sx = _draw_elev_segment(0, elev_y0 + 22.0, 268.0, draw_mep=False)
         _draw_elev_segment(1, elev_y0 + 298.0, 268.0, draw_mep=False)
     else:
-        elev_ox, elev_sx = _draw_elev_segment(0, elev_y0 + 22.0, 540.0, draw_mep=True)
+        elev_ox, elev_sx = _draw_elev_segment(0, elev_y0 + 22.0, 540.0, draw_mep=False)
 
     # ------------------------------------------------------------------
     # KHỐI 2 & 3: 2 · MẶT CẮT A-A QUA CHẬU & 3 · MẶT CẮT B-B QUA BẾP
@@ -1445,4 +1850,669 @@ function downloadPng() {{
         "mep_points": mep_points,
         "svg_path": str(svg_path),
         "html_path": str(html_path),
+    }
+
+
+def _render_mep_cad_page_svg(
+    spec: CabinetSpec,
+    bounds: Dict[str, List[Dict[str, Any]]],
+    mep_points: List[Dict[str, Any]],
+    seg_idx: int = 0,
+    page_num: int = 1,
+    total_pages: int = 1,
+) -> str:
+    """Vẽ ĐÚNG 1 NHÁNH tủ phóng to tối đa trọn 1 tờ A3 ngang (1680 × 1120) chuẩn CAD MEP.
+
+    - Tỉ lệ 1.5:1 vừa khít khổ giấy A3 ngang, 0 bao giờ bị cắt đôi giữa 2 trang khi in PDF.
+    - Đường dim cao độ 580 được đặt lệch thoáng sang trái ổ cắm để không chạm cụm nước N/L/T hay nhãn ổ cắm.
+    """
+    elev = _compute_mep_elevations(spec)
+    counter_h = elev["counter_h"]
+    upper_z0 = elev["upper_z0"]
+    upper_z1 = elev["upper_z1"]
+    total_h = elev["total_h"]
+    z_lower = elev["z_lower"]
+    z_splash = elev["z_splash"]
+    z_hood_wire = elev["z_hood_wire"]
+    plinth_h = 100.0 if spec.cabinet_type == "kitchen" else 80.0
+    stone_t = 20.0
+    top_filler_h = 50.0
+    soffit_h = 180.0  # Hộp kỹ thuật trần gọn gàng để tối đa hóa scale bản vẽ
+
+    segs = spec.placement.segments
+    is_l_shape = spec.placement.shape == "L_SHAPE" and len(segs) >= 2
+    base_d0 = float(segs[0].base_depth or 600.0) if segs else 600.0
+    upper_d0 = float(segs[0].upper_depth or 350.0) if segs else 350.0
+    cf_base = float(spec.overrides.corner_filler_base if spec.overrides.corner_filler_base is not None else 25.0)
+    seg2_corner_w = round(base_d0 + cf_base, 1) if is_l_shape else 0.0
+    has_dw_global = any(b["role"] == "DISHWASHER" for b in bounds["BASE"])
+
+    all_seg_ids: List[str] = []
+    for b in bounds["BASE"] + bounds["UPPER"]:
+        sid = b["segment_id"]
+        if sid not in all_seg_ids:
+            all_seg_ids.append(sid)
+    if not all_seg_ids:
+        all_seg_ids = ["SEG_1"]
+    seg_idx = max(0, min(seg_idx, len(all_seg_ids) - 1))
+    seg_id = all_seg_ids[seg_idx]
+
+    seg_base = [b for b in bounds["BASE"] if b["segment_id"] == seg_id]
+    seg_upper = [u for u in bounds["UPPER"] if u["segment_id"] == seg_id]
+    seg_mep = [m for m in mep_points if m.get("segment_id", "SEG_1") == seg_id]
+    has_hood_pipe = any(m.get("code") == "ONG_HUT_MUI_D150" for m in seg_mep)
+
+    is_seg2_l = is_l_shape and seg_idx > 0
+    wall_off_base = seg2_corner_w if is_seg2_l else 0.0
+    wall_off_upper = upper_d0 if is_seg2_l else 0.0
+
+    seg_base_span = seg_base[-1]["seg_x1"] if seg_base else 0.0
+    seg_upper_span = seg_upper[-1]["seg_x1"] if seg_upper else 0.0
+    seg_spec_len = float(segs[seg_idx].length) if seg_idx < len(segs) else 0.0
+    seg_wall_len = max(
+        seg_spec_len,
+        wall_off_base + seg_base_span,
+        wall_off_upper + seg_upper_span,
+        1200.0,
+    )
+
+    left_tall_w = 0.0
+    for b in seg_base:
+        if b["role"] in {"FRIDGE", "TALL_PANTRY", "OVEN_TOWER"}:
+            left_tall_w += b["width"]
+        else:
+            break
+    upper_tall_off = (
+        left_tall_w
+        if (seg_upper and (seg_base_span - seg_upper_span) >= (left_tall_w - 50.0) and left_tall_w > 0.0)
+        else 0.0
+    )
+
+    # Khổ chuẩn 1 tờ A3 ngang (1680 × 1120)
+    svg_w = 1680.0
+    svg_h = 1120.0
+    today_str = datetime.now().strftime("%d/%m/%Y")
+    page_tag = f"TỜ {page_num}/{total_pages}" if total_pages > 1 else "TỜ 1/1"
+
+    lines: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w:.0f} {svg_h:.0f}" '
+        f'width="{svg_w:.0f}" height="{svg_h:.0f}" style="background:#ffffff;font-family:Segoe UI,Arial,sans-serif;">',
+        "<defs>",
+        '  <pattern id="mepCornerHatch" width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">',
+        '    <line x1="0" y1="0" x2="0" y2="8" stroke="#94a3b8" stroke-width="1.4"/>',
+        "  </pattern>",
+        "</defs>",
+        f'<rect x="14" y="10" width="{svg_w - 28:.0f}" height="56" rx="5" fill="#0f172a"/>',
+        f'<text x="{svg_w * 0.5:.0f}" y="34" text-anchor="middle" font-size="21" font-weight="800" fill="#ffffff">'
+        f'BẢN VẼ BỔ ĐIỆN – NƯỚC (MEP) — {html.escape(spec.moc_cabinet_id)} (NHÁNH {seg_idx + 1})</text>',
+        f'<text x="{svg_w * 0.5:.0f}" y="54" text-anchor="middle" font-size="13" fill="#bae6fd">'
+        f'Đơn vị: mm · Cao độ Z từ sàn hoàn thiện (FLOOR=0) · Điện gầm Z={z_lower:.0f} · Kính ốp Z={z_splash:.0f} · Dây hút mùi Z={z_hood_wire:.0f} · Ống D150 xuyên trần</text>',
+        f'<text x="{svg_w - 26:.0f}" y="34" text-anchor="end" font-size="13" font-weight="700" fill="#7dd3fc">{page_tag} · {today_str}</text>',
+    ]
+
+    def _cad_dim_h(x1: float, x2: float, y: float, label: str, color: str = "#111827", tick: float = 6.0) -> str:
+        if abs(x2 - x1) < 2.0:
+            return ""
+        mid = 0.5 * (x1 + x2)
+        bw = max(46.0, len(label) * 8.4 + 14.0)
+        return (
+            f'<g stroke="{color}" stroke-width="1.1">'
+            f'<line x1="{x1:.1f}" y1="{y:.1f}" x2="{x2:.1f}" y2="{y:.1f}"/>'
+            f'<line x1="{x1 - tick * 0.6:.1f}" y1="{y + tick * 0.6:.1f}" x2="{x1 + tick * 0.6:.1f}" y2="{y - tick * 0.6:.1f}"/>'
+            f'<line x1="{x2 - tick * 0.6:.1f}" y1="{y + tick * 0.6:.1f}" x2="{x2 + tick * 0.6:.1f}" y2="{y - tick * 0.6:.1f}"/>'
+            f'</g>'
+            f'<rect x="{mid - bw * 0.5:.1f}" y="{y - 16.5:.1f}" width="{bw:.1f}" height="15.5" rx="2" fill="#ffffff" fill-opacity="0.96"/>'
+            f'<text x="{mid:.1f}" y="{y - 4:.1f}" text-anchor="middle" font-size="13.5" font-weight="800" fill="{color}">{label}</text>'
+        )
+
+    def _cad_dim_v(x: float, y_top: float, y_bot: float, label: str, color: str = "#111827", tick: float = 6.0) -> str:
+        mid = 0.5 * (y_top + y_bot)
+        return (
+            f'<g stroke="{color}" stroke-width="1.1">'
+            f'<line x1="{x:.1f}" y1="{y_top:.1f}" x2="{x:.1f}" y2="{y_bot:.1f}"/>'
+            f'<line x1="{x - tick * 0.6:.1f}" y1="{y_top + tick * 0.6:.1f}" x2="{x + tick * 0.6:.1f}" y2="{y_top - tick * 0.6:.1f}"/>'
+            f'<line x1="{x - tick * 0.6:.1f}" y1="{y_bot + tick * 0.6:.1f}" x2="{x + tick * 0.6:.1f}" y2="{y_bot - tick * 0.6:.1f}"/>'
+            f'</g>'
+            f'<rect x="{x - 19:.1f}" y="{mid - 21:.1f}" width="17" height="42" rx="2" fill="#ffffff" fill-opacity="0.95"/>'
+            f'<text x="{x - 6:.1f}" y="{mid:.1f}" text-anchor="middle" font-size="13.5" font-weight="800" fill="{color}" '
+            f'transform="rotate(-90 {x - 6:.1f} {mid:.1f})">{label}</text>'
+        )
+
+    def _draw_door_dash(x0p: float, y0p: float, wp: float, hp: float, doors: int = 1, is_flap: bool = False) -> str:
+        if wp < 16 or hp < 14:
+            return ""
+        out = ""
+        if is_flap:
+            out += f'<polyline points="{x0p:.1f},{y0p + hp:.1f} {x0p + wp * 0.5:.1f},{y0p:.1f} {x0p + wp:.1f},{y0p + hp:.1f}" fill="none" stroke="#94a3b8" stroke-width="0.85" stroke-dasharray="4,3"/>'
+            return out
+        n = max(1, int(doors))
+        dw = wp / n
+        for i in range(n):
+            cx0 = x0p + i * dw
+            if i > 0:
+                out += f'<line x1="{cx0:.1f}" y1="{y0p:.1f}" x2="{cx0:.1f}" y2="{y0p + hp:.1f}" stroke="#64748b" stroke-width="0.95"/>'
+            if n == 2 and i == 1:
+                out += f'<polyline points="{cx0:.1f},{y0p:.1f} {cx0 + dw:.1f},{y0p + hp * 0.5:.1f} {cx0:.1f},{y0p + hp:.1f}" fill="none" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="4,3"/>'
+            else:
+                out += f'<polyline points="{cx0 + dw:.1f},{y0p:.1f} {cx0:.1f},{y0p + hp * 0.5:.1f} {cx0 + dw:.1f},{y0p + hp:.1f}" fill="none" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="4,3"/>'
+        return out
+
+    # Phóng to tối đa nhánh tủ trên khổ A3 ngang 1680 × 1120
+    draw_left = 40.0
+    draw_right = svg_w - 40.0
+    draw_top = 158.0 if has_hood_pipe else 108.0
+    draw_bot = 842.0  # Chừa 136px cho 2 chuỗi dim đáy + hộp nước, rồi Khung Ghi Chú ở 984..1108
+
+    avail_w = draw_right - draw_left
+    avail_h = draw_bot - draw_top
+    total_draw_h = total_h + soffit_h
+    scale = min(avail_w / max(seg_wall_len, 1.0), avail_h / max(total_draw_h, 1.0))
+
+    ox = draw_left + 0.5 * (avail_w - seg_wall_len * scale)
+    floor_y = draw_bot
+
+    def px(wall_mm: float) -> float:
+        return ox + wall_mm * scale
+
+    def py(mm_z: float) -> float:
+        return floor_y - mm_z * scale
+
+    origin_note = " · Đo từ mép tường góc L (tính cả Góc L)" if is_seg2_l else " · Đo từ mép trái tủ"
+    seg_title = f"NHÁNH {seg_idx + 1} ({seg_id}) — DÀI {int(round(seg_wall_len))} × CAO {int(round(total_h))} mm{origin_note}"
+    lines.append(
+        f'<text x="24" y="90" font-size="16" font-weight="800" fill="#0f172a">{seg_title}</text>'
+    )
+
+    # ==============================================================
+    # LỚP NỀN: MẶT ĐỨNG CHI TIẾT ĐẦY ĐỦ (LÀM DỊU MÀU 46% ĐỂ MEP NỔI BẬT)
+    # ==============================================================
+    lines.append('<g opacity="0.46">')
+
+    lines.append(
+        f'<rect x="{px(0):.1f}" y="{py(total_h + soffit_h):.1f}" width="{seg_wall_len * scale:.1f}" height="{soffit_h * scale:.1f}" '
+        f'fill="#f1f5f9" stroke="#64748b" stroke-width="0.95"/>'
+    )
+    if seg_base:
+        bs_x0 = px(wall_off_base + left_tall_w)
+        right_tall_w = 0.0
+        for b in reversed(seg_base):
+            if b["role"] in {"FRIDGE", "TALL_PANTRY", "OVEN_TOWER"}:
+                right_tall_w += b["width"]
+            else:
+                break
+        bs_x1 = px(wall_off_base + seg_base_span - right_tall_w)
+        if bs_x1 > bs_x0 + 4:
+            lines.append(
+                f'<rect x="{bs_x0:.1f}" y="{py(upper_z0):.1f}" width="{bs_x1 - bs_x0:.1f}" height="{(upper_z0 - counter_h) * scale:.1f}" '
+                f'fill="#e0f2fe" stroke="#94a3b8" stroke-width="0.75"/>'
+            )
+
+    if is_seg2_l and seg2_corner_w > 0:
+        lines.append(
+            f'<rect x="{px(0):.1f}" y="{py(counter_h):.1f}" width="{seg2_corner_w * scale:.1f}" height="{counter_h * scale:.1f}" '
+            f'fill="url(#mepCornerHatch)" stroke="#64748b" stroke-width="1.0" stroke-dasharray="5,3"/>'
+        )
+        lines.append(
+            f'<text x="{px(seg2_corner_w * 0.5):.1f}" y="{py(counter_h * 0.5):.1f}" text-anchor="middle" font-size="14" font-weight="700" fill="#475569">Góc L ({int(round(seg2_corner_w))})</text>'
+        )
+
+    for b in seg_base:
+        wx0 = wall_off_base + b["seg_x0"]
+        x0p = px(wx0)
+        wp = b["width"] * scale
+        role_u = b["role"]
+        mod_obj = b["module"]
+        d_cnt = int(getattr(mod_obj, "door_count", 1) or 1)
+        lbl_vi = ROLE_LABELS_VI.get(role_u, role_u)
+
+        if role_u == "FRIDGE":
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(total_h):.1f}" width="{wp:.1f}" height="{top_filler_h * scale:.1f}" fill="#d6c2a8" stroke="#475569" stroke-width="0.85"/>')
+            if total_h - top_filler_h > upper_z1 + 40.0:
+                lines.append(f'<rect x="{x0p:.1f}" y="{py(total_h - top_filler_h):.1f}" width="{wp:.1f}" height="{(total_h - top_filler_h - upper_z1) * scale:.1f}" fill="#ebd9c3" stroke="#334155" stroke-width="0.95"/>')
+                lines.append(_draw_door_dash(x0p, py(total_h - top_filler_h), wp, (total_h - top_filler_h - upper_z1) * scale, doors=2))
+            if upper_z1 > 1820.0:
+                lines.append(f'<rect x="{x0p:.1f}" y="{py(upper_z1):.1f}" width="{wp:.1f}" height="{(upper_z1 - 1800.0) * scale:.1f}" fill="#e5d5c0" stroke="#334155" stroke-width="0.95"/>')
+                lines.append(_draw_door_dash(x0p, py(upper_z1), wp, (upper_z1 - 1800.0) * scale, doors=1, is_flap=True))
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(1800.0):.1f}" width="{wp:.1f}" height="{1800.0 * scale:.1f}" fill="#e2e8f0" stroke="#334155" stroke-width="1.05"/>')
+            lines.append(f'<line x1="{x0p + wp * 0.5:.1f}" y1="{py(1800.0):.1f}" x2="{x0p + wp * 0.5:.1f}" y2="{floor_y:.1f}" stroke="#475569" stroke-width="1.05"/>')
+            lines.append(f'<text x="{x0p + wp * 0.5:.1f}" y="{py(1350.0):.1f}" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">Tủ lạnh {int(round(b["width"]))}</text>')
+        elif role_u in {"TALL_PANTRY", "OVEN_TOWER"}:
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(total_h):.1f}" width="{wp:.1f}" height="{top_filler_h * scale:.1f}" fill="#d6c2a8" stroke="#475569" stroke-width="0.85"/>')
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(total_h - top_filler_h):.1f}" width="{wp:.1f}" height="{(total_h - top_filler_h) * scale:.1f}" fill="#e5d5c0" stroke="#334155" stroke-width="1.05"/>')
+            lines.append(f'<rect x="{x0p + 6:.1f}" y="{py(upper_z1):.1f}" width="{max(8.0, wp - 12):.1f}" height="{(upper_z1 - plinth_h) * scale:.1f}" fill="#dbeafe" stroke="#475569" stroke-width="0.9"/>')
+            lines.append(f'<text x="{x0p + wp * 0.5:.1f}" y="{py(1350.0):.1f}" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">{lbl_vi} {int(round(b["width"]))}</text>')
+        else:
+            fill_b = "#cbd5e1" if role_u == "DISHWASHER" else "#e5d5c0"
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(counter_h - stone_t):.1f}" width="{wp:.1f}" height="{(counter_h - stone_t - plinth_h) * scale:.1f}" fill="{fill_b}" stroke="#334155" stroke-width="1.0"/>')
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(counter_h):.1f}" width="{wp:.1f}" height="{stone_t * scale:.1f}" fill="#64748b" stroke="#334155" stroke-width="0.8"/>')
+            lines.append(f'<rect x="{x0p:.1f}" y="{py(plinth_h):.1f}" width="{wp:.1f}" height="{plinth_h * scale:.1f}" fill="#334155" stroke="#1e293b" stroke-width="0.8"/>')
+
+            if role_u == "OVEN_BASE":
+                ov_y0 = py(counter_h - stone_t - 45.0)
+                ov_h_px = min(380.0 * scale, (counter_h - plinth_h - 150.0) * scale)
+                lines.append(f'<rect x="{x0p + 5:.1f}" y="{ov_y0:.1f}" width="{max(10.0, wp - 10):.1f}" height="{max(14.0, ov_h_px):.1f}" fill="#334155" stroke="#0f172a" stroke-width="1.05"/>')
+            elif role_u == "COOKTOP":
+                mid_y = py(plinth_h + (counter_h - stone_t - plinth_h) * 0.5)
+                lines.append(f'<line x1="{x0p:.1f}" y1="{mid_y:.1f}" x2="{x0p + wp:.1f}" y2="{mid_y:.1f}" stroke="#475569" stroke-width="1.05"/>')
+            elif role_u != "DISHWASHER":
+                lines.append(_draw_door_dash(x0p, py(counter_h - stone_t), wp, (counter_h - stone_t - plinth_h) * scale, doors=max(1, d_cnt)))
+
+            if wp >= 42:
+                lines.append(f'<text x="{x0p + wp * 0.5:.1f}" y="{py(counter_h - stone_t - 48.0):.1f}" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">{html.escape(lbl_vi)} {int(round(b["width"]))}</text>')
+
+    for u in seg_upper:
+        uwx0 = wall_off_upper + upper_tall_off + u["seg_x0"]
+        ux0 = px(uwx0)
+        uwp = u["width"] * scale
+        urole = u["role"]
+        umod = u["module"]
+        ud_cnt = max(1, int(getattr(umod, "door_count", 1) or 1))
+        ulbl = ROLE_LABELS_VI.get(urole, urole)
+
+        u_bot_z = (upper_z0 + 70.0) if urole == "HOOD" else upper_z0
+        lines.append(f'<rect x="{ux0:.1f}" y="{py(upper_z1):.1f}" width="{uwp:.1f}" height="{(upper_z1 - u_bot_z) * scale:.1f}" fill="#e5d5c0" stroke="#334155" stroke-width="1.0"/>')
+        lines.append(_draw_door_dash(ux0, py(upper_z1), uwp, (upper_z1 - u_bot_z) * scale, doors=ud_cnt))
+        if uwp >= 44:
+            lines.append(f'<text x="{ux0 + uwp * 0.5:.1f}" y="{py(upper_z0 + (upper_z1 - upper_z0) * 0.55):.1f}" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">{html.escape(ulbl)} {int(round(u["width"]))}</text>')
+
+        if total_h > upper_z1 + top_filler_h + 40.0:
+            ceil_h_seg = total_h - top_filler_h - upper_z1
+            lines.append(f'<rect x="{ux0:.1f}" y="{py(total_h - top_filler_h):.1f}" width="{uwp:.1f}" height="{ceil_h_seg * scale:.1f}" fill="#ebd9c3" stroke="#334155" stroke-width="0.95"/>')
+            lines.append(_draw_door_dash(ux0, py(total_h - top_filler_h), uwp, ceil_h_seg * scale, doors=1, is_flap=(ceil_h_seg <= 480.0)))
+            lines.append(f'<rect x="{ux0:.1f}" y="{py(total_h):.1f}" width="{uwp:.1f}" height="{top_filler_h * scale:.1f}" fill="#d6c2a8" stroke="#475569" stroke-width="0.85"/>')
+
+    lines.append("</g>")
+
+    # Đường sàn hoàn thiện
+    lines.append(
+        f'<line x1="{px(0) - 24:.1f}" y1="{floor_y:.1f}" x2="{px(seg_wall_len) + 24:.1f}" y2="{floor_y:.1f}" '
+        f'stroke="#0f172a" stroke-width="1.9"/>'
+    )
+
+    # ==============================================================
+    # LỚP TRÊN (100% OPACITY): KÝ HIỆU ĐIỆN – NƯỚC – THÔNG GIÓ & DIM
+    # ==============================================================
+    lower_elec_pts = sorted(
+        [m for m in seg_mep if m.get("layer") == "LOWER_ELEC" and not m.get("shared_with")],
+        key=lambda m: float(m.get("wall_x", wall_off_base + float(m.get("seg_x", m["x"])))),
+    )
+    water_pts = [m for m in seg_mep if m.get("code") == "CAP_NUOC_NONG_LANH"]
+    splash_pts = sorted(
+        [m for m in seg_mep if m.get("layer") == "SPLASH_ELEC"],
+        key=lambda m: float(m.get("wall_x", wall_off_base + float(m.get("seg_x", m["x"])))),
+    )
+    hood_wire_pts = [m for m in seg_mep if m.get("code") == "O_CAM_HUT_MUI"]
+    hood_pipe_pts = [m for m in seg_mep if m.get("code") == "ONG_HUT_MUI_D150"]
+
+    sock_w = max(24.0, 125.0 * scale)
+    sock_h = max(14.0, 75.0 * scale)
+
+    # 4a. Ổ cắm đôi tầng dưới (Z = 580)
+    for pt in lower_elec_pts:
+        wx = float(pt.get("wall_x", wall_off_base + float(pt.get("seg_x", pt["x"]))))
+        cxp = px(wx)
+        cyp = py(float(pt["elevation_z"]))
+        lines.append(
+            f'<rect x="{cxp - sock_w * 0.5:.1f}" y="{cyp - sock_h * 0.5:.1f}" width="{sock_w:.1f}" height="{sock_h:.1f}" '
+            f'rx="2" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>'
+        )
+        lines.append(f'<circle cx="{cxp - sock_w * 0.22:.1f}" cy="{cyp:.1f}" r="2.2" fill="#dc2626"/>')
+        lines.append(f'<circle cx="{cxp + sock_w * 0.22:.1f}" cy="{cyp:.1f}" r="2.2" fill="#dc2626"/>')
+
+        raw_lbl = str(pt.get("short_label") or "Ổ cắm đôi")
+        lbl_lines = raw_lbl.split("\n")
+        box_w = max(116.0, max(len(t) for t in lbl_lines) * 7.5 + 18.0)
+        box_h = 17.5 * len(lbl_lines) + 8.0
+        bx = cxp - box_w * 0.5
+        by = min(floor_y - box_h - 10.0, cyp + sock_h * 0.5 + 14.0)
+        lines.append(f'<line x1="{cxp:.1f}" y1="{cyp + sock_h * 0.5:.1f}" x2="{cxp:.1f}" y2="{by:.1f}" stroke="#dc2626" stroke-width="1.2"/>')
+        lines.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{box_w:.1f}" height="{box_h:.1f}" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#dc2626" stroke-width="1.2"/>')
+        for li, ltxt in enumerate(lbl_lines):
+            lines.append(
+                f'<text x="{cxp:.1f}" y="{by + 16.0 + li * 17.0:.1f}" text-anchor="middle" font-size="12.5" font-weight="800" fill="#991b1b">{html.escape(ltxt)}</text>'
+            )
+
+    # Dim cao độ tầng dưới (580): đặt 1 đường cực thoáng bên trái ổ cắm đầu tiên (tránh tuyệt đối cụm nước N/L/T & nhãn ổ cắm)
+    if lower_elec_pts:
+        first_wx = float(lower_elec_pts[0].get("wall_x", 0.0))
+        dim580_x = px(first_wx) - max(78.0, sock_w * 0.5 + 54.0)
+        lines.append(f'<line x1="{dim580_x - 4:.1f}" y1="{py(z_lower):.1f}" x2="{px(first_wx) - sock_w * 0.5:.1f}" y2="{py(z_lower):.1f}" stroke="#dc2626" stroke-width="0.75" stroke-dasharray="3,2"/>')
+        lines.append(_cad_dim_v(dim580_x, py(z_lower), floor_y, f"{int(round(z_lower))}", color="#dc2626"))
+
+    # 4b. Cụm 3 đầu chờ CẤP – THOÁT NƯỚC trong khoang Chậu rửa
+    for wp_pt in water_pts:
+        wwx = float(wp_pt.get("wall_x", wall_off_base + float(wp_pt.get("seg_x", wp_pt["x"]))))
+        wxp = px(wwx)
+        hot_x = px(wwx - 65.0)
+        cold_x = px(wwx + 65.0)
+        y_sup = py(500.0)
+        y_drn = py(400.0)
+        lines.append(f'<circle cx="{hot_x:.1f}" cy="{y_sup:.1f}" r="7.5" fill="#ea580c" stroke="#ffffff" stroke-width="1.5"/>')
+        lines.append(f'<text x="{hot_x:.1f}" y="{y_sup + 3.8:.1f}" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">N</text>')
+        lines.append(f'<circle cx="{cold_x:.1f}" cy="{y_sup:.1f}" r="7.5" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>')
+        lines.append(f'<text x="{cold_x:.1f}" y="{y_sup + 3.8:.1f}" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">L</text>')
+        lines.append(f'<circle cx="{wxp:.1f}" cy="{y_drn:.1f}" r="9.5" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2.2"/>')
+        lines.append(f'<text x="{wxp:.1f}" y="{y_drn + 3.8:.1f}" text-anchor="middle" font-size="10" font-weight="800" fill="#1d4ed8">T</text>')
+
+        box_w_y = floor_y + 84.0
+        mrb_extra = " + chia T MRB/Lọc nước" if has_dw_global else " + chia T Lọc nước"
+        drn_extra = " (+ nhánh Y MRB)" if has_dw_global else ""
+        w_txt1 = f"CẤP THOÁT NƯỚC (Tim X={int(round(wwx))}): Nóng Ø21 (Z=500) · Lạnh Ø21{mrb_extra} (Z=500)"
+        w_txt2 = f"Thoát PVC Ø48/60{drn_extra} (Z=400) — Khoảng cách tim-tim Nóng/Lạnh 120mm"
+        wb_w = max(len(w_txt1), len(w_txt2)) * 7.2 + 30.0
+        wb_x = max(24.0, min(svg_w - wb_w - 24.0, wxp - wb_w * 0.5))
+        lines.append(f'<line x1="{wxp:.1f}" y1="{y_drn + 9.5:.1f}" x2="{wxp:.1f}" y2="{box_w_y:.1f}" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="4,3"/>')
+        lines.append(f'<rect x="{wb_x:.1f}" y="{box_w_y:.1f}" width="{wb_w:.1f}" height="44" rx="4" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>')
+        lines.append(f'<text x="{wb_x + 14:.1f}" y="{box_w_y + 18:.1f}" font-size="13" font-weight="800" fill="#1e3a8a">{html.escape(w_txt1)}</text>')
+        lines.append(f'<text x="{wb_x + 14:.1f}" y="{box_w_y + 36:.1f}" font-size="12.5" font-weight="700" fill="#1d4ed8">{html.escape(w_txt2)}</text>')
+
+    # 4c. Tầng kính ốp (Z = 1150..1180)
+    for pt in splash_pts:
+        wx = float(pt.get("wall_x", wall_off_base + float(pt.get("seg_x", pt["x"]))))
+        cxp = px(wx)
+        cyp = py(float(pt["elevation_z"]))
+        is_at = pt.get("symbol") == "AT_SWITCH_COMBO"
+        if is_at:
+            bw = max(34.0, 165.0 * scale)
+            bh = max(22.0, 115.0 * scale)
+            lines.append(f'<rect x="{cxp - bw * 0.5:.1f}" y="{cyp - bh * 0.5:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="2" fill="#fef2f2" stroke="#dc2626" stroke-width="2.3"/>')
+            lines.append(f'<line x1="{cxp:.1f}" y1="{cyp - bh * 0.5:.1f}" x2="{cxp:.1f}" y2="{cyp + bh * 0.5:.1f}" stroke="#dc2626" stroke-width="1.5"/>')
+            lines.append(f'<text x="{cxp - bw * 0.25:.1f}" y="{cyp + 4:.1f}" text-anchor="middle" font-size="10" font-weight="800" fill="#b91c1c">AT</text>')
+            lines.append(f'<text x="{cxp + bw * 0.25:.1f}" y="{cyp + 4:.1f}" text-anchor="middle" font-size="10" font-weight="800" fill="#b91c1c">CT</text>')
+            at_txt = "M1: AT bếp từ 32A (4.0mm²) | M2: CT LED, hút mùi + Ổ cắm"
+            at_bw = len(at_txt) * 7.4 + 24.0
+            at_bx = max(24.0, min(svg_w - at_bw - 24.0, cxp - at_bw * 0.5))
+            at_by = cyp - bh * 0.5 - 58.0
+            lines.append(f'<line x1="{cxp:.1f}" y1="{cyp - bh * 0.5:.1f}" x2="{cxp:.1f}" y2="{at_by + 24:.1f}" stroke="#dc2626" stroke-width="1.3"/>')
+            lines.append(f'<rect x="{at_bx:.1f}" y="{at_by:.1f}" width="{at_bw:.1f}" height="24" rx="3" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3"/>')
+            lines.append(f'<text x="{at_bx + at_bw * 0.5:.1f}" y="{at_by + 16.5:.1f}" text-anchor="middle" font-size="13" font-weight="800" fill="#991b1b">{at_txt}</text>')
+        else:
+            lines.append(f'<rect x="{cxp - sock_w * 0.5:.1f}" y="{cyp - sock_h * 0.5:.1f}" width="{sock_w:.1f}" height="{sock_h:.1f}" rx="2" fill="#ffffff" stroke="#dc2626" stroke-width="2.3"/>')
+            lines.append(f'<circle cx="{cxp - sock_w * 0.22:.1f}" cy="{cyp:.1f}" r="2.2" fill="#dc2626"/>')
+            lines.append(f'<circle cx="{cxp + sock_w * 0.22:.1f}" cy="{cyp:.1f}" r="2.2" fill="#dc2626"/>')
+            sp_txt = "Ổ cắm đôi (bàn thao tác)"
+            sp_bw = 172.0
+            sp_bx = max(24.0, min(svg_w - sp_bw - 24.0, cxp - sp_bw * 0.5))
+            sp_by = cyp - sock_h * 0.5 - 56.0
+            lines.append(f'<line x1="{cxp:.1f}" y1="{cyp - sock_h * 0.5:.1f}" x2="{cxp:.1f}" y2="{sp_by + 23:.1f}" stroke="#dc2626" stroke-width="1.2"/>')
+            lines.append(f'<rect x="{sp_bx:.1f}" y="{sp_by:.1f}" width="{sp_bw:.1f}" height="23" rx="3" fill="#ffffff" fill-opacity="0.96" stroke="#dc2626" stroke-width="1.2"/>')
+            lines.append(f'<text x="{sp_bx + sp_bw * 0.5:.1f}" y="{sp_by + 16:.1f}" text-anchor="middle" font-size="12.5" font-weight="800" fill="#991b1b">{sp_txt}</text>')
+
+    if splash_pts:
+        last_sp_wx = float(splash_pts[-1].get("wall_x", 0.0))
+        lines.append(_cad_dim_v(px(last_sp_wx) + sock_w * 0.5 + 32.0, py(z_splash), floor_y, f"{int(round(z_splash))}", color="#dc2626"))
+
+    # 4d. Ống nhựa chờ hút mùi D150 xuyên trần & Dây chờ hút mùi (Z ≈ 1900)
+    for hp in hood_pipe_pts:
+        hwx = float(hp.get("wall_x", wall_off_upper + float(hp.get("seg_x", hp["x"]))))
+        hxp = px(hwx)
+        pipe_w = max(24.0, 150.0 * scale)
+        pipe_top = py(total_h + soffit_h + 110.0)
+        pipe_bot = py(upper_z1 + 100.0)
+        lines.append(f'<rect x="{hxp - pipe_w * 0.5:.1f}" y="{pipe_top:.1f}" width="{pipe_w:.1f}" height="{pipe_bot - pipe_top:.1f}" fill="#bae6fd" stroke="#0369a1" stroke-width="2.0"/>')
+        lines.append(f'<polyline points="{hxp - pipe_w * 0.5:.1f},{pipe_top + 14:.1f} {hxp - 55:.1f},{pipe_top - 10:.1f} {hxp - 280:.1f},{pipe_top - 10:.1f}" fill="none" stroke="#0369a1" stroke-width="1.3"/>')
+        lines.append(f'<text x="{hxp - 276:.1f}" y="{pipe_top - 15:.1f}" font-size="14" font-weight="800" fill="#0369a1">Ống nhựa chờ hút mùi D150</text>')
+        dim_top_y = pipe_top - 26.0
+        lines.append(f'<line x1="{hxp:.1f}" y1="{pipe_top:.1f}" x2="{hxp:.1f}" y2="{dim_top_y - 6:.1f}" stroke="#0369a1" stroke-width="0.95"/>')
+        lines.append(f'<line x1="{px(seg_wall_len):.1f}" y1="{py(total_h + soffit_h):.1f}" x2="{px(seg_wall_len):.1f}" y2="{dim_top_y - 6:.1f}" stroke="#64748b" stroke-width="0.95"/>')
+        lines.append(_cad_dim_h(hxp, px(seg_wall_len), dim_top_y, f"{int(round(seg_wall_len - hwx))}", color="#0369a1"))
+
+    for hw in hood_wire_pts:
+        hwx = float(hw.get("wall_x", wall_off_upper + float(hw.get("seg_x", hw["x"]))))
+        hxp = px(hwx)
+        hyp = py(float(hw["elevation_z"]))
+        lines.append(f'<circle cx="{hxp:.1f}" cy="{hyp:.1f}" r="7.0" fill="#ffffff" stroke="#dc2626" stroke-width="2.2"/>')
+        lines.append(f'<circle cx="{hxp:.1f}" cy="{hyp:.1f}" r="2.6" fill="#dc2626"/>')
+        hw_txt = "dây chờ hút mùi 2x1.5 (+LED Driver 12V trên nóc)"
+        lines.append(f'<polyline points="{hxp + 6:.1f},{hyp - 4:.1f} {hxp + 56:.1f},{hyp - 58:.1f} {hxp + 365:.1f},{hyp - 58:.1f}" fill="none" stroke="#dc2626" stroke-width="1.2"/>')
+        lines.append(f'<rect x="{hxp + 58:.1f}" y="{hyp - 79:.1f}" width="312" height="20" rx="3" fill="#ffffff" fill-opacity="0.96"/>')
+        lines.append(f'<text x="{hxp + 62:.1f}" y="{hyp - 64:.1f}" font-size="13" font-weight="800" fill="#991b1b">{hw_txt}</text>')
+        lines.append(_cad_dim_v(hxp + 42.0, hyp, floor_y, f"{int(round(float(hw['elevation_z'])))}", color="#dc2626"))
+
+    # 5. CHUỖI DIM NGANG TẦNG KÍNH ỐP
+    if splash_pts:
+        dim_sp_y = py(z_splash) - 22.0
+        sp_wxs = [0.0] + [float(p.get("wall_x", 0.0)) for p in splash_pts] + [seg_wall_len]
+        for i_s in range(len(sp_wxs) - 1):
+            xa, xb = sp_wxs[i_s], sp_wxs[i_s + 1]
+            if (xb - xa) >= 40.0:
+                lines.append(_cad_dim_h(px(xa), px(xb), dim_sp_y, f"{int(round(xb - xa))}", color="#334155"))
+
+    # 6. CHUỖI DIM NGANG ĐÁY (tầng 1 điện gầm + tầng 2 tim cấp thoát nước)
+    dim_bot1_y = floor_y + 28.0
+    lower_wxs = [0.0] + [float(p.get("wall_x", 0.0)) for p in lower_elec_pts] + [seg_wall_len]
+    for i_l in range(len(lower_wxs) - 1):
+        xa, xb = lower_wxs[i_l], lower_wxs[i_l + 1]
+        if (xb - xa) >= 40.0:
+            lines.append(_cad_dim_h(px(xa), px(xb), dim_bot1_y, f"{int(round(xb - xa))}"))
+    for lx in lower_wxs:
+        lines.append(f'<line x1="{px(lx):.1f}" y1="{floor_y:.1f}" x2="{px(lx):.1f}" y2="{dim_bot1_y + 7:.1f}" stroke="#64748b" stroke-width="0.85"/>')
+
+    if water_pts:
+        dim_bot2_y = floor_y + 58.0
+        wwx = float(water_pts[0].get("wall_x", 0.0))
+        lines.append(_cad_dim_h(px(0.0), px(wwx), dim_bot2_y, f"Tim nước: {int(round(wwx))}", color="#1d4ed8"))
+        lines.append(f'<line x1="{px(0.0):.1f}" y1="{dim_bot1_y:.1f}" x2="{px(0.0):.1f}" y2="{dim_bot2_y + 7:.1f}" stroke="#64748b" stroke-width="0.85"/>')
+        lines.append(f'<line x1="{px(wwx):.1f}" y1="{floor_y:.1f}" x2="{px(wwx):.1f}" y2="{dim_bot2_y + 7:.1f}" stroke="#1d4ed8" stroke-width="1.0"/>')
+
+    # ==============================================================
+    # KHUNG GHI CHÚ KỸ THUẬT THI CÔNG ĐIỆN – NƯỚC (CHÂN TỜ A3)
+    # ==============================================================
+    ny0 = 984.0
+    notes_h = 124.0
+    lines.append(f'<rect x="14" y="{ny0:.1f}" width="{svg_w - 28:.0f}" height="{notes_h:.0f}" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>')
+    lines.append(f'<text x="30" y="{ny0 + 24:.1f}" font-size="14" font-weight="800" fill="#0f172a">GHI CHÚ QUY CHUẨN THI CÔNG ĐIỆN – NƯỚC KHU BẾP (XƯỞNG MỘC v6)</text>')
+    notes_left = [
+        "1. Bếp từ: Dây 2x4.0mm² + E đi từ Cụm AT 32A (Mặt 1 kính ốp) xuống gầm khoang Bếp từ (Z=580).",
+        "2. Cụm kính ốp 2 mặt ghép đôi: Mặt 1 = AT bếp từ 32A | Mặt 2 = Công tắc LED gầm, hút mùi + 01 Ổ cắm.",
+        "3. Ổ cắm đôi bàn thao tác & gầm: Dây 2x2.5mm² + E, RCBO 20A (Tủ lạnh đi nguồn 24/7 riêng CB 16A).",
+    ]
+    notes_right = [
+        "4. CẤM đặt điện/nước sau lưng MRB & Lò nướng — gộp ổ tại tim cánh Chậu sát MRB & tim cánh Bếp sát Lò.",
+        "5. Cấp thoát nước chậu: Nóng Ø21 (Z=500, trái) · Lạnh Ø21 (Z=500, phải, chia T MRB/Lọc) · Thoát Ø48/60 (Z=400).",
+        "6. Hút mùi & LED: Dây chờ hút mùi 2x1.5mm² (Z≈1890) · Ống nhựa PVC D150 xuyên trần · Driver LED 12V trên nóc.",
+    ]
+    for i_n, nt in enumerate(notes_left):
+        lines.append(f'<text x="30" y="{ny0 + 48 + i_n * 24:.1f}" font-size="12.5" font-weight="600" fill="#1e293b">{html.escape(nt)}</text>')
+    for i_n, nt in enumerate(notes_right):
+        lines.append(f'<text x="{svg_w * 0.5 + 8:.1f}" y="{ny0 + 48 + i_n * 24:.1f}" font-size="12.5" font-weight="600" fill="#1e293b">{html.escape(nt)}</text>')
+
+    lines.append("</svg>")
+    return "\n".join(lines)
+
+
+def _render_mep_cad_svg(
+    spec: CabinetSpec,
+    bounds: Dict[str, List[Dict[str, Any]]],
+    mep_points: List[Dict[str, Any]],
+    branch_filter: str = "all",
+) -> str:
+    """Trả SVG Bổ Điện Nước chuẩn A3 ngang (1680×1120/nhánh). Khi chọn 'all' với bếp L sẽ ghép 2 trang A3 liên tiếp."""
+    all_seg_ids: List[str] = []
+    for b in bounds["BASE"] + bounds["UPPER"]:
+        sid = b["segment_id"]
+        if sid not in all_seg_ids:
+            all_seg_ids.append(sid)
+    if not all_seg_ids:
+        all_seg_ids = ["SEG_1"]
+
+    bf = str(branch_filter or "all").strip().lower()
+    if bf == "0" or len(all_seg_ids) == 1:
+        return _render_mep_cad_page_svg(spec, bounds, mep_points, seg_idx=0, page_num=1, total_pages=len(all_seg_ids))
+    if bf == "1" and len(all_seg_ids) >= 2:
+        return _render_mep_cad_page_svg(spec, bounds, mep_points, seg_idx=1, page_num=2, total_pages=len(all_seg_ids))
+
+    # Ghép 2 tờ A3 ngang độc lập (mỗi tờ 1680 × 1120) thành 1 SVG tổng
+    pages = [
+        _render_mep_cad_page_svg(spec, bounds, mep_points, seg_idx=i, page_num=i + 1, total_pages=len(all_seg_ids))
+        for i in range(len(all_seg_ids))
+    ]
+    total_h = 1120 * len(pages) + 20 * (len(pages) - 1)
+    combined = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1680 {total_h}" width="1680" height="{total_h}" style="background:#e2e8f0;">'
+    ]
+    for idx, p_svg in enumerate(pages):
+        y_off = idx * 1140
+        combined.append(f'<g transform="translate(0,{y_off})">{p_svg}</g>')
+    combined.append("</svg>")
+    return "\n".join(combined)
+
+
+def export_mep_cad_sheet(
+    compiled: CompiledCabinet,
+    spec: CabinetSpec,
+    out_dir: Path,
+    branch_filter: str = "all",
+) -> Dict[str, Any]:
+    """Xuất Tờ Bản Vẽ Bổ Điện Nước (MEP) chuẩn A3 ngang — MỖI NHÁNH = 1 TRANG A3 ĐỘC LẬP (`BO_DIEN_NUOC_<id>.svg` & `.html`)."""
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    cabinet_id = sanitize_ascii_filename(compiled.moc_cabinet_id or spec.moc_cabinet_id)
+    bounds = _module_bounds_by_tier(spec)
+    mep_points = compute_mep_points(spec, compiled=compiled)
+
+    all_seg_ids: List[str] = []
+    for b in bounds["BASE"] + bounds["UPPER"]:
+        sid = b["segment_id"]
+        if sid not in all_seg_ids:
+            all_seg_ids.append(sid)
+    if not all_seg_ids:
+        all_seg_ids = ["SEG_1"]
+
+    page_svgs = [
+        _render_mep_cad_page_svg(spec, bounds, mep_points, seg_idx=i, page_num=i + 1, total_pages=len(all_seg_ids))
+        for i in range(len(all_seg_ids))
+    ]
+    full_svg = _render_mep_cad_svg(spec, bounds, mep_points, branch_filter="all")
+    preview_svg = (
+        full_svg
+        if str(branch_filter or "all").strip().lower() == "all"
+        else _render_mep_cad_svg(spec, bounds, mep_points, branch_filter=branch_filter)
+    )
+    svg_path = out_path / f"BO_DIEN_NUOC_{cabinet_id}.svg"
+    html_path = out_path / f"BO_DIEN_NUOC_{cabinet_id}.html"
+    svg_path.write_text(full_svg, encoding="utf-8")
+
+    # Lưu riêng từng tờ SVG nếu có >= 2 nhánh để tiện gửi thợ
+    page_blocks_html = []
+    png_btns_html = []
+    for i, p_svg in enumerate(page_svgs):
+        page_blocks_html.append(f'<div class="page-sheet" id="pageSheet{i}">{p_svg}</div>')
+        btn_lbl = f"🖼 Tải PNG Nhánh {i + 1} (Zalo)" if len(page_svgs) > 1 else "🖼 Tải ảnh PNG gửi thợ điện nước (Zalo)"
+        png_btns_html.append(f'<button class="btn success" onclick="downloadPagePng({i})">{btn_lbl}</button>')
+
+    rows_html = []
+    for idx, pt in enumerate(mep_points, start=1):
+        ptype = pt.get("type", "DIEN")
+        badge_cls = "elec" if ptype == "DIEN" else ("vent" if ptype == "THONG_GIO" else "water")
+        tag = f"E{idx}" if ptype == "DIEN" else (f"V{idx}" if ptype == "THONG_GIO" else f"W{idx}")
+        seg_txt = pt.get("segment_id", "SEG_1")
+        sx_val = float(pt.get("wall_x", pt.get("seg_x", pt["x"])))
+        spec_note = pt.get("spec_note", "")
+        rows_html.append(
+            f"<tr>"
+            f"<td><span class='badge {badge_cls}'>{tag}</span></td>"
+            f"<td>{html.escape(ptype)}</td>"
+            f"<td>{html.escape(seg_txt)}</td>"
+            f"<td><code>{html.escape(pt['code'])}</code></td>"
+            f"<td>{sx_val:.0f} mm</td>"
+            f"<td>+{float(pt['elevation_z']):.0f} mm</td>"
+            f"<td>{html.escape(spec_note or pt['label'])}</td>"
+            f"</tr>"
+        )
+    if not rows_html:
+        rows_html.append("<tr><td colspan='7' style='text-align:center;color:#64748b'>Không có điểm chờ điện/nước.</td></tr>")
+
+    html_content = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>MỘC v6 — Bản Vẽ Bổ Điện Nước MEP ({html.escape(cabinet_id)})</title>
+<style>
+  @page {{ size: A3 landscape; margin: 5mm; }}
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; margin: 16px; color: #0f172a; background: #e2e8f0; }}
+  .toolbar {{ max-width: 1680px; margin: 0 auto 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }}
+  .toolbar-btns {{ display: flex; gap: 8px; flex-wrap: wrap; }}
+  .btn {{ padding: 8px 14px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-weight: 700; cursor: pointer; font-size: 13px; }}
+  .btn.primary {{ background: #0284c7; border-color: #0284c7; color: #fff; }}
+  .btn.success {{ background: #16a34a; border-color: #16a34a; color: #fff; }}
+  .page-sheet {{ max-width: 1680px; margin: 0 auto 18px; background: #fff; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 2px 10px rgba(15,23,42,0.08); }}
+  .page-sheet svg {{ width: 100%; height: auto; display: block; }}
+  .mep-table-block {{ max-width: 1680px; margin: 0 auto; background: #fff; padding: 16px; border: 1px solid #cbd5e1; border-radius: 8px; }}
+  h2 {{ margin: 0 0 10px; font-size: 15px; color: #0f172a; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 6px 9px; text-align: left; }}
+  th {{ background: #f1f5f9; }}
+  .badge {{ display: inline-block; padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 11px; color: #fff; }}
+  .badge.elec {{ background: #dc2626; }}
+  .badge.water {{ background: #2563eb; }}
+  .badge.vent {{ background: #0369a1; }}
+  @media print {{
+    body {{ background: #fff; margin: 0; }}
+    .toolbar {{ display: none !important; }}
+    .page-sheet {{ border: none; box-shadow: none; padding: 0; margin: 0; max-width: none; page-break-after: always; break-after: page; }}
+    .page-sheet svg {{ width: 100%; max-height: 282mm; height: auto; }}
+    .mep-table-block {{ border: none; padding: 0; max-width: none; page-break-inside: avoid; }}
+  }}
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div style="font-weight:700;color:#0f172a;">MỘC STUDIO v6 — Bản Vẽ Bổ Điện Nước MEP ({html.escape(cabinet_id)}) · {len(page_svgs)} tờ vẽ A3 + 1 bảng thống kê</div>
+  <div class="toolbar-btns">
+    {"".join(png_btns_html)}
+    <button class="btn primary" onclick="window.print()">🖨 In / Lưu PDF (Mỗi nhánh 1 tờ A3 Ngang)</button>
+  </div>
+</div>
+{"".join(page_blocks_html)}
+<div class="mep-table-block">
+  <h2>Bảng Thống Kê Điểm Chờ Điện – Nước – Thông Gió (Chuẩn Xưởng MỘC v6)</h2>
+  <table>
+    <thead>
+      <tr><th>KH</th><th>Hệ</th><th>Nhánh</th><th>Mã kỹ thuật</th><th>X (từ mép tường / mép trái nhánh)</th><th>Cao độ Z (từ sàn)</th><th>Quy cách dây / ống &amp; Lưu ý thi công</th></tr>
+    </thead>
+    <tbody>{"".join(rows_html)}</tbody>
+  </table>
+</div>
+<script>
+function downloadPagePng(idx) {{
+  const svgEl = document.querySelector('#pageSheet' + idx + ' svg');
+  if (!svgEl) return;
+  const xml = new XMLSerializer().serializeToString(svgEl);
+  const blob = new Blob([xml], {{ type: 'image/svg+xml;charset=utf-8' }});
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = function() {{
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = (svgEl.viewBox.baseVal.width || 1680) * scale;
+    canvas.height = (svgEl.viewBox.baseVal.height || 1120) * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    const a = document.createElement('a');
+    a.download = 'BO_DIEN_NUOC_{html.escape(cabinet_id)}_NHANH_' + (idx + 1) + '.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  }};
+  img.src = url;
+}}
+</script>
+</body>
+</html>
+"""
+    html_path.write_text(html_content, encoding="utf-8")
+
+    return {
+        "cabinet_id": cabinet_id,
+        "room_name": spec.room_name,
+        "cabinet_type": spec.cabinet_type,
+        "mep_count": len(mep_points),
+        "mep_points": mep_points,
+        "svg_path": str(svg_path),
+        "html_path": str(html_path),
+        "svg_content": preview_svg,
     }

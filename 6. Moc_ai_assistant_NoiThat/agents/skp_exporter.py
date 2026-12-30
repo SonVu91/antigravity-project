@@ -12,6 +12,7 @@ Chuẩn hóa dữ liệu từ CompiledCabinet + CabinetSpec sang bộ tiêu chu�
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -435,6 +436,50 @@ def build_abf_export_payload(
             )
         )
 
+        rot_z = float(part.rotation_z)
+        geom_u = str(part.geom_type).strip().upper()
+        plane_u = str(part.extrude_plane or "").strip().upper()
+        raw_outer = (
+            [[float(pt[0]), float(pt[1])] for pt in part.outer_2d]
+            if part.outer_2d
+            else None
+        )
+        raw_holes = (
+            [[[float(pt[0]), float(pt[1])] for pt in hole] for hole in part.holes_2d]
+            if part.holes_2d
+            else []
+        )
+
+        # Chuẩn hóa sang hệ tọa độ SketchUp Front View (lưng tường phía sau +Y, mặt cánh hướng -Y,
+        # trục +X đi từ trái sang phải) để 3D khớp 100% Trái/Phải và L-Trái/L-Phải với bản vẽ 2D.
+        # Phép ánh xạ đẳng cự (x, y) -> (x, -y) giữ nguyên kích thước dương (w, d, h > 0) và chuẩn ABF.
+        rad = math.radians(rot_z)
+        cos_r = math.cos(rad)
+        sin_r = math.sin(rad)
+        ox_skp = round(ox - d * sin_r, 4)
+        oy_skp = round(-(oy + d * cos_r), 4)
+        rot_skp = round(-rot_z, 4)
+        if abs(rot_skp) <= 1e-6:
+            rot_skp = 0.0
+
+        if geom_u == "EXTRUDED_POLY":
+            if plane_u == "XY":
+                if raw_outer:
+                    raw_outer = [[pt[0], round(d - pt[1], 4)] for pt in raw_outer]
+                if raw_holes:
+                    raw_holes = [
+                        [[pt[0], round(d - pt[1], 4)] for pt in hole]
+                        for hole in raw_holes
+                    ]
+            elif plane_u == "YZ":
+                if raw_outer:
+                    raw_outer = [[round(d - pt[0], 4), pt[1]] for pt in raw_outer]
+                if raw_holes:
+                    raw_holes = [
+                        [[round(d - pt[0], 4), pt[1]] for pt in hole]
+                        for hole in raw_holes
+                    ]
+
         part_entry: Dict[str, Any] = {
             "id": str(part.id),
             "module_id": part.module_id,
@@ -447,8 +492,8 @@ def build_abf_export_payload(
             "edge_band_profile": edge_band_profile,
             "geom_type": str(part.geom_type),
             "origin": {
-                "x": ox,
-                "y": oy,
+                "x": ox_skp,
+                "y": oy_skp,
                 "z": oz,
             },
             "size": {
@@ -456,18 +501,10 @@ def build_abf_export_payload(
                 "d": d,
                 "h": h,
             },
-            "rotation_z": float(part.rotation_z),
+            "rotation_z": rot_skp,
             "extrude_plane": part.extrude_plane,
-            "outer_2d": (
-                [[float(pt[0]), float(pt[1])] for pt in part.outer_2d]
-                if part.outer_2d
-                else None
-            ),
-            "holes_2d": (
-                [[[float(pt[0]), float(pt[1])] for pt in hole] for hole in part.holes_2d]
-                if part.holes_2d
-                else []
-            ),
+            "outer_2d": raw_outer,
+            "holes_2d": raw_holes,
             "thickness": float(part.thickness) if part.thickness is not None else None,
         }
         export_parts.append(part_entry)

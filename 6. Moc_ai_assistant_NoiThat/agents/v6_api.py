@@ -26,7 +26,7 @@ from agents.auto_solver import (
     rebalance_on_width_edit,
     solve_layout,
 )
-from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
+from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet, export_mep_cad_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
 from agents.floorplan_reader import parse_floorplan_file
 from agents.moc_geo_catalog import get_moc_geo_catalog
@@ -145,6 +145,11 @@ class V6BuildPayloadRequest(BaseModel):
 class V6ExportRequest(BaseModel):
     spec: CabinetSpec
     output_dir: Optional[str] = None
+    branch_filter: Optional[str] = None
+
+
+class V6OpenFileRequest(BaseModel):
+    path: str = Field(..., min_length=3)
 
 
 class V6ParseFloorplanRequest(BaseModel):
@@ -588,6 +593,41 @@ def post_v6_export_mep_2d(req: V6ExportRequest) -> Dict[str, Any]:
         return export_mep_2d_sheet(compiled=compiled, spec=req.spec, out_dir=out_dir)
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/export_mep_cad")
+def post_v6_export_mep_cad(req: V6ExportRequest) -> Dict[str, Any]:
+    """Biên dịch tủ và xuất Tờ Bản Vẽ Bổ Điện Nước (MEP) riêng chuẩn CAD gửi thợ điện nước."""
+    try:
+        compiled = compile_universal(req.spec, base_dir=BASE_DIR)
+        out_dir = _resolve_export_dir(req.spec, req.output_dir)
+        return export_mep_cad_sheet(
+            compiled=compiled,
+            spec=req.spec,
+            out_dir=out_dir,
+            branch_filter=req.branch_filter or "all",
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/open_file")
+def post_v6_open_file(req: V6OpenFileRequest) -> Dict[str, Any]:
+    """Mở trực tiếp file bản vẽ (.html/.svg/.csv) đã xuất trong thư mục exports bằng ứng dụng mặc định."""
+    import os
+    target = Path(req.path).resolve()
+    exports_root = (BASE_DIR / "memory" / "exports").resolve()
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tệp: {target}")
+    if target.suffix.lower() not in {".html", ".svg", ".csv", ".json", ".pdf", ".png"}:
+        raise HTTPException(status_code=400, detail="Định dạng tệp không được phép mở.")
+    try:
+        target.relative_to(exports_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Chỉ cho phép mở tệp nằm trong thư mục memory/exports.") from exc
+    if hasattr(os, "startfile"):
+        os.startfile(str(target))
+    return {"status": "opened", "path": str(target)}
 
 
 @router.get("/render/presets")

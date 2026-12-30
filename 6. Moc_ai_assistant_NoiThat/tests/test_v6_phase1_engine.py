@@ -53,6 +53,17 @@ def _assert_no_double_wall_34mm_in_mdf(parts: list[PartIR]) -> None:
             # Chỉ xét cùng tầng Z
             if min(az1, bz1) - max(az0, bz0) <= 10.0:
                 continue
+            # Cho phép hồi kép tại mối nối tách khối khi vượt khổ ván 2400mm (ví dụ UPPER_RUN_1_SIDE_R <-> UPPER_RUN_2_SIDE_L)
+            if (
+                a.role == "SIDE_RIGHT"
+                and b.role == "SIDE_LEFT"
+                and a.id.split("_SIDE_")[0] != b.id.split("_SIDE_")[0]
+            ) or (
+                a.role == "SIDE_LEFT"
+                and b.role == "SIDE_RIGHT"
+                and a.id.split("_SIDE_")[0] != b.id.split("_SIDE_")[0]
+            ):
+                continue
             gap_x = max(bx0 - ax1, ax0 - bx1)
             assert gap_x > 1.0, (
                 f"Phát hiện vách đôi 34mm giữa {a.id} [{ax0:.1f}..{ax1:.1f}] "

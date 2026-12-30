@@ -661,6 +661,7 @@
                   <button class="view-tab active" data-view="front">Mặt đứng cánh</button>
                   <button class="view-tab" data-view="section">Mặt cắt kết cấu</button>
                   <button class="view-tab" data-view="plan">Mặt bằng &amp; góc L</button>
+                  <button class="view-tab" data-view="mep">⚡ Bổ Điện Nước</button>
                 </div>
                 <div class="view-tabs" id="branchTabs" style="display:none;">
                   <button class="view-tab active" data-branch="all">Cả 2 nhánh</button>
@@ -765,9 +766,11 @@
       <button class="btn danger" id="btnShowErrorDetail" style="display:none; padding:4px 9px; font-size:11.5px; white-space:nowrap;" title="Xem chính xác vị trí file/hàm/dòng hoặc API gây lỗi">🔍 Chi tiết lỗi</button>
     </div>
     <div class="row">
+      <button class="btn primary" id="btnOpenLastFile" style="display:none;">👁 Mở bản vẽ ngay</button>
       <button class="btn" id="btnOpenLastDir" style="display:none;">📂 Mở thư mục xuất</button>
       <button class="btn" id="btnExportBom">📊 Xuất BOM Excel/CSV</button>
       <button class="btn" id="btnExportMep">📐 Xuất Tờ 2D + MEP</button>
+      <button class="btn" id="btnExportMepCad">⚡ Xuất Bổ Điện Nước</button>
       <button class="btn success" id="btnBuildSu">🔨 Dựng vào SketchUp (1 Ctrl+Z)</button>
     </div>
   </footer>
@@ -1230,7 +1233,7 @@
     const boardT = 17;
     const maxRunLen = 2400;
 
-    // Show/hide L-shape branch filter tabs
+    // Show/hide L-shape branch filter tabs (bật cả cho tab Bổ Điện Nước)
     const branchTabsEl = $("branchTabs");
     if (branchTabsEl) {
       branchTabsEl.style.display = (isLShape && viewMode !== "plan") ? "inline-flex" : "none";
@@ -1347,12 +1350,12 @@
       return s;
     }
 
-    function computeFitDisplaySize(svgW, svgH) {
+    function computeFitDisplaySize(svgW, svgH, preferFitWidth = false) {
       if (state.fitMode) {
-        const cw = Math.max(360, container.clientWidth - 20);
+        const cw = Math.max(360, container.clientWidth - 26);
         const ch = Math.max(320, container.clientHeight - 20);
-        const fitScale = Math.min(cw / svgW, ch / svgH);
-        const effScale = Math.max(0.45, Math.min(1.6, fitScale));
+        const fitScale = preferFitWidth ? (cw / svgW) : Math.min(cw / svgW, ch / svgH);
+        const effScale = Math.max(0.55, Math.min(1.65, fitScale));
         return { w: Math.round(svgW * effScale), h: Math.round(svgH * effScale) };
       }
       return { w: Math.round(svgW * state.zoom), h: Math.round(svgH * state.zoom) };
@@ -1399,7 +1402,7 @@
     function renderPlanView() {
       const svgW = 860;
       const svgH = isLShape ? 540 : 320;
-      const disp = computeFitDisplaySize(svgW, svgH);
+      const disp = computeFitDisplaySize(svgW, svgH, false);
       let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" width="${disp.w}" height="${disp.h}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff;">`;
       svg += `<defs><pattern id="hatchCorner" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="1.2"/></pattern></defs>`;
       // Header bar
@@ -1526,6 +1529,49 @@
       return;
     }
 
+    if (viewMode === "mep") {
+      const bf = isLShape ? (state.branchFilter || "all") : "all";
+      function fitMepSvgEl() {
+        const svgEl = container.querySelector("svg");
+        if (!svgEl) return;
+        const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+        const vbW = (vb && vb.width) ? vb.width : 1680;
+        const vbH = (vb && vb.height) ? vb.height : 1000;
+        const cw = Math.max(360, container.clientWidth - 26);
+        // Mặc định Fit-Width tràn khung ngang để bản vẽ Bổ Điện Nước to rõ, cuộn dọc mượt xem từng nhánh
+        const baseScale = cw / vbW;
+        const effScale = state.fitMode ? baseScale : (baseScale * (state.zoom || 1.0));
+        svgEl.setAttribute("width", String(Math.round(vbW * effScale)));
+        svgEl.setAttribute("height", String(Math.round(vbH * effScale)));
+        svgEl.style.display = "block";
+        svgEl.style.margin = "0 auto";
+      }
+      const specSig = JSON.stringify(state.spec) + "|bf=" + bf;
+      if (state._mepCadCache && state._mepCadCache.sig === specSig && state._mepCadCache.svg) {
+        container.innerHTML = state._mepCadCache.svg;
+        fitMepSvgEl();
+        $("planMeta").textContent = `Bản vẽ Bổ Điện Nước MEP (Chuẩn xưởng v6) | ${state._mepCadCache.count} điểm chờ · Fit-Width to rõ · Gộp ổ Chậu+MRB & Bếp+Lò · Đủ 3 đầu nước & ống D150`;
+        return;
+      }
+      container.innerHTML = `<div style="color:#64748b; font-size:13px; margin:auto;">Đang sinh Bản vẽ Bổ Điện Nước (MEP)...</div>`;
+      $("planMeta").textContent = `Đang tính tọa độ Điện – Nước – Ống D150...`;
+      apiFetch("/v6/export_mep_cad", {
+        method: "POST",
+        body: JSON.stringify({ spec: state.spec, branch_filter: bf })
+      }).then((res) => {
+        if (state.viewMode !== "mep") return;
+        state._mepCadCache = { sig: specSig, svg: res.svg_content || "", count: res.mep_count || 0 };
+        container.innerHTML = res.svg_content || `<div style="color:#ef4444;margin:auto;">Không có dữ liệu SVG MEP.</div>`;
+        fitMepSvgEl();
+        $("planMeta").textContent = `Bản vẽ Bổ Điện Nước MEP (Chuẩn xưởng v6) | ${res.mep_count || 0} điểm chờ · Fit-Width to rõ · Gộp ổ Chậu+MRB & Bếp+Lò · Đủ 3 đầu nước & ống D150`;
+      }).catch((err) => {
+        if (state.viewMode !== "mep") return;
+        container.innerHTML = `<div style="color:#ef4444; font-size:12.5px; margin:auto;">Lỗi sinh bản vẽ Bổ Điện Nước. Bấm "Chi tiết lỗi" để xem.</div>`;
+        reportError("Lỗi xem trước Bổ Điện Nước MEP", err);
+      });
+      return;
+    }
+
     function drawDoorDetails(xPx, yPx, wPx, hPx, mod, tier, ctx = null) {
       let s = "";
       const role = String(mod.role || "").toUpperCase();
@@ -1554,9 +1600,9 @@
         // 2 hồi phủ ngoài 17mm kéo suốt từ sàn lên dưới phào trần
         s += `<rect x="${xPx.toFixed(1)}" y="${yPx.toFixed(1)}" width="${btPx.toFixed(1)}" height="${(fY - yPx).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>`;
         s += `<rect x="${(xPx + wPx - btPx).toFixed(1)}" y="${yPx.toFixed(1)}" width="${btPx.toFixed(1)}" height="${(fY - yPx).toFixed(1)}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>`;
-        // Khối trên cùng (2 cánh mở vát 45° + khe móc 25mm)
-        const upDoorH = Math.max(10, (jointY - yPx) - gapPx);
-        if (jointY > yPx + 14) {
+        // Khối trên cùng (2 cánh mở vát 45° + khe móc 25mm) — luôn vẽ đầy đủ ở mọi mức zoom
+        const upDoorH = Math.max(4, (jointY - yPx) - gapPx);
+        if (jointY > yPx + 3) {
           s += `<rect x="${inX.toFixed(1)}" y="${yPx.toFixed(1)}" width="${inW.toFixed(1)}" height="${upDoorH.toFixed(1)}" fill="#ebd8c3" stroke="#334155" stroke-width="1"/>`;
           if (inW >= 24) {
             const umid = inX + inW / 2;
@@ -2005,9 +2051,10 @@
         out += drawDimV(dimX, sy(plinthH), floorY, `${plinthH}`);
       }
 
-      // Phào trần 50mm phẳng mặt cánh
-      const fillerStartX = padL + upperStartMm * scale;
-      const fillerW = Math.max(0, (segLen - upperStartMm) * scale);
+      // Phào trần 50mm phẳng mặt cánh — kéo liền phủ kín cả nóc Tủ lạnh & Tủ đồ khô
+      const fillerStartMm = (isLShape && segIndex > 0) ? Math.min(upperStartMm, baseStartMm) : 0;
+      const fillerStartX = padL + fillerStartMm * scale;
+      const fillerW = Math.max(0, (segLen - fillerStartMm) * scale);
       if (fillerW > 10) {
         out += `<rect x="${fillerStartX.toFixed(1)}" y="${fillerTopY.toFixed(1)}" width="${fillerW.toFixed(1)}" height="${(topFillerH * scale).toFixed(1)}" fill="#e6ccb2" stroke="#475569" stroke-width="0.9"/>`;
         if (fillerW > 80) {
@@ -2233,7 +2280,7 @@
       return out;
     }
 
-    const disp = computeFitDisplaySize(svgW, svgH);
+    const disp = computeFitDisplaySize(svgW, svgH, segIndicesToShow.length > 1);
     let svg = `<svg viewBox="0 0 ${svgW.toFixed(0)} ${svgH.toFixed(0)}" width="${disp.w}" height="${disp.h}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff;">`;
     // Architectural title strip
     svg += `<rect x="0" y="0" width="${svgW.toFixed(0)}" height="38" fill="#102a43"/>`;
@@ -3045,10 +3092,41 @@
         body: JSON.stringify({ spec: state.spec })
       });
       state.lastExportPath = res.html_path || res.svg_path;
+      $("btnOpenLastFile").style.display = "inline-flex";
       $("btnOpenLastDir").style.display = "inline-flex";
       setToast(`Đã xuất Tờ 2D + ${res.mep_count} điểm MEP -> ${res.svg_path}`, "ok");
     } catch (err) {
       reportError("Lỗi xuất MEP 2D", err);
+    }
+  });
+
+  $("btnExportMepCad").addEventListener("click", async () => {
+    if (!state.spec) { setToast("Hãy bấm Tự chia phương án trước.", "err"); return; }
+    setToast("Đang xuất Bản vẽ Bổ Điện Nước (MEP) chuẩn CAD...");
+    try {
+      const res = await apiFetch("/v6/export_mep_cad", {
+        method: "POST",
+        body: JSON.stringify({ spec: state.spec, branch_filter: "all" })
+      });
+      state.lastExportPath = res.html_path || res.svg_path;
+      $("btnOpenLastFile").style.display = "inline-flex";
+      $("btnOpenLastDir").style.display = "inline-flex";
+      setToast(`Đã xuất Bổ Điện Nước (${res.mep_count} điểm MEP) -> ${res.html_path}`, "ok");
+    } catch (err) {
+      reportError("Lỗi xuất Bổ Điện Nước MEP", err);
+    }
+  });
+
+  $("btnOpenLastFile").addEventListener("click", async () => {
+    if (!state.lastExportPath) return;
+    try {
+      await apiFetch("/v6/open_file", {
+        method: "POST",
+        body: JSON.stringify({ path: state.lastExportPath })
+      });
+      setToast("Đã mở bản vẽ: " + state.lastExportPath, "ok");
+    } catch (err) {
+      reportError("Lỗi mở bản vẽ", err);
     }
   });
 

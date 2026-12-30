@@ -1,0 +1,5378 @@
+{
+  "schema_version": "moc_abf_dump_v1",
+  "mode": "abf_only",
+  "board_fallback": false,
+  "stats": {
+    "visited_containers": 492,
+    "leaf_candidates": 94,
+    "exported_boards": 83
+  },
+  "model_info": {
+    "title": "Lavabo a truong.skp",
+    "path": "C:/Temp/moc_skp_job/abf_20261229_115559_51cf8b/inputs/item_004.skp",
+    "units": {
+      "length_unit": 0,
+      "length_format": 1,
+      "length_precision": 4
+    },
+    "materials": [
+      {
+        "name": "Heather_Hair2",
+        "display_name": "Heather_Hair2",
+        "color": {
+          "r": 160,
+          "g": 116,
+          "b": 44,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Shirt",
+        "display_name": "Heather_Shirt",
+        "color": {
+          "r": 48,
+          "g": 79,
+          "b": 73,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_PantShadow",
+        "display_name": "Heather_PantShadow",
+        "color": {
+          "r": 42,
+          "g": 79,
+          "b": 119,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Band",
+        "display_name": "Heather_Band",
+        "color": {
+          "r": 140,
+          "g": 131,
+          "b": 120,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Stripe1",
+        "display_name": "Heather_Stripe1",
+        "color": {
+          "r": 97,
+          "g": 112,
+          "b": 87,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Stripe2",
+        "display_name": "Heather_Stripe2",
+        "color": {
+          "r": 153,
+          "g": 81,
+          "b": 114,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_ShirtShadow",
+        "display_name": "Heather_ShirtShadow",
+        "color": {
+          "r": 43,
+          "g": 45,
+          "b": 34,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Hair",
+        "display_name": "Heather_Hair",
+        "color": {
+          "r": 159,
+          "g": 115,
+          "b": 44,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Soles",
+        "display_name": "Heather_Soles",
+        "color": {
+          "r": 30,
+          "g": 30,
+          "b": 30,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Jeans",
+        "display_name": "Heather_Jeans",
+        "color": {
+          "r": 86,
+          "g": 117,
+          "b": 147,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Hat",
+        "display_name": "Heather_Hat",
+        "color": {
+          "r": 155,
+          "g": 148,
+          "b": 119,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Cuffs",
+        "display_name": "Heather_Cuffs",
+        "color": {
+          "r": 111,
+          "g": 126,
+          "b": 137,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Shoes",
+        "display_name": "Heather_Shoes",
+        "color": {
+          "r": 107,
+          "g": 71,
+          "b": 67,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Brim",
+        "display_name": "Heather_Brim",
+        "color": {
+          "r": 99,
+          "g": 68,
+          "b": 41,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Skin",
+        "display_name": "Heather_Skin",
+        "color": {
+          "r": 229,
+          "g": 155,
+          "b": 121,
+          "a": 255
+        }
+      },
+      {
+        "name": "Lily_Dark",
+        "display_name": "Lily_Dark",
+        "color": {
+          "r": 68,
+          "g": 42,
+          "b": 38,
+          "a": 255
+        }
+      },
+      {
+        "name": "Lily_Blonde",
+        "display_name": "Lily_Blonde",
+        "color": {
+          "r": 204,
+          "g": 166,
+          "b": 109,
+          "a": 255
+        }
+      },
+      {
+        "name": "Lily_Light",
+        "display_name": "Lily_Light",
+        "color": {
+          "r": 247,
+          "g": 247,
+          "b": 197,
+          "a": 255
+        }
+      },
+      {
+        "name": "Heather_Brim1",
+        "display_name": "Heather_Brim1",
+        "color": {
+          "r": 73,
+          "g": 50,
+          "b": 31,
+          "a": 255
+        }
+      },
+      {
+        "name": "230 PL Kes 17mm",
+        "display_name": "230 PL Kes 17mm",
+        "color": {
+          "r": 43,
+          "g": 43,
+          "b": 43,
+          "a": 255
+        }
+      },
+      {
+        "name": "DC",
+        "display_name": "DC",
+        "color": {
+          "r": 175,
+          "g": 204,
+          "b": 146,
+          "a": 255
+        }
+      },
+      {
+        "name": "Mau be tong 17mm",
+        "display_name": "Mau be tong 17mm",
+        "color": {
+          "r": 133,
+          "g": 136,
+          "b": 131,
+          "a": 255
+        }
+      },
+      {
+        "name": "Mdf 230 kes 12mm",
+        "display_name": "Mdf 230 kes 12mm",
+        "color": {
+          "r": 142,
+          "g": 142,
+          "b": 142,
+          "a": 255
+        }
+      },
+      {
+        "name": "LED",
+        "display_name": "LED",
+        "color": {
+          "r": 255,
+          "g": 63,
+          "b": 0,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Mirror 02]",
+        "display_name": "Mirror 02",
+        "color": {
+          "r": 230,
+          "g": 230,
+          "b": 230,
+          "a": 255
+        }
+      },
+      {
+        "name": "230 PL Kes 6mm",
+        "display_name": "230 PL Kes 6mm",
+        "color": {
+          "r": 255,
+          "g": 204,
+          "b": 204,
+          "a": 255
+        }
+      },
+      {
+        "name": "Transparent",
+        "display_name": "Transparent",
+        "color": {
+          "r": 255,
+          "g": 255,
+          "b": 255,
+          "a": 255
+        }
+      },
+      {
+        "name": "Material",
+        "display_name": "Material",
+        "color": {
+          "r": 63,
+          "g": 63,
+          "b": 63,
+          "a": 255
+        }
+      },
+      {
+        "name": "Picomat 18mm",
+        "display_name": "Picomat 18mm",
+        "color": {
+          "r": 255,
+          "g": 153,
+          "b": 153,
+          "a": 255
+        }
+      },
+      {
+        "name": "nhua thuong 17 mm",
+        "display_name": "nhua thuong 17 mm",
+        "color": {
+          "r": 153,
+          "g": 255,
+          "b": 153,
+          "a": 255
+        }
+      },
+      {
+        "name": "Plywood 205 17.5 mm",
+        "display_name": "Plywood 205 17.5 mm",
+        "color": {
+          "r": 170,
+          "g": 170,
+          "b": 170,
+          "a": 255
+        }
+      },
+      {
+        "name": "Mdf 205 17mm",
+        "display_name": "Mdf 205 17mm",
+        "color": {
+          "r": 255,
+          "g": 255,
+          "b": 153,
+          "a": 255
+        }
+      },
+      {
+        "name": "Mdf 205 6mm",
+        "display_name": "Mdf 205 6mm",
+        "color": {
+          "r": 255,
+          "g": 204,
+          "b": 204,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Color A05]",
+        "display_name": "Color A05",
+        "color": {
+          "r": 255,
+          "g": 0,
+          "b": 0,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Color M05]",
+        "display_name": "Color M05",
+        "color": {
+          "r": 114,
+          "g": 114,
+          "b": 114,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Translucent Glass Tinted]",
+        "display_name": "Translucent Glass Tinted",
+        "color": {
+          "r": 8,
+          "g": 201,
+          "b": 241,
+          "a": 0
+        }
+      },
+      {
+        "name": "Mdf 202 17mm",
+        "display_name": "Mdf 202 17mm",
+        "color": {
+          "r": 153,
+          "g": 255,
+          "b": 255,
+          "a": 255
+        }
+      },
+      {
+        "name": "Mdf 205 12mm",
+        "display_name": "Mdf 205 12mm",
+        "color": {
+          "r": 204,
+          "g": 204,
+          "b": 255,
+          "a": 255
+        }
+      },
+      {
+        "name": "Material1",
+        "display_name": "Material1",
+        "color": {
+          "r": 153,
+          "g": 255,
+          "b": 153,
+          "a": 255
+        }
+      },
+      {
+        "name": "Polywood 205 ",
+        "display_name": "Polywood 205 ",
+        "color": {
+          "r": 105,
+          "g": 105,
+          "b": 105,
+          "a": 255
+        }
+      },
+      {
+        "name": "Plywood 025 17.5",
+        "display_name": "Plywood 025 17.5",
+        "color": {
+          "r": 163,
+          "g": 163,
+          "b": 163,
+          "a": 255
+        }
+      },
+      {
+        "name": "plywood 025 6mm",
+        "display_name": "plywood 025 6mm",
+        "color": {
+          "r": 255,
+          "g": 204,
+          "b": 204,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Translucent Glass Gray]",
+        "display_name": "Translucent Glass Gray",
+        "color": {
+          "r": 128,
+          "g": 128,
+          "b": 128,
+          "a": 255
+        }
+      },
+      {
+        "name": "Plywood 611 6mm",
+        "display_name": "Plywood 611 6mm",
+        "color": {
+          "r": 255,
+          "g": 242,
+          "b": 204,
+          "a": 255
+        }
+      },
+      {
+        "name": "Plywood 611 17.5 mm",
+        "display_name": "Plywood 611 17.5 mm",
+        "color": {
+          "r": 255,
+          "g": 255,
+          "b": 153,
+          "a": 255
+        }
+      },
+      {
+        "name": "hang son 17 mm",
+        "display_name": "hang son 17 mm",
+        "color": {
+          "r": 153,
+          "g": 255,
+          "b": 255,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Translucent Glass Blue]1",
+        "display_name": "[Translucent Glass Blue]1",
+        "color": {
+          "r": 54,
+          "g": 58,
+          "b": 57,
+          "a": 255
+        }
+      },
+      {
+        "name": "Plywood DC 17.5 mm",
+        "display_name": "Plywood DC 17.5 mm",
+        "color": {
+          "r": 127,
+          "g": 255,
+          "b": 0,
+          "a": 255
+        }
+      },
+      {
+        "name": "Than tre",
+        "display_name": "Than tre",
+        "color": {
+          "r": 117,
+          "g": 218,
+          "b": 223,
+          "a": 255
+        }
+      },
+      {
+        "name": "plywood 205 17.5 mm1",
+        "display_name": "plywood 205 17.5 mm1",
+        "color": {
+          "r": 86,
+          "g": 86,
+          "b": 86,
+          "a": 255
+        }
+      },
+      {
+        "name": "Than tre 17 mm",
+        "display_name": "Than tre 17 mm",
+        "color": {
+          "r": 255,
+          "g": 178,
+          "b": 101,
+          "a": 255
+        }
+      },
+      {
+        "name": "Than tre 6 mm",
+        "display_name": "Than tre 6 mm",
+        "color": {
+          "r": 255,
+          "g": 229,
+          "b": 204,
+          "a": 255
+        }
+      },
+      {
+        "name": "[Granite Light Gray]",
+        "display_name": "Granite Light Gray",
+        "color": {
+          "r": 149,
+          "g": 148,
+          "b": 144,
+          "a": 255
+        }
+      },
+      {
+        "name": "Nhua thuong son 17mm",
+        "display_name": "Nhua thuong son 17mm",
+        "color": {
+          "r": 142,
+          "g": 142,
+          "b": 142,
+          "a": 255
+        }
+      },
+      {
+        "name": "Picomat son 18 mm",
+        "display_name": "Picomat son 18 mm",
+        "color": {
+          "r": 255,
+          "g": 153,
+          "b": 255,
+          "a": 255
+        }
+      }
+    ],
+    "layers": [
+      "Layer0",
+      "RÁC",
+      "led",
+      "1. tuong",
+      "2. Canh",
+      "3. ngan keo",
+      "SLRayNK",
+      "ABF_Soi8.5",
+      "SOI13",
+      "ABF_D5",
+      "ABF_SOI2",
+      "ABF_Z16_HA_NEN",
+      "ABF-D35",
+      "ABF_Label",
+      "ABF_edgeBanding",
+      "ABF_sheetBorder",
+      "ABF_partBorder",
+      "ABF_markSquare",
+      "L1",
+      "L2",
+      "L3",
+      "B1",
+      "B2",
+      "L4",
+      "L5",
+      "L6",
+      "L7",
+      "L8",
+      "L9",
+      "L10",
+      "R1",
+      "R2",
+      "B3",
+      "B4",
+      "B5",
+      "B6",
+      "L11",
+      "L12",
+      "L13",
+      "L14",
+      "L15",
+      "L16",
+      "L17",
+      "L18",
+      "L19",
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "R3",
+      "R4",
+      "R5",
+      "R6",
+      "ABF_sheetId",
+      "ABF_sheetMaterial",
+      "2. Thach cao",
+      "ABF_LED7",
+      "4. canh",
+      "5. canh kinh",
+      "6. ngan keo",
+      "3. canh lic",
+      "1.tuong",
+      "ABF_lastCut",
+      "ABF_BAO_VE_RANH_UON",
+      "ABF_RANH_UON_CONG",
+      "4. canh lic",
+      "canh kinh da",
+      "5. than tre",
+      "TAM BO CONG",
+      "ABF_Z16_RANH_UON",
+      "ABF_Z16_BAOVE_RANH_UON",
+      "Del",
+      "Tuong",
+      "mat da",
+      "1. canh"
+    ],
+    "model_attrs": {
+      "GeoReference": {
+        "GeoReferenceNorthAngle": 0.1557,
+        "Latitude": 40.0183,
+        "LocationSource": "Manual",
+        "Longitude": -105.2421,
+        "ModelTranslationX": -18871519.617,
+        "ModelTranslationY": -174402260.5833,
+        "UsesGeoReferencing": false
+      },
+      "GSU_ContributorsInfo": {
+        "LastModifiedByKey": "",
+        "VersionKey": 1000
+      },
+      "temp": {
+        "temp": 0
+      },
+      "_temp_": {
+        "_": null
+      },
+      "ABF": {
+        "secondary_type_labeling_parts": [
+
+        ]
+      },
+      "TempShadowInfo": {
+        "City": "Boulder (CO)",
+        "Country": "USA",
+        "Dark": 45,
+        "DaylightSavings": false,
+        "DisplayNorth": false,
+        "DisplayOnAllFaces": true,
+        "DisplayOnGroundPlane": true,
+        "DisplayShadows": false,
+        "EdgesCastShadows": false,
+        "Latitude": 40.0183,
+        "Light": 80,
+        "Longitude": -105.2421,
+        "NorthAngle": 0.0,
+        "TZOffset": -7.0,
+        "UseSunForAllShading": false
+      },
+      "SU_DefinitionSet": {
+        "Price": "",
+        "Size": "",
+        "Url": ""
+      }
+    }
+  },
+  "boards": [
+    {
+      "entity_type": "Group",
+      "name": "__1",
+      "definition_name": "Group#9",
+      "parent_path": [
+
+      ],
+      "layer_tag": "mat da",
+      "material_name": "Granite Light Gray",
+      "back_material_name": null,
+      "local_dims_mm": [
+        795.0,
+        547.0,
+        120.0
+      ],
+      "sorted_dims_mm": [
+        120.0,
+        547.0,
+        795.0
+      ],
+      "world_bbox_mm": [
+        1546.9,
+        -9361.8,
+        710.0,
+        2093.9,
+        -8566.8,
+        830.0
+      ],
+      "face_count": 8,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 1,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__2",
+      "definition_name": "Group#46",
+      "parent_path": [
+
+      ],
+      "layer_tag": "mat da",
+      "material_name": "Granite Light Gray",
+      "back_material_name": null,
+      "local_dims_mm": [
+        512.0,
+        750.0,
+        120.0
+      ],
+      "sorted_dims_mm": [
+        120.0,
+        512.0,
+        750.0
+      ],
+      "world_bbox_mm": [
+        1367.7,
+        -2507.0,
+        725.0,
+        1879.7,
+        -1757.0,
+        845.0
+      ],
+      "face_count": 8,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 2,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__3",
+      "definition_name": "Group#4",
+      "parent_path": [
+
+      ],
+      "layer_tag": "mat da",
+      "material_name": "Granite Light Gray",
+      "back_material_name": null,
+      "local_dims_mm": [
+        520.0,
+        785.0,
+        120.0
+      ],
+      "sorted_dims_mm": [
+        120.0,
+        520.0,
+        785.0
+      ],
+      "world_bbox_mm": [
+        1359.7,
+        -6667.0,
+        710.0,
+        1879.7,
+        -5882.0,
+        830.0
+      ],
+      "face_count": 8,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 3,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__4. aTruong pCon gai",
+      "definition_name": "Group#62",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        473.0,
+        702.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        473.0,
+        702.0
+      ],
+      "world_bbox_mm": [
+        1388.5,
+        12681.4,
+        275.0,
+        1861.5,
+        13383.4,
+        292.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782544341"
+        },
+        "ABF": {
+          "board-index": 4,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__5. aTruong pCon gai",
+      "definition_name": "Group#63",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        510.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        510.0
+      ],
+      "world_bbox_mm": [
+        1368.5,
+        13383.4,
+        275.0,
+        1878.5,
+        13401.4,
+        725.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 5,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__6. aTruong pCon gai",
+      "definition_name": "Group#15",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        510.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        510.0
+      ],
+      "world_bbox_mm": [
+        1368.5,
+        12663.4,
+        275.0,
+        1878.5,
+        12681.4,
+        725.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 6,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__7. aTruong pCon gai",
+      "definition_name": "Group#48",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        433.0,
+        702.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        433.0,
+        702.0
+      ],
+      "world_bbox_mm": [
+        1861.5,
+        12681.4,
+        275.0,
+        1878.5,
+        13383.4,
+        708.0
+      ],
+      "face_count": 14,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782544350"
+        },
+        "ABF": {
+          "board-index": 7,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__8. aTruong pCon gai",
+      "definition_name": "Group#51",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        704.0,
+        60.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        60.0,
+        704.0
+      ],
+      "world_bbox_mm": [
+        1388.5,
+        12680.4,
+        665.0,
+        1405.5,
+        13384.4,
+        725.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 8,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__9. aTruong pCon gai",
+      "definition_name": "Group#14",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        731.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        179.0,
+        731.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        12671.4,
+        1095.0,
+        1879.7,
+        13402.4,
+        1112.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 9,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__10. aTruong pCon gai",
+      "definition_name": "Group#64",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        940.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        940.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        13402.4,
+        1095.0,
+        1879.7,
+        13420.4,
+        2035.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 10,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__11. aTruong pCon gai",
+      "definition_name": "Group#116",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        940.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        940.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        12653.4,
+        1095.0,
+        1879.7,
+        12671.4,
+        2035.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 11,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__12. aTruong pCon gai",
+      "definition_name": "Group#87",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        162.0,
+        731.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        162.0,
+        731.0
+      ],
+      "world_bbox_mm": [
+        1717.7,
+        12671.4,
+        1995.0,
+        1879.7,
+        13402.4,
+        2012.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 12,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__13. aTruong pCon gai",
+      "definition_name": "Group#58",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        731.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        731.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        12671.4,
+        1295.0,
+        1844.7,
+        13402.4,
+        1312.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 13,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__14. aTruong pCon gai",
+      "definition_name": "Group#67",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        731.0,
+        883.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        731.0,
+        883.0
+      ],
+      "world_bbox_mm": [
+        1844.7,
+        12671.4,
+        1112.0,
+        1861.7,
+        13402.4,
+        1995.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 14,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__15. aTruong pOngba",
+      "definition_name": "Group#76",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        518.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        518.0
+      ],
+      "world_bbox_mm": [
+        1361.5,
+        9258.4,
+        260.0,
+        1879.5,
+        9276.4,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 15,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__16. aTruong pOngba",
+      "definition_name": "Group#78",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        518.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        518.0
+      ],
+      "world_bbox_mm": [
+        1361.5,
+        8503.4,
+        260.0,
+        1879.5,
+        8521.4,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 16,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__17. aTruong pOngba",
+      "definition_name": "Group#54",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        433.0,
+        737.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        433.0,
+        737.0
+      ],
+      "world_bbox_mm": [
+        1862.5,
+        8521.4,
+        260.0,
+        1879.5,
+        9258.4,
+        693.0
+      ],
+      "face_count": 14,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 17,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__18. aTruong pOngba",
+      "definition_name": "Group#55",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        481.0,
+        737.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        481.0,
+        737.0
+      ],
+      "world_bbox_mm": [
+        1381.5,
+        8521.4,
+        260.0,
+        1862.5,
+        9258.4,
+        277.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 18,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__19. aTruong pOngba",
+      "definition_name": "Group#73",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        737.0,
+        60.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        60.0,
+        737.0
+      ],
+      "world_bbox_mm": [
+        1381.5,
+        8521.4,
+        650.0,
+        1398.5,
+        9258.4,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 19,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__20. aTruong Bo me",
+      "definition_name": "Group#89",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        545.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        545.0
+      ],
+      "world_bbox_mm": [
+        1548.7,
+        6565.6,
+        260.0,
+        2093.7,
+        6583.6,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 20,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__21. aTruong Bo me",
+      "definition_name": "Group#84",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        433.0,
+        747.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        433.0,
+        747.0
+      ],
+      "world_bbox_mm": [
+        2076.7,
+        5818.6,
+        260.0,
+        2093.7,
+        6565.6,
+        693.0
+      ],
+      "face_count": 14,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 21,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__22. aTruong Bo me",
+      "definition_name": "Group#85",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        508.0,
+        747.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        508.0,
+        747.0
+      ],
+      "world_bbox_mm": [
+        1568.7,
+        5818.6,
+        260.0,
+        2076.7,
+        6565.6,
+        277.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 22,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__23. aTruong Bo me",
+      "definition_name": "Group#88",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        747.0,
+        60.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        60.0,
+        747.0
+      ],
+      "world_bbox_mm": [
+        1568.7,
+        5818.6,
+        650.0,
+        1585.7,
+        6565.6,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 23,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__24. aTruong Bo me",
+      "definition_name": "Group#90",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        545.0,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        545.0
+      ],
+      "world_bbox_mm": [
+        1548.7,
+        5800.6,
+        260.0,
+        2093.7,
+        5818.6,
+        710.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 24,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__25. aTruong cTrai",
+      "definition_name": "Group#24",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        544.8,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        544.8
+      ],
+      "world_bbox_mm": [
+        1686.7,
+        2940.0,
+        280.1,
+        2231.6,
+        2958.0,
+        730.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 25,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__26. aTruong cTrai",
+      "definition_name": "Group#91",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        746.0,
+        60.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        60.0,
+        746.0
+      ],
+      "world_bbox_mm": [
+        1706.7,
+        2194.0,
+        670.1,
+        1723.7,
+        2940.0,
+        730.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 26,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__27. aTruong cTrai",
+      "definition_name": "Group#92",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        507.8,
+        746.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        507.8,
+        746.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        2194.0,
+        713.1,
+        2231.6,
+        2940.0,
+        730.1
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 27,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__28. aTruong cTrai",
+      "definition_name": "Group#25",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        544.8,
+        450.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        450.0,
+        544.8
+      ],
+      "world_bbox_mm": [
+        1686.7,
+        2176.0,
+        280.1,
+        2231.6,
+        2194.0,
+        730.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 28,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__29. aTruong cTrai",
+      "definition_name": "Group#94",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        507.8,
+        746.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        507.8,
+        746.0
+      ],
+      "world_bbox_mm": [
+        1706.7,
+        2194.0,
+        280.1,
+        2214.6,
+        2940.0,
+        297.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 29,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__30. aTruong cTrai",
+      "definition_name": "Group#95",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        433.0,
+        746.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        433.0,
+        746.0
+      ],
+      "world_bbox_mm": [
+        2214.6,
+        2194.0,
+        280.1,
+        2231.6,
+        2940.0,
+        713.1
+      ],
+      "face_count": 14,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 30,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__31. aTruong Bo me",
+      "definition_name": "OuterShell",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": "Nhua thuong son 17mm",
+      "local_dims_mm": [
+        508.0,
+        747.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        508.0,
+        747.0
+      ],
+      "world_bbox_mm": [
+        1585.7,
+        5818.6,
+        693.0,
+        2093.7,
+        6565.6,
+        710.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 31,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__32. aTruong pOngba",
+      "definition_name": "Group#53",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        481.0,
+        737.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        481.0,
+        737.0
+      ],
+      "world_bbox_mm": [
+        1398.5,
+        8521.4,
+        693.0,
+        1879.5,
+        9258.4,
+        710.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 32,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__33. aTruong pCon gai",
+      "definition_name": "Group#59",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        40.0,
+        731.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        40.0,
+        731.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        12671.4,
+        1995.0,
+        1717.7,
+        13402.4,
+        2035.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 33,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__34. aTruong pOngba",
+      "definition_name": "Group#98",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        40.0,
+        749.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        40.0,
+        749.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        8511.4,
+        1940.0,
+        1717.7,
+        9260.4,
+        1980.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 34,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__35. aTruong pOngba",
+      "definition_name": "Group#99",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        162.0,
+        739.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        162.0,
+        739.0
+      ],
+      "world_bbox_mm": [
+        1717.7,
+        8521.4,
+        1940.0,
+        1879.7,
+        9260.4,
+        1957.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 35,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__36. aTruong pOngba",
+      "definition_name": "Group#100",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        749.0,
+        863.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        749.0,
+        863.0
+      ],
+      "world_bbox_mm": [
+        1844.7,
+        8511.4,
+        1077.0,
+        1861.7,
+        9260.4,
+        1940.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 36,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__37. aTruong pOngba",
+      "definition_name": "Group#103",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        749.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        749.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        8511.4,
+        1260.0,
+        1844.7,
+        9260.4,
+        1277.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782543997"
+        },
+        "ABF": {
+          "board-index": 37,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__38. aTruong pOngba",
+      "definition_name": "Group#104",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        749.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        179.0,
+        749.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        8511.4,
+        1060.0,
+        1879.7,
+        9260.4,
+        1077.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 38,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__39. aTruong pOngba",
+      "definition_name": "Group#23",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        9260.4,
+        1060.0,
+        1879.7,
+        9278.4,
+        1980.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 39,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__40. aTruong pOngba",
+      "definition_name": "Group#65",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        1700.7,
+        8493.4,
+        1060.0,
+        1879.7,
+        8511.4,
+        1980.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 40,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__41. aTruong Bo me",
+      "definition_name": "Group#119",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        162.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        162.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        1931.9,
+        5816.6,
+        1960.0,
+        2093.9,
+        6575.6,
+        1977.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 41,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__42. aTruong Bo me",
+      "definition_name": "Group#120",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        759.0,
+        863.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        759.0,
+        863.0
+      ],
+      "world_bbox_mm": [
+        2058.9,
+        5816.6,
+        1097.0,
+        2075.9,
+        6575.6,
+        1960.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 42,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__43. aTruong Bo me",
+      "definition_name": "Group#121",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        179.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        1914.9,
+        5816.6,
+        1080.0,
+        2093.9,
+        6575.6,
+        1097.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 43,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__44. aTruong Bo me",
+      "definition_name": "Group#122",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        1937.9,
+        5816.6,
+        1280.0,
+        2058.9,
+        6575.6,
+        1297.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 44,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__45. aTruong Bo me",
+      "definition_name": "Group#21",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        1914.9,
+        6575.6,
+        1080.0,
+        2093.9,
+        6593.6,
+        2000.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 45,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__46. aTruong Bo me",
+      "definition_name": "Group#22",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        1914.9,
+        5798.6,
+        1080.0,
+        2093.9,
+        5816.6,
+        2000.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 46,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__47. aTruong Bo me",
+      "definition_name": "Group#125",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        40.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        40.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        1914.9,
+        5816.6,
+        1960.0,
+        1931.9,
+        6575.6,
+        2000.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 47,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__48. aTruong cTrai",
+      "definition_name": "Group#109",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        179.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        2052.7,
+        2191.0,
+        1110.0,
+        2231.7,
+        2950.0,
+        1127.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 48,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__49. aTruong cTrai",
+      "definition_name": "Group#110",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        2075.7,
+        2191.0,
+        1310.0,
+        2196.7,
+        2950.0,
+        1327.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 49,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__50. aTruong cTrai",
+      "definition_name": "Group#112",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        2075.7,
+        2191.0,
+        1636.0,
+        2196.7,
+        2950.0,
+        1653.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 50,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__51. aTruong cTrai",
+      "definition_name": "Group#18",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        2052.7,
+        2173.0,
+        1110.0,
+        2231.7,
+        2191.0,
+        2030.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 51,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__52. aTruong cTrai",
+      "definition_name": "Group#101",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        162.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        162.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        2069.7,
+        2191.0,
+        1990.0,
+        2231.7,
+        2950.0,
+        2007.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 52,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__53. aTruong cTrai",
+      "definition_name": "Group#108",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        759.0,
+        863.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        759.0,
+        863.0
+      ],
+      "world_bbox_mm": [
+        2196.7,
+        2191.0,
+        1127.0,
+        2213.7,
+        2950.0,
+        1990.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 53,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__54. aTruong cTrai",
+      "definition_name": "Group#32",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        663.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        663.0
+      ],
+      "world_bbox_mm": [
+        2075.7,
+        2562.5,
+        1327.0,
+        2196.7,
+        2579.5,
+        1990.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 54,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__55. aTruong cTrai",
+      "definition_name": "Group#20",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        179.0,
+        920.0,
+        18.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        179.0,
+        920.0
+      ],
+      "world_bbox_mm": [
+        2052.7,
+        2950.0,
+        1110.0,
+        2231.7,
+        2968.0,
+        2030.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 55,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__56. aTruong cTrai",
+      "definition_name": "Group#114",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        40.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        40.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        2052.7,
+        2191.0,
+        1990.0,
+        2069.7,
+        2950.0,
+        2030.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 56,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__57",
+      "definition_name": "Group#12",
+      "parent_path": [
+
+      ],
+      "layer_tag": "mat da",
+      "material_name": "Granite Light Gray",
+      "back_material_name": null,
+      "local_dims_mm": [
+        547.0,
+        795.0,
+        150.0
+      ],
+      "sorted_dims_mm": [
+        150.0,
+        547.0,
+        795.0
+      ],
+      "world_bbox_mm": [
+        1684.7,
+        -12987.4,
+        730.1,
+        2231.7,
+        -12192.4,
+        880.1
+      ],
+      "face_count": 8,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 57,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__58. aTruong cTrai",
+      "definition_name": "Group93#1",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        371.5,
+        121.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        371.5
+      ],
+      "world_bbox_mm": [
+        2075.7,
+        2191.0,
+        1813.0,
+        2196.7,
+        2562.5,
+        1830.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 58,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__59. aTruong Bo me",
+      "definition_name": "Group93#2",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        371.5,
+        121.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        371.5
+      ],
+      "world_bbox_mm": [
+        1937.9,
+        6204.1,
+        1783.0,
+        2058.9,
+        6575.6,
+        1800.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782543556"
+        },
+        "ABF": {
+          "board-index": 59,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__60. aTruong Bo me",
+      "definition_name": "Group#17",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        663.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        663.0
+      ],
+      "world_bbox_mm": [
+        1937.9,
+        6187.1,
+        1297.0,
+        2058.9,
+        6204.1,
+        1960.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782543556"
+        },
+        "ABF": {
+          "board-index": 60,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__61. aTruong Bo me",
+      "definition_name": "Group#19",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        759.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        759.0
+      ],
+      "world_bbox_mm": [
+        1937.9,
+        5816.6,
+        1606.0,
+        2058.9,
+        6575.6,
+        1623.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "uni_tools": {
+          "temp_id": "1782543556"
+        },
+        "ABF": {
+          "board-index": 61,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__62. aTruong pOngba",
+      "definition_name": "Group93#3",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        366.0,
+        121.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        366.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        8511.4,
+        1763.0,
+        1844.7,
+        8877.4,
+        1780.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 62,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__63. aTruong pOngba",
+      "definition_name": "Group#13",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        749.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        749.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        8511.4,
+        1586.0,
+        1844.7,
+        9260.4,
+        1603.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 63,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__64. aTruong pOngba",
+      "definition_name": "Group#16",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        663.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        663.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        8877.4,
+        1277.0,
+        1844.7,
+        8894.4,
+        1940.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 64,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__65. aTruong pCon gai",
+      "definition_name": "Group93#4",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        357.0,
+        121.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        357.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        12671.4,
+        1808.0,
+        1844.7,
+        13028.4,
+        1825.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 65,
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 1,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__66. aTruong pCon gai",
+      "definition_name": "Group#68",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        683.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        683.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        13028.4,
+        1312.0,
+        1844.7,
+        13045.4,
+        1995.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 66,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__67. aTruong pCon gai",
+      "definition_name": "Group#31",
+      "parent_path": [
+
+      ],
+      "layer_tag": "Layer0",
+      "material_name": "Nhua thuong son 17mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        121.0,
+        731.0,
+        17.0
+      ],
+      "sorted_dims_mm": [
+        17.0,
+        121.0,
+        731.0
+      ],
+      "world_bbox_mm": [
+        1723.7,
+        12671.4,
+        1621.0,
+        1844.7,
+        13402.4,
+        1638.0
+      ],
+      "face_count": 10,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 67,
+          "edge-band-types": [
+            0,
+            "KHẤU 0.3",
+            0.3,
+            "#e9fa26",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+        "PTL": {
+          "scale_mask_set": 0
+        }
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 3,
+          "keys": {
+            "edge-band-id": [
+              0
+            ],
+            "is-labeled-face": [
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__68. aTruong cTrai",
+      "definition_name": "Group#34",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        369.3,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        369.3,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1688.7,
+        2196.5,
+        280.1,
+        1706.7,
+        2565.7,
+        705.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 68,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__69. aTruong cTrai",
+      "definition_name": "Group#36",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        369.3,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        369.3,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1688.7,
+        2568.2,
+        280.1,
+        1706.7,
+        2937.5,
+        705.1
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 69,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__70. aTruong cTrai",
+      "definition_name": "Group#38",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        375.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        375.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        2057.7,
+        2571.7,
+        1310.0,
+        2075.7,
+        2947.5,
+        1987.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 70,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__71. aTruong cTrai",
+      "definition_name": "Group#40",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        375.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        375.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        2057.7,
+        2193.5,
+        1310.0,
+        2075.7,
+        2569.2,
+        1987.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 71,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__72. aTruong Bo me",
+      "definition_name": "Group#42",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        375.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        375.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        1919.9,
+        5819.1,
+        1280.0,
+        1937.9,
+        6194.8,
+        1957.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 72,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__73. aTruong Bo me",
+      "definition_name": "Group#45",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        375.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        375.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        1919.9,
+        6197.3,
+        1280.0,
+        1937.9,
+        6573.1,
+        1957.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 73,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__74. aTruong Bo me",
+      "definition_name": "Group#49",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        369.3,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        369.3,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1550.7,
+        5821.1,
+        260.0,
+        1568.7,
+        6190.3,
+        685.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 74,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__75. aTruong Bo me",
+      "definition_name": "Group#52",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        369.3,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        369.3,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1550.7,
+        6192.8,
+        260.0,
+        1568.7,
+        6562.1,
+        685.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 75,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__76. aTruong pOngba",
+      "definition_name": "Group#57",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        364.7,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        364.7,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1363.5,
+        8891.1,
+        260.0,
+        1381.5,
+        9255.9,
+        685.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 76,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__77. aTruong pOngba",
+      "definition_name": "Group#61",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        364.7,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        364.7,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1363.5,
+        8523.9,
+        260.0,
+        1381.5,
+        8888.6,
+        685.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 77,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__78. aTruong pOngba",
+      "definition_name": "Group#69",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        370.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        370.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        1705.7,
+        8887.1,
+        1260.0,
+        1723.7,
+        9257.9,
+        1937.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 78,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__79. aTruong pOngba",
+      "definition_name": "Group#71",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        370.7,
+        18.0,
+        677.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        370.7,
+        677.0
+      ],
+      "world_bbox_mm": [
+        1705.7,
+        8513.9,
+        1260.0,
+        1723.7,
+        8884.6,
+        1937.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 79,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__80. aTruong pCon gai",
+      "definition_name": "Group#74",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        347.2,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        347.2,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1370.5,
+        13033.6,
+        275.0,
+        1388.5,
+        13380.9,
+        700.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 80,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__81. aTruong pCon gai",
+      "definition_name": "Group#77",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        347.2,
+        18.0,
+        425.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        347.2,
+        425.0
+      ],
+      "world_bbox_mm": [
+        1370.5,
+        12683.9,
+        275.0,
+        1388.5,
+        13031.1,
+        700.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 81,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__82. aTruong pCon gai",
+      "definition_name": "Group#80",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        361.7,
+        18.0,
+        697.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        361.7,
+        697.0
+      ],
+      "world_bbox_mm": [
+        1705.7,
+        13038.1,
+        1295.0,
+        1723.7,
+        13399.9,
+        1992.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 82,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "entity_type": "Group",
+      "name": "__83. aTruong pCon gai",
+      "definition_name": "Group#82",
+      "parent_path": [
+
+      ],
+      "layer_tag": "1. canh",
+      "material_name": "Picomat son 18 mm",
+      "back_material_name": null,
+      "local_dims_mm": [
+        361.7,
+        18.0,
+        697.0
+      ],
+      "sorted_dims_mm": [
+        18.0,
+        361.7,
+        697.0
+      ],
+      "world_bbox_mm": [
+        1705.7,
+        12673.9,
+        1295.0,
+        1723.7,
+        13035.6,
+        1992.0
+      ],
+      "face_count": 6,
+      "has_abf_attrs": true,
+      "is_board_shape": true,
+      "instance_attrs": {
+        "ABF": {
+          "board-index": 83,
+          "edge-band-types": [
+            0,
+            "VÁT CẠNH",
+            0.0,
+            "#6a9c61",
+            0
+          ],
+          "is-board": true,
+          "label-rotation": 0
+        }
+      },
+      "definition_attrs": {
+      },
+      "face_attrs_summary": {
+        "ABF": {
+          "face_count": 2,
+          "keys": {
+            "is-labeled-face": [
+              true
+            ],
+            "edge-band-id": [
+              0
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

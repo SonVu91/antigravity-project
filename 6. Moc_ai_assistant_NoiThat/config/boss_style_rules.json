@@ -1,6 +1,6 @@
 {
-  "schema_version": "5.5.1",
-  "source_reference": "library/production_samples (12 real workshop SKP files)",
+  "schema_version": "6.0",
+  "source_reference": "library/production_samples (14 real workshop SKP files)",
   "board_thickness": 17.0,
   "back_panel_thickness": 8.0,
   "hollow_plinth": true,

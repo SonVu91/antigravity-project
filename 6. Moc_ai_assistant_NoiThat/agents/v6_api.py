@@ -82,6 +82,12 @@ class V6SolveRequest(BaseModel):
     oven_placement: Literal["BASE", "TOWER"] = "BASE"
     oven_width: Optional[float] = Field(default=None, gt=0.0)
     oven_height: Optional[float] = Field(default=None, gt=0.0)
+    wardrobe_door_style: Literal["WOOD_HINGED", "GLASS_ALUMINUM_20", "GLASS_FRAME_80"] = "WOOD_HINGED"
+    wardrobe_led_mode: Literal["NONE", "HORIZONTAL", "VERTICAL", "BOTH"] = "HORIZONTAL"
+    wardrobe_end_shelf_side: Literal["NONE", "LEFT", "RIGHT", "BOTH"] = "NONE"
+    wardrobe_end_shelf_width: float = Field(default=350.0, ge=200.0, le=500.0)
+    wardrobe_end_shelf_levels: int = Field(default=5, ge=3, le=7)
+    wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
 
 
 class V6RenderRequest(BaseModel):
@@ -367,6 +373,12 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             oven_placement=req.oven_placement,
             oven_width=req.oven_width,
             oven_height=req.oven_height,
+            wardrobe_door_style=req.wardrobe_door_style,
+            wardrobe_led_mode=req.wardrobe_led_mode,
+            wardrobe_end_shelf_side=req.wardrobe_end_shelf_side,
+            wardrobe_end_shelf_width=req.wardrobe_end_shelf_width,
+            wardrobe_end_shelf_levels=req.wardrobe_end_shelf_levels,
+            wardrobe_lower_handle_mode=req.wardrobe_lower_handle_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

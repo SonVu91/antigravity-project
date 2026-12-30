@@ -865,6 +865,30 @@ def compute_mep_points(spec: CabinetSpec, compiled: Optional[CompiledCabinet] = 
                     }
                 )
 
+    if spec.cabinet_type == "wardrobe":
+        led_mode = str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL").strip().upper()
+        if led_mode != "NONE":
+            seg0 = spec.placement.segments[0]
+            w_total = float(seg0.length or 2400.0)
+            top_filler = float(spec.overrides.top_filler or 60.0)
+            mep_list.append(
+                {
+                    "type": "DIEN",
+                    "layer": "UPPER_MEP",
+                    "symbol": "LED_WIRE",
+                    "code": "NGUON_LED_TU_AO_12V",
+                    "segment_id": "SEG_1",
+                    "module_id": "WARDROBE_LED",
+                    "x": round(w_total * 0.5, 1),
+                    "seg_x": round(w_total * 0.5, 1),
+                    "wall_x": round(w_total * 0.5, 1),
+                    "elevation_z": round(total_h - max(top_filler * 0.5, 30.0), 1),
+                    "ref_z": "FLOOR",
+                    "spec_note": f"Dây chờ 2x1.5mm² trên nóc tủ áo giấu Driver LED 12V (chế độ LED {led_mode})",
+                    "label": "Dây chờ nguồn Driver LED 12V trên nóc tủ áo",
+                }
+            )
+
     return mep_list
 
 
@@ -951,12 +975,449 @@ def _draw_plan_appliance_svg(x: float, y: float, w: float, h: float, role: str, 
     return "".join(out)
 
 
+def _render_wardrobe_a3_svg(
+    spec: CabinetSpec,
+    bounds: Dict[str, List[Dict[str, Any]]],
+    mep_points: List[Dict[str, Any]],
+) -> str:
+    """Vẽ Tờ Chốt Phương Án 2D A3 Ngang 4-trong-1 chuyên biệt cho Hệ Tủ Áo (MỘC v6):
+    1. Mặt đứng đóng cánh (hồi phủ, phào trần 60mm, cánh gỗ / cánh kính nhôm 21mm / khung gỗ 80mm, kệ bo cong)
+    2. Mặt đứng mở cánh (X-Ray nội thất: suốt treo, đợt gấp, ngăn kéo âm + thanh đệm 60mm, giá quần âu, LED ABF_LED7)
+    3. Mặt cắt ngang A-A (chiều sâu lọt lòng, khớp nối 60mm, khe móc 25mm vát 45°, len chân 80mm, phào 60mm)
+    4. Mặt bằng & Sơ đồ cấp nguồn LED 12V (tích hợp dây chờ nguồn Driver LED trên nóc tủ & chú thích xưởng).
+    """
+    segs = spec.placement.segments
+    seg0 = segs[0]
+    total_w = float(seg0.length or 2400.0)
+    carcass_d = float(seg0.base_depth or 570.0)
+    outer_d = carcass_d + 19.0
+    total_h = float(spec.overrides.total_height or spec.ceiling_height or 2700.0)
+    plinth_h = float(spec.overrides.plinth_height or 80.0)
+    top_filler_h = float(spec.overrides.top_filler or 60.0)
+    upper_mods = [m for m in spec.modules if m.tier == "UPPER"]
+    base_mods = [m for m in spec.modules if m.tier in ("BASE", "FULL")]
+    upper_h = float(spec.overrides.upper_cabinet_height or 500.0) if upper_mods else 0.0
+    lower_h = max(600.0, total_h - plinth_h - top_filler_h - upper_h)
+
+    door_style = str(getattr(spec.overrides, "wardrobe_door_style", "WOOD_HINGED") or "WOOD_HINGED").upper()
+    led_mode = str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL").upper()
+    handle_mode = str(getattr(spec.overrides, "wardrobe_lower_handle_mode", "HANDLE") or "HANDLE").upper()
+    status_txt = (
+        "ĐÃ KHÓA CẮT"
+        if getattr(spec, "drawing_status", "UNCONFIRMED_NO_CUT") == "LOCKED_FOR_CUT"
+        else "CHƯA KHÓA CẮT"
+    )
+    door_label = {
+        "WOOD_HINGED": "Cánh gỗ mở MDF 17mm",
+        "GLASS_ALUMINUM_20": "Cánh kính khung nhôm mảnh 21mm + kính 5mm",
+        "GLASS_FRAME_80": "Cánh khung gỗ MDF giật 80mm + kính 5mm",
+    }.get(door_style, "Cánh gỗ mở")
+    today_str = datetime.now().strftime("%d/%m/%Y")
+
+    svg_w, svg_h = 1680.0, 1120.0
+    lines: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w:.0f} {svg_h:.0f}" '
+        f'width="{svg_w:.0f}" height="{svg_h:.0f}" style="background:#ffffff;font-family:Segoe UI,Arial,sans-serif;">',
+        # Header Bar
+        f'<rect x="16" y="12" width="{svg_w - 32:.0f}" height="58" rx="4" fill="#102a43"/>',
+        f'<text x="{svg_w * 0.5:.0f}" y="37" text-anchor="middle" font-size="21" font-weight="800" fill="#ffffff">'
+        f'TỜ CHỐT PHƯƠNG ÁN 2D TỦ ÁO — RỘNG {_fmt_mm(total_w)} × SÂU {_fmt_mm(outer_d)} × CAO {_fmt_mm(total_h)}</text>',
+        f'<text x="{svg_w * 0.5:.0f}" y="58" text-anchor="middle" font-size="12.5" fill="#bae6fd">'
+        f'{door_label} · Len {_fmt_mm(plinth_h)} · Phào trần {_fmt_mm(top_filler_h)} · LED {led_mode} · {status_txt}</text>',
+        f'<text x="{svg_w - 32:.0f}" y="37" text-anchor="end" font-size="12" fill="#e2e8f0">{today_str} · mm</text>',
+        f'<text x="32" y="37" font-size="11.5" font-weight="700" fill="#7dd3fc">{html.escape(spec.moc_cabinet_id)}</text>',
+    ]
+
+    # 4-panel grid (Top row: 2 wide elevations; Bottom row: Cross-section + Plan/LED/Notes)
+    panels = [
+        (16, 80, 816, 510, "1 · MẶT ĐỨNG ĐÓNG CÁNH (CHIA CÁNH · HỒI PHỦ · PHÀO TRẦN)"),
+        (848, 80, 816, 510, "2 · MẶT ĐỨNG MỞ CÁNH — X-RAY NỘI THẤT & LED ABF_LED7"),
+        (16, 606, 540, 498, "3 · MẶT CẮT NGANG A-A (KHỚP NỐI 60MM & LỌT LÒNG)"),
+        (572, 606, 1092, 498, "4 · MẶT BẰNG · SƠ ĐỒ CẤP NGUỒN LED 12V & CHÚ THÍCH XƯỞNG"),
+    ]
+    for px, py, pw, ph, title in panels:
+        lines.append(
+            f'<rect x="{px}" y="{py}" width="{pw}" height="{ph}" rx="4" fill="#fdfcfa" stroke="#cbd5e1" stroke-width="1.3"/>'
+        )
+        lines.append(
+            f'<rect x="{px}" y="{py}" width="{pw}" height="28" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>'
+        )
+        lines.append(
+            f'<text x="{px + 12}" y="{py + 19}" font-size="12" font-weight="800" fill="#0f172a">{title}</text>'
+        )
+
+    base_bounds = bounds.get("BASE", [])
+    upper_bounds = bounds.get("UPPER", [])
+    role_vi = {
+        "HANGING_LONG": "Treo dài",
+        "LONG_HANG": "Treo dài",
+        "HANGING_DOUBLE": "Treo 2 tầng",
+        "DOUBLE_HANG": "Treo 2 tầng",
+        "FOLDING": "Đợt gấp",
+        "SHELVES": "Đợt gấp",
+        "TROUSER_RACK": "Giá quần âu",
+        "END_CURVED_SHELF": "Kệ bo cong",
+        "UPPER_STORAGE": "Tủ kho trên",
+    }
+
+    def _draw_wardrobe_elevation(ox: float, oy: float, bw: float, bh: float, xray: bool) -> None:
+        pad_l, pad_r, pad_t, pad_b = 58.0, 74.0, 56.0, 54.0
+        usable_w = bw - pad_l - pad_r
+        usable_h = bh - pad_t - pad_b
+        sc = min(usable_w / max(total_w, 600.0), usable_h / max(total_h, 1800.0))
+        draw_w = total_w * sc
+        draw_h = total_h * sc
+        x0 = ox + pad_l + (usable_w - draw_w) * 0.5
+        y_floor = oy + pad_t + draw_h
+
+        def sx(mm: float) -> float:
+            return x0 + mm * sc
+
+        def sy(z_mm: float) -> float:
+            return y_floor - z_mm * sc
+
+        # Sàn + Trần
+        lines.append(
+            f'<line x1="{x0 - 20:.1f}" y1="{y_floor:.1f}" x2="{x0 + draw_w + 20:.1f}" y2="{y_floor:.1f}" stroke="#0f172a" stroke-width="2"/>'
+        )
+        lines.append(
+            f'<line x1="{x0 - 20:.1f}" y1="{sy(total_h):.1f}" x2="{x0 + draw_w + 20:.1f}" y2="{sy(total_h):.1f}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="6,3"/>'
+        )
+
+        # Phào trần 60mm
+        lines.append(
+            f'<rect x="{sx(0):.1f}" y="{sy(total_h):.1f}" width="{draw_w:.1f}" height="{top_filler_h * sc:.1f}" fill="#e2e8f0" stroke="#334155" stroke-width="1"/>'
+        )
+        # Len chân 80mm
+        lines.append(
+            f'<rect x="{sx(0):.1f}" y="{sy(plinth_h):.1f}" width="{draw_w:.1f}" height="{plinth_h * sc:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>'
+        )
+
+        # Vẽ tầng dưới & tầng trên
+        lower_z0 = plinth_h
+        lower_z1 = plinth_h + lower_h
+        upper_z0 = lower_z1
+        upper_z1 = total_h - top_filler_h
+
+        for tier_list, tz0, tz1, is_up in (
+            (base_bounds, lower_z0, lower_z1, False),
+            (upper_bounds, upper_z0, upper_z1, True),
+        ):
+            for item in tier_list:
+                mod: ModuleSpec = item["module"]
+                mx0, mx1 = float(item["x0"]), float(item["x1"])
+                mw = mx1 - mx0
+                rx, ry = sx(mx0), sy(tz1)
+                rw, rh = mw * sc, (tz1 - tz0) * sc
+                role_u = str(mod.role or "").upper()
+                is_curved = role_u == "END_CURVED_SHELF"
+                is_glass = (not is_up) and (not is_curved) and (
+                    door_style in ("GLASS_ALUMINUM_20", "GLASS_FRAME_80") or mod.door_material == "CANH_KINH"
+                )
+
+                if xray:
+                    fill_c = "#fefce8" if is_curved else "#ffffff"
+                    lines.append(
+                        f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="{fill_c}" stroke="#334155" stroke-width="1.2"/>'
+                    )
+                    bt = max(2.0, 17.0 * sc)
+                    ix0, ix1 = rx + bt, rx + rw - bt
+                    iw = max(2.0, ix1 - ix0)
+
+                    if not is_up:
+                        if is_curved:
+                            lvls = int((mod.module_overrides or {}).get("levels", getattr(spec.overrides, "wardrobe_end_shelf_levels", 5)))
+                            for i in range(1, lvls + 1):
+                                sy_s = ry + rh * (i / (lvls + 1))
+                                lines.append(
+                                    f'<rect x="{ix0:.1f}" y="{sy_s:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                )
+                                if led_mode in ("HORIZONTAL", "BOTH"):
+                                    lines.append(
+                                        f'<line x1="{ix0 + 3:.1f}" y1="{sy_s + bt + 2:.1f}" x2="{ix1 - 3:.1f}" y2="{sy_s + bt + 2:.1f}" stroke="#f59e0b" stroke-width="2"/>'
+                                    )
+                        else:
+                            # Ngăn kéo âm + thanh đệm bản lề 17x60mm
+                            inner_drw = int(mod.inner_drawers or 0)
+                            drw_top_y = ry + rh
+                            if inner_drw > 0:
+                                drw_zone_h = min(inner_drw * 190.0 + 40.0, (tz1 - tz0) * 0.45) * sc
+                                drw_top_y = ry + rh - drw_zone_h
+                                sp_w = max(3.0, 17.0 * sc)
+                                # Cặp thanh đệm bản lề trái/phải
+                                lines.append(
+                                    f'<rect x="{ix0:.1f}" y="{drw_top_y:.1f}" width="{sp_w:.1f}" height="{drw_zone_h:.1f}" fill="#fde68a" stroke="#b45309" stroke-width="0.8"/>'
+                                )
+                                lines.append(
+                                    f'<rect x="{ix1 - sp_w:.1f}" y="{drw_top_y:.1f}" width="{sp_w:.1f}" height="{drw_zone_h:.1f}" fill="#fde68a" stroke="#b45309" stroke-width="0.8"/>'
+                                )
+                                slot_h = drw_zone_h / inner_drw
+                                for di in range(inner_drw):
+                                    dy = drw_top_y + di * slot_h + 2.0
+                                    lines.append(
+                                        f'<rect x="{ix0 + sp_w + 2:.1f}" y="{dy:.1f}" width="{max(4.0, iw - 2 * sp_w - 4):.1f}" height="{max(4.0, slot_h - 4):.1f}" fill="#f8fafc" stroke="#475569" stroke-width="0.9"/>'
+                                    )
+                                # Đợt chắn trên ngăn kéo
+                                lines.append(
+                                    f'<rect x="{ix0:.1f}" y="{drw_top_y - bt:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                )
+
+                            avail_h = max(20.0, drw_top_y - ry)
+                            if role_u in ("FOLDING", "SHELVES", "WARDROBE_SHELF"):
+                                for i in range(1, 5):
+                                    sy_s = ry + avail_h * (i / 5.0)
+                                    lines.append(
+                                        f'<rect x="{ix0:.1f}" y="{sy_s:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                    )
+                            elif role_u == "TROUSER_RACK":
+                                sy_tr = drw_top_y - min(avail_h * 0.48, 720.0 * sc)
+                                lines.append(
+                                    f'<rect x="{ix0:.1f}" y="{sy_tr:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                )
+                                # Giá quần âu
+                                lines.append(
+                                    f'<rect x="{ix0 + 4:.1f}" y="{sy_tr + bt + 4:.1f}" width="{max(4.0, iw - 8):.1f}" height="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1"/>'
+                                )
+                                # Suốt trên
+                                lines.append(
+                                    f'<line x1="{ix0 + 3:.1f}" y1="{ry + 14:.1f}" x2="{ix1 - 3:.1f}" y2="{ry + 14:.1f}" stroke="#0284c7" stroke-width="2.2"/>'
+                                )
+                            elif role_u in ("HANGING_DOUBLE", "DOUBLE_HANG", "SHORT_HANG"):
+                                sy_mid = ry + avail_h * 0.5
+                                lines.append(
+                                    f'<rect x="{ix0:.1f}" y="{sy_mid:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                )
+                                lines.append(
+                                    f'<line x1="{ix0 + 3:.1f}" y1="{ry + 14:.1f}" x2="{ix1 - 3:.1f}" y2="{ry + 14:.1f}" stroke="#0284c7" stroke-width="2.2"/>'
+                                )
+                                lines.append(
+                                    f'<line x1="{ix0 + 3:.1f}" y1="{sy_mid + bt + 12:.1f}" x2="{ix1 - 3:.1f}" y2="{sy_mid + bt + 12:.1f}" stroke="#0284c7" stroke-width="2.2"/>'
+                                )
+                            else:
+                                sy_top = ry + 360.0 * sc
+                                if sy_top < drw_top_y - 40.0:
+                                    lines.append(
+                                        f'<rect x="{ix0:.1f}" y="{sy_top:.1f}" width="{iw:.1f}" height="{bt:.1f}" fill="#d6bfa6" stroke="#475569" stroke-width="0.8"/>'
+                                    )
+                                    lines.append(
+                                        f'<line x1="{ix0 + 3:.1f}" y1="{sy_top + bt + 12:.1f}" x2="{ix1 - 3:.1f}" y2="{sy_top + bt + 12:.1f}" stroke="#0284c7" stroke-width="2.2"/>'
+                                    )
+                                else:
+                                    lines.append(
+                                        f'<line x1="{ix0 + 3:.1f}" y1="{ry + 14:.1f}" x2="{ix1 - 3:.1f}" y2="{ry + 14:.1f}" stroke="#0284c7" stroke-width="2.2"/>'
+                                    )
+
+                            # LED ABF_LED7
+                            if led_mode in ("HORIZONTAL", "BOTH"):
+                                lines.append(
+                                    f'<line x1="{ix0 + 4:.1f}" y1="{ry + 4:.1f}" x2="{ix1 - 4:.1f}" y2="{ry + 4:.1f}" stroke="#f59e0b" stroke-width="2.5"/>'
+                                )
+                            if led_mode in ("VERTICAL", "BOTH"):
+                                lines.append(
+                                    f'<line x1="{ix0 + 3:.1f}" y1="{ry + 8:.1f}" x2="{ix0 + 3:.1f}" y2="{ry + rh - 8:.1f}" stroke="#f59e0b" stroke-width="2.5"/>'
+                                )
+
+                    # Nhãn công năng + lọt lòng
+                    lbl = role_vi.get(role_u, role_u)
+                    lines.append(
+                        f'<rect x="{rx + rw * 0.5 - 32:.1f}" y="{ry + rh * 0.5 - 9:.1f}" width="64" height="17" rx="3" fill="#ffffff" fill-opacity="0.88"/>'
+                    )
+                    lines.append(
+                        f'<text x="{rx + rw * 0.5:.1f}" y="{ry + rh * 0.5 + 3:.1f}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">{html.escape(lbl)}</text>'
+                    )
+                else:
+                    # Mặt đứng đóng cánh
+                    if is_curved:
+                        lines.append(
+                            f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#fef3c7" stroke="#334155" stroke-width="1.2"/>'
+                        )
+                        if not is_up:
+                            lvls = int((mod.module_overrides or {}).get("levels", getattr(spec.overrides, "wardrobe_end_shelf_levels", 5)))
+                            for i in range(1, lvls + 1):
+                                sy_s = ry + rh * (i / (lvls + 1))
+                                lines.append(
+                                    f'<line x1="{rx + 2:.1f}" y1="{sy_s:.1f}" x2="{rx + rw - 2:.1f}" y2="{sy_s:.1f}" stroke="#92400e" stroke-width="1.5"/>'
+                                )
+                    else:
+                        dc = int(mod.door_count or (2 if mw >= 600 else 1))
+                        dw_px = rw / max(1, dc)
+                        for di in range(dc):
+                            dx = rx + di * dw_px
+                            if is_glass:
+                                fw_px = max(3.5, (80.0 if door_style == "GLASS_FRAME_80" else 21.0) * sc)
+                                ffill = "#e7d7c1" if door_style == "GLASS_FRAME_80" else "#334155"
+                                lines.append(
+                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{rh - 2:.1f}" fill="{ffill}" stroke="#1e293b" stroke-width="1"/>'
+                                )
+                                lines.append(
+                                    f'<rect x="{dx + fw_px:.1f}" y="{ry + fw_px:.1f}" width="{max(4.0, dw_px - 2 * fw_px):.1f}" height="{max(8.0, rh - 2 * fw_px):.1f}" fill="#cffafe" fill-opacity="0.72" stroke="#0284c7" stroke-width="0.9"/>'
+                                )
+                            else:
+                                dfill = "#f3e8d8" if not is_up else "#ede2d2"
+                                lines.append(
+                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{rh - 2:.1f}" fill="{dfill}" stroke="#334155" stroke-width="1.1"/>'
+                                )
+                                if (not is_up) and handle_mode == "HANDLE":
+                                    hx = (dx + dw_px - 7.0) if (di == 0) else (dx + 5.0)
+                                    lines.append(
+                                        f'<line x1="{hx:.1f}" y1="{ry + rh * 0.45:.1f}" x2="{hx:.1f}" y2="{ry + rh * 0.56:.1f}" stroke="#475569" stroke-width="2.2" stroke-linecap="round"/>'
+                                    )
+                            # Ký hiệu nét đứt mở cánh
+                            is_left_hinge = (dc == 1 or di == 0)
+                            hx_s = dx + 2.0 if is_left_hinge else dx + dw_px - 2.0
+                            ox_s = dx + dw_px - 2.0 if is_left_hinge else dx + 2.0
+                            lines.append(
+                                f'<polyline points="{hx_s:.1f},{ry + 2:.1f} {ox_s:.1f},{ry + rh * 0.5:.1f} {hx_s:.1f},{ry + rh - 2:.1f}" '
+                                f'fill="none" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="4,3"/>'
+                            )
+                        # Khe móc vát 45° tầng trên
+                        if is_up:
+                            lines.append(
+                                f'<line x1="{rx + 2:.1f}" y1="{ry + rh - 3:.1f}" x2="{rx + rw - 2:.1f}" y2="{ry + rh - 3:.1f}" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="3,2"/>'
+                            )
+
+                # Dim bề rộng từng khoang phía dưới sàn
+                if not is_up:
+                    dy_dim = y_floor + 20.0
+                    lines.append(
+                        f'<line x1="{rx:.1f}" y1="{dy_dim:.1f}" x2="{rx + rw:.1f}" y2="{dy_dim:.1f}" stroke="#334155" stroke-width="0.9"/>'
+                    )
+                    lines.append(
+                        f'<line x1="{rx:.1f}" y1="{dy_dim - 4:.1f}" x2="{rx:.1f}" y2="{dy_dim + 4:.1f}" stroke="#334155" stroke-width="0.9"/>'
+                    )
+                    lines.append(
+                        f'<line x1="{rx + rw:.1f}" y1="{dy_dim - 4:.1f}" x2="{rx + rw:.1f}" y2="{dy_dim + 4:.1f}" stroke="#334155" stroke-width="0.9"/>'
+                    )
+                    lines.append(
+                        f'<text x="{rx + rw * 0.5:.1f}" y="{dy_dim + 13:.1f}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">{int(round(mw))}</text>'
+                    )
+
+        # Dim tổng rộng trên đỉnh
+        ty_dim = sy(total_h) - 14.0
+        lines.append(
+            f'<line x1="{x0:.1f}" y1="{ty_dim:.1f}" x2="{x0 + draw_w:.1f}" y2="{ty_dim:.1f}" stroke="#0f172a" stroke-width="1.1"/>'
+        )
+        lines.append(
+            f'<text x="{x0 + draw_w * 0.5:.1f}" y="{ty_dim - 4:.1f}" text-anchor="middle" font-size="11" font-weight="800" fill="#0f172a">TỔNG RỘNG: {_fmt_mm(total_w)}</text>'
+        )
+
+        # Chuỗi Dim cao độ bên phải
+        dx_r = x0 + draw_w + 18.0
+        for z_a, z_b, lbl_h in [
+            (0.0, plinth_h, f"{int(plinth_h)}"),
+            (plinth_h, lower_z1, f"{int(lower_h)}"),
+            (lower_z1, upper_z1, f"{int(upper_h)}" if upper_h > 0 else ""),
+            (upper_z1, total_h, f"{int(top_filler_h)}"),
+        ]:
+            if z_b - z_a <= 1.0 or not lbl_h:
+                continue
+            ya, yb = sy(z_a), sy(z_b)
+            lines.append(f'<line x1="{dx_r:.1f}" y1="{ya:.1f}" x2="{dx_r:.1f}" y2="{yb:.1f}" stroke="#475569" stroke-width="0.9"/>')
+            lines.append(f'<text x="{dx_r + 6:.1f}" y="{(ya + yb) * 0.5 + 3.5:.1f}" font-size="9.5" font-weight="700" fill="#334155">{lbl_h}</text>')
+
+    _draw_wardrobe_elevation(16, 80, 816, 510, xray=False)
+    _draw_wardrobe_elevation(848, 80, 816, 510, xray=True)
+
+    # Panel 3: Mặt cắt ngang A-A
+    sc_s = min(380.0 / max(total_h, 1800.0), 320.0 / max(outer_d + 150.0, 750.0))
+    sec_x0 = 110.0
+    sec_y_fl = 606.0 + 498.0 - 44.0
+
+    def s_y(z: float) -> float:
+        return sec_y_fl - z * sc_s
+
+    wall_x = sec_x0
+    cd_px = carcass_d * sc_s
+    od_px = outer_d * sc_s
+    bt_px = max(2.5, 17.0 * sc_s)
+    # Tường & sàn
+    lines.append(f'<line x1="{wall_x:.1f}" y1="{s_y(total_h) - 10:.1f}" x2="{wall_x:.1f}" y2="{sec_y_fl:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+    lines.append(f'<line x1="{wall_x - 16:.1f}" y1="{sec_y_fl:.1f}" x2="{wall_x + od_px + 60:.1f}" y2="{sec_y_fl:.1f}" stroke="#0f172a" stroke-width="2"/>')
+    # Thùng dưới + cánh + len chân + hậu 8mm
+    lines.append(f'<rect x="{wall_x:.1f}" y="{s_y(plinth_h + lower_h):.1f}" width="{cd_px:.1f}" height="{lower_h * sc_s:.1f}" fill="#f8fafc" stroke="#334155" stroke-width="1.2"/>')
+    lines.append(f'<rect x="{wall_x:.1f}" y="{s_y(plinth_h):.1f}" width="{cd_px:.1f}" height="{plinth_h * sc_s:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>')
+    lines.append(f'<rect x="{wall_x + cd_px + 1:.1f}" y="{s_y(plinth_h + lower_h):.1f}" width="{bt_px:.1f}" height="{lower_h * sc_s:.1f}" fill="#e7d7c1" stroke="#334155" stroke-width="1"/>')
+    # Ngăn kéo âm (400mm) + suốt treo
+    drw_d_px = 400.0 * sc_s
+    lines.append(f'<rect x="{wall_x + 12:.1f}" y="{s_y(plinth_h + 520.0):.1f}" width="{drw_d_px:.1f}" height="{480.0 * sc_s:.1f}" fill="#fefce8" stroke="#b45309" stroke-width="1" stroke-dasharray="4,2"/>')
+    lines.append(f'<circle cx="{wall_x + cd_px * 0.52:.1f}" cy="{s_y(plinth_h + lower_h - 420.0):.1f}" r="4.5" fill="#0284c7"/>')
+    # Tầng trên + khớp nối 60mm + cánh vát 45° khe 25mm + phào trần 60mm
+    if upper_h > 0:
+        uz0 = plinth_h + lower_h
+        uz1 = total_h - top_filler_h
+        lines.append(f'<rect x="{wall_x:.1f}" y="{s_y(uz1):.1f}" width="{cd_px:.1f}" height="{upper_h * sc_s:.1f}" fill="#f1f5f9" stroke="#334155" stroke-width="1.2"/>')
+        lines.append(f'<rect x="{wall_x + cd_px - bt_px:.1f}" y="{s_y(uz0 + 60.0):.1f}" width="{bt_px:.1f}" height="{60.0 * sc_s:.1f}" fill="#fde68a" stroke="#b45309" stroke-width="0.9"/>')
+        lines.append(f'<rect x="{wall_x + cd_px + 1:.1f}" y="{s_y(uz1):.1f}" width="{bt_px:.1f}" height="{(upper_h - 25.0) * sc_s:.1f}" fill="#ede2d2" stroke="#334155" stroke-width="1"/>')
+    lines.append(f'<rect x="{wall_x:.1f}" y="{s_y(total_h):.1f}" width="{od_px:.1f}" height="{top_filler_h * sc_s:.1f}" fill="#e2e8f0" stroke="#334155" stroke-width="1"/>')
+    # Ghi chú mặt cắt
+    note_x = wall_x + od_px + 24.0
+    for z_lbl, txt_lbl in [
+        (total_h - 30.0, f"Phào trần {int(top_filler_h)}mm phẳng cánh"),
+        (plinth_h + lower_h + 40.0, "Khớp nối 60mm · khe móc 25mm vát 45°"),
+        (plinth_h + lower_h * 0.55, f"Thùng {int(carcass_d)}mm (phủ bì {int(outer_d)}mm)"),
+        (plinth_h + 260.0, "Ngăn kéo âm 400mm + đệm bản lề 60mm"),
+        (40.0, f"Len chân {int(plinth_h)}mm"),
+    ]:
+        lines.append(f'<text x="{note_x:.1f}" y="{s_y(z_lbl):.1f}" font-size="10.5" font-weight="600" fill="#1e293b">← {txt_lbl}</text>')
+
+    # Panel 4: Mặt bằng + Sơ đồ cấp nguồn LED 12V + Chú thích xưởng
+    plan_x0 = 610.0
+    plan_y0 = 670.0
+    sc_p = min(560.0 / max(total_w, 600.0), 170.0 / max(outer_d + 100.0, 700.0))
+    pw_px = total_w * sc_p
+    pd_px = outer_d * sc_p
+    lines.append(f'<line x1="{plan_x0 - 14:.1f}" y1="{plan_y0:.1f}" x2="{plan_x0 + pw_px + 14:.1f}" y2="{plan_y0:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+    lines.append(f'<rect x="{plan_x0:.1f}" y="{plan_y0:.1f}" width="{pw_px:.1f}" height="{pd_px:.1f}" fill="#f8fafc" stroke="#334155" stroke-width="1.3"/>')
+    for item in base_bounds:
+        mod = item["module"]
+        mx0, mx1 = float(item["x0"]), float(item["x1"])
+        rx = plan_x0 + mx0 * sc_p
+        rw = (mx1 - mx0) * sc_p
+        role_u = str(mod.role or "").upper()
+        if role_u == "END_CURVED_SHELF":
+            lines.append(f'<rect x="{rx:.1f}" y="{plan_y0:.1f}" width="{rw:.1f}" height="{pd_px:.1f}" rx="12" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>')
+        else:
+            lines.append(f'<rect x="{rx:.1f}" y="{plan_y0:.1f}" width="{rw:.1f}" height="{pd_px:.1f}" fill="none" stroke="#64748b" stroke-width="0.9"/>')
+        lines.append(f'<text x="{rx + rw * 0.5:.1f}" y="{plan_y0 + pd_px * 0.5 + 3:.1f}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">{int(round(mx1 - mx0))}</text>')
+
+    # Sơ đồ cấp nguồn LED 12V ngay trên Mặt bằng (theo chốt /grill-me)
+    for mp in mep_points:
+        mx_px = plan_x0 + float(mp.get("x", total_w * 0.5)) * sc_p
+        lines.append(f'<circle cx="{mx_px:.1f}" cy="{plan_y0 + 10:.1f}" r="8" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"/>')
+        lines.append(f'<text x="{mx_px:.1f}" y="{plan_y0 + 13.5:.1f}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">⚡</text>')
+        lines.append(
+            f'<text x="{mx_px:.1f}" y="{plan_y0 - 8:.1f}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#dc2626">'
+            f'NGUỒN LED 12V (Z={int(round(float(mp.get("elevation_z", total_h - 30))))}mm — Nóc tủ)</text>'
+        )
+
+    # Khối Chú thích kỹ thuật & Chờ chốt bên phải/dưới Panel 4
+    box_nx, box_ny = 610.0, plan_y0 + pd_px + 34.0
+    lines.append(f'<rect x="{box_nx:.1f}" y="{box_ny:.1f}" width="1020" height="190" rx="5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>')
+    notes = [
+        ("QUY CÁCH XƯỞNG MỘC v6 (02_tu_ao.md):", "#0f172a", True),
+        (f"• Ván chính: MDF chống ẩm 17mm · Hậu 8mm soi rãnh ABF_Soi8.5 · Nẹp cạnh 1mm.", "#334155", False),
+        (f"• Hệ cánh: {door_label} · Tầng trên cánh vát 45° khe móc 25mm (không tay nắm).", "#334155", False),
+        ("• Kết cấu: Hồi phủ ngoài cùng kịch trần Z=0; tủ >2400mm tự tách khối hồi kép 2×17mm; ngăn kéo âm có cặp đệm bản lề 17×60mm.", "#334155", False),
+        ("• Chống cong: Cánh gỗ cao >2000mm bắt buộc gắn thanh nhôm chống cong (ANTI_WARP_2000).", "#b45309", True),
+        (f"• Điện LED ({led_mode}): Dây chờ 2×1.5mm² trên nóc tủ (Z≈{int(total_h - 30)}mm) giấu Driver 12V; ổ cắm tab đầu giường Z=450–650mm nếu có.", "#dc2626", False),
+        (f"• Trạng thái hồ sơ: {status_txt} — Chỉ chốt cắt CNC sau khi khách hàng ký duyệt kích thước & công năng.", "#0284c7", True),
+    ]
+    for idx_n, (txt, col, bold) in enumerate(notes):
+        fw = "800" if bold else "500"
+        lines.append(f'<text x="{box_nx + 14:.1f}" y="{box_ny + 24 + idx_n * 24:.1f}" font-size="11.5" font-weight="{fw}" fill="{col}">{html.escape(txt)}</text>')
+
+    lines.append("</svg>")
+    return "\n".join(lines)
+
+
 def _render_mep_svg(
     spec: CabinetSpec,
     bounds: Dict[str, List[Dict[str, Any]]],
     mep_points: List[Dict[str, Any]],
 ) -> str:
     """Vẽ Tờ Bản Vẽ Bổ Kỹ Thuật 4-trong-1 khổ A3 ngang (Mặt đứng + Cắt A-A + Cắt B-B + Mặt bằng + Chú thích)."""
+    if spec.cabinet_type == "wardrobe":
+        return _render_wardrobe_a3_svg(spec, bounds, mep_points)
     segs = spec.placement.segments
     is_l_shape = spec.placement.shape == "L_SHAPE" and len(segs) >= 2
     base_d0 = float(segs[0].base_depth or 600.0)

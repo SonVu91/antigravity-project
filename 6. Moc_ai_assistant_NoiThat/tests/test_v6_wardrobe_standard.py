@@ -145,3 +145,51 @@ def test_wardrobe_trouser_rack_and_beveled45_lower_doors() -> None:
 
     # Tắt LED -> không phát điểm chờ nguồn LED
     assert [m for m in compiled.mep_points if m.code == "NGUON_LED_TU_AO_12V"] == []
+
+
+def test_wardrobe_api_solve_and_a3_4in1_proposal_sheet(tmp_path) -> None:
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from agents.schemas import CabinetSpec
+    from main import app
+
+    client = TestClient(app)
+    res = client.post(
+        "/v6/solve",
+        json={
+            "cabinet_type": "wardrobe",
+            "total_width": 2700.0,
+            "depth": 570.0,
+            "height": 2700.0,
+            "brand": "Eurogold",
+            "required_features": ["TROUSER_RACK"],
+            "wardrobe_door_style": "GLASS_ALUMINUM_20",
+            "wardrobe_led_mode": "BOTH",
+            "wardrobe_end_shelf_side": "RIGHT",
+            "wardrobe_end_shelf_width": 350.0,
+            "wardrobe_lower_handle_mode": "HANDLE",
+        },
+    )
+    assert res.status_code == 200, res.text
+    pa1_spec_dict = res.json()["plans"]["PA1_BALANCED"]["spec"]
+
+    spec = CabinetSpec.model_validate(pa1_spec_dict)
+    compiled = compile_universal(spec)
+    assert check_aabb_overlaps(compiled.parts, eps=0.1) == []
+
+    mep_res = client.post(
+        "/v6/export_mep_2d",
+        json={"spec": pa1_spec_dict, "output_dir": str(tmp_path / "wardrobe_a3")},
+    )
+    assert mep_res.status_code == 200, mep_res.text
+    mep_data = mep_res.json()
+    svg_text = Path(mep_data["svg_path"]).read_text(encoding="utf-8")
+    assert "TỜ CHỐT PHƯƠNG ÁN 2D TỦ ÁO" in svg_text
+    assert "MẶT ĐỨNG ĐÓNG CÁNH" in svg_text
+    assert "X-RAY NỘI THẤT" in svg_text
+    assert "MẶT CẮT NGANG A-A" in svg_text
+    assert "NGUỒN LED 12V" in svg_text
+    assert mep_data["mep_count"] >= 1
+

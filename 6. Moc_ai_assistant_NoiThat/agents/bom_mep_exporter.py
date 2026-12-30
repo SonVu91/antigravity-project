@@ -989,12 +989,18 @@ def _render_wardrobe_a3_svg(
     segs = spec.placement.segments
     seg0 = segs[0]
     total_w = float(seg0.length or 2400.0)
-    carcass_d = float(seg0.base_depth or 570.0)
-    outer_d = carcass_d + 19.0
+    is_sliding = str(getattr(spec.overrides, "door_type", "HINGED") or "HINGED").strip().upper() == "SLIDING"
+    is_full_height = bool(getattr(spec.overrides, "wardrobe_full_height", True))
+    lwf = max(0.0, float(getattr(spec.overrides, "left_wall_filler", 0.0) or 0.0))
+    rwf = max(0.0, float(getattr(spec.overrides, "right_wall_filler", 0.0) or 0.0))
+    outer_d = float(seg0.base_depth or (650.0 if is_sliding else 600.0))
+    if is_sliding and outer_d < 630.0:
+        outer_d = 650.0
+    carcass_d = (outer_d - 85.0) if is_sliding else max(400.0, outer_d - 19.0)
     total_h = float(spec.overrides.total_height or spec.ceiling_height or 2700.0)
     plinth_h = float(spec.overrides.plinth_height or 80.0)
-    top_filler_h = float(spec.overrides.top_filler or 60.0)
-    upper_mods = [m for m in spec.modules if m.tier == "UPPER"]
+    top_filler_h = float(spec.overrides.top_filler or 60.0) if is_full_height else 0.0
+    upper_mods = [m for m in spec.modules if m.tier == "UPPER"] if is_full_height else []
     base_mods = [m for m in spec.modules if m.tier in ("BASE", "FULL")]
     upper_h = float(spec.overrides.upper_cabinet_height or 500.0) if upper_mods else 0.0
     lower_h = max(600.0, total_h - plinth_h - top_filler_h - upper_h)
@@ -1002,16 +1008,28 @@ def _render_wardrobe_a3_svg(
     door_style = str(getattr(spec.overrides, "wardrobe_door_style", "WOOD_HINGED") or "WOOD_HINGED").upper()
     led_mode = str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL").upper()
     handle_mode = str(getattr(spec.overrides, "wardrobe_lower_handle_mode", "HANDLE") or "HANDLE").upper()
+    upper_door_style = str(getattr(spec.overrides, "wardrobe_upper_door_style", "BEVELED_45") or "BEVELED_45").upper()
+    rounded_style = str(getattr(spec.overrides, "wardrobe_rounded_style", "OPEN_CURVED") or "OPEN_CURVED").upper()
+    rounded_r = float(getattr(spec.overrides, "wardrobe_rounded_radius", 120.0) or 120.0)
+    rounded_lh = float(getattr(spec.overrides, "wardrobe_rounded_lower_height", 850.0) or 850.0)
     status_txt = (
         "ĐÃ KHÓA CẮT"
         if getattr(spec, "drawing_status", "UNCONFIRMED_NO_CUT") == "LOCKED_FOR_CUT"
         else "CHƯA KHÓA CẮT"
     )
-    door_label = {
-        "WOOD_HINGED": "Cánh gỗ mở MDF 17mm",
-        "GLASS_ALUMINUM_20": "Cánh kính khung nhôm mảnh 21mm + kính 5mm",
-        "GLASS_FRAME_80": "Cánh khung gỗ MDF giật 80mm + kính 5mm",
-    }.get(door_style, "Cánh gỗ mở")
+    if is_sliding:
+        door_label = "Hệ cánh lùa (sâu 650mm, khấu ray 85mm)"
+    else:
+        door_label = {
+            "WOOD_HINGED": "Cánh gỗ mở MDF 17mm",
+            "GLASS_ALUMINUM_20": "Cánh kính khung nhôm mảnh 21mm + kính 5mm",
+            "GLASS_FRAME_80": "Cánh khung gỗ MDF giật 80mm + kính 5mm",
+        }.get(door_style, "Cánh gỗ mở")
+    rounded_label = {
+        "OPEN_CURVED": f"Bo cong hở 5 đợt LED (R{int(round(rounded_r))})",
+        "SOLID_FULL": f"Bo cong đặc nền→trần (R{int(round(rounded_r))})",
+        "CUTOUT_MID": f"Bo cong hở giữa + đáy đặc {int(round(rounded_lh))} (R{int(round(rounded_r))})",
+    }.get(rounded_style, "")
     today_str = datetime.now().strftime("%d/%m/%Y")
 
     svg_w, svg_h = 1680.0, 1120.0
@@ -1084,13 +1102,23 @@ def _render_wardrobe_a3_svg(
             f'<line x1="{x0 - 20:.1f}" y1="{sy(total_h):.1f}" x2="{x0 + draw_w + 20:.1f}" y2="{sy(total_h):.1f}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="6,3"/>'
         )
 
-        # Phào trần 60mm
-        lines.append(
-            f'<rect x="{sx(0):.1f}" y="{sy(total_h):.1f}" width="{draw_w:.1f}" height="{top_filler_h * sc:.1f}" fill="#e2e8f0" stroke="#334155" stroke-width="1"/>'
-        )
+        # Phào trần 60mm (khi bật tủ kịch trần)
+        if top_filler_h > 0:
+            lines.append(
+                f'<rect x="{sx(0):.1f}" y="{sy(total_h):.1f}" width="{draw_w:.1f}" height="{top_filler_h * sc:.1f}" fill="#e2e8f0" stroke="#334155" stroke-width="1"/>'
+            )
+        # Nẹp tường trái / phải
+        if lwf > 0:
+            lines.append(
+                f'<rect x="{sx(0):.1f}" y="{sy(total_h):.1f}" width="{lwf * sc:.1f}" height="{draw_h:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>'
+            )
+        if rwf > 0:
+            lines.append(
+                f'<rect x="{sx(total_w - rwf):.1f}" y="{sy(total_h):.1f}" width="{rwf * sc:.1f}" height="{draw_h:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>'
+            )
         # Len chân 80mm
         lines.append(
-            f'<rect x="{sx(0):.1f}" y="{sy(plinth_h):.1f}" width="{draw_w:.1f}" height="{plinth_h * sc:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>'
+            f'<rect x="{sx(lwf):.1f}" y="{sy(plinth_h):.1f}" width="{max(10.0, (total_w - lwf - rwf) * sc):.1f}" height="{plinth_h * sc:.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>'
         )
 
         # Vẽ tầng dưới & tầng trên
@@ -1101,18 +1129,21 @@ def _render_wardrobe_a3_svg(
 
         for tier_list, tz0, tz1, is_up in (
             (base_bounds, lower_z0, lower_z1, False),
-            (upper_bounds, upper_z0, upper_z1, True),
+            (upper_bounds if is_full_height else [], upper_z0, upper_z1, True),
         ):
             for item in tier_list:
                 mod: ModuleSpec = item["module"]
-                mx0, mx1 = float(item["x0"]), float(item["x1"])
+                mx0, mx1 = float(item["x0"]) + lwf, float(item["x1"]) + lwf
                 mw = mx1 - mx0
                 rx, ry = sx(mx0), sy(tz1)
                 rw, rh = mw * sc, (tz1 - tz0) * sc
                 role_u = str(mod.role or "").upper()
-                is_curved = role_u == "END_CURVED_SHELF"
-                is_glass = (not is_up) and (not is_curved) and (
-                    door_style in ("GLASS_ALUMINUM_20", "GLASS_FRAME_80") or mod.door_material == "CANH_KINH"
+                is_curved = role_u in ("END_CURVED_SHELF", "ROUNDED_END_SHELF")
+                is_open_shelf = role_u == "OPEN_SHELF"
+                mod_dm = str(mod.door_material or "").strip().upper()
+                is_glass = (not is_up) and (not is_curved) and (not is_open_shelf) and (
+                    mod_dm in ("CANH_KINH", "GLASS")
+                    or (mod_dm != "WOOD" and door_style in ("GLASS_ALUMINUM_20", "GLASS_FRAME_80"))
                 )
 
                 if xray:
@@ -1227,18 +1258,70 @@ def _render_wardrobe_a3_svg(
                     )
                 else:
                     # Mặt đứng đóng cánh
-                    if is_curved:
-                        lines.append(
-                            f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#fef3c7" stroke="#334155" stroke-width="1.2"/>'
-                        )
-                        if not is_up:
-                            lvls = int((mod.module_overrides or {}).get("levels", getattr(spec.overrides, "wardrobe_end_shelf_levels", 5)))
-                            for i in range(1, lvls + 1):
-                                sy_s = ry + rh * (i / (lvls + 1))
+                    if is_curved or is_open_shelf:
+                        mod_rs = str((mod.module_overrides or {}).get("rounded_style") or rounded_style).upper() if is_curved else "OPEN_CURVED"
+                        if is_curved and mod_rs == "SOLID_FULL":
+                            lines.append(
+                                f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#e2c9a9" stroke="#334155" stroke-width="1.2"/>'
+                            )
+                            lines.append(
+                                f'<text x="{rx + rw * 0.5:.1f}" y="{ry + rh * 0.5:.1f}" text-anchor="middle" font-size="9" font-weight="700" fill="#7c2d12">Bo đặc R{int(round(rounded_r))}</text>'
+                            )
+                        elif is_curved and mod_rs == "CUTOUT_MID":
+                            if is_up:
                                 lines.append(
-                                    f'<line x1="{rx + 2:.1f}" y1="{sy_s:.1f}" x2="{rx + rw - 2:.1f}" y2="{sy_s:.1f}" stroke="#92400e" stroke-width="1.5"/>'
+                                    f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#e2c9a9" stroke="#334155" stroke-width="1.2"/>'
                                 )
+                            else:
+                                bot_px = min(rh * 0.55, rounded_lh * sc)
+                                mid_h_px = max(20.0, rh - bot_px)
+                                # Khối đáy đặc
+                                lines.append(
+                                    f'<rect x="{rx:.1f}" y="{ry + mid_h_px:.1f}" width="{rw:.1f}" height="{bot_px:.1f}" fill="#e2c9a9" stroke="#334155" stroke-width="1.2"/>'
+                                )
+                                # Khoảng giữa hở bo cong + đợt
+                                lines.append(
+                                    f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{mid_h_px:.1f}" fill="#fef3c7" stroke="#334155" stroke-width="1.1"/>'
+                                )
+                                for i in range(1, 4):
+                                    sy_s = ry + mid_h_px * (i / 4.0)
+                                    lines.append(
+                                        f'<line x1="{rx + 2:.1f}" y1="{sy_s:.1f}" x2="{rx + rw - 2:.1f}" y2="{sy_s:.1f}" stroke="#92400e" stroke-width="1.4"/>'
+                                    )
+                        else:
+                            lines.append(
+                                f'<rect x="{rx:.1f}" y="{ry:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#fef3c7" stroke="#334155" stroke-width="1.2"/>'
+                            )
+                            if not is_up:
+                                lvls = int((mod.module_overrides or {}).get("levels", getattr(spec.overrides, "wardrobe_end_shelf_levels", 5)))
+                                for i in range(1, lvls + 1):
+                                    sy_s = ry + rh * (i / (lvls + 1))
+                                    lines.append(
+                                        f'<line x1="{rx + 2:.1f}" y1="{sy_s:.1f}" x2="{rx + rw - 2:.1f}" y2="{sy_s:.1f}" stroke="#92400e" stroke-width="1.5"/>'
+                                    )
+                    elif is_sliding and not is_up:
+                        dfill = "#cffafe" if is_glass else "#efe0cc"
+                        lines.append(
+                            f'<rect x="{rx + 1:.1f}" y="{ry + 1:.1f}" width="{rw - 2:.1f}" height="{rh - 2:.1f}" fill="{dfill}" stroke="#1e293b" stroke-width="1.2"/>'
+                        )
+                        lines.append(
+                            f'<text x="{rx + rw * 0.5:.1f}" y="{ry + rh * 0.5 + 5:.1f}" text-anchor="middle" font-size="14" font-weight="800" fill="#1d4ed8">↔</text>'
+                        )
                     else:
+                        outer_drw = int(mod.drawer_count or 0) if not is_up else 0
+                        door_rh = rh
+                        if outer_drw > 0:
+                            od_zone_px = min(outer_drw * 195.0 + 30.0, (tz1 - tz0) * 0.45) * sc
+                            door_rh = max(20.0, rh - od_zone_px)
+                            od_slot = od_zone_px / outer_drw
+                            for di_o in range(outer_drw):
+                                ody = ry + door_rh + di_o * od_slot
+                                lines.append(
+                                    f'<rect x="{rx + 1:.1f}" y="{ody + 1:.1f}" width="{rw - 2:.1f}" height="{max(6.0, od_slot - 2):.1f}" fill="#ead8be" stroke="#334155" stroke-width="1.1"/>'
+                                )
+                                lines.append(
+                                    f'<line x1="{rx + rw * 0.35:.1f}" y1="{ody + od_slot * 0.4:.1f}" x2="{rx + rw * 0.65:.1f}" y2="{ody + od_slot * 0.4:.1f}" stroke="#475569" stroke-width="2" stroke-linecap="round"/>'
+                                )
                         dc = int(mod.door_count or (2 if mw >= 600 else 1))
                         dw_px = rw / max(1, dc)
                         for di in range(dc):
@@ -1247,31 +1330,31 @@ def _render_wardrobe_a3_svg(
                                 fw_px = max(3.5, (80.0 if door_style == "GLASS_FRAME_80" else 21.0) * sc)
                                 ffill = "#e7d7c1" if door_style == "GLASS_FRAME_80" else "#334155"
                                 lines.append(
-                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{rh - 2:.1f}" fill="{ffill}" stroke="#1e293b" stroke-width="1"/>'
+                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{door_rh - 2:.1f}" fill="{ffill}" stroke="#1e293b" stroke-width="1"/>'
                                 )
                                 lines.append(
-                                    f'<rect x="{dx + fw_px:.1f}" y="{ry + fw_px:.1f}" width="{max(4.0, dw_px - 2 * fw_px):.1f}" height="{max(8.0, rh - 2 * fw_px):.1f}" fill="#cffafe" fill-opacity="0.72" stroke="#0284c7" stroke-width="0.9"/>'
+                                    f'<rect x="{dx + fw_px:.1f}" y="{ry + fw_px:.1f}" width="{max(4.0, dw_px - 2 * fw_px):.1f}" height="{max(8.0, door_rh - 2 * fw_px):.1f}" fill="#cffafe" fill-opacity="0.72" stroke="#0284c7" stroke-width="0.9"/>'
                                 )
                             else:
                                 dfill = "#f3e8d8" if not is_up else "#ede2d2"
                                 lines.append(
-                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{rh - 2:.1f}" fill="{dfill}" stroke="#334155" stroke-width="1.1"/>'
+                                    f'<rect x="{dx + 1:.1f}" y="{ry + 1:.1f}" width="{dw_px - 2:.1f}" height="{door_rh - 2:.1f}" fill="{dfill}" stroke="#334155" stroke-width="1.1"/>'
                                 )
-                                if (not is_up) and handle_mode == "HANDLE":
+                                if ((not is_up) and handle_mode == "HANDLE") or (is_up and upper_door_style == "HANDLE"):
                                     hx = (dx + dw_px - 7.0) if (di == 0) else (dx + 5.0)
                                     lines.append(
-                                        f'<line x1="{hx:.1f}" y1="{ry + rh * 0.45:.1f}" x2="{hx:.1f}" y2="{ry + rh * 0.56:.1f}" stroke="#475569" stroke-width="2.2" stroke-linecap="round"/>'
+                                        f'<line x1="{hx:.1f}" y1="{ry + door_rh * 0.45:.1f}" x2="{hx:.1f}" y2="{ry + door_rh * 0.56:.1f}" stroke="#475569" stroke-width="2.2" stroke-linecap="round"/>'
                                     )
                             # Ký hiệu nét đứt mở cánh
                             is_left_hinge = (dc == 1 or di == 0)
                             hx_s = dx + 2.0 if is_left_hinge else dx + dw_px - 2.0
                             ox_s = dx + dw_px - 2.0 if is_left_hinge else dx + 2.0
                             lines.append(
-                                f'<polyline points="{hx_s:.1f},{ry + 2:.1f} {ox_s:.1f},{ry + rh * 0.5:.1f} {hx_s:.1f},{ry + rh - 2:.1f}" '
+                                f'<polyline points="{hx_s:.1f},{ry + 2:.1f} {ox_s:.1f},{ry + door_rh * 0.5:.1f} {hx_s:.1f},{ry + door_rh - 2:.1f}" '
                                 f'fill="none" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="4,3"/>'
                             )
                         # Khe móc vát 45° tầng trên
-                        if is_up:
+                        if is_up and upper_door_style != "HANDLE":
                             lines.append(
                                 f'<line x1="{rx + 2:.1f}" y1="{ry + rh - 3:.1f}" x2="{rx + rw - 2:.1f}" y2="{ry + rh - 3:.1f}" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="3,2"/>'
                             )
@@ -1367,18 +1450,31 @@ def _render_wardrobe_a3_svg(
     pw_px = total_w * sc_p
     pd_px = outer_d * sc_p
     lines.append(f'<line x1="{plan_x0 - 14:.1f}" y1="{plan_y0:.1f}" x2="{plan_x0 + pw_px + 14:.1f}" y2="{plan_y0:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
-    lines.append(f'<rect x="{plan_x0:.1f}" y="{plan_y0:.1f}" width="{pw_px:.1f}" height="{pd_px:.1f}" fill="#f8fafc" stroke="#334155" stroke-width="1.3"/>')
-    for item in base_bounds:
+    if lwf > 0:
+        lines.append(f'<rect x="{plan_x0:.1f}" y="{plan_y0 + pd_px - 17.0 * sc_p:.1f}" width="{lwf * sc_p:.1f}" height="{max(3.0, 17.0 * sc_p):.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>')
+    if rwf > 0:
+        lines.append(f'<rect x="{plan_x0 + (total_w - rwf) * sc_p:.1f}" y="{plan_y0 + pd_px - 17.0 * sc_p:.1f}" width="{rwf * sc_p:.1f}" height="{max(3.0, 17.0 * sc_p):.1f}" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>')
+
+    from agents.engine.wardrobe import _make_rounded_rect_2d
+    for idx_b, item in enumerate(base_bounds):
         mod = item["module"]
-        mx0, mx1 = float(item["x0"]), float(item["x1"])
+        mx0, mx1 = float(item["x0"]) + lwf, float(item["x1"]) + lwf
+        mw = mx1 - mx0
         rx = plan_x0 + mx0 * sc_p
-        rw = (mx1 - mx0) * sc_p
+        rw = mw * sc_p
         role_u = str(mod.role or "").upper()
-        if role_u == "END_CURVED_SHELF":
-            lines.append(f'<rect x="{rx:.1f}" y="{plan_y0:.1f}" width="{rw:.1f}" height="{pd_px:.1f}" rx="12" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>')
+        if role_u in ("END_CURVED_SHELF", "ROUNDED_END_SHELF"):
+            round_right = idx_b == len(base_bounds) - 1
+            poly_pts = _make_rounded_rect_2d(mw, outer_d, rounded_r, round_right=round_right, segments=20)
+            pts_svg = " ".join(f"{plan_x0 + (mx0 + px) * sc_p:.1f},{plan_y0 + py * sc_p:.1f}" for px, py in poly_pts)
+            lines.append(f'<polygon points="{pts_svg}" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>')
+            lines.append(f'<text x="{rx + rw * 0.5:.1f}" y="{plan_y0 + pd_px * 0.5 + 3:.1f}" text-anchor="middle" font-size="9" font-weight="700" fill="#92400e">R{int(round(rounded_r))}</text>')
         else:
-            lines.append(f'<rect x="{rx:.1f}" y="{plan_y0:.1f}" width="{rw:.1f}" height="{pd_px:.1f}" fill="none" stroke="#64748b" stroke-width="0.9"/>')
-        lines.append(f'<text x="{rx + rw * 0.5:.1f}" y="{plan_y0 + pd_px * 0.5 + 3:.1f}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">{int(round(mx1 - mx0))}</text>')
+            lines.append(f'<rect x="{rx:.1f}" y="{plan_y0:.1f}" width="{rw:.1f}" height="{pd_px:.1f}" fill="#f8fafc" stroke="#64748b" stroke-width="0.9"/>')
+            if is_sliding:
+                ty = plan_y0 + (carcass_d + (14.0 if idx_b % 2 == 0 else 46.0)) * sc_p
+                lines.append(f'<rect x="{rx:.1f}" y="{ty:.1f}" width="{rw:.1f}" height="{max(3.0, 17.0 * sc_p):.1f}" fill="#93c5fd" stroke="#1d4ed8" stroke-width="1"/>')
+            lines.append(f'<text x="{rx + rw * 0.5:.1f}" y="{plan_y0 + pd_px * 0.5 + 3:.1f}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">{int(round(mw))}</text>')
 
     # Sơ đồ cấp nguồn LED 12V ngay trên Mặt bằng (theo chốt /grill-me)
     for mp in mep_points:
@@ -1396,8 +1492,8 @@ def _render_wardrobe_a3_svg(
     notes = [
         ("QUY CÁCH XƯỞNG MỘC v6 (02_tu_ao.md):", "#0f172a", True),
         (f"• Ván chính: MDF chống ẩm 17mm · Hậu 8mm soi rãnh ABF_Soi8.5 · Nẹp cạnh 1mm.", "#334155", False),
-        (f"• Hệ cánh: {door_label} · Tầng trên cánh vát 45° khe móc 25mm (không tay nắm).", "#334155", False),
-        ("• Kết cấu: Hồi phủ ngoài cùng kịch trần Z=0; tủ >2400mm tự tách khối hồi kép 2×17mm; ngăn kéo âm có cặp đệm bản lề 17×60mm.", "#334155", False),
+        (f"• Hệ cánh: {door_label} · {rounded_label or 'Hồi phủ kịch trần'}.", "#334155", False),
+        (f"• Kết cấu: Hồi phủ kịch trần Z=0; tủ >2400mm tách khối hồi kép 2×17mm; ngăn kéo âm có đệm bản lề 17×60mm" + (f"; nẹp tường T/P={int(lwf)}/{int(rwf)}mm." if (lwf + rwf) > 0 else "."), "#334155", False),
         ("• Chống cong: Cánh gỗ cao >2000mm bắt buộc gắn thanh nhôm chống cong (ANTI_WARP_2000).", "#b45309", True),
         (f"• Điện LED ({led_mode}): Dây chờ 2×1.5mm² trên nóc tủ (Z≈{int(total_h - 30)}mm) giấu Driver 12V; ổ cắm tab đầu giường Z=450–650mm nếu có.", "#dc2626", False),
         (f"• Trạng thái hồ sơ: {status_txt} — Chỉ chốt cắt CNC sau khi khách hàng ký duyệt kích thước & công năng.", "#0284c7", True),

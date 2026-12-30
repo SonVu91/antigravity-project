@@ -199,3 +199,41 @@ def test_v6_wardrobe_api_endpoints_return_parts_and_presets() -> None:
     r_compile = client.post("/v6/wardrobe/compile", json={"spec": r_flip.json()["spec"]})
     assert r_compile.status_code == 200
     assert r_compile.json()["audit_status"] != "BLOCK"
+
+
+def test_wardrobe_a3_sheet_curved_polygon_sliding_and_wall_fillers(tmp_path) -> None:
+    from agents.bom_mep_exporter import export_mep_2d_sheet
+
+    # 1. Tủ áo có bo cong CUTOUT_MID + nẹp tường -> SVG A3 phải có <polygon cung cong thật & R120
+    spec_c = build_wardrobe_quick_combo(
+        total_width=2700.0,
+        depth=600.0,
+        height=2700.0,
+        left_end_type="END_CURVED_SHELF",
+        left_end_width=350.0,
+        center_bays=3,
+        glass_count=1,
+        wardrobe_rounded_style="CUTOUT_MID",
+        wardrobe_rounded_radius=120.0,
+        left_wall_filler=40.0,
+    )
+    res_c = export_mep_2d_sheet(compile_universal(spec_c), spec_c, out_dir=tmp_path)
+    svg_c = (tmp_path / f"MEP_2D_{spec_c.moc_cabinet_id}.svg").read_text(encoding="utf-8")
+    assert "<polygon points=" in svg_c
+    assert "R120" in svg_c
+    assert "nẹp tường T/P=40/0mm" in svg_c
+
+    # 2. Tủ áo cánh lùa SLIDING -> SVG A3 phải có ký hiệu lùa ↔ & nhãn hệ cánh lùa 650mm
+    spec_s = solve_layout(
+        cabinet_type="wardrobe",
+        total_width=2400.0,
+        depth=650.0,
+        height=2700.0,
+        wardrobe_door_type="SLIDING",
+    )["PA1_BALANCED"]
+    res_s = export_mep_2d_sheet(compile_universal(spec_s), spec_s, out_dir=tmp_path)
+    svg_s = (tmp_path / f"MEP_2D_{spec_s.moc_cabinet_id}.svg").read_text(encoding="utf-8")
+    assert "↔" in svg_s
+    assert "Hệ cánh lùa" in svg_s
+    assert res_c["svg_path"] and res_s["svg_path"]
+

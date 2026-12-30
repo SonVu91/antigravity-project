@@ -14,7 +14,7 @@ Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC th
 | Ván chính (MDF chống ẩm) | `17.0 mm` (6/6 file) | **`17.0 mm`** | `Mdf 217/402/611/205`, `230 PL AC` |
 | Ván hậu | `8.0 mm` (5/5 PN) | **`8.0 mm`** | Soi rãnh **`ABF_Soi8.5`**, thụt `10 mm` |
 | Sâu thùng tủ áo cánh mở | `570–590 mm` (mode **`570 mm`**) | **`570 mm`** (phủ bì **`600 mm`**) | Sâu lọt lòng `≥ 520 mm` cho móc áo |
-| Sâu tủ áo cánh lùa | — | **`650 mm`** (khấu ray `85 mm`) | Đợt 2: ray trên/dưới + 2–3 cánh lồng |
+| Sâu tủ áo cánh lùa | — | **`650 mm`** (khấu ray `85 mm`) | Đã tích hợp MỘC v6: ray nhôm trên/dưới + 2–3 cánh lồng so le (`0` va chạm AABB) |
 | Cao khối dưới (`WARDROBE_LOWER`) | `2040–2225 mm` | **`2150–2220 mm`** (tự tính) | Không vượt khổ ván `2440 mm` |
 | Cao khối trên (`WARDROBE_UPPER`) | `500–620 mm` | **`500 mm`** (tự co giãn theo trần) | `total_h - lower_z1 - top_filler` |
 | Len chân & Phào trần | `80 mm` / `60 mm` (6/6 file) | **`80 mm`** (len) / **`60 mm`** (phào) | Thanh `60 mm` áp đảo tuyệt đối ở 6/6 file |
@@ -22,7 +22,7 @@ Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC th
 | Rộng cánh kính | `395–445 mm` (max `560 mm`), khung `21 mm` + kính `5 mm` (`DC_01`/`DC_07`) | **`400–480 mm`** | Mặc định **khung nhôm mảnh `20–21 mm` (`4_Lic_Canh_Kinh` + hèm `ABF_Z6_HEM_KINH`) + kính `5 mm`** (`CANH_KINH`); tùy chọn **khung gỗ MDF giật `80 mm`** |
 | Ngăn kéo âm (`3. ngan keo`) | Sâu hộp `400–420 mm`, cao thành `80–120 mm`, mặt `120–165 mm`, đáy `8 mm` | Sâu **`400 mm`**, mặt **`150–165 mm`**, khe móc **`25 mm`** | Dùng ray bi 3 tầng `400 mm` |
 | Thanh đệm bản lề ngăn kéo âm | `17 × 60 mm` (hoặc `50 mm`), cao `480–685 mm` (mode **`610 mm`**) | **`17 × 60 mm`** (cặp trái/phải) | Role `DRAWER_HINGE_SPACER`, tránh cấn chén bản lề |
-| Kệ bo cong đầu hồi (`TAM BO CONG` / `Tu TT 1–3`) | Sâu bằng tủ `600 mm`, rộng `250–357 mm` (`Tu TT 1–3` & 4/5 PN) | Rộng **`350 mm`** (tùy chỉnh `250–450 mm`), `4–6` đợt hở | Dày `17 mm`, bo góc ngoài `R = 120–150 mm`, có LED đợt |
+| Kệ bo cong đầu hồi (`TAM BO CONG` / `Tu TT 1–3`) | Sâu bằng tủ `600 mm`, rộng `250–357 mm` (`Tu TT 1–3` & 4/5 PN) | Rộng **`350 mm`** (`200–500 mm`), **`EXTRUDED_POLY` 24 đoạn cong**, `R = 120 mm` | Đủ 3 kiểu: `OPEN_CURVED` (4–6 đợt hở LED), `SOLID_FULL` (bo đặc nền→trần), `CUTOUT_MID` (hở giữa + đáy đặc cánh mở/3 ngăn kéo) |
 | Bàn phấn / Bàn cong liền tủ (Đợt 2) | `05G Bàn cong`: `900×450×140 mm` khung xương; mặt cao `750 mm` | Cao **`750 mm`**, sâu **`450–500 mm`**, hộp mặt `140 mm` (2 ngăn kéo) | Gắn liền hồi phủ tủ áo / đầu giường (`DC_07`, `HH_DC_Giuong`) |
 | Hệ LED (`ABF_LED7`) | Có ở **6/6 file** (>98% ngang âm đợt/nóc, 18×7 mm) | **`HORIZONTAL`** âm đáy đợt/nóc + tùy chọn **`VERTICAL`** dọc hồi kính | Rãnh cách mép trước `50 mm`; dây chờ Driver `12V` trên nóc tủ |
 
@@ -53,5 +53,6 @@ Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC th
    - **`DOUBLE_HANG` (Treo 2 tầng áo sơ mi/quần):** chia 2 tầng suốt treo (`~950–1050 mm`/tầng) + đợt ngăn giữa.
    - **`FOLDING` / `SHELVES` (Đợt gấp đồ + Ngăn kéo âm):** 2–3 ngăn kéo âm phía dưới (kèm cặp thanh đệm `60 mm`) + 3–4 đợt gấp đồ phía trên cách đều `320–380 mm`.
    - **`TROUSER_RACK` (Giá treo quần âu):** tích hợp mã phụ kiện từ `config/catalogs/wardrobe_hardware.json` + đợt ngăn trên + khoang treo áo ngắn phía trên.
-   - **`END_CURVED_SHELF` (Kệ bo cong đầu hồi):** đặt ở đầu trái hoặc đầu phải ngoài cùng, `4–6` đợt bo góc `17 mm` (`TAM BO CONG`) + LED đợt `ABF_LED7` + hậu kín.
+   - **`END_CURVED_SHELF` (Kệ bo cong đầu hồi):** đặt ở đầu trái/phải/cả 2 đầu, dựng bằng `EXTRUDED_POLY` cung tròn 24 đoạn thật (làm mịn cạnh cong trên SketchUp), hỗ trợ 3 kiểu (`OPEN_CURVED`, `SOLID_FULL`, `CUTOUT_MID`), tùy chỉnh bán kính `R` (`120 mm`), chiều cao đáy đặc (`850 mm`), kiểu đáy (`HINGED_BEVELED` / `DRAWERS_3`), kèm LED `ABF_LED7` & hậu `8 mm`.
+   - **Tùy biến theo hiện trạng & 3ds Max-grade UX:** hỗ trợ **Nẹp tường trái/phải (`mm`)**, **Bật/tắt Tủ kịch trần**, **Ngăn kéo ngoài (`drawer_count`)** (cánh mở/kính tự rút gọn lên trên cụm ngăn kéo ngoài), **trộn cánh gỗ / cánh kính riêng từng khoang**, **6 Preset mẫu nhanh**, **Tạo tổ hợp 1 dòng**, **Đảo vế Trái ↔ Phải**, và **2D Preview chiếu trực tiếp từ `parts` 3D thật** (Mặt đứng cánh / Mặt cắt X-Ray / Mặt bằng bo cong).
 8. **Dải vật liệu cạnh ABF:** `Nẹp đơn` (`1 mm`), `Nẹp Đôi 1mm`, `KHẤU 0.3`, `KHẤU 0.5`, `VÁT CẠNH`.

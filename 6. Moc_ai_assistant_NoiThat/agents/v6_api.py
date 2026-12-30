@@ -19,7 +19,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from agents.ai_renderer import LIGHTING_PRESETS, RENDER_STYLE_PRESETS, render_viewport
-from agents.auto_solver import delete_or_merge_module, rebalance_on_width_edit, solve_layout
+from agents.auto_solver import (
+    add_module_in_spec,
+    delete_or_merge_module,
+    move_module_in_spec,
+    rebalance_on_width_edit,
+    solve_layout,
+)
 from agents.bom_mep_exporter import export_bom_report, export_mep_2d_sheet
 from agents.catalog_loader import get_item_by_code, get_material_by_id, load_catalogs, validate_item_fit
 from agents.floorplan_reader import parse_floorplan_file
@@ -104,6 +110,28 @@ class V6DeleteModuleRequest(BaseModel):
     mode: Literal["merge_left", "merge_right", "delete_rebalance"] = "delete_rebalance"
     locked_ids: Optional[List[str]] = None
     brand: str = Field(default="Eurogold")
+
+
+class V6MoveModuleRequest(BaseModel):
+    spec: CabinetSpec
+    source_id: str
+    target_id: str
+    locked_ids: Optional[List[str]] = None
+    brand: str = Field(default="Eurogold")
+
+
+class V6AddModuleRequest(BaseModel):
+    spec: CabinetSpec
+    anchor_module_id: str
+    role: str = Field(default="BASE_STORAGE")
+    width: float = Field(default=450.0, gt=0.0)
+    position: Literal["BEFORE", "AFTER"] = "AFTER"
+    locked_ids: Optional[List[str]] = None
+    brand: str = Field(default="Eurogold")
+    oven_height: float = Field(default=380.0, gt=0.0)
+    pantry_depth: float = Field(default=600.0, gt=0.0)
+    pantry_door_style: Literal["SOLID", "GLASS_FRAME_80"] = "SOLID"
+    pantry_interior: Literal["SHELVES_5", "PULLOUT_6_TIER"] = "SHELVES_5"
 
 
 class V6BuildPayloadRequest(BaseModel):
@@ -397,6 +425,68 @@ def post_v6_delete_module(req: V6DeleteModuleRequest) -> Dict[str, Any]:
             locked_ids=req.locked_ids,
             brand=req.brand,
             base_dir=BASE_DIR,
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    fit_validation = _validate_spec_modules_fit(updated_spec)
+    compiled = compile_universal(updated_spec, base_dir=BASE_DIR)
+
+    return {
+        "spec": updated_spec.model_dump(mode="json"),
+        "focus_module_id": focus_id,
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+    }
+
+
+@router.post("/move_module")
+def post_v6_move_module(req: V6MoveModuleRequest) -> Dict[str, Any]:
+    """Kéo thả khoang thông minh (cùng nhánh đổi chỗ; khác nhánh SEG_1 <-> SEG_2 chuyển hẳn + tự bù trừ)."""
+    try:
+        updated_spec, focus_id = move_module_in_spec(
+            spec=req.spec,
+            source_id=req.source_id,
+            target_id=req.target_id,
+            locked_ids=req.locked_ids,
+            brand=req.brand,
+            base_dir=BASE_DIR,
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    fit_validation = _validate_spec_modules_fit(updated_spec)
+    compiled = compile_universal(updated_spec, base_dir=BASE_DIR)
+
+    return {
+        "spec": updated_spec.model_dump(mode="json"),
+        "focus_module_id": focus_id,
+        "audit_status": compiled.audit_report.status,
+        "audit_items": [a.model_dump(mode="json") for a in compiled.audit_report.items],
+        "validation": fit_validation,
+        "elevations": compiled.summary_2d.elevations,
+    }
+
+
+@router.post("/add_module")
+def post_v6_add_module(req: V6AddModuleRequest) -> Dict[str, Any]:
+    """Thêm 1 khoang mới cạnh khoang đang chọn + tự co khoang mở khóa trên nhánh cho vừa khít."""
+    try:
+        updated_spec, focus_id = add_module_in_spec(
+            spec=req.spec,
+            anchor_module_id=req.anchor_module_id,
+            role=req.role,
+            width=req.width,
+            position=req.position,
+            locked_ids=req.locked_ids,
+            brand=req.brand,
+            base_dir=BASE_DIR,
+            oven_height=req.oven_height,
+            pantry_depth=req.pantry_depth,
+            pantry_door_style=req.pantry_door_style,
+            pantry_interior=req.pantry_interior,
         )
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

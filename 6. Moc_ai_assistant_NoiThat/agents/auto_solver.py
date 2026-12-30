@@ -844,6 +844,7 @@ def _plan_segment_base_generic(
     custom_items: Optional[Dict[str, str]] = None,
     base_dir: Optional[Path] = None,
     oven_height: Optional[float] = None,
+    corner_blind_w: float = 0.0,
 ) -> List[ModuleSpec]:
     """Lấp đầy 1 đoạn bếp dưới từ danh sách (role, width) sao cho tổng == usable_width và không vụn < 200mm."""
     ordered = [(r, float(w)) for r, w in items]
@@ -897,17 +898,20 @@ def _plan_segment_base_generic(
         ov: Dict[str, Any] = {}
         if role == "OVEN_BASE":
             ov["oven_height"] = oven_h_val
+        if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"}:
+            d_cnt = 0
+        elif role in {"CORNER_BLIND", "CORNER_LAZY_SUSAN", "CORNER_UNIT"} and corner_blind_w > 0.0:
+            open_w = max(0.0, w_clean - corner_blind_w)
+            d_cnt = 2 if open_w >= 550.0 else 1
+        else:
+            d_cnt = 2 if w_clean >= 550.0 else 1
         mod = ModuleSpec(
             id=f"{id_prefix}B_{role}_{idx}",
             segment_id=segment_id,
             tier="BASE",
             role=role,
             width=w_clean,
-            door_count=(
-                0
-                if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"}
-                else (2 if w_clean >= 550.0 else 1)
-            ),
+            door_count=d_cnt,
             drawer_count=(
                 2
                 if role in {"COOKTOP", "POT_DRAWER"}
@@ -1061,8 +1065,12 @@ def _solve_kitchen_l_shape(
             if rem1 - kw == 0.0 or rem1 - kw >= MIN_KITCHEN_MODULE_W:
                 seg1_items.append(("KNIFE_BOARD", kw))
                 rem1 -= kw
-        # Khoang góc luôn nằm cuối SEG_1 (sát góc chữ L)
-        if rem1 >= MIN_KITCHEN_MODULE_W:
+        # Khoang góc luôn nằm cuối SEG_1 (sát góc chữ L):
+        # Nếu phần dư sát khoang góc nhỏ (< 450mm) và gộp vào khoang góc <= 1350mm -> gộp thành 1 khoang góc lớn 2 cánh mở đẹp
+        if 0.0 < rem1 < 450.0 and corner_role not in locked and (corner_w + rem1) <= 1350.0:
+            corner_w = _round_mm(corner_w + rem1)
+            rem1 = 0.0
+        elif rem1 >= MIN_KITCHEN_MODULE_W:
             seg1_items.append(("BASE_STORAGE", _round_mm(rem1)))
             rem1 = 0.0
         seg1_items.append((corner_role, corner_w))
@@ -1077,6 +1085,7 @@ def _solve_kitchen_l_shape(
             wide_mode=wide_mode,
             custom_items=custom_items,
             base_dir=base_dir,
+            corner_blind_w=base_depth + cf_base,
         )
         seg1_upper = _build_aligned_upper_modules(
             base_modules=seg1_base,
@@ -1905,3 +1914,286 @@ def delete_or_merge_module(
         new_spec.modules = other_mods + rebuilt_upper
 
     return new_spec, focus_id
+
+
+def _shrink_segment_modules(
+    mods: List[ModuleSpec],
+    need_mm: float,
+    locked_set: Set[str],
+    prefer_id: Optional[str] = None,
+) -> Tuple[List[ModuleSpec], float]:
+    """Thu hẹp / xóa khoang rỗng mở khóa trong `mods` để giải phóng đúng `need_mm` mm."""
+    rem = _round_mm(float(need_mm))
+    out = list(mods)
+    if rem <= 1e-3:
+        return out, 0.0
+
+    # 1. Nếu prefer_id là khoang rỗng (BASE_STORAGE/PREP) không khóa: ưu tiên trừ/thay thế trước
+    if prefer_id:
+        for i, m in enumerate(out):
+            if m.id == prefer_id and m.id not in locked_set and str(m.role or "").upper() in {"BASE_STORAGE", "PREP"}:
+                w = float(m.width)
+                if w <= rem + MIN_KITCHEN_MODULE_W - 1.0:
+                    # Xóa luôn khoang rỗng này để tránh tạo khoang vụn < 200mm
+                    out.pop(i)
+                    rem = _round_mm(rem - w)
+                else:
+                    m.width = _round_mm(w - rem)
+                    rem = 0.0
+                break
+
+    # 2. Nếu rem < 0 (do vừa xóa khoang rỗng hơi rộng hơn need_mm), cộng bù phần thừa lại vào 1 khoang mở khóa
+    if rem < -1e-3 and out:
+        surplus = -rem
+        cands = [m for m in out if m.id not in locked_set and m.tier == "BASE"]
+        target_m = cands[-1] if cands else out[-1]
+        target_m.width = _round_mm(float(target_m.width) + surplus)
+        return out, 0.0
+
+    # 3. Tiếp tục trừ vào các khoang rỗng khác, rồi các khoang mở khóa rộng nhất (giữ tối thiểu MIN_KITCHEN_MODULE_W)
+    for pass_only_storage in (True, False):
+        if rem <= 1e-3:
+            break
+        idx = 0
+        while idx < len(out) and rem > 1e-3:
+            m = out[idx]
+            r_u = str(m.role or "").upper()
+            if m.id in locked_set or m.tier == "TALL":
+                idx += 1
+                continue
+            if pass_only_storage and r_u not in {"BASE_STORAGE", "PREP"}:
+                idx += 1
+                continue
+            min_w = 600.0 if r_u in {"SINK", "COOKTOP", "DISHWASHER"} else (900.0 if r_u in {"CORNER_LAZY_SUSAN", "CORNER_UNIT"} else (800.0 if r_u == "CORNER_BLIND" else MIN_KITCHEN_MODULE_W))
+            avail = max(0.0, float(m.width) - min_w)
+            if r_u in {"BASE_STORAGE", "PREP"} and float(m.width) <= rem + MIN_KITCHEN_MODULE_W - 1.0 and len(out) > 1:
+                w = float(m.width)
+                out.pop(idx)
+                rem = _round_mm(rem - w)
+                continue
+            if avail > 1e-3:
+                take = min(avail, rem)
+                m.width = _round_mm(float(m.width) - take)
+                rem = _round_mm(rem - take)
+            idx += 1
+
+    if rem < -1e-3 and out:
+        surplus = -rem
+        cands = [m for m in out if m.id not in locked_set and m.tier == "BASE"]
+        target_m = cands[-1] if cands else out[-1]
+        target_m.width = _round_mm(float(target_m.width) + surplus)
+        rem = 0.0
+
+    return out, rem
+
+
+def move_module_in_spec(
+    spec: CabinetSpec,
+    source_id: str,
+    target_id: str,
+    locked_ids: Optional[Iterable[str]] = None,
+    brand: str = "Eurogold",
+    base_dir: Optional[Path] = None,
+) -> Tuple[CabinetSpec, str]:
+    """Kéo thả khoang thông minh: cùng nhánh -> đổi chỗ; khác nhánh (SEG_1 <-> SEG_2) -> chuyển hẳn sang nhánh đích + tự bù trừ."""
+    if source_id == target_id:
+        return copy.deepcopy(spec), source_id
+
+    new_spec = copy.deepcopy(spec)
+    src = next((m for m in new_spec.modules if m.id == source_id), None)
+    dst = next((m for m in new_spec.modules if m.id == target_id), None)
+    if src is None or dst is None:
+        raise KeyError(f"Không tìm thấy khoang '{source_id}' hoặc '{target_id}'.")
+
+    # Chỉ hỗ trợ kéo trong cùng nhóm tầng (BASE/TALL với nhau, hoặc UPPER với UPPER)
+    src_group = "UPPER" if src.tier == "UPPER" else "BASE_TALL"
+    dst_group = "UPPER" if dst.tier == "UPPER" else "BASE_TALL"
+    if src_group != dst_group:
+        raise ValueError("Chỉ hỗ trợ kéo thả giữa các khoang cùng tầng (dưới/cao với nhau hoặc trên với nhau).")
+
+    if src.segment_id == dst.segment_id:
+        # Cùng nhánh: đổi chỗ trực tiếp 2 khoang
+        i_src = new_spec.modules.index(src)
+        i_dst = new_spec.modules.index(dst)
+        new_spec.modules[i_src], new_spec.modules[i_dst] = new_spec.modules[i_dst], new_spec.modules[i_src]
+        if new_spec.cabinet_type == "kitchen" and src_group == "BASE_TALL":
+            _rebuild_kitchen_upper_for_segment(new_spec, src.segment_id, brand=brand, base_dir=base_dir)
+        return new_spec, src.id
+
+    # Khác nhánh (SEG_1 <-> SEG_2): chuyển hẳn `src` sang nhánh đích tại vị trí `dst`
+    src_seg = src.segment_id
+    dst_seg = dst.segment_id
+    locked_set = set(locked_ids or []) | {src.id}
+    w_src = _round_mm(float(src.width))
+
+    src_seg_mods = [m for m in new_spec.modules if m.segment_id == src_seg and (("UPPER" if m.tier == "UPPER" else "BASE_TALL") == src_group)]
+    dst_seg_mods = [m for m in new_spec.modules if m.segment_id == dst_seg and (("UPPER" if m.tier == "UPPER" else "BASE_TALL") == dst_group)]
+    other_mods = [m for m in new_spec.modules if m not in src_seg_mods and m not in dst_seg_mods]
+
+    # 1. Rút `src` khỏi nhánh cũ và bù `w_src` cho khoang mở khóa nhánh cũ
+    src_rem_mods = [m for m in src_seg_mods if m.id != src.id]
+    if not src_rem_mods:
+        src_rem_mods = [
+            ModuleSpec(
+                id=f"{src_seg}_B_STORAGE_FILL",
+                segment_id=src_seg,
+                tier="BASE" if src_group == "BASE_TALL" else "UPPER",
+                role="BASE_STORAGE" if src_group == "BASE_TALL" else "UPPER_STORAGE",
+                width=w_src,
+                door_count=2 if w_src >= 550.0 else 1,
+            )
+        ]
+    else:
+        recs = [m for m in src_rem_mods if m.id not in locked_set and m.tier != "TALL"]
+        if not recs:
+            recs = [m for m in src_rem_mods if m.tier != "TALL"] or src_rem_mods
+        # Ưu tiên bù vào khoang BASE_STORAGE nếu có
+        storage_recs = [m for m in recs if str(m.role or "").upper() in {"BASE_STORAGE", "PREP"}]
+        use_recs = storage_recs if storage_recs else recs
+        share = _round_mm(w_src / len(use_recs))
+        acc = 0.0
+        for idx, rec in enumerate(use_recs):
+            add_w = _round_mm(w_src - acc) if idx == len(use_recs) - 1 else share
+            rec.width = _round_mm(float(rec.width) + add_w)
+            acc = _round_mm(acc + add_w)
+
+    # 2. Giải phóng `w_src` trên nhánh đích và chèn `src` vào vị trí `dst`
+    dst_pos = next(i for i, m in enumerate(dst_seg_mods) if m.id == dst.id)
+    shrunk_dst, leftover = _shrink_segment_modules(copy.deepcopy(dst_seg_mods), need_mm=w_src, locked_set=locked_set, prefer_id=dst.id)
+    if leftover > 1.0 and dst.id not in locked_set and dst.tier != "TALL":
+        # Fallback thông minh: nếu nhánh đích không đủ chỗ để CHÈN thêm, tự động HOÁN ĐỔI `src` <-> `dst` giữa 2 nhánh
+        w_dst = _round_mm(float(dst.width))
+        diff_w = _round_mm(w_src - w_dst)
+        dst_wo_target = [m for m in copy.deepcopy(dst_seg_mods) if m.id != dst.id]
+        src_wo_source = [m for m in copy.deepcopy(src_seg_mods) if m.id != src.id]
+        if diff_w > 0.0:
+            shrunk_dst_sw, lo_sw = _shrink_segment_modules(dst_wo_target, need_mm=diff_w, locked_set=locked_set)
+            if lo_sw <= 1.0:
+                dst_moved = copy.deepcopy(dst)
+                dst_moved.segment_id = src_seg
+                src_pos = next(i for i, m in enumerate(src_seg_mods) if m.id == src.id)
+                # Nhánh cũ dư diff_w -> bù vào khoang mở khóa nhánh cũ
+                recs_s = [m for m in src_wo_source if m.id not in locked_set and m.tier != "TALL"] or src_wo_source
+                if recs_s:
+                    recs_s[-1].width = _round_mm(float(recs_s[-1].width) + diff_w)
+                src_wo_source.insert(min(src_pos, len(src_wo_source)), dst_moved)
+                src.segment_id = dst_seg
+                shrunk_dst_sw.insert(min(dst_pos, len(shrunk_dst_sw)), src)
+                new_spec.modules = other_mods + src_wo_source + shrunk_dst_sw
+                for m in src_wo_source + shrunk_dst_sw:
+                    m.door_count = _auto_door_count_for_module(new_spec, m)
+                    _attach_catalog_code(m, brand=brand, base_dir=base_dir)
+                if new_spec.cabinet_type == "kitchen" and src_group == "BASE_TALL":
+                    _rebuild_kitchen_upper_for_segment(new_spec, src_seg, brand=brand, base_dir=base_dir)
+                    _rebuild_kitchen_upper_for_segment(new_spec, dst_seg, brand=brand, base_dir=base_dir)
+                return new_spec, src.id
+    if leftover > 1.0:
+        raise ValueError(
+            f"Nhánh đích ({dst_seg}) không đủ khoảng trống để chuyển khoang {src.role} ({int(round(w_src))}mm) sang "
+            f"(thiếu {int(round(leftover))}mm — hãy mở khóa hoặc giảm bớt khoang ở nhánh đích)."
+        )
+
+    src.segment_id = dst_seg
+    insert_idx = min(dst_pos, len(shrunk_dst))
+    shrunk_dst.insert(insert_idx, src)
+
+    new_spec.modules = other_mods + src_rem_mods + shrunk_dst
+
+    for m in src_rem_mods + shrunk_dst:
+        m.door_count = _auto_door_count_for_module(new_spec, m)
+        _attach_catalog_code(m, brand=brand, base_dir=base_dir)
+
+    if new_spec.cabinet_type == "kitchen" and src_group == "BASE_TALL":
+        _rebuild_kitchen_upper_for_segment(new_spec, src_seg, brand=brand, base_dir=base_dir)
+        _rebuild_kitchen_upper_for_segment(new_spec, dst_seg, brand=brand, base_dir=base_dir)
+
+    return new_spec, src.id
+
+
+def add_module_in_spec(
+    spec: CabinetSpec,
+    anchor_module_id: str,
+    role: str = "BASE_STORAGE",
+    width: float = 450.0,
+    position: str = "AFTER",
+    locked_ids: Optional[Iterable[str]] = None,
+    brand: str = "Eurogold",
+    base_dir: Optional[Path] = None,
+    oven_height: float = 380.0,
+    pantry_depth: float = 600.0,
+    pantry_door_style: str = "SOLID",
+    pantry_interior: str = "SHELVES_5",
+) -> Tuple[CabinetSpec, str]:
+    """Thêm 1 khoang mới cạnh `anchor_module_id`, tự co khoang mở khóa trên cùng nhánh cho vừa khít."""
+    new_spec = copy.deepcopy(spec)
+    anchor = next((m for m in new_spec.modules if m.id == anchor_module_id), None)
+    if anchor is None:
+        raise KeyError(f"Không tìm thấy khoang mốc '{anchor_module_id}'.")
+
+    role_u = str(role or "BASE_STORAGE").strip().upper()
+    w_add = _round_mm(max(MIN_KITCHEN_MODULE_W, float(width)))
+    seg_id = anchor.segment_id
+    is_upper_add = role_u in {"UPPER_STORAGE", "DISH_RACK", "HOOD"} or anchor.tier == "UPPER"
+    tier_new = "UPPER" if is_upper_add else ("TALL" if role_u in {"TALL_PANTRY", "OVEN_TOWER", "FRIDGE"} else "BASE")
+    grp_key = "UPPER" if is_upper_add else "BASE_TALL"
+
+    seg_mods = [m for m in new_spec.modules if m.segment_id == seg_id and (("UPPER" if m.tier == "UPPER" else "BASE_TALL") == grp_key)]
+    other_mods = [m for m in new_spec.modules if m not in seg_mods]
+    anchor_pos = next(i for i, m in enumerate(seg_mods) if m.id == anchor_module_id)
+
+    locked_set = set(locked_ids or [])
+    shrunk, leftover = _shrink_segment_modules(seg_mods, need_mm=w_add, locked_set=locked_set, prefer_id=None)
+    if leftover > 1.0:
+        raise ValueError(
+            f"Nhánh {seg_id} không đủ khoảng trống để thêm khoang {role_u} ({int(round(w_add))}mm) "
+            f"(thiếu {int(round(leftover))}mm — hãy mở khóa bớt khoang hoặc giảm rộng khoang mới)."
+        )
+
+    existing_ids = {m.id for m in new_spec.modules}
+    seq = 1
+    new_id = f"{seg_id}_{tier_new[0]}_{role_u}_ADD_{seq}"
+    while new_id in existing_ids:
+        seq += 1
+        new_id = f"{seg_id}_{tier_new[0]}_{role_u}_ADD_{seq}"
+
+    ov: Dict[str, Any] = {}
+    if role_u == "OVEN_BASE":
+        ov["oven_height"] = float(oven_height or 380.0)
+    elif role_u == "TALL_PANTRY":
+        ov = {
+            "pantry_depth": float(pantry_depth or 600.0),
+            "pantry_door_style": str(pantry_door_style or "SOLID").upper(),
+            "pantry_interior": str(pantry_interior or "SHELVES_5").upper(),
+        }
+
+    new_mod = ModuleSpec(
+        id=new_id,
+        segment_id=seg_id,
+        tier=tier_new,
+        role=role_u,
+        width=w_add,
+        door_count=(
+            0
+            if role_u in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE", "FRIDGE"}
+            else (2 if (w_add >= 700.0 if role_u == "TALL_PANTRY" else w_add >= 550.0) else 1)
+        ),
+        drawer_count=(
+            2 if role_u in {"COOKTOP", "POT_DRAWER"}
+            else (1 if role_u in {"KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"} else 0)
+        ),
+        module_overrides=ov,
+    )
+    _attach_catalog_code(new_mod, brand=brand, base_dir=base_dir)
+
+    ins_idx = min(len(shrunk), anchor_pos + (0 if str(position).upper() == "BEFORE" else 1))
+    shrunk.insert(ins_idx, new_mod)
+    new_spec.modules = other_mods + shrunk
+
+    for m in shrunk:
+        m.door_count = _auto_door_count_for_module(new_spec, m)
+        _attach_catalog_code(m, brand=brand, base_dir=base_dir)
+
+    if new_spec.cabinet_type == "kitchen" and grp_key == "BASE_TALL":
+        _rebuild_kitchen_upper_for_segment(new_spec, seg_id, brand=brand, base_dir=base_dir)
+
+    return new_spec, new_id

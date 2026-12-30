@@ -600,6 +600,27 @@
             </div>
 
             <button class="btn danger" id="btnDeleteModule" style="width:100%; justify-content:center;" title="Xóa khoang này và chia đều chiều rộng cho các khoang đang mở khóa">🗑 Xóa khoang (bù đều khoang mở khóa)</button>
+
+            <div style="margin-top:6px; padding:7px 8px; background:#0f172a; border:1px solid var(--border); border-radius:8px; display:flex; flex-direction:column; gap:5px;">
+              <div style="font-size:11px; color:#86efac; font-weight:700;">+ Thêm khoang vào nhánh này</div>
+              <div class="row" style="gap:5px;">
+                <select id="addModRoleSelect" style="flex:1; padding:3px 6px; font-size:11.5px;">
+                  <option value="BASE_STORAGE" selected>Khoang dưới (mở cánh)</option>
+                  <option value="OVEN_BASE">Lò nướng dưới</option>
+                  <option value="PULLOUT_SPICE">Giá gia vị (300)</option>
+                  <option value="KNIFE_BOARD">Giá dao thớt (350)</option>
+                  <option value="RICE_BIN">Thùng gạo (300)</option>
+                  <option value="TRASH_BIN">Thùng rác (300)</option>
+                  <option value="TALL_PANTRY">Tủ đồ khô (450)</option>
+                  <option value="UPPER_STORAGE">Khoang tủ trên</option>
+                </select>
+                <input type="number" id="inputAddModW" value="450" min="200" max="1200" step="10" style="width:68px; padding:3px 5px; font-size:11.5px;" title="Chiều rộng khoang mới (mm)" />
+              </div>
+              <div class="row" style="gap:5px;">
+                <button class="btn" id="btnAddBefore" style="flex:1; justify-content:center; font-size:11px;" title="Chèn khoang mới vào bên trái/trước khoang đang chọn">+ Thêm bên trái</button>
+                <button class="btn primary" id="btnAddAfter" style="flex:1; justify-content:center; font-size:11px;" title="Chèn khoang mới vào bên phải/sau khoang đang chọn">+ Thêm bên phải</button>
+              </div>
+            </div>
           </div>
 
           <div style="margin-top:4px;">
@@ -1234,14 +1255,14 @@
 
     function getEffectiveDoorCount(mod) {
       const role = String(mod.role || "").toUpperCase();
-      if (["DISHWASHER", "FRIDGE", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "TRASH_BIN", "TV", "SOUNDBAR", "TV_DRAWER", "VANITY_DRAWER"].includes(role)) {
+      if (["DISHWASHER", "FRIDGE", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "TRASH_BIN", "OVEN_BASE", "TV", "SOUNDBAR", "TV_DRAWER", "VANITY_DRAWER"].includes(role)) {
         return 0;
-      }
-      if (mod.door_count !== null && mod.door_count !== undefined && Number(mod.door_count) > 0) {
-        return Number(mod.door_count);
       }
       const cInfo = getCornerBlindInfo(mod);
       if (cInfo.hasBlind) return cInfo.openW >= 550 ? 2 : 1;
+      if (mod.door_count !== null && mod.door_count !== undefined && Number(mod.door_count) > 0) {
+        return Number(mod.door_count);
+      }
       return Number(mod.width) >= 550 ? 2 : 1;
     }
 
@@ -1496,13 +1517,8 @@
 
       svg += `</svg>`;
       container.innerHTML = svg;
-      container.querySelectorAll(".bay-rect").forEach((g) => {
-        g.addEventListener("click", () => {
-          state.selectedModuleId = g.dataset.modId;
-          renderAll();
-        });
-      });
-      $("planMeta").textContent = `Mặt bằng & góc L | ${allBaseMods.length} khoang dưới/cao | Nẹp góc ${Math.round(cfBase)}mm | Bấm khoang để chỉnh/gộp`;
+      bindSvgBayInteractions(container);
+      $("planMeta").textContent = `Mặt bằng & góc L | ${allBaseMods.length} khoang dưới/cao | Nẹp góc ${Math.round(cfBase)}mm | Bấm chọn hoặc Kéo thả khoang (kể cả sang tường bên kia)`;
     }
 
     if (viewMode === "plan") {
@@ -1631,10 +1647,11 @@
 
       if (role === "OVEN_BASE") {
         // Lò nướng đặt tủ bếp dưới (SX Bep aNguyen): tấm bịt trên 60mm + hốc lò + 1 ngăn kéo dưới vát 45° cạnh trên
-        const sc = (ctx && ctx.scale) ? ctx.scale : (hPx / Math.max(baseBodyH, 600));
+        const baseBodyH_mm = Math.max(500, counterH - stoneT - plinthH);
+        const sc = (ctx && ctx.scale) ? ctx.scale : (hPx / baseBodyH_mm);
         const ov = mod.module_overrides || {};
         const ovHMm = Math.max(240, Number(ov.oven_height || 380));
-        const baseDoorH = Math.max(300, baseBodyH - 50);
+        const baseDoorH = Math.max(300, baseBodyH_mm - 50);
         let topStrMm = 60;
         const remBMm = (baseDoorH - topStrMm - ovHMm);
         if (remBMm < 150) topStrMm = Math.max(0, topStrMm - (150 - remBMm));
@@ -2009,7 +2026,8 @@
       // - Chiều cao T2 <= 480mm: tự động gộp cặp khoang liền kề (<= 1000mm) thành 1 cánh lật ngang
       // - Chiều cao T2 > 480mm: giữ cánh mở dọc thẳng mạch tủ trên T1
       if (hasCeilingTier && ceilH > 0 && segUpper.length) {
-        const bevelGapPx = isHandleless ? Math.max(4, 25 * scale) : 0;
+        const sameDepthT2 = Math.abs(ceilDepthNum - upperDepth0) <= 2;
+        const bevelGapPx = (isHandleless && sameDepthT2) ? Math.max(4, 25 * scale) : 0;
         const useFlipUpCeil = ceilH_mm <= 480;
         let ceilDisplayList = [];
         if (useFlipUpCeil) {
@@ -2233,16 +2251,90 @@
     }
     svg += `</svg>`;
     container.innerHTML = svg;
+    bindSvgBayInteractions(container);
+
+    const tierInfo = (hasCeilingTier && ceilH_mm > 0) ? ` | Kho sâu ${Math.round(ceilDepthNum)}mm` : "";
+    $("planMeta").textContent = `${allBaseMods.length} khoang dưới/cao | ${allUpperMods.length} khoang trên${tierInfo} (dài thực ${Math.round(totalW)}mm · Tỉ lệ 1:1 · Kéo thả để chuyển khoang)`;
+  }
+
+  function bindSvgBayInteractions(container) {
+    let dragSrcId = null;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let isDragging = false;
+    let hoverTargetEl = null;
+
+    const clearHover = () => {
+      if (hoverTargetEl) {
+        hoverTargetEl.style.filter = "";
+        hoverTargetEl = null;
+      }
+    };
+
+    const findBayAtPoint = (clientX, clientY) => {
+      const el = document.elementFromPoint(clientX, clientY);
+      return el ? el.closest(".bay-rect") : null;
+    };
 
     container.querySelectorAll(".bay-rect").forEach((g) => {
-      g.addEventListener("click", () => {
-        state.selectedModuleId = g.dataset.modId;
-        renderAll();
+      g.style.cursor = "grab";
+      g.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        dragSrcId = g.dataset.modId;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        isDragging = false;
       });
     });
 
-    const tierInfo = (hasCeilingTier && ceilH_mm > 0) ? ` | Kho sâu ${Math.round(ceilDepthNum)}mm` : "";
-    $("planMeta").textContent = `${allBaseMods.length} khoang dưới/cao | ${allUpperMods.length} khoang trên${tierInfo} (dài thực ${Math.round(totalW)}mm · Tỉ lệ 1:1)`;
+    const onMove = (e) => {
+      if (!dragSrcId) return;
+      const dist = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
+      if (!isDragging && dist >= 7) {
+        isDragging = true;
+        const srcEl = container.querySelector(`.bay-rect[data-mod-id="${dragSrcId}"]`);
+        if (srcEl) srcEl.style.opacity = "0.5";
+        setToast("Đang kéo khoang — thả đè lên khoang đích (kể cả tường bên kia) để chuyển / đổi vị trí...");
+      }
+      if (!isDragging) return;
+      const tgt = findBayAtPoint(e.clientX, e.clientY);
+      if (tgt !== hoverTargetEl) {
+        clearHover();
+        if (tgt && tgt.dataset.modId !== dragSrcId) {
+          hoverTargetEl = tgt;
+          hoverTargetEl.style.filter = "drop-shadow(0 0 6px #0284c7)";
+        }
+      }
+    };
+
+    const onUp = (e) => {
+      if (!dragSrcId) return;
+      const srcId = dragSrcId;
+      dragSrcId = null;
+      const srcEl = container.querySelector(`.bay-rect[data-mod-id="${srcId}"]`);
+      if (srcEl) srcEl.style.opacity = "";
+      clearHover();
+      if (!isDragging) {
+        state.selectedModuleId = srcId;
+        renderAll();
+        return;
+      }
+      isDragging = false;
+      const tgt = findBayAtPoint(e.clientX, e.clientY);
+      const tgtId = tgt ? tgt.dataset.modId : null;
+      if (tgtId && tgtId !== srcId) {
+        runMoveModule(srcId, tgtId);
+      } else {
+        setToast("Đã hủy kéo thả khoang.", "info");
+      }
+    };
+
+    window.removeEventListener("mousemove", container._mocDragMove);
+    window.removeEventListener("mouseup", container._mocDragUp);
+    container._mocDragMove = onMove;
+    container._mocDragUp = onUp;
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   }
 
   function renderInspector() {
@@ -2466,6 +2558,78 @@
       reportError("Không thể xóa/gộp khoang", err);
     }
   }
+
+  async function runMoveModule(sourceId, targetId) {
+    if (!state.spec || !sourceId || !targetId || sourceId === targetId) return;
+    setToast("Đang chuyển / đổi vị trí khoang và tự cân tim toàn hệ...");
+    try {
+      const data = await apiFetch("/v6/move_module", {
+        method: "POST",
+        body: JSON.stringify({
+          spec: state.spec,
+          source_id: sourceId,
+          target_id: targetId,
+          locked_ids: Array.from(state.lockedIds),
+          brand: $("brandSelect").value
+        })
+      });
+      state.spec = data.spec;
+      state.selectedModuleId = data.focus_module_id || sourceId;
+      state.validation = data.validation;
+      state.auditItems = data.audit_items || [];
+      renderAll();
+      setToast("Đã chuyển vị trí khoang & cân tim tủ trên thành công!", "ok");
+    } catch (err) {
+      reportError("Không thể chuyển vị trí khoang", err);
+    }
+  }
+
+  async function runAddModule(position) {
+    if (!state.spec || !state.selectedModuleId) return;
+    const role = $("addModRoleSelect") ? $("addModRoleSelect").value : "BASE_STORAGE";
+    const width = Number($("inputAddModW") ? $("inputAddModW").value : 450) || 450;
+    setToast("Đang thêm khoang mới và tự bù trừ kích thước nhánh...");
+    try {
+      const data = await apiFetch("/v6/add_module", {
+        method: "POST",
+        body: JSON.stringify({
+          spec: state.spec,
+          anchor_module_id: state.selectedModuleId,
+          role,
+          width,
+          position,
+          locked_ids: Array.from(state.lockedIds),
+          brand: $("brandSelect").value,
+          oven_height: Number($("inputOvenH") ? $("inputOvenH").value : 380) || 380,
+          pantry_depth: Number($("inputPantryD") ? $("inputPantryD").value : 600) || 600,
+          pantry_door_style: $("pantryDoorStyleSelect") ? $("pantryDoorStyleSelect").value : "SOLID",
+          pantry_interior: $("pantryInteriorSelect") ? $("pantryInteriorSelect").value : "SHELVES_5"
+        })
+      });
+      state.spec = data.spec;
+      state.selectedModuleId = data.focus_module_id || state.selectedModuleId;
+      state.validation = data.validation;
+      state.auditItems = data.audit_items || [];
+      renderAll();
+      setToast("Đã thêm khoang mới & cập nhật toàn hệ thành công!", "ok");
+    } catch (err) {
+      reportError("Không thể thêm khoang mới", err);
+    }
+  }
+
+  if ($("addModRoleSelect")) {
+    $("addModRoleSelect").addEventListener("change", () => {
+      const presetW = {
+        BASE_STORAGE: 450, OVEN_BASE: 600, PULLOUT_SPICE: 300,
+        KNIFE_BOARD: 350, RICE_BIN: 300, TRASH_BIN: 300,
+        TALL_PANTRY: 450, UPPER_STORAGE: 450
+      };
+      const w = presetW[$("addModRoleSelect").value];
+      if (w && $("inputAddModW")) $("inputAddModW").value = w;
+    });
+  }
+  if ($("btnAddBefore")) $("btnAddBefore").addEventListener("click", () => runAddModule("BEFORE"));
+  if ($("btnAddAfter")) $("btnAddAfter").addEventListener("click", () => runAddModule("AFTER"));
 
   $("btnMergeLeft").addEventListener("click", () => runDeleteOrMerge("merge_left"));
   $("btnMergeRight").addEventListener("click", () => runDeleteOrMerge("merge_right"));

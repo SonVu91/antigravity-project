@@ -638,12 +638,14 @@ def _render_mep_svg(
 
     def _eff_doors(mod: ModuleSpec) -> int:
         r = str(mod.role or "").upper()
-        if r in ("DISHWASHER", "FRIDGE", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "TRASH_BIN"):
+        if r in ("DISHWASHER", "FRIDGE", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "TRASH_BIN", "OVEN_BASE"):
             return 0
+        has_b, _, ow = _corner_info(mod)
+        if has_b:
+            return 2 if ow >= 550.0 else 1
         if mod.door_count is not None and mod.door_count > 0:
             return int(mod.door_count)
-        has_b, _, ow = _corner_info(mod)
-        return 2 if (ow >= 550.0 if has_b else float(mod.width) >= 550.0) else 1
+        return 2 if float(mod.width) >= 550.0 else 1
 
     # ------------------------------------------------------------------
     # KHỐI 1: 1 · MẶT ĐỨNG (x=24..944, y=82..656)

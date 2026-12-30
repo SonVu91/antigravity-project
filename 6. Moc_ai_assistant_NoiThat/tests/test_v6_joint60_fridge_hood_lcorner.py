@@ -50,7 +50,7 @@ def test_joint_60mm_same_depth_kitchen_and_wardrobe_zero_overlap() -> None:
 
 
 def test_joint_60mm_deeper_t2_keeps_bottom_panel_and_adds_blocker() -> None:
-    """Tủ bếp T2 sâu 600mm nhô hơn T1 350mm: vẫn giữ đáy kín che gầm nhô + có chặn khe 60mm, 0 va chạm."""
+    """Tủ bếp T2 sâu 600mm nhô hơn T1 350mm: giữ đáy kín che gầm nhô, cánh phủ hết xuống bằng đáy (0 chặn khe 60mm), 0 va chạm."""
     k_spec = solve_layout(
         cabinet_type="kitchen",
         shape="I_SHAPE",
@@ -65,7 +65,12 @@ def test_joint_60mm_deeper_t2_keeps_bottom_panel_and_adds_blocker() -> None:
     ceil_bottoms = [p for p in k_comp.parts if p.group == "KITCHEN_CEILING" and p.role == "BOTTOM_PANEL"]
     assert len(ceil_bottoms) >= 1, "T2 sâu hơn T1 phải giữ đáy kín che gầm nhô!"
     ceil_blockers = [p for p in k_comp.parts if p.group == "KITCHEN_CEILING" and p.role == "JOINT_BLOCKER_60"]
-    assert len(ceil_blockers) >= 2
+    assert len(ceil_blockers) == 0, "T2 sâu 600mm cánh phủ bằng đáy không dùng thanh chặn khe 60mm!"
+    ceil_doors = [p for p in k_comp.parts if p.group == "KITCHEN_CEILING" and p.role in ("DOOR_WOOD", "DOOR_BEVELED_45")]
+    assert ceil_doors
+    bot_z0 = ceil_bottoms[0].origin.z
+    for d in ceil_doors:
+        assert abs(d.origin.z - bot_z0) <= 2.0, f"Cánh T2 sâu 600mm phải phủ bằng đáy thùng ({bot_z0}), thực tế {d.origin.z}"
 
 
 @pytest.mark.parametrize("pos", ["LEFT", "RIGHT"])
@@ -162,7 +167,7 @@ def test_custom_fridge_dimensions_machine_vs_cavity() -> None:
 
 
 def test_hood_split_block_no_low_bottom_and_led_cut_around_hood() -> None:
-    """Khoang hút mùi tách khối (chuẩn SX Bep aNguyen): không đáy thấp dưới hút mùi, đáy nâng +70mm, cắt dừng LED."""
+    """Khoang hút mùi tách khối (chuẩn mới): 0 đợt đáy ngang, 2 thanh nẹp đứng 80mm trước/sau ở +150mm, hậu từ +150mm, cánh phẳng nâng +70mm, cắt dừng LED."""
     spec = solve_layout(
         cabinet_type="kitchen",
         shape="I_SHAPE",
@@ -175,25 +180,49 @@ def test_hood_split_block_no_low_bottom_and_led_cut_around_hood() -> None:
     assert check_aabb_overlaps(comp.parts) == []
 
     hood_mod = next(m for m in spec.modules if m.role == "HOOD")
+    # Không còn tấm đáy ngang HOOD_BOTTOM_RAISED
     hood_raised_bot = [p for p in comp.parts if "HOOD_BOTTOM_RAISED" in p.id]
-    assert len(hood_raised_bot) == 1
+    assert hood_raised_bot == []
 
-    # Không có tấm đáy thấp nào ở upper_z0 chạy qua phạm vi X của khoang hút mùi
+    # Có đúng 2 thanh nẹp đứng trước & sau cao 80mm đặt cách đáy tủ trên 150mm
     upper_low_bottoms = [
         p for p in comp.parts
-        if p.group == "KITCHEN_UPPER" and p.role == "BOTTOM_PANEL" and "HOOD_BOTTOM_RAISED" not in p.id
+        if p.group == "KITCHEN_UPPER" and p.role == "BOTTOM_PANEL"
     ]
-    hood_b = hood_raised_bot[0]
-    for lb in upper_low_bottoms:
-        assert lb.origin.z < hood_b.origin.z - 60.0
-        # Không chồng phạm vi X của khoang hút mùi
-        assert (lb.origin.x + lb.size.w <= hood_b.origin.x + 1.0) or (lb.origin.x >= hood_b.origin.x + hood_b.size.w - 1.0)
+    assert len(upper_low_bottoms) >= 1
+    upper_z0 = min(p.origin.z for p in upper_low_bottoms)
 
-    # LED gầm tủ trên cắt dừng hai bên, không chạy đâm qua khoang hút mùi
+    rail_f = [p for p in comp.parts if "HOOD_RAIL_FRONT" in p.id]
+    rail_b = [p for p in comp.parts if "HOOD_RAIL_BACK" in p.id]
+    assert len(rail_f) == 1 and len(rail_b) == 1
+    for r in (rail_f[0], rail_b[0]):
+        assert r.origin.z == pytest.approx(upper_z0 + 150.0, abs=0.2)
+        assert r.size.h == pytest.approx(80.0, abs=0.2)
+    # Thanh trước bằng mặt thùng, thanh sau sát trước hậu 8mm
+    assert rail_f[0].origin.y > rail_b[0].origin.y + 150.0
+
+    # Hậu 8mm khoang hút mùi bắt đầu từ z0 + 150mm
+    hood_back = [p for p in comp.parts if p.module_id == hood_mod.id and p.role == "BACK_PANEL"]
+    assert len(hood_back) == 1
+    assert hood_back[0].origin.z == pytest.approx(upper_z0 + 150.0, abs=0.2)
+
+    # 2 cánh hút mùi là cánh phẳng (DOOR_WOOD) nâng đáy +70mm so với đáy thùng upper_z0
+    hood_doors = [p for p in comp.parts if p.module_id == hood_mod.id and p.role == "DOOR_WOOD"]
+    assert len(hood_doors) == 2
+    for hd in hood_doors:
+        assert hd.origin.z == pytest.approx(upper_z0 + 70.0, abs=0.2)
+
+    # Không có tấm đáy thấp nào ở upper_z0 chạy qua phạm vi X của khoang hút mùi
+    hood_r = rail_f[0]
+    for lb in upper_low_bottoms:
+        assert (lb.origin.x + lb.size.w <= hood_r.origin.x + 1.0) or (lb.origin.x >= hood_r.origin.x + hood_r.size.w - 1.0)
+
+    # LED gầm tủ trên âm vào đáy thùng (z == upper_z0) và cắt dừng hai bên khoang hút mùi
     leds = [p for p in comp.parts if p.group == "KITCHEN_UPPER" and p.role == "LED_STRIP_UNDER"]
     assert len(leds) >= 1
     for led in leds:
-        assert (led.origin.x + led.size.w <= hood_b.origin.x + 1.0) or (led.origin.x >= hood_b.origin.x + hood_b.size.w - 1.0)
+        assert led.origin.z == pytest.approx(upper_z0, abs=0.2)
+        assert (led.origin.x + led.size.w <= hood_r.origin.x + 1.0) or (led.origin.x >= hood_r.origin.x + hood_r.size.w - 1.0)
 
 
 def test_a3_proposal_sheet_syncs_fridge_and_flush_end_panels(tmp_path) -> None:

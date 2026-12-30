@@ -181,12 +181,29 @@ def test_kitchen_default_handleless_beveled_45_and_upper_door_overhang() -> None
         if p.role == "DOOR_BEVELED_45":
             assert base_side_z1 - (p.origin.z + p.size.h) == pytest.approx(50.0, abs=0.5)
 
-    # Cánh tủ trên thò đáy 20mm vượt dưới đáy thùng để móc tay & che LED (riêng cánh hút mùi nâng +70mm)
+    # Cánh tủ trên không tay nắm: vát 45° cạnh dưới, dừng đúng đáy thùng upper_z0 (= đỉnh kính ốp, không thò đáy)
     upper_bot_z0 = min(p.origin.z for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "BOTTOM_PANEL" and "HOOD" not in p.id)
-    upper_doors = [p for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "DOOR_WOOD" and "HOOD" not in (p.module_id or "")]
+    upper_doors = [p for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "DOOR_BEVELED_45" and "HOOD" not in (p.module_id or "")]
     assert upper_doors
     for ud in upper_doors:
-        assert ud.origin.z == pytest.approx(upper_bot_z0 - 20.0, abs=0.2)
+        assert ud.origin.z == pytest.approx(upper_bot_z0, abs=0.2)
+        assert ud.geom_type == "EXTRUDED_POLY"
+        assert ud.extrude_plane == "YZ"
+        assert ud.outer_2d is not None and len(ud.outer_2d) == 5
+        assert (0.0, 0.0) not in ud.outer_2d, "Mặt vát 45° tủ trên phải cắt ở cạnh dưới mặt trong (y=0, z=0)!"
+
+    # Hồi phủ ngoài cùng tủ trên cũng dừng đúng đáy thùng upper_z0 (không thò dưới kính ốp)
+    upper_flush_sides = [
+        p for p in compiled.parts
+        if p.group == "KITCHEN_UPPER" and p.role in ("SIDE_LEFT", "SIDE_RIGHT") and p.material_group == "MDF_CANH"
+    ]
+    for us in upper_flush_sides:
+        assert us.origin.z == pytest.approx(upper_bot_z0, abs=0.2)
+
+    # Đèn LED gầm tủ trên âm vào đáy thùng (z == upper_z0)
+    upper_leds = [p for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "LED_STRIP_UNDER"]
+    for led in upper_leds:
+        assert led.origin.z == pytest.approx(upper_bot_z0, abs=0.2)
 
     # Payload ABF gắn đúng profile BEVELED_45 cho cánh & ngăn kéo vát cạnh
     payload = build_abf_export_payload(compiled, spec)
@@ -382,4 +399,101 @@ def test_kitchen_plinth_flush_with_door_and_sides_to_floor() -> None:
         assert wc.size.h == pytest.approx(60.0, abs=0.1)
 
     assert check_aabb_overlaps(compiled.parts, eps=0.1) == []
+
+
+def test_l_kitchen_front_view_dw_support_and_flush_upper_corner() -> None:
+    """Xác minh 3 chuẩn mới (L-Phải 4000x2200, Tủ lạnh đầu trái + MRB + Tầng kịch trần 350mm):
+    1. Payload SketchUp chuẩn Front View: mặt cánh quay về -Y, Tủ lạnh ở đầu trái (x=0), nhánh 2 bên phải (x=3400..4000, y<0).
+    2. Tấm hồi đỡ đá cạnh máy rửa bát đặt sát hồi tủ lạnh (sâu 600mm, MDF_CANH), hồi giữa MRB & chậu rửa là hồi thùng bình thường.
+    3. Tủ trên T1 & Tầng kịch trần T2 không có nẹp góc (CORNER_FILLER_UPPER), cánh SEG_1 cắt chừa khe mở 3mm trước cánh SEG_2.
+    """
+    opts = solve_layout(
+        cabinet_type="kitchen",
+        total_width=4000.0,
+        segment2_width=2200.0,
+        depth=600.0,
+        height=2800.0,
+        brand="Eurogold",
+        required_features=["SINK", "COOKTOP", "DISHWASHER", "KNIFE_BOARD", "PULLOUT_SPICE", "RICE_BIN", "FRIDGE"],
+        shape="L_SHAPE",
+        l_direction="RIGHT",
+        fridge_position="LEFT",
+        upper_ceiling_depth=350.0,
+        corner_filler_mm=20.0,
+    )
+    spec = opts["PA1_BALANCED"]
+    assert spec.overrides.corner_filler_upper == pytest.approx(0.0, abs=0.01)
+
+    compiled = compile_universal(spec)
+    assert check_aabb_overlaps(compiled.parts, eps=0.1) == []
+
+    # 1. Hồi đỡ đá MRB đặt sát hồi tủ lạnh (x = fridge_w), sâu 600mm MDF_CANH
+    fridge_mod = next(m for m in spec.modules if m.role == "FRIDGE")
+    dw_supports = [p for p in compiled.parts if p.id.endswith("_END_SUPPORT_L")]
+    assert len(dw_supports) == 1
+    assert dw_supports[0].origin.x == pytest.approx(fridge_mod.width, abs=0.5)
+    assert dw_supports[0].size.d == pytest.approx(600.0, abs=0.5)
+    assert dw_supports[0].material_group == "MDF_CANH"
+
+    # Hồi trái khoang Chậu rửa (giữa MRB & Chậu) giữ là hồi thùng (không bị biến thành hồi phủ 600mm)
+    sink_mod = next(m for m in spec.modules if m.role == "SINK")
+    sink_left_sides = [
+        p for p in compiled.parts
+        if p.group == "KITCHEN_BASE" and p.role == "SIDE_LEFT" and abs(p.origin.x - (fridge_mod.width + 620.0)) <= 2.0
+    ]
+    for sl in sink_left_sides:
+        assert sl.size.d < 590.0, f"Hồi giữa MRB & Chậu không được lồi bằng mặt cánh: {sl.size.d}"
+
+    # 2. Tủ trên T1 & Tầng kịch trần T2 bỏ nẹp góc và bỏ CORNER_SEAL, có thanh hông giả 100mm kịch đáy + bịt kín góc
+    assert not any("CORNER_FILLER_UPPER" in p.id or "CORNER_FILLER_CEILING" in p.id or "CORNER_SEAL" in p.id for p in compiled.parts)
+    assert any("KITCHEN_UPPER_CORNER_HINGE_STILE_100" in p.id for p in compiled.parts)
+    ceil_stiles = [p for p in compiled.parts if "KITCHEN_CEILING_CORNER_HINGE_STILE_100" in p.id]
+    assert len(ceil_stiles) == 1
+    # Thanh hông giả tầng kịch trần kéo thẳng kịch xuống tấm nóc T1 (không bị hẫng 60mm)
+    upper_tops = [p for p in compiled.parts if p.group == "KITCHEN_UPPER" and p.role == "TOP_PANEL"]
+    assert ceil_stiles[0].origin.z == pytest.approx(max(p.origin.z + p.size.h for p in upper_tops), abs=0.5)
+    assert any("KITCHEN_UPPER_CORNER_BLIND_FACE" in p.id for p in compiled.parts)
+    assert not any("KITCHEN_UPPER_CORNER_GAP_FILLER_80" in p.id for p in compiled.parts)
+    assert not any("KITCHEN_CEILING_CORNER_GAP_FILLER_80" in p.id for p in compiled.parts)
+    assert any(p.id.endswith("CORNER_FILLER_BASE_FACE") and p.material_group == "MDF_CANH" for p in compiled.parts)
+    assert any(p.group == "KITCHEN_BASE" and p.id.endswith("_CORNER_HINGE_STILE_100") for p in compiled.parts)
+
+    # 2a. Khối tủ kho trên cùng (T2): cao <= 480mm tự động chuyển sang cánh lật ngang (swing_dir="UP", hinge_side="TOP")
+    ceil_doors = [
+        p for p in compiled.parts
+        if p.group == "KITCHEN_CEILING" and p.role in ("DOOR_WOOD", "DOOR_BEVELED_45")
+    ]
+    assert ceil_doors
+    assert all(
+        p.opening_symbol is not None
+        and p.opening_symbol.swing_dir == "UP"
+        and p.opening_symbol.hinge_side == "TOP"
+        for p in ceil_doors
+    )
+
+    # 2b. Tủ bếp dưới bỏ hoàn toàn thanh đỡ nằm ngang (TOP_RAIL_FRONT), thanh sau đứng 17mm x 80mm
+    assert not any(p.group == "KITCHEN_BASE" and p.role == "TOP_RAIL_FRONT" for p in compiled.parts)
+    back_rails = [p for p in compiled.parts if p.group == "KITCHEN_BASE" and p.role == "TOP_RAIL_BACK"]
+    assert back_rails
+    for br in back_rails:
+        assert br.size.d == pytest.approx(17.0, abs=0.5)
+        assert br.size.h == pytest.approx(80.0, abs=0.5)
+    seg1_upper_doors = [
+        p for p in compiled.parts
+        if (p.module_id or "").startswith("S1_") and p.group == "KITCHEN_UPPER" and p.role in ("DOOR_WOOD", "DOOR_BEVELED_45")
+    ]
+    assert seg1_upper_doors
+    max_door_x1 = max(p.origin.x + p.size.w for p in seg1_upper_doors)
+    assert max_door_x1 == pytest.approx(4000.0 - 350.0 - 2.0, abs=0.5)
+
+    # 3. Payload SketchUp chuẩn Front View (mặt cánh quay về -Y, Tủ lạnh đầu trái, Nhánh 2 bên phải hướng -Y)
+    payload = build_abf_export_payload(compiled, spec)
+    assert validate_abf_payload(payload) == []
+    fridge_parts = [p for p in payload["parts"] if p["module_id"] == fridge_mod.id]
+    seg2_parts = [p for p in payload["parts"] if p["id"].startswith("SEG_2_")]
+    assert min(p["origin"]["x"] for p in fridge_parts) == pytest.approx(0.0, abs=0.5)
+    assert min(p["origin"]["y"] for p in fridge_parts) == pytest.approx(-700.0, abs=0.5)
+    assert min(p["origin"]["x"] for p in seg2_parts) >= 3399.0
+    assert min(p["origin"]["y"] for p in seg2_parts) < -1500.0
+
 

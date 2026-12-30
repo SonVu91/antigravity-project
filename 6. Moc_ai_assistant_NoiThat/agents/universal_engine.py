@@ -2042,8 +2042,15 @@ class CellPopulator:
             else:
                 shelf_n = 1 if cell.inner_h < 680.0 else 2
             parts.extend(self.add_shelves(cell, count=shelf_n, group=group))
-            # Cánh khối kịch trần (T2): khi không tay nắm luôn vát cạnh đáy 45° + khe móc 25mm với T1
+            # Cánh khối kịch trần (T2):
+            # - Cùng chiều sâu với T1 (350mm): vát cạnh đáy 45° + nâng khe móc 25-27mm với T1
+            # - Nhô sâu hơn T1 (vd 600mm): phủ hết xuống bằng đáy thùng T2 (bottom_raise=0, flush_bottom=True), vát 45° móc từ gầm nhô
             ceil_bevel = handleless and is_ceiling
+            ceil_flush_bot = bool(
+                is_ceiling
+                and mod is not None
+                and (mod.module_overrides or {}).get("ceiling_flush_bottom")
+            )
             is_flip_up_ceil = bool(
                 is_ceiling
                 and mod is not None
@@ -2056,11 +2063,11 @@ class CellPopulator:
                 beveled_45=(door_beveled or ceil_bevel),
                 audit_items=audit_items,
                 bottom_overhang=door_overhang,
-                bottom_raise=(self.finger_gap if ceil_bevel else 0.0),
+                bottom_raise=(self.finger_gap if (ceil_bevel and not ceil_flush_bot) else 0.0),
                 add_handles=add_handles,
                 bevel_edge=("BOTTOM" if (is_upper or ceil_bevel) else "TOP"),
                 top_finger_gap=base_finger_gap,
-                flush_bottom=is_upper,
+                flush_bottom=(is_upper or ceil_flush_bot),
             )
             if is_flip_up_ceil:
                 for dp in door_parts:
@@ -3052,24 +3059,8 @@ def _apply_upper_l_corner_flush_join(
                                 )
                             )
 
-                        # 2c. Thanh nẹp sâu 80mm dày 17mm đặt trong khe 19mm giữa thùng SEG_1 và hồi SEG_2
-                        # kéo từ đáy thùng lên đỉnh thùng để bịt kín 100% khe gầm giáp 2 tủ trên (0 va chạm cánh/SEG_2)
-                        gap_filler_w = min(80.0, max(20.0, float(seg_length) - blind_x0))
-                        to_add.append(
-                            _make_box(
-                                part_id=f"{seg_prefix}{grp_name}_CORNER_GAP_FILLER_80",
-                                module_id=None,
-                                group=grp_name,
-                                role="CORNER_FILLER",
-                                material_group="MDF_THUNG",
-                                x=blind_x0,
-                                y=round(carcass_d + door_gap, 2),
-                                z=round(box_z0, 2),
-                                w=round(gap_filler_w, 2),
-                                d=round(board_t, 2),
-                                h=round(box_z1 - box_z0, 2),
-                            )
-                        )
+                        # Bỏ hoàn toàn thanh nẹp 8cm (_CORNER_GAP_FILLER_80 — chuẩn SX Bep aNguyen):
+                        # thùng SEG_2 được kéo áp sát 0.00mm vào mặt trước thùng SEG_1 nên không còn khe hở 19mm ở gầm.
 
         # 3. Cắt gọn phào trần: chỉ cắt TOP_FILLER_FRONT dừng đúng tại `blind_x0` (chạm khít vuông 90° với phào SEG_2);
         # giữ TOP_FILLER_BACK chạy kín tường sau tới L1, bỏ hồi phào phải nằm trong vùng góc
@@ -3232,17 +3223,33 @@ def compile_universal(
             )
 
             # Trên nhánh thứ 2 của bếp chữ L: chừa đúng vùng giao góc của nhánh 1 + nẹp góc
+            # Chuẩn SX Bep aNguyen (khi cf_upper == 0): kéo thùng T1 & T2 nhánh 2 áp sát 0.00mm vào mặt trước thùng nhánh 1
+            # (start_x = carcass_d_prev) để kín gầm 100%, không cần thanh nẹp 8cm; cánh đầu SEG_2 dừng cách mặt cánh SEG_1 2mm.
+            prev_upper_d_ref = float(seg.upper_depth)
+            prev_ceil_d_ref = seg_ceil_d
             if is_l_shape and seg_idx > 0:
                 prev_seg = spec.placement.segments[seg_idx - 1]
+                prev_upper_d_ref = float(prev_seg.upper_depth)
                 prev_ceil_d = (
                     float(raw_ceil_d)
                     if (raw_ceil_d is not None and float(raw_ceil_d) > 0.0)
                     else float(params.get("upper_t2_depth", prev_seg.base_depth))
                 )
+                prev_ceil_d_ref = prev_ceil_d
                 cf_ceil = cf_upper
                 base_start_x = float(prev_seg.base_depth) + cf_base
-                upper_start_x = float(prev_seg.upper_depth) + cf_upper
-                ceiling_start_x = prev_ceil_d + cf_ceil
+                if cf_upper <= 1e-3:
+                    upper_start_x = round(prev_upper_d_ref - board_t - door_gap, 2)
+                    ceiling_start_x = round(prev_ceil_d_ref - board_t - door_gap, 2)
+                    # Bù phần kéo áp sát thùng SEG_1 (board_t + door_gap) vào khoang đầu tiên của seg_upper
+                    # để tổng chiều dài đến cuối tường SEG_2 vẫn khớp chính xác seg.length
+                    if seg_upper:
+                        first_u = seg_upper[0].model_copy(deep=True)
+                        first_u.width = round(float(first_u.width) + (prev_upper_d_ref - upper_start_x), 2)
+                        seg_upper = [first_u] + list(seg_upper[1:])
+                else:
+                    upper_start_x = prev_upper_d_ref + cf_upper
+                    ceiling_start_x = prev_ceil_d_ref + cf_ceil
             else:
                 prev_ceil_d = seg_ceil_d
                 cf_ceil = cf_upper
@@ -4436,6 +4443,11 @@ def compile_universal(
                         ceil_mods = merged_ceil
 
                     if ceil_mods and (upper_end_x - ceiling_start_x) >= 200.0:
+                        # Khi T2 nhô sâu hơn T1 (vd 600mm vs 350mm): cánh T2 phủ hết xuống bằng đáy thùng T2 (bottom_raise=0),
+                        # bỏ thanh chặn khe 60mm mặt trước (chỉ giữ tấm đáy kín che gầm nhô) — chuẩn SX Bep aNguyen
+                        if not same_uc_depth_seg:
+                            for cm in ceil_mods:
+                                cm.module_overrides = {**(cm.module_overrides or {}), "ceiling_flush_bottom": True}
                         cp, cc = _compile_tier(
                             tier_name="CEILING",
                             group_name="KITCHEN_CEILING",
@@ -4459,7 +4471,7 @@ def compile_universal(
                             add_wall_cleats=True,
                             wall_cleat_h=wall_cleat_h,
                             omit_bottom_with_60mm_rails=same_uc_depth_seg,
-                            add_front_joint_blocker_60=(not same_uc_depth_seg),
+                            add_front_joint_blocker_60=False,
                         )
                         seg_parts.extend(cp)
                         seg_upper_cells.extend(cc)
@@ -4499,29 +4511,43 @@ def compile_universal(
                     seg_prefix=seg_prefix,
                 )
             elif is_l_shape and seg_idx > 0 and cf_upper <= 1e-3:
-                # Kéo rộng cạnh đầu sát góc của cánh SEG_2 (T1 & T2) sát về cách mặt cánh SEG_1 đúng 1.0mm
-                for grp_name, start_x_grp in (("KITCHEN_UPPER", upper_start_x), ("KITCHEN_CEILING", ceiling_start_x)):
+                # Chuẩn SX Bep aNguyen: thùng SEG_2 áp sát mặt thùng SEG_1 (start_x = prev_d - board_t - door_gap),
+                # còn cánh đầu sát góc của SEG_2 dừng cách mặt trước cánh SEG_1 đúng 2.0mm (0 va chạm),
+                # và phào trần trước TOP_FILLER_FRONT của SEG_2 bắt đầu từ prev_d để chạm khít vuông 90° phào SEG_1.
+                for grp_name, prev_d_ref in (("KITCHEN_UPPER", prev_upper_d_ref), ("KITCHEN_CEILING", prev_ceil_d_ref)):
                     grp_doors_s2 = [
                         p for p in seg_parts
                         if p.group == grp_name and p.role in ("DOOR_WOOD", "DOOR_BEVELED_45")
                     ]
-                    if not grp_doors_s2:
-                        continue
-                    leftmost_d = min(grp_doors_s2, key=lambda item: item.origin.x)
-                    target_x0 = round(start_x_grp + 1.0, 2)
-                    shift_l = round(float(leftmost_d.origin.x) - target_x0, 2)
-                    if shift_l > 0.05:
-                        leftmost_d.origin.x = target_x0
-                        leftmost_d.size.w = round(float(leftmost_d.size.w) + shift_l, 2)
-                        if leftmost_d.geom_type == "EXTRUDED_POLY" and leftmost_d.thickness is not None:
-                            leftmost_d.thickness = round(float(leftmost_d.thickness) + shift_l, 2)
+                    if grp_doors_s2:
+                        leftmost_d = min(grp_doors_s2, key=lambda item: item.origin.x)
+                        target_x0 = round(prev_d_ref + 2.0, 2)
+                        cur_x0 = float(leftmost_d.origin.x)
+                        cur_x1 = cur_x0 + float(leftmost_d.size.w)
+                        new_w = round(cur_x1 - target_x0, 2)
+                        if abs(cur_x0 - target_x0) > 0.05 and new_w >= 80.0:
+                            leftmost_d.origin.x = target_x0
+                            leftmost_d.size.w = new_w
+                            if leftmost_d.geom_type == "EXTRUDED_POLY" and leftmost_d.thickness is not None:
+                                leftmost_d.thickness = new_w
+                    # Cắt gọn đầu trái phào trần trước TOP_FILLER_FRONT tại đúng prev_d_ref (chạm khít 90° phào SEG_1)
+                    for pf in seg_parts:
+                        if pf.group != grp_name or pf.role != "TOP_FILLER" or pf.geom_type != "BOX":
+                            continue
+                        if "_TOP_FILLER_FRONT" in pf.id:
+                            pfx0 = float(pf.origin.x)
+                            pfx1 = pfx0 + float(pf.size.w)
+                            if pfx0 < prev_d_ref - 0.1 and pfx1 > prev_d_ref + 20.0:
+                                pf.origin.x = round(prev_d_ref, 2)
+                                pf.size.w = round(pfx1 - prev_d_ref, 2)
 
             # Hồi phủ ngoài cùng nguyên tấm (MDF_CANH, sâu bằng mặt cánh, dừng đúng đáy thùng upper_z0 = đỉnh kính ốp)
             u_overhang = 0.0
             if not is_l_shape:
                 exposed_ends = ["LEFT", "RIGHT"]
             elif seg_idx == 0:
-                exposed_ends = ["RIGHT"] if populator._l_direction == "LEFT" else ["LEFT"]
+                # SEG_1 luôn có đầu tự do ở x=0 (LEFT) và đầu giao góc ở x=L1 (RIGHT) cho cả L-RIGHT lẫn L-LEFT
+                exposed_ends = ["LEFT"]
             else:
                 exposed_ends = ["RIGHT"]
 

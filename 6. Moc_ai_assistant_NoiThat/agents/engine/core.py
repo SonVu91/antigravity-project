@@ -58,7 +58,9 @@ _NON_BOARD_ROLES: Set[str] = {
     "HARDWARE_POT_RACK",
     "HARDWARE_CORNER_RACK",
     "HARDWARE_PANTRY_RACK",
+    "HARDWARE_TROUSER_RACK",
     "LED_STRIP_UNDER",
+    "LED_STRIP_VERTICAL",
 }
 
 
@@ -1596,7 +1598,16 @@ def _apply_flush_outer_end_panels(
         panel_z1 = keeper.origin.z + keeper.size.h
         panel_y1 = keeper.origin.y + keeper.size.d
 
-        trim_roles = {"DOOR_WOOD", "DOOR_BEVELED_45", "DRAWER_FRONT", "OUTER_DRAWER_BOX", "FRONT_APRON", "TOP_FILLER", "PLINTH"}
+        trim_roles = {
+            "DOOR_WOOD",
+            "DOOR_BEVELED_45",
+            "DOOR_GLASS_FRAME_WOOD",
+            "DRAWER_FRONT",
+            "OUTER_DRAWER_BOX",
+            "FRONT_APRON",
+            "TOP_FILLER",
+            "PLINTH",
+        }
         for p in parts_list:
             if p is keeper or p.group not in group_set or p.role not in trim_roles:
                 continue
@@ -1606,7 +1617,14 @@ def _apply_flush_outer_end_panels(
             if p.origin.y >= panel_y1 - 0.05 or (p.origin.y + p.size.d) <= keeper.origin.y + 0.05:
                 continue
 
-            is_door = p.role in {"DOOR_WOOD", "DOOR_BEVELED_45", "DRAWER_FRONT", "OUTER_DRAWER_BOX", "FRONT_APRON"}
+            is_door = p.role in {
+                "DOOR_WOOD",
+                "DOOR_BEVELED_45",
+                "DOOR_GLASS_FRAME_WOOD",
+                "DRAWER_FRONT",
+                "OUTER_DRAWER_BOX",
+                "FRONT_APRON",
+            }
             clearance = door_gap if is_door else 0.0
             if side == "LEFT":
                 min_allowed_x = panel_x1 + clearance

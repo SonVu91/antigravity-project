@@ -364,7 +364,11 @@ module MocAbfInspector
   end
 
   def inspect_definition_silently(model, skp_path, mode: :abf_only, out_path:, source_name: nil)
-    defn = model.definitions.load(skp_path)
+    defn = begin
+      model.definitions.load(skp_path, allow_newer: true)
+    rescue ArgumentError
+      model.definitions.load(skp_path)
+    end
     raise "Khong nap duoc ComponentDefinition tu file: #{skp_path}" if defn.nil?
 
     begin

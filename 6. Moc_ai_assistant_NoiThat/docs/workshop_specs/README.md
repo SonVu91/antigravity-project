@@ -1,8 +1,8 @@
-# Bộ Quy Cách Thi Công Xưởng MỘC (Đúc Rút Từ 14 File ABF Thực Tế)
+# Bộ Quy Cách Thi Công Xưởng MỘC (Đúc Rút Từ 22 File ABF/DC Thực Tế)
 
-Tài liệu này tổng hợp trực tiếp từ **14 file SketchUp ABF sản xuất thực tế (~8.600 tấm ván)** trong `library/production_samples/`.
+Tài liệu này tổng hợp trực tiếp từ **22 file SketchUp ABF & Dynamic Component sản xuất thực tế (~10.100 tấm ván)** trong `library/production_samples/`.
 
-## 1. Danh mục 14 file nguồn
+## 1. Danh mục 22 file nguồn
 
 | STT | File `.skp` | Nhóm nội thất | Số tấm | Ván chính | Hậu |
 |---:|---|---|---:|---:|---:|
@@ -20,6 +20,14 @@ Tài liệu này tổng hợp trực tiếp từ **14 file SketchUp ABF sản xu
 | 12 | `Vach Tv aNguyen sx.skp` | Kệ & Vách TV | 937 | `17.0` mm (+ khung sắt, PVC) | `8.0`–`10.0` mm |
 | 13 | `Phong Tra aNguyen sx.skp` | Phòng trà / Tủ rượu | 549 | `17.0` mm (+ kính) | `8.0` mm |
 | 14 | `aNguyen phong Gara sx.skp` | Phòng Gara / Tủ kỹ thuật | 345 | `17.0` mm | `8.0` / `12.0` mm |
+| 15 | `DC_01_Tu_Ao_Canh_Mo.skp` | Tủ áo cánh mở + cánh kính `21 mm` | 388 | `17.0` mm | `8.0` mm (+ kính `5 mm`) |
+| 16 | `DC_07_Tu_Ao_Canh_Ngan_Tab.skp` | Tủ áo cánh ngắn liền tab đầu giường | 413 | `17.0` mm | `8.0` mm (+ kính `5 mm`) |
+| 17 | `Tu TT.skp` | Kệ trang trí bo cong + 3 ngăn kéo | 46 | `17.0` mm | `8.0` mm |
+| 18 | `Tu TT 2.skp` | Kệ đầu hồi bo cong sâu `600 mm` | 97 | `17.0` mm | `7.0`–`8.0` mm |
+| 19 | `Tu TT 3.skp` | Kệ bo cong phân đoạn cao | 57 | `17.0` mm | `7.0`–`8.0` mm |
+| 20 | `05G - Bàn cong đa năng (Co Khung).skp` | Bàn phấn / Bàn cong khung xương `900×450×140` | 298 | `17.0` mm | — |
+| 21 | `HH_DC_Giuong_Bay.skp` | Giường bay phòng ngủ (`1939×2078`) | 36 | `17.0` mm | — |
+| 22 | `HH_DC_Giuong_Da_Nang.skp` | Giường đa năng có ngăn kéo + tab | 147 | `17.0` mm | `8.0` mm |
 
 ## 2. DNA kết cấu chung của toàn xưởng
 

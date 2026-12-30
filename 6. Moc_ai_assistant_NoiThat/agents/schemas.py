@@ -99,6 +99,12 @@ class CabinetOverrides(BaseModel):
     include_3d_appliances: bool = True
     l_direction: Literal["RIGHT", "LEFT"] = "RIGHT"
     door_type: Optional[Literal["HINGED", "SLIDING"]] = None
+    wardrobe_door_style: Literal["WOOD_HINGED", "GLASS_ALUMINUM_20", "GLASS_FRAME_80"] = "WOOD_HINGED"
+    wardrobe_led_mode: Literal["NONE", "HORIZONTAL", "VERTICAL", "BOTH"] = "HORIZONTAL"
+    wardrobe_end_shelf_side: Literal["NONE", "LEFT", "RIGHT", "BOTH"] = "NONE"
+    wardrobe_end_shelf_width: float = Field(default=350.0, ge=200.0, le=500.0)
+    wardrobe_end_shelf_levels: int = Field(default=5, ge=3, le=7)
+    wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
     left_exposed: bool = False
     right_exposed: bool = False
     exposed_panel_mode: Literal["REPLACE_SIDE", "ADD_CLAD_PANEL"] = "REPLACE_SIDE"

@@ -74,10 +74,14 @@ def compile_universal(
         door_gap=door_gap,
         finger_gap=finger_gap,
         base_door_top_drop=base_door_top_drop,
-        door_stop=50.0,
+        door_stop=float(params.get("inner_drawer_hinge_spacer", 60.0)),
         anti_warp_h=float(params.get("anti_warp_door_height_threshold", 2000.0)),
         kitchen_handle_mode=str(spec.overrides.kitchen_handle_mode or "HANDLELESS"),
         include_3d_appliances=bool(spec.overrides.include_3d_appliances),
+        wardrobe_door_style=str(getattr(spec.overrides, "wardrobe_door_style", "WOOD_HINGED") or "WOOD_HINGED"),
+        wardrobe_led_mode=str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL"),
+        wardrobe_lower_handle_mode=str(getattr(spec.overrides, "wardrobe_lower_handle_mode", "HANDLE") or "HANDLE"),
+        wardrobe_end_shelf_levels=int(getattr(spec.overrides, "wardrobe_end_shelf_levels", 5) or 5),
     )
 
     parts: List[Any] = []

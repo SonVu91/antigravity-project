@@ -536,6 +536,12 @@ def _solve_kitchen(
     oven_placement: str = "BASE",
     oven_width: Optional[float] = None,
     oven_height: Optional[float] = None,
+    wardrobe_door_style: str = "WOOD_HINGED",
+    wardrobe_led_mode: str = "HORIZONTAL",
+    wardrobe_end_shelf_side: str = "NONE",
+    wardrobe_end_shelf_width: float = 350.0,
+    wardrobe_end_shelf_levels: int = 5,
+    wardrobe_lower_handle_mode: str = "HANDLE",
 ) -> Dict[str, CabinetSpec]:
     features = list(required_features) if required_features else [
         "SINK",
@@ -737,14 +743,45 @@ def _solve_wardrobe(
     required_features: Optional[List[str]],
     custom_items: Optional[Dict[str, str]],
     base_dir: Optional[Path],
+    wardrobe_door_style: str = "WOOD_HINGED",
+    wardrobe_led_mode: str = "HORIZONTAL",
+    wardrobe_end_shelf_side: str = "NONE",
+    wardrobe_end_shelf_width: float = 350.0,
+    wardrobe_end_shelf_levels: int = 5,
+    wardrobe_lower_handle_mode: str = "HANDLE",
 ) -> Dict[str, CabinetSpec]:
     feat_set = {f.strip().upper() for f in (required_features or [])}
     seg_id = "SEG_1"
     results: Dict[str, CabinetSpec] = {}
 
+    door_style = str(wardrobe_door_style or "WOOD_HINGED").strip().upper()
+    if door_style == "WOOD_HINGED" and "GLASS_DOOR" in feat_set:
+        door_style = "GLASS_ALUMINUM_20"
+    if door_style not in {"WOOD_HINGED", "GLASS_ALUMINUM_20", "GLASS_FRAME_80"}:
+        door_style = "WOOD_HINGED"
+
+    end_side = str(wardrobe_end_shelf_side or "NONE").strip().upper()
+    if end_side == "NONE" and "END_CURVED_SHELF" in feat_set:
+        end_side = "RIGHT"
+    if end_side not in {"NONE", "LEFT", "RIGHT", "BOTH"}:
+        end_side = "NONE"
+
+    shelf_w = _round_mm(max(250.0, min(450.0, float(wardrobe_end_shelf_width or 350.0))))
+    has_left_shelf = end_side in {"LEFT", "BOTH"} and total_width >= shelf_w + 800.0
+    has_right_shelf = end_side in {"RIGHT", "BOTH"} and total_width >= (2 * shelf_w if has_left_shelf else shelf_w) + 800.0
+    main_w = total_width - (shelf_w if has_left_shelf else 0.0) - (shelf_w if has_right_shelf else 0.0)
+
+    led_mode = str(wardrobe_led_mode or "HORIZONTAL").strip().upper()
+    if led_mode not in {"NONE", "HORIZONTAL", "VERTICAL", "BOTH"}:
+        led_mode = "HORIZONTAL"
+    handle_mode = str(wardrobe_lower_handle_mode or "HANDLE").strip().upper()
+    if handle_mode not in {"HANDLE", "BEVELED_45"}:
+        handle_mode = "HANDLE"
+    shelf_levels = max(3, min(7, int(wardrobe_end_shelf_levels or 5)))
+
     for variant, prefer_even in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
-        n_doors = _choose_wardrobe_door_count(total_width, prefer_even=prefer_even)
-        door_w = total_width / n_doors
+        n_doors = _choose_wardrobe_door_count(main_w, prefer_even=prefer_even)
+        door_w = main_w / n_doors
 
         # Gom cánh thành các khoang 2 cánh + tối đa 1 khoang 1 cánh nếu lẻ
         bay_doors: List[int] = []
@@ -757,20 +794,45 @@ def _solve_wardrobe(
 
         base_mods: List[ModuleSpec] = []
         upper_mods: List[ModuleSpec] = []
+
+        if has_left_shelf:
+            base_mods.append(
+                ModuleSpec(
+                    id="W_BASE_END_L",
+                    segment_id=seg_id,
+                    tier="BASE",
+                    role="END_CURVED_SHELF",
+                    width=shelf_w,
+                    door_count=0,
+                    module_overrides={"levels": shelf_levels, "curved_side": "LEFT"},
+                )
+            )
+            upper_mods.append(
+                ModuleSpec(
+                    id="W_UPPER_END_L",
+                    segment_id=seg_id,
+                    tier="UPPER",
+                    role="END_CURVED_SHELF",
+                    width=shelf_w,
+                    door_count=0,
+                    align_to_module_id="W_BASE_END_L",
+                )
+            )
+
         acc_w = 0.0
         for idx, dc in enumerate(bay_doors, start=1):
-            w = _round_mm(total_width - acc_w) if idx == len(bay_doors) else _round_mm(dc * door_w)
+            w = _round_mm(main_w - acc_w) if idx == len(bay_doors) else _round_mm(dc * door_w)
             acc_w += w
 
             if idx == 1:
                 role = "HANGING_LONG"
                 inner_drw = 0
             elif idx == 2:
-                role = "HANGING_DOUBLE"
-                inner_drw = 2
+                role = "TROUSER_RACK" if "TROUSER_RACK" in feat_set else "HANGING_DOUBLE"
+                inner_drw = 0 if role == "TROUSER_RACK" else 2
             elif dc == 1 or idx == len(bay_doors):
                 role = "FOLDING"
-                inner_drw = 0
+                inner_drw = 2 if w >= 450.0 else 0
             else:
                 role = "HANGING_LONG"
                 inner_drw = 0
@@ -791,6 +853,7 @@ def _solve_wardrobe(
                     door_count=dc,
                     inner_drawers=inner_drw,
                     hardware_code=hw_code,
+                    door_material="CANH_KINH" if door_style != "WOOD_HINGED" else None,
                 )
             )
             upper_mods.append(
@@ -802,6 +865,30 @@ def _solve_wardrobe(
                     width=w,
                     door_count=dc,
                     align_to_module_id=f"W_BASE_{idx}",
+                )
+            )
+
+        if has_right_shelf:
+            base_mods.append(
+                ModuleSpec(
+                    id="W_BASE_END_R",
+                    segment_id=seg_id,
+                    tier="BASE",
+                    role="END_CURVED_SHELF",
+                    width=shelf_w,
+                    door_count=0,
+                    module_overrides={"levels": shelf_levels, "curved_side": "RIGHT"},
+                )
+            )
+            upper_mods.append(
+                ModuleSpec(
+                    id="W_UPPER_END_R",
+                    segment_id=seg_id,
+                    tier="UPPER",
+                    role="END_CURVED_SHELF",
+                    width=shelf_w,
+                    door_count=0,
+                    align_to_module_id="W_BASE_END_R",
                 )
             )
 
@@ -822,7 +909,16 @@ def _solve_wardrobe(
                     )
                 ],
             ),
-            overrides=CabinetOverrides(total_height=float(height)),
+            overrides=CabinetOverrides(
+                total_height=float(height),
+                door_type="HINGED",
+                wardrobe_door_style=door_style,  # type: ignore[arg-type]
+                wardrobe_led_mode=led_mode,  # type: ignore[arg-type]
+                wardrobe_end_shelf_side=end_side,  # type: ignore[arg-type]
+                wardrobe_end_shelf_width=shelf_w,
+                wardrobe_end_shelf_levels=shelf_levels,
+                wardrobe_lower_handle_mode=handle_mode,  # type: ignore[arg-type]
+            ),
             modules=base_mods + upper_mods,
         )
 
@@ -953,6 +1049,12 @@ def _solve_kitchen_l_shape(
     oven_placement: str = "BASE",
     oven_width: Optional[float] = None,
     oven_height: Optional[float] = None,
+    wardrobe_door_style: str = "WOOD_HINGED",
+    wardrobe_led_mode: str = "HORIZONTAL",
+    wardrobe_end_shelf_side: str = "NONE",
+    wardrobe_end_shelf_width: float = 350.0,
+    wardrobe_end_shelf_levels: int = 5,
+    wardrobe_lower_handle_mode: str = "HANDLE",
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án Tủ Bếp chữ L: tách Chậu rửa (SEG_1) và Bếp từ (SEG_2), chừa nẹp góc + tủ cao."""
     features = list(required_features) if required_features else [
@@ -1587,6 +1689,12 @@ def solve_layout(
     oven_placement: str = "BASE",
     oven_width: Optional[float] = None,
     oven_height: Optional[float] = None,
+    wardrobe_door_style: str = "WOOD_HINGED",
+    wardrobe_led_mode: str = "HORIZONTAL",
+    wardrobe_end_shelf_side: str = "NONE",
+    wardrobe_end_shelf_width: float = 350.0,
+    wardrobe_end_shelf_levels: int = 5,
+    wardrobe_lower_handle_mode: str = "HANDLE",
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho đủ 4 hệ tủ xưởng."""
     ctype = str(cabinet_type).strip().lower()
@@ -1665,6 +1773,12 @@ def solve_layout(
             required_features=required_features,
             custom_items=custom_items,
             base_dir=base_dir,
+            wardrobe_door_style=wardrobe_door_style,
+            wardrobe_led_mode=wardrobe_led_mode,
+            wardrobe_end_shelf_side=wardrobe_end_shelf_side,
+            wardrobe_end_shelf_width=wardrobe_end_shelf_width,
+            wardrobe_end_shelf_levels=wardrobe_end_shelf_levels,
+            wardrobe_lower_handle_mode=wardrobe_lower_handle_mode,
         )
     if ctype == "tv_unit":
         return _solve_tv_unit(

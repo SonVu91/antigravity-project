@@ -1,8 +1,9 @@
-# Quy Cách Thi Công Tủ Áo & Phòng Ngủ (Tổng Hợp 6 File ABF Thực Tế)
+# Quy Cách Thi Công Tủ Áo & Phòng Ngủ (Tổng Hợp 14 File Phòng Ngủ & DC Thực Tế)
 
-Nguồn phân tích tự động từ **6 file sản xuất thực tế (~4.200 tấm 3D)**:
-- 5 file phòng ngủ: `Pn aToan sx.skp` (1.372 tấm), `Pn master aToan.skp` (630 tấm), `SX PN master aNguyen.skp` (572 tấm), `sx T2 aTruong.skp` (908 tấm), `Pn con aNhat sx.skp` (311 tấm).
+Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC thực tế (~5.680 tấm 3D)**:
+- 5 file phòng ngủ thực tế: `Pn aToan sx.skp` (1.372 tấm), `Pn master aToan.skp` (630 tấm), `SX PN master aNguyen.skp` (572 tấm), `sx T2 aTruong.skp` (908 tấm), `Pn con aNhat sx.skp` (311 tấm).
 - 1 file tham chiếu cánh kính & LED: `Tang 4 aTruong.skp` (428 tấm).
+- 8 file thư viện DC phòng ngủ mới: `DC_01_Tu_Ao_Canh_Mo.skp` (388 tấm), `DC_07_Tu_Ao_Canh_Ngan_Tab.skp` (413 tấm), `Tu TT.skp` (46 tấm), `Tu TT 2.skp` (97 tấm), `Tu TT 3.skp` (57 tấm), `05G - Bàn cong đa năng (Co Khung).skp` (298 tấm), `HH_DC_Giuong_Bay.skp` (36 tấm), `HH_DC_Giuong_Da_Nang.skp` (147 tấm).
 
 ---
 
@@ -18,11 +19,11 @@ Nguồn phân tích tự động từ **6 file sản xuất thực tế (~4.200 
 | Cao khối trên (`WARDROBE_UPPER`) | `500–620 mm` | **`500 mm`** (tự co giãn theo trần) | `total_h - lower_z1 - top_filler` |
 | Len chân & Phào trần | `80 mm` / `60 mm` (6/6 file) | **`80 mm`** (len) / **`60 mm`** (phào) | Thanh `60 mm` áp đảo tuyệt đối ở 6/6 file |
 | Rộng cánh mở gỗ (`17 mm`) | `445–480 mm` (mode `465–480 mm`) | **`450–480 mm`** (tối đa `550 mm`) | Cánh cao `> 2000 mm` bắt buộc nẹp chống cong |
-| Rộng cánh kính | `395–445 mm` (max `560 mm`) | **`400–480 mm`** | Mặc định **khung nhôm mảnh `20–22 mm` + kính `5 mm`** (`CANH_KINH`); tùy chọn **khung gỗ MDF giật `80 mm`** |
-| Ngăn kéo âm (`3. ngan keo`) | Sâu hộp `400–420 mm`, cao thành `80–120 mm`, mặt `120–165 mm` | Sâu **`400 mm`**, mặt **`150–165 mm`**, khe móc **`25 mm`** | Dùng ray bi 3 tầng `400 mm` |
+| Rộng cánh kính | `395–445 mm` (max `560 mm`), khung `21 mm` + kính `5 mm` (`DC_01`/`DC_07`) | **`400–480 mm`** | Mặc định **khung nhôm mảnh `20–21 mm` (`4_Lic_Canh_Kinh` + hèm `ABF_Z6_HEM_KINH`) + kính `5 mm`** (`CANH_KINH`); tùy chọn **khung gỗ MDF giật `80 mm`** |
+| Ngăn kéo âm (`3. ngan keo`) | Sâu hộp `400–420 mm`, cao thành `80–120 mm`, mặt `120–165 mm`, đáy `8 mm` | Sâu **`400 mm`**, mặt **`150–165 mm`**, khe móc **`25 mm`** | Dùng ray bi 3 tầng `400 mm` |
 | Thanh đệm bản lề ngăn kéo âm | `17 × 60 mm` (hoặc `50 mm`), cao `480–685 mm` (mode **`610 mm`**) | **`17 × 60 mm`** (cặp trái/phải) | Role `DRAWER_HINGE_SPACER`, tránh cấn chén bản lề |
-| Kệ bo cong đầu hồi (`TAM BO CONG`) | Có ở 4/5 file PN, rộng `300–450 mm` | Rộng **`350 mm`** (tùy chỉnh `300–450 mm`), `4–6` đợt hở | Dày `17 mm`, bán kính bo góc ngoài `R = 120–150 mm`, có LED đợt |
-| Bàn phấn / Bàn học liền tủ (Đợt 2) | Mặt bàn cao `750 mm`, sâu `450–550 mm` | Cao **`750 mm`**, sâu **`500 mm`**, 2 ngăn kéo mặt `140 mm` | Gắn liền hồi phủ tủ áo |
+| Kệ bo cong đầu hồi (`TAM BO CONG` / `Tu TT 1–3`) | Sâu bằng tủ `600 mm`, rộng `250–357 mm` (`Tu TT 1–3` & 4/5 PN) | Rộng **`350 mm`** (tùy chỉnh `250–450 mm`), `4–6` đợt hở | Dày `17 mm`, bo góc ngoài `R = 120–150 mm`, có LED đợt |
+| Bàn phấn / Bàn cong liền tủ (Đợt 2) | `05G Bàn cong`: `900×450×140 mm` khung xương; mặt cao `750 mm` | Cao **`750 mm`**, sâu **`450–500 mm`**, hộp mặt `140 mm` (2 ngăn kéo) | Gắn liền hồi phủ tủ áo / đầu giường (`DC_07`, `HH_DC_Giuong`) |
 | Hệ LED (`ABF_LED7`) | Có ở **6/6 file** (>98% ngang âm đợt/nóc, 18×7 mm) | **`HORIZONTAL`** âm đáy đợt/nóc + tùy chọn **`VERTICAL`** dọc hồi kính | Rãnh cách mép trước `50 mm`; dây chờ Driver `12V` trên nóc tủ |
 
 ---

@@ -44,6 +44,7 @@ ROLE_LABELS_VI: Dict[str, str] = {
     "CORNER_LAZY_SUSAN": "Giá góc",
     "CORNER_UNIT": "Giá góc",
     "TALL_PANTRY": "Tủ đồ khô",
+    "OVEN_BASE": "Lò nướng dưới",
     "OVEN_TOWER": "Tháp lò nướng",
     "OVEN": "Lò nướng",
     "FRIDGE": "Tủ lạnh",
@@ -161,6 +162,44 @@ def export_bom_report(
             }
         hw_grouped[key]["quantity"] += 1
         hw_grouped[key]["module_ids"].append(mod.id)
+
+    # Phụ kiện đặc thù theo kết cấu Tủ đồ khô (Tip-on nhấn mở + CNC khoét ô kính 80mm / tấm kính 5mm)
+    is_hl_spec = str(spec.overrides.kitchen_handle_mode or "HANDLELESS").upper() != "HANDLES"
+    for mod in spec.modules:
+        r_u = str(mod.role or "").strip().upper()
+        if r_u == "TALL_PANTRY":
+            ov_p = mod.module_overrides or {}
+            n_d = 2 if float(mod.width) >= 700.0 else 1
+            if is_hl_spec:
+                k_tip = ("TIP_ON_PANTRY", "TALL_PANTRY", mod.tier, round(float(mod.width), 1))
+                if k_tip not in hw_grouped:
+                    hw_grouped[k_tip] = {
+                        "code": "TIP_ON_LONG",
+                        "brand": "Hafele/Blum",
+                        "name_vi": "Bộ nhấn mở Tip-on cánh tủ đồ khô (không tay nắm)",
+                        "role": "TALL_PANTRY",
+                        "tier": mod.tier,
+                        "module_width_mm": round(float(mod.width), 1),
+                        "quantity": 0,
+                        "module_ids": [],
+                    }
+                hw_grouped[k_tip]["quantity"] += n_d
+                hw_grouped[k_tip]["module_ids"].append(mod.id)
+            if str(ov_p.get("pantry_door_style", "SOLID")).upper() == "GLASS_FRAME_80":
+                k_gl = ("PANTRY_GLASS_80", "TALL_PANTRY", mod.tier, round(float(mod.width), 1))
+                if k_gl not in hw_grouped:
+                    hw_grouped[k_gl] = {
+                        "code": "CNC_KHUNG_KINH_80",
+                        "brand": "Xưởng MỘC",
+                        "name_vi": "Cánh MDF khoét ô kính CNC giật đều 80mm + tấm kính cường lực/trà 5mm",
+                        "role": "TALL_PANTRY",
+                        "tier": mod.tier,
+                        "module_width_mm": round(float(mod.width), 1),
+                        "quantity": 0,
+                        "module_ids": [],
+                    }
+                hw_grouped[k_gl]["quantity"] += n_d
+                hw_grouped[k_gl]["module_ids"].append(mod.id)
 
     hardware_items = sorted(hw_grouped.values(), key=lambda x: (x["tier"], x["code"], x["module_width_mm"]))
 
@@ -306,6 +345,18 @@ def compute_mep_points(spec: CabinetSpec, compiled: Optional[CompiledCabinet] = 
                     "elevation_z": 550.0,
                     "ref_z": "FLOOR",
                     "label": "Ổ cắm máy lọc nước (chống ẩm)",
+                }
+            )
+        elif role == "OVEN_BASE":
+            mep_list.append(
+                {
+                    "type": "DIEN",
+                    "code": "CB_LO_NUONG_20A",
+                    "module_id": mod_id,
+                    "x": round(cx, 1),
+                    "elevation_z": 550.0,
+                    "ref_z": "FLOOR",
+                    "label": f"Nguồn lò nướng / vi sóng 20A ({mod_id})",
                 }
             )
         elif role == "DISHWASHER":
@@ -689,23 +740,48 @@ def _render_mep_svg(
                 f'height="{top_filler_h * scale_y:.1f}" fill="#e6ccb2" stroke="#475569" stroke-width="0.9"/>'
             )
 
-        # Ceiling tier (Kho) + khe móc 25mm vát 45° với T1
+        # Ceiling tier (Kho) + khe móc 25mm vát 45° với T1 (đồng bộ 3D: <= 480mm gộp cặp <= 1000mm cánh lật, > 480mm cánh mở)
         if ceil_h > 0 and upper_mods:
             cx = u_start
             z0_c = counter_h + backsplash_h + upper_h
             z1_c = total_h - top_filler_h
             gap_px = max(3.0, 25.0 * scale_y) if spec.overrides.kitchen_handle_mode != "HANDLES" else 0.0
-            for um in upper_mods:
-                w = float(um.width)
+            use_flip_up_ceil = ceil_h <= 480.0
+            ceil_draw_list: List[Tuple[float, int, bool]] = []
+            if use_flip_up_ceil:
+                protect_last = is_l_shape and seg_idx == 0
+                ic = 0
+                while ic < len(upper_mods):
+                    w_cur = float(upper_mods[ic].width)
+                    if (
+                        (ic + 1) < len(upper_mods)
+                        and not (protect_last and (ic + 1) == len(upper_mods) - 1)
+                        and (w_cur + float(upper_mods[ic + 1].width)) <= 1000.0
+                    ):
+                        ceil_draw_list.append((w_cur + float(upper_mods[ic + 1].width), 1, True))
+                        ic += 2
+                    else:
+                        ceil_draw_list.append((w_cur, 1, True))
+                        ic += 1
+            else:
+                for um in upper_mods:
+                    w_cur = float(um.width)
+                    c_d = int(um.door_count) if (um.door_count and int(um.door_count) > 0) else (2 if w_cur >= 550.0 else 1)
+                    ceil_draw_list.append((w_cur, c_d, False))
+
+            for w, c_doors, is_flip in ceil_draw_list:
                 xp = ox + cx * scale_x
                 wp = w * scale_x
                 cx += w
                 yp = sy(z1_c)
                 hp = (z1_c - z0_c) * scale_y
                 lines.append(f'<rect x="{xp:.1f}" y="{yp:.1f}" width="{wp:.1f}" height="{hp:.1f}" fill="#ebd8c3" stroke="#334155" stroke-width="1"/>')
-                # Chia đúng số cánh mở (1–2 cánh) giống 3D SketchUp
-                c_doors = int(um.door_count) if (um.door_count and int(um.door_count) > 0) else (2 if w >= 550.0 else 1)
-                if c_doors >= 2 and wp >= 28:
+                if is_flip:
+                    lines.append(
+                        f'<polyline points="{xp + 2:.1f},{yp + hp - gap_px - 1:.1f} {xp + wp * 0.5:.1f},{yp + 3:.1f} '
+                        f'{xp + wp - 2:.1f},{yp + hp - gap_px - 1:.1f}" fill="none" stroke="#64748b" stroke-width="0.8" stroke-dasharray="3,2"/>'
+                    )
+                elif c_doors >= 2 and wp >= 28:
                     lines.append(
                         f'<line x1="{xp + wp * 0.5:.1f}" y1="{yp:.1f}" x2="{xp + wp * 0.5:.1f}" '
                         f'y2="{yp + hp - gap_px:.1f}" stroke="#334155" stroke-width="1.1"/>'
@@ -713,9 +789,10 @@ def _render_mep_svg(
                 if gap_px > 0:
                     lines.append(f'<rect x="{xp + 0.5:.1f}" y="{yp + hp - gap_px:.1f}" width="{max(2.0, wp - 1.0):.1f}" height="{gap_px:.1f}" fill="#334155" fill-opacity="0.75"/>')
                 if wp >= 44:
+                    lbl_k = f"KHO LẬT {int(round(w))}" if is_flip else f"KHO {int(ceil_h)}"
                     lines.append(
                         f'<text x="{xp + wp * 0.5:.1f}" y="{yp + (hp - gap_px) * 0.55:.1f}" text-anchor="middle" '
-                        f'font-size="9" font-weight="600" fill="#334155">KHO {int(ceil_h)}</text>'
+                        f'font-size="9" font-weight="600" fill="#334155">{lbl_k}</text>'
                     )
 
         # Upper tier
@@ -840,6 +917,68 @@ def _render_mep_svg(
                         lines.append(f'<line x1="{in_x + in_w * 0.5:.1f}" y1="{j_y:.1f}" x2="{in_x + in_w * 0.5:.1f}" y2="{f_top_y:.1f}" stroke="#334155" stroke-width="1.1"/>')
                 lines.append(f'<rect x="{in_x:.1f}" y="{f_top_y:.1f}" width="{in_w:.1f}" height="{max(16.0, floor_y - f_top_y):.1f}" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>')
                 lines.append(f'<line x1="{in_x + in_w * 0.5:.1f}" y1="{f_top_y + 4:.1f}" x2="{in_x + in_w * 0.5:.1f}" y2="{floor_y - 4:.1f}" stroke="#475569" stroke-width="1.1"/>')
+            elif role_u == "TALL_PANTRY":
+                # Tủ đồ khô 2 khối cánh lọt + 2 hồi phủ 17mm + khe 25mm thẳng T1-T2 + (Kín / Khung kính 80mm) + (5 khoang / Phụ kiện 6 tầng)
+                bt_px = max(3.0, 17.0 * scale_x)
+                in_x = xp + bt_px
+                in_w = max(8.0, wp - 2.0 * bt_px)
+                ov_p = bm.module_overrides or {}
+                d_style = str(ov_p.get("pantry_door_style", "SOLID")).upper()
+                p_int = str(ov_p.get("pantry_interior", "SHELVES_5")).upper()
+                joint_mm = (counter_h + backsplash_h + upper_h) if is_kitchen else 2280.0
+                j_y = sy(joint_mm)
+                pl_y = sy(plinth_h)
+                g_px = max(3.0, 25.0 * scale_y) if spec.overrides.kitchen_handle_mode != "HANDLES" else 0.0
+                # 2 hồi phủ 17mm kéo suốt từ sàn lên dưới phào
+                lines.append(f'<rect x="{xp:.1f}" y="{yp:.1f}" width="{bt_px:.1f}" height="{floor_y - yp:.1f}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>')
+                lines.append(f'<rect x="{xp + wp - bt_px:.1f}" y="{yp:.1f}" width="{bt_px:.1f}" height="{floor_y - yp:.1f}" fill="#c8ad8d" stroke="#1e293b" stroke-width="1"/>')
+                # Khối trên cùng (cánh kín vát 45° + khe móc 25mm thẳng hàng T1-T2)
+                if j_y > yp + 12:
+                    up_dh = max(8.0, (j_y - yp) - g_px)
+                    lines.append(f'<rect x="{in_x:.1f}" y="{yp:.1f}" width="{in_w:.1f}" height="{up_dh:.1f}" fill="#ebd8c3" stroke="#334155" stroke-width="1"/>')
+                    if w >= 700.0:
+                        lines.append(f'<line x1="{in_x + in_w * 0.5:.1f}" y1="{yp:.1f}" x2="{in_x + in_w * 0.5:.1f}" y2="{yp + up_dh:.1f}" stroke="#334155" stroke-width="1.1"/>')
+                    if g_px > 0:
+                        lines.append(f'<rect x="{in_x:.1f}" y="{yp + up_dh:.1f}" width="{in_w:.1f}" height="{g_px:.1f}" fill="#334155" fill-opacity="0.75"/>')
+                # Khối dưới (cánh lọt phẳng giữa 2 hồi)
+                low_h_px = max(16.0, pl_y - j_y)
+                lines.append(f'<rect x="{in_x:.1f}" y="{j_y:.1f}" width="{in_w:.1f}" height="{low_h_px:.1f}" fill="#f3dec6" stroke="#334155" stroke-width="1"/>')
+                if w >= 700.0:
+                    lines.append(f'<line x1="{in_x + in_w * 0.5:.1f}" y1="{j_y:.1f}" x2="{in_x + in_w * 0.5:.1f}" y2="{pl_y:.1f}" stroke="#334155" stroke-width="1.1"/>')
+                if d_style == "GLASS_FRAME_80":
+                    fr_px = max(4.0, min(80.0 * scale_x, in_w * 0.28))
+                    fr_py = max(4.0, min(80.0 * scale_y, low_h_px * 0.16))
+                    gx, gy = in_x + fr_px, j_y + fr_py
+                    gw, gh = max(4.0, in_w - 2.0 * fr_px), max(8.0, low_h_px - 2.0 * fr_py)
+                    lines.append(f'<rect x="{gx:.1f}" y="{gy:.1f}" width="{gw:.1f}" height="{gh:.1f}" fill="#dbeafe" fill-opacity="0.72" stroke="#1e40af" stroke-width="0.9"/>')
+                    lines.append(f'<line x1="{gx + 2:.1f}" y1="{gy + 8:.1f}" x2="{gx + min(gw - 2, 16):.1f}" y2="{gy + 2:.1f}" stroke="#3b82f6" stroke-width="0.7"/>')
+                    lines.append(f'<line x1="{gx + gw - min(gw - 2, 16):.1f}" y1="{gy + gh - 2:.1f}" x2="{gx + gw - 2:.1f}" y2="{gy + gh - 8:.1f}" stroke="#3b82f6" stroke-width="0.7"/>')
+                # Nét đứt chia bên trong (4 đợt chia 5 khoang hoặc 6 tầng giá rổ)
+                n_div = 5 if p_int == "PULLOUT_6_TIER" else 4
+                for si in range(1, n_div + 1):
+                    sy_div = j_y + low_h_px * (si / (n_div + 1))
+                    lines.append(f'<line x1="{in_x + 3:.1f}" y1="{sy_div:.1f}" x2="{in_x + in_w - 3:.1f}" y2="{sy_div:.1f}" stroke="#64748b" stroke-width="0.7" stroke-dasharray="3,2"/>')
+            elif role_u == "OVEN_BASE":
+                # Lò nướng đặt tủ bếp dưới (SX Bep aNguyen): tấm bịt trên 60mm + hốc lò + 1 ngăn kéo dưới vát 45°
+                ov_m = bm.module_overrides or {}
+                ov_h_mm = max(240.0, float(ov_m.get("oven_height") or 380.0))
+                top_str_mm = 60.0
+                rem_b_mm = (z1_b - 50.0 - top_str_mm - ov_h_mm) - z0_b
+                if rem_b_mm < 150.0:
+                    top_str_mm = max(0.0, top_str_mm - (150.0 - rem_b_mm))
+                ov_top_y = sy(z1_b - 50.0 - top_str_mm)
+                ov_bot_y = min(sy(z0_b) - 4.0, sy(max(z0_b + 20.0, z1_b - 50.0 - top_str_mm - ov_h_mm)))
+                # Tấm bịt trên
+                if ov_top_y > yp + 2:
+                    lines.append(f'<rect x="{xp:.1f}" y="{yp:.1f}" width="{wp:.1f}" height="{ov_top_y - yp:.1f}" fill="#f3dec6" stroke="#334155" stroke-width="1"/>')
+                # Hốc & thân máy lò nướng
+                ov_h_px = max(14.0, ov_bot_y - ov_top_y)
+                lines.append(f'<rect x="{xp + 2:.1f}" y="{ov_top_y:.1f}" width="{max(8.0, wp - 4):.1f}" height="{ov_h_px:.1f}" fill="#1e293b" stroke="#0f172a" stroke-width="1"/>')
+                lines.append(f'<rect x="{xp + 6:.1f}" y="{ov_top_y + 4:.1f}" width="{max(4.0, wp - 12):.1f}" height="{max(6.0, ov_h_px - 8):.1f}" fill="#334155" stroke="#94a3b8" stroke-width="0.7"/>')
+                # Ngăn kéo dưới (vát 45° cạnh trên)
+                drw_h_px = max(6.0, (yp + hp) - ov_bot_y)
+                lines.append(f'<rect x="{xp:.1f}" y="{ov_bot_y:.1f}" width="{wp:.1f}" height="{drw_h_px:.1f}" fill="#f3dec6" stroke="#334155" stroke-width="1"/>')
+                lines.append(f'<line x1="{xp + 3:.1f}" y1="{ov_bot_y + 2.5:.1f}" x2="{xp + wp - 3:.1f}" y2="{ov_bot_y + 2.5:.1f}" stroke="#64748b" stroke-width="0.9"/>')
             elif role_u in ("COOKTOP", "POT_DRAWER"):
                 for r_frac in (0.24, 0.62):
                     ry = yp + hp * r_frac
@@ -973,9 +1112,9 @@ def _render_mep_svg(
             lines.append(f'<rect x="{wall_x + carcass_d_px * 0.52:.1f}" y="{b_top_y + bh_px * 0.58:.1f}" width="{carcass_d_px * 0.42:.1f}" height="{bh_px * 0.36:.1f}" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>')
             lines.append(f'<text x="{wall_x + carcass_d_px * 0.73:.1f}" y="{b_top_y + bh_px * 0.78:.1f}" text-anchor="middle" font-size="8" font-weight="700" fill="#b45309">RÁC</text>')
 
-            # Upper dish rack + door flush to upper_d0
+            # Upper dish rack + door flush to upper_z0 (đáy thùng = đỉnh kính ốp)
             lines.append(f'<rect x="{wall_x:.1f}" y="{u_top_y:.1f}" width="{upper_carcass_d_px:.1f}" height="{u_bot_y - u_top_y:.1f}" fill="#f5e6d3" stroke="#334155" stroke-width="1.2"/>')
-            lines.append(f'<rect x="{wall_x + upper_carcass_d_px:.1f}" y="{u_top_y:.1f}" width="{door_t_px:.1f}" height="{u_bot_y - u_top_y + 3:.1f}" fill="#e6ccb2" stroke="#1e293b" stroke-width="0.9"/>')
+            lines.append(f'<rect x="{wall_x + upper_carcass_d_px:.1f}" y="{u_top_y:.1f}" width="{door_t_px:.1f}" height="{u_bot_y - u_top_y:.1f}" fill="#e6ccb2" stroke="#1e293b" stroke-width="0.9"/>')
             lines.append(f'<line x1="{wall_x + 4:.1f}" y1="{u_bot_y - (u_bot_y - u_top_y) * 0.32:.1f}" x2="{wall_x + upper_carcass_d_px - 4:.1f}" y2="{u_bot_y - (u_bot_y - u_top_y) * 0.32:.1f}" stroke="#0284c7" stroke-width="1.2"/>')
             lines.append(f'<line x1="{wall_x + 4:.1f}" y1="{u_bot_y - (u_bot_y - u_top_y) * 0.58:.1f}" x2="{wall_x + upper_carcass_d_px - 4:.1f}" y2="{u_bot_y - (u_bot_y - u_top_y) * 0.58:.1f}" stroke="#0284c7" stroke-width="1.2"/>')
             lines.append(f'<text x="{wall_x + upper_carcass_d_px * 0.5:.1f}" y="{u_bot_y - (u_bot_y - u_top_y) * 0.42:.1f}" text-anchor="middle" font-size="8.8" font-weight="700" fill="#0369a1">GIÁ BÁT</text>')
@@ -987,13 +1126,18 @@ def _render_mep_svg(
             lines.append(f'<rect x="{wall_x + 5:.1f}" y="{b_top_y + bh_px * 0.36:.1f}" width="{carcass_d_px - 10:.1f}" height="{bh_px * 0.56:.1f}" fill="#ffffff" stroke="#64748b" stroke-dasharray="3,2" stroke-width="1"/>')
             lines.append(f'<text x="{wall_x + carcass_d_px * 0.5:.1f}" y="{b_top_y + bh_px * 0.65:.1f}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">XOONG / ĐIỆN</text>')
 
-            # Khoang hút mùi: 2 cánh che hút mùi nâng lên 70mm + thân máy hút mùi âm tủ ở phần hở 70mm
+            # Khoang hút mùi: bỏ đợt đáy ngang, 2 thanh nẹp đứng 80mm trước/sau cách đáy 150mm + 2 cánh nâng +70mm
             raise_px = 70.0 * sy_s
             hood_door_bot_y = u_bot_y - raise_px
-            lines.append(f'<rect x="{wall_x:.1f}" y="{u_top_y:.1f}" width="{upper_carcass_d_px:.1f}" height="{hood_door_bot_y - u_top_y:.1f}" fill="#f5e6d3" stroke="#334155" stroke-width="1.2"/>')
+            rail_bot_y = u_bot_y - 150.0 * sy_s
+            rail_h_px = max(4.0, 80.0 * sy_s)
+            rail_t_px = max(2.5, 17.0 * sd_s)
+            lines.append(f'<rect x="{wall_x:.1f}" y="{u_top_y:.1f}" width="{upper_carcass_d_px:.1f}" height="{rail_bot_y - u_top_y:.1f}" fill="#f5e6d3" stroke="#334155" stroke-width="1.2" stroke-dasharray="3,2"/>')
+            lines.append(f'<rect x="{wall_x + 3.0:.1f}" y="{rail_bot_y - rail_h_px:.1f}" width="{rail_t_px:.1f}" height="{rail_h_px:.1f}" fill="#d6bfa6" stroke="#334155" stroke-width="0.9"/>')
+            lines.append(f'<rect x="{wall_x + upper_carcass_d_px - rail_t_px:.1f}" y="{rail_bot_y - rail_h_px:.1f}" width="{rail_t_px:.1f}" height="{rail_h_px:.1f}" fill="#d6bfa6" stroke="#334155" stroke-width="0.9"/>')
             lines.append(f'<rect x="{wall_x + upper_carcass_d_px:.1f}" y="{u_top_y:.1f}" width="{door_t_px:.1f}" height="{hood_door_bot_y - u_top_y:.1f}" fill="#e6ccb2" stroke="#1e293b" stroke-width="0.9"/>')
             lines.append(f'<rect x="{wall_x:.1f}" y="{hood_door_bot_y:.1f}" width="{upper_full_d_px:.1f}" height="{raise_px:.1f}" fill="#94a3b8" stroke="#1e293b" stroke-width="1"/>')
-            lines.append(f'<text x="{wall_x + upper_full_d_px + 4:.1f}" y="{hood_door_bot_y + raise_px * 0.7:.1f}" font-size="8.2" font-weight="700" fill="#b45309">Hút mùi (+70)</text>')
+            lines.append(f'<text x="{wall_x + upper_full_d_px + 4:.1f}" y="{hood_door_bot_y + raise_px * 0.7:.1f}" font-size="8.2" font-weight="700" fill="#b45309">Hút mùi (+70 · nẹp 80@150)</text>')
 
         # Tủ kho trên cùng (phẳng tủ trên 350mm hoặc sâu 600mm phẳng tủ lạnh)
         if ceil_h > 0 and u_top_y > c_top_y + 4:

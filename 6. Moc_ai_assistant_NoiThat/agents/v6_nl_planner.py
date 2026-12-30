@@ -167,8 +167,10 @@ def _detect_features(norm: str, cabinet_type: str, shape: str) -> List[str]:
             _add("FRIDGE")
         if any(kw in norm for kw in ("tu do kho", "do kho", "tu kho", "pantry")):
             _add("TALL_PANTRY")
-        if any(kw in norm for kw in ("lo nuong", "lo vi song", "thap lo", "oven")):
+        if any(kw in norm for kw in ("thap lo", "tu lo dung", "tu lo nuong dung")):
             _add("OVEN_TOWER")
+        elif any(kw in norm for kw in ("lo nuong", "lo vi song", "oven")):
+            _add("OVEN_BASE")
         if any(kw in norm for kw in ("mam xoay", "gia goc", "goc lien hoan", "lazy susan")):
             _add("CORNER_LAZY_SUSAN")
 

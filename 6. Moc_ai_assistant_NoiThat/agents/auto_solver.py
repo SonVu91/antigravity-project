@@ -53,6 +53,8 @@ def _attach_catalog_code(
         lookup_role = "CORNER_UNIT"
     elif role_u == "OVEN_TOWER":
         lookup_role = "OVEN"
+    elif role_u == "TALL_PANTRY" and str((mod.module_overrides or {}).get("pantry_interior", "")).upper() == "SHELVES_5":
+        return mod
 
     if lookup_role in {
         "SINK",
@@ -273,6 +275,8 @@ def _plan_kitchen_base(
     brand: str,
     custom_items: Optional[Dict[str, str]] = None,
     base_dir: Optional[Path] = None,
+    oven_width: Optional[float] = None,
+    oven_height: Optional[float] = None,
 ) -> List[ModuleSpec]:
     """Lập dãy khoang bếp dưới không khoang vụn (<200mm), tổng khớp chính xác total_width."""
     feat_set = {f.strip().upper() for f in features}
@@ -283,6 +287,7 @@ def _plan_kitchen_base(
     has_spice = "PULLOUT_SPICE" in feat_set
     has_rice = "RICE_BIN" in feat_set
     has_trash = "TRASH_BIN" in feat_set
+    has_oven_base = "OVEN_BASE" in feat_set
 
     def _w(role: str, default: float) -> float:
         if role in locked_widths:
@@ -297,9 +302,11 @@ def _plan_kitchen_base(
     cook_default = 700.0 if compact else 800.0
     sink_w = _w("SINK", sink_default)
     cook_w = _w("COOKTOP", cook_default)
+    oven_w_pref = _w("OVEN_BASE", float(oven_width) if oven_width else 600.0)
+    oven_w = oven_w_pref if (has_oven_base and total_width - (dw_w + sink_w + cook_w) >= oven_w_pref) else 0.0
 
-    # Lõi bắt buộc: [DISHWASHER?] + [SINK] + [BUFFER?] + [COOKTOP]
-    core_w = dw_w + sink_w + cook_w
+    # Lõi bắt buộc: [DISHWASHER?] + [SINK] + [BUFFER?] + [COOKTOP] + [OVEN_BASE?]
+    core_w = dw_w + sink_w + cook_w + oven_w
     rem = total_width - core_w
 
     # Khoang đệm thao tác giữa Chậu và Bếp từ (ưu tiên KNIFE_BOARD 300-400mm)
@@ -376,7 +383,7 @@ def _plan_kitchen_base(
         elif "COOKTOP" not in locked_widths and cook_w - deficit >= 600.0:
             cook_w -= deficit
 
-    # Ghép trình tự công năng chuẩn: [extra_left] -> [DISHWASHER?] -> [SINK] -> [BUFFER] -> [COOKTOP] -> [extra_right]
+    # Ghép trình tự công năng chuẩn: [extra_left] -> [DISHWASHER?] -> [SINK] -> [BUFFER] -> [COOKTOP] -> [OVEN_BASE?] -> [extra_right]
     ordered: List[Tuple[str, float]] = []
     ordered.extend(extra_left)
     if has_dw:
@@ -387,6 +394,8 @@ def _plan_kitchen_base(
         ordered.append((buffer_role, buffer_w))
     if has_cooktop:
         ordered.append(("COOKTOP", cook_w))
+    if oven_w > 0.0:
+        ordered.append(("OVEN_BASE", oven_w))
     ordered.extend(extra_right)
 
     # Khóa chính xác tổng rộng == total_width
@@ -395,29 +404,66 @@ def _plan_kitchen_base(
     if abs(adj) > 1e-6 and ordered:
         for idx in range(len(ordered) - 1, -1, -1):
             r_name, r_val = ordered[idx]
-            if r_name not in locked_widths and r_val + adj >= MIN_KITCHEN_MODULE_W:
+            if r_name not in locked_widths and r_name != "OVEN_BASE" and r_val + adj >= MIN_KITCHEN_MODULE_W:
                 ordered[idx] = (r_name, _round_mm(r_val + adj))
                 break
         else:
             r_name, r_val = ordered[-1]
             ordered[-1] = (r_name, _round_mm(r_val + adj))
 
+    oven_h_val = float(oven_height) if (oven_height is not None and float(oven_height) > 0.0) else 380.0
     modules: List[ModuleSpec] = []
     for idx, (role, w) in enumerate(ordered, start=1):
         w_clean = _round_mm(w)
+        ov: Dict[str, Any] = {}
+        if role == "OVEN_BASE":
+            ov["oven_height"] = oven_h_val
         mod = ModuleSpec(
             id=f"B_{role}_{idx}",
             segment_id=segment_id,
             tier="BASE",
             role=role,
             width=w_clean,
-            door_count=0 if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE"} else (2 if w_clean >= 550.0 else 1),
-            drawer_count=2 if role in {"COOKTOP", "POT_DRAWER"} else (1 if role in {"KNIFE_BOARD", "PULLOUT_SPICE"} else 0),
+            door_count=0 if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"} else (2 if w_clean >= 550.0 else 1),
+            drawer_count=2 if role in {"COOKTOP", "POT_DRAWER"} else (1 if role in {"KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"} else 0),
+            module_overrides=ov,
         )
         _attach_catalog_code(mod, brand=brand, custom_items=custom_items, base_dir=base_dir)
         modules.append(mod)
 
     return modules
+
+
+def _make_pantry_module(
+    mod_id: str,
+    segment_id: str,
+    width: float,
+    brand: str,
+    custom_items: Optional[Dict[str, str]],
+    base_dir: Optional[Path],
+    pantry_depth: Optional[float] = None,
+    pantry_door_style: str = "SOLID",
+    pantry_interior: str = "SHELVES_5",
+) -> ModuleSpec:
+    w_clean = _round_mm(width)
+    d_val = float(pantry_depth) if (pantry_depth is not None and float(pantry_depth) > 0.0) else 600.0
+    door_style = "GLASS_FRAME_80" if str(pantry_door_style or "SOLID").strip().upper() == "GLASS_FRAME_80" else "SOLID"
+    interior = "PULLOUT_6_TIER" if str(pantry_interior or "SHELVES_5").strip().upper() == "PULLOUT_6_TIER" else "SHELVES_5"
+    mod = ModuleSpec(
+        id=mod_id,
+        segment_id=segment_id,
+        tier="TALL",
+        role="TALL_PANTRY",
+        width=w_clean,
+        door_count=2 if w_clean >= 700.0 else 1,
+        module_overrides={
+            "pantry_depth": d_val,
+            "pantry_door_style": door_style,
+            "pantry_interior": interior,
+        },
+    )
+    _attach_catalog_code(mod, brand=brand, custom_items=custom_items, base_dir=base_dir)
+    return mod
 
 
 def _compute_fridge_module_width(
@@ -482,6 +528,14 @@ def _solve_kitchen(
     fridge_height: Optional[float] = None,
     fridge_depth: Optional[float] = None,
     fridge_is_cavity: bool = False,
+    pantry_position: str = "AUTO",
+    pantry_width: Optional[float] = None,
+    pantry_depth: Optional[float] = None,
+    pantry_door_style: str = "SOLID",
+    pantry_interior: str = "SHELVES_5",
+    oven_placement: str = "BASE",
+    oven_width: Optional[float] = None,
+    oven_height: Optional[float] = None,
 ) -> Dict[str, CabinetSpec]:
     features = list(required_features) if required_features else [
         "SINK",
@@ -494,7 +548,16 @@ def _solve_kitchen(
     locked = {k.strip().upper(): float(v) for k, v in (locked_widths or {}).items()}
     has_dw = "DISHWASHER" in feat_set
     has_fridge = "FRIDGE" in feat_set
+    has_pantry = "TALL_PANTRY" in feat_set
+    oven_place = "TOWER" if str(oven_placement or "BASE").strip().upper() == "TOWER" else "BASE"
+    has_oven_tower = ("OVEN_TOWER" in feat_set) or (oven_place == "TOWER" and ("OVEN" in feat_set or "OVEN_BASE" in feat_set))
+    has_oven_base = ("OVEN_BASE" in feat_set or ("OVEN" in feat_set and oven_place == "BASE")) and not has_oven_tower
+    if has_oven_base and "OVEN_BASE" not in feat_set:
+        features.append("OVEN_BASE")
+        feat_set.add("OVEN_BASE")
+
     fridge_pos = "RIGHT" if str(fridge_position or "LEFT").strip().upper() == "RIGHT" else "LEFT"
+    pantry_pos_raw = str(pantry_position or "AUTO").strip().upper()
     kitchen_std = (load_standards(base_dir=base_dir).get("kitchen") or {})
     board_t = float((load_standards(base_dir=base_dir).get("general") or {}).get("board_thickness", 17.0))
     counter_h = (
@@ -513,7 +576,27 @@ def _solve_kitchen(
     if has_fridge and (total_width - fridge_w) < 1200.0:
         has_fridge = False
         fridge_w = 0.0
-    usable_base_w = _round_mm(total_width - fridge_w)
+
+    pantry_w_pref = locked.get("TALL_PANTRY", float(pantry_width) if (pantry_width is not None and float(pantry_width) > 0.0) else 450.0)
+    pantry_w = pantry_w_pref if (has_pantry and (total_width - fridge_w - pantry_w_pref) >= 1200.0) else 0.0
+    if pantry_w <= 0.0:
+        has_pantry = False
+
+    oven_tower_w_pref = locked.get("OVEN_TOWER", float(oven_width) if (oven_width is not None and float(oven_width) > 0.0) else 600.0)
+    oven_tower_w = oven_tower_w_pref if (has_oven_tower and (total_width - fridge_w - pantry_w - oven_tower_w_pref) >= 1200.0) else 0.0
+    if oven_tower_w <= 0.0:
+        has_oven_tower = False
+
+    # Xác định đầu đặt TALL_PANTRY: LEFT hay RIGHT (nếu BESIDE_FRIDGE thì cùng phía tủ lạnh, kề trong sát bàn bếp)
+    if pantry_pos_raw == "BESIDE_FRIDGE" and has_fridge:
+        pantry_side = fridge_pos
+    elif pantry_pos_raw in ("LEFT", "RIGHT"):
+        pantry_side = pantry_pos_raw
+    else:
+        # AUTO: đầu đối diện tủ lạnh (nếu không có tủ lạnh thì đầu phải)
+        pantry_side = "RIGHT" if (not has_fridge or fridge_pos == "LEFT") else "LEFT"
+
+    usable_base_w = _round_mm(total_width - fridge_w - pantry_w - oven_tower_w)
 
     results: Dict[str, CabinetSpec] = {}
     for variant, wide_mode in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
@@ -526,6 +609,8 @@ def _solve_kitchen(
             brand=brand,
             custom_items=custom_items,
             base_dir=base_dir,
+            oven_width=oven_width,
+            oven_height=oven_height,
         )
         upper_mods = _build_aligned_upper_modules(
             base_modules=base_mods,
@@ -536,6 +621,10 @@ def _solve_kitchen(
             custom_items=custom_items,
             base_dir=base_dir,
         )
+        leading_tall: List[ModuleSpec] = []
+        trailing_tall: List[ModuleSpec] = []
+
+        fr_mod: Optional[ModuleSpec] = None
         if has_fridge:
             fr_mod = _make_fridge_module(
                 mod_id="T_FRIDGE_1",
@@ -548,10 +637,46 @@ def _solve_kitchen(
                 fridge_depth=fridge_depth,
                 fridge_is_cavity=fridge_is_cavity,
             )
-            if fridge_pos == "LEFT":
-                base_mods = [fr_mod] + base_mods
-            else:
-                base_mods = base_mods + [fr_mod]
+        pantry_mod: Optional[ModuleSpec] = None
+        if has_pantry:
+            pantry_mod = _make_pantry_module(
+                mod_id="T_TALL_PANTRY_1",
+                segment_id=seg_id,
+                width=pantry_w,
+                brand=brand,
+                custom_items=custom_items,
+                base_dir=base_dir,
+                pantry_depth=pantry_depth,
+                pantry_door_style=pantry_door_style,
+                pantry_interior=pantry_interior,
+            )
+        oven_t_mod: Optional[ModuleSpec] = None
+        if has_oven_tower:
+            oven_t_mod = ModuleSpec(
+                id="T_OVEN_TOWER_1",
+                segment_id=seg_id,
+                tier="TALL",
+                role="OVEN_TOWER",
+                width=_round_mm(oven_tower_w),
+                door_count=1,
+            )
+            _attach_catalog_code(oven_t_mod, brand=brand, custom_items=custom_items, base_dir=base_dir)
+
+        # Thứ tự đầu trái: [FRIDGE ngoài cùng] -> [TALL_PANTRY kề trong]
+        if fr_mod is not None and fridge_pos == "LEFT":
+            leading_tall.append(fr_mod)
+        if pantry_mod is not None and pantry_side == "LEFT":
+            leading_tall.append(pantry_mod)
+
+        # Thứ tự đầu phải: [OVEN_TOWER?] -> [TALL_PANTRY kề trong] -> [FRIDGE ngoài cùng]
+        if oven_t_mod is not None:
+            trailing_tall.append(oven_t_mod)
+        if pantry_mod is not None and pantry_side == "RIGHT":
+            trailing_tall.append(pantry_mod)
+        if fr_mod is not None and fridge_pos == "RIGHT":
+            trailing_tall.append(fr_mod)
+
+        base_mods = leading_tall + base_mods + trailing_tall
         results[variant] = CabinetSpec(
             moc_cabinet_id=f"KITCHEN_{variant}_{int(round(total_width))}",
             cabinet_type="kitchen",
@@ -718,6 +843,7 @@ def _plan_segment_base_generic(
     wide_mode: bool,
     custom_items: Optional[Dict[str, str]] = None,
     base_dir: Optional[Path] = None,
+    oven_height: Optional[float] = None,
 ) -> List[ModuleSpec]:
     """Lấp đầy 1 đoạn bếp dưới từ danh sách (role, width) sao cho tổng == usable_width và không vụn < 200mm."""
     ordered = [(r, float(w)) for r, w in items]
@@ -764,9 +890,13 @@ def _plan_segment_base_generic(
         r_name, r_val = ordered[-1]
         ordered[-1] = (r_name, _round_mm(r_val + adj))
 
+    oven_h_val = float(oven_height) if (oven_height is not None and float(oven_height) > 0.0) else 380.0
     mods: List[ModuleSpec] = []
     for idx, (role, w) in enumerate(ordered, start=1):
         w_clean = _round_mm(w)
+        ov: Dict[str, Any] = {}
+        if role == "OVEN_BASE":
+            ov["oven_height"] = oven_h_val
         mod = ModuleSpec(
             id=f"{id_prefix}B_{role}_{idx}",
             segment_id=segment_id,
@@ -775,14 +905,15 @@ def _plan_segment_base_generic(
             width=w_clean,
             door_count=(
                 0
-                if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE"}
+                if role in {"DISHWASHER", "COOKTOP", "POT_DRAWER", "KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"}
                 else (2 if w_clean >= 550.0 else 1)
             ),
             drawer_count=(
                 2
                 if role in {"COOKTOP", "POT_DRAWER"}
-                else (1 if role in {"KNIFE_BOARD", "PULLOUT_SPICE"} else 0)
+                else (1 if role in {"KNIFE_BOARD", "PULLOUT_SPICE", "OVEN_BASE"} else 0)
             ),
+            module_overrides=ov,
         )
         _attach_catalog_code(mod, brand=brand, custom_items=custom_items, base_dir=base_dir)
         mods.append(mod)
@@ -810,6 +941,14 @@ def _solve_kitchen_l_shape(
     fridge_height: Optional[float] = None,
     fridge_depth: Optional[float] = None,
     fridge_is_cavity: bool = False,
+    pantry_position: str = "AUTO",
+    pantry_width: Optional[float] = None,
+    pantry_depth: Optional[float] = None,
+    pantry_door_style: str = "SOLID",
+    pantry_interior: str = "SHELVES_5",
+    oven_placement: str = "BASE",
+    oven_width: Optional[float] = None,
+    oven_height: Optional[float] = None,
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án Tủ Bếp chữ L: tách Chậu rửa (SEG_1) và Bếp từ (SEG_2), chừa nẹp góc + tủ cao."""
     features = list(required_features) if required_features else [
@@ -831,7 +970,9 @@ def _solve_kitchen_l_shape(
     has_trash = "TRASH_BIN" in feat_set
     has_fridge = "FRIDGE" in feat_set
     has_pantry = "TALL_PANTRY" in feat_set
-    has_oven = "OVEN_TOWER" in feat_set or "OVEN" in feat_set
+    oven_place = "TOWER" if str(oven_placement or "BASE").strip().upper() == "TOWER" else "BASE"
+    has_oven_tower = ("OVEN_TOWER" in feat_set) or (oven_place == "TOWER" and ("OVEN" in feat_set or "OVEN_BASE" in feat_set))
+    has_oven_base = ("OVEN_BASE" in feat_set or ("OVEN" in feat_set and oven_place == "BASE")) and not has_oven_tower
 
     kitchen_std = (load_standards(base_dir=base_dir).get("kitchen") or {})
     counter_h = (
@@ -844,11 +985,8 @@ def _solve_kitchen_l_shape(
         if corner_filler_mm is not None
         else kitchen_std.get("corner_filler_base", 25.0)
     )
-    cf_upper = float(
-        corner_filler_mm
-        if corner_filler_mm is not None
-        else kitchen_std.get("corner_filler_upper", 25.0)
-    )
+    # Tủ bếp trên T1 + Tầng kịch trần T2: không dùng nẹp góc (cánh 2 nhánh giao góc sát nhau chừa khe mở 3mm)
+    cf_upper = 0.0
 
     l1 = float(seg1_width)
     l2 = float(seg2_width)
@@ -875,11 +1013,33 @@ def _solve_kitchen_l_shape(
     fridge_on_seg1 = has_fridge and fridge_pos == "LEFT" and (l1 - fridge_w_std) >= 1500.0
     fridge_on_seg2 = has_fridge and not fridge_on_seg1
 
+    pantry_w_std = locked.get("TALL_PANTRY", float(pantry_width) if (pantry_width is not None and float(pantry_width) > 0.0) else 450.0)
+    pantry_pos_raw = str(pantry_position or "AUTO").strip().upper()
+    if not has_pantry:
+        pantry_on_seg1 = False
+        pantry_on_seg2 = False
+    elif pantry_pos_raw == "BESIDE_FRIDGE" and has_fridge:
+        if fridge_on_seg1 and (l1 - fridge_w_std - pantry_w_std) >= 1400.0:
+            pantry_on_seg1, pantry_on_seg2 = True, False
+        else:
+            pantry_on_seg1, pantry_on_seg2 = False, True
+    elif pantry_pos_raw == "LEFT":
+        need_s1 = (fridge_w_std if fridge_on_seg1 else 0.0) + pantry_w_std
+        if (l1 - need_s1) >= 1400.0:
+            pantry_on_seg1, pantry_on_seg2 = True, False
+        else:
+            pantry_on_seg1, pantry_on_seg2 = False, True
+    else:
+        # AUTO hoặc RIGHT: mặc định đặt cuối SEG_2 (đầu đối diện tủ lạnh)
+        pantry_on_seg1, pantry_on_seg2 = False, True
+
+    seg1_tall_w = (fridge_w_std if fridge_on_seg1 else 0.0) + (pantry_w_std if pantry_on_seg1 else 0.0)
+
     results: Dict[str, CabinetSpec] = {}
     for variant, wide_mode in (("PA1_BALANCED", False), ("PA2_WIDE_BAYS", True)):
-        # ---- NHÁNH 1 (SEG_1): [Tủ lạnh nếu ĐẦU TRÁI] + Chậu rửa + Máy rửa bát + Khoang góc ----
+        # ---- NHÁNH 1 (SEG_1): [Tủ lạnh?] + [Tủ đồ khô?] + Chậu rửa + Máy rửa bát + Khoang góc ----
         seg1_items: List[Tuple[str, float]] = []
-        seg1_usable = _round_mm(l1 - fridge_w_std) if fridge_on_seg1 else l1
+        seg1_usable = _round_mm(l1 - seg1_tall_w)
         rem1 = seg1_usable
         corner_role = "CORNER_LAZY_SUSAN" if ("CORNER_LAZY_SUSAN" in feat_set or "CORNER_UNIT" in feat_set) else "CORNER_BLIND"
         corner_w = locked.get(corner_role, 900.0 if seg1_usable >= 2400.0 else max(800.0, base_depth + 200.0))
@@ -928,28 +1088,46 @@ def _solve_kitchen_l_shape(
             base_dir=base_dir,
             id_prefix="S1_",
         )
+        seg1_leading_tall: List[ModuleSpec] = []
         if fridge_on_seg1:
-            fr_mod1 = _make_fridge_module(
-                mod_id="S1_T_FRIDGE_1",
-                segment_id="SEG_1",
-                width=fridge_w_std,
-                brand=brand,
-                custom_items=custom_items,
-                base_dir=base_dir,
-                fridge_height=fridge_height,
-                fridge_depth=fridge_depth,
-                fridge_is_cavity=fridge_is_cavity,
+            seg1_leading_tall.append(
+                _make_fridge_module(
+                    mod_id="S1_T_FRIDGE_1",
+                    segment_id="SEG_1",
+                    width=fridge_w_std,
+                    brand=brand,
+                    custom_items=custom_items,
+                    base_dir=base_dir,
+                    fridge_height=fridge_height,
+                    fridge_depth=fridge_depth,
+                    fridge_is_cavity=fridge_is_cavity,
+                )
             )
-            seg1_base = [fr_mod1] + seg1_base
+        if pantry_on_seg1:
+            seg1_leading_tall.append(
+                _make_pantry_module(
+                    mod_id="S1_T_TALL_PANTRY_1",
+                    segment_id="SEG_1",
+                    width=pantry_w_std,
+                    brand=brand,
+                    custom_items=custom_items,
+                    base_dir=base_dir,
+                    pantry_depth=pantry_depth,
+                    pantry_door_style=pantry_door_style,
+                    pantry_interior=pantry_interior,
+                )
+            )
+        if seg1_leading_tall:
+            seg1_base = seg1_leading_tall + seg1_base
 
-        # ---- NHÁNH 2 (SEG_2): Bếp từ + Gia vị/Gạo + Khối Tủ Cao (nếu có) ----
+        # ---- NHÁNH 2 (SEG_2): Bếp từ + [Lò nướng đặt tủ dưới?] + Gia vị/Gạo + Khối Tủ Cao (nếu có) ----
         tall_mods: List[ModuleSpec] = []
         tall_total_w = 0.0
         tall_candidates: List[Tuple[str, float]] = []
-        if has_oven:
-            tall_candidates.append(("OVEN_TOWER", locked.get("OVEN_TOWER", 600.0)))
-        if has_pantry:
-            tall_candidates.append(("TALL_PANTRY", locked.get("TALL_PANTRY", 450.0)))
+        if has_oven_tower:
+            tall_candidates.append(("OVEN_TOWER", locked.get("OVEN_TOWER", float(oven_width) if oven_width else 600.0)))
+        if pantry_on_seg2:
+            tall_candidates.append(("TALL_PANTRY", pantry_w_std))
         if fridge_on_seg2:
             cand_fw = fridge_w_std if (l2_base_usable - fridge_w_std >= 700.0) else (780.0 if (l2_base_usable - 780.0 >= 700.0) else 740.0)
             tall_candidates.append(("FRIDGE", cand_fw))
@@ -969,6 +1147,18 @@ def _solve_kitchen_l_shape(
                         fridge_depth=fridge_depth,
                         fridge_is_cavity=fridge_is_cavity,
                     )
+                elif t_role == "TALL_PANTRY":
+                    tmod = _make_pantry_module(
+                        mod_id=f"S2_T_TALL_PANTRY_{t_idx}",
+                        segment_id="SEG_2",
+                        width=t_w,
+                        brand=brand,
+                        custom_items=custom_items,
+                        base_dir=base_dir,
+                        pantry_depth=pantry_depth,
+                        pantry_door_style=pantry_door_style,
+                        pantry_interior=pantry_interior,
+                    )
                 else:
                     tmod = ModuleSpec(
                         id=f"S2_T_{t_role}_{t_idx}",
@@ -983,9 +1173,14 @@ def _solve_kitchen_l_shape(
                 tall_total_w += t_w
 
         seg2_base_span = _round_mm(l2_base_usable - tall_total_w)
+        oven_w_pref = locked.get("OVEN_BASE", float(oven_width) if (oven_width is not None and float(oven_width) > 0.0) else 600.0)
         cook_w = locked.get("COOKTOP", 800.0 if seg2_base_span >= 1100.0 else min(700.0, seg2_base_span))
+        oven_base_w = oven_w_pref if (has_oven_base and seg2_base_span - cook_w >= oven_w_pref) else 0.0
+        if has_oven_base and oven_base_w == 0.0 and "COOKTOP" not in locked and seg2_base_span >= 700.0 + oven_w_pref:
+            cook_w = 700.0
+            oven_base_w = oven_w_pref
         seg2_items: List[Tuple[str, float]] = []
-        rem2 = _round_mm(seg2_base_span - cook_w)
+        rem2 = _round_mm(seg2_base_span - cook_w - oven_base_w)
 
         if not wide_mode and has_spice and rem2 >= 300.0:
             sw = locked.get("PULLOUT_SPICE", 300.0)
@@ -993,6 +1188,8 @@ def _solve_kitchen_l_shape(
                 seg2_items.append(("PULLOUT_SPICE", sw))
                 rem2 -= sw
         seg2_items.append(("COOKTOP", cook_w))
+        if oven_base_w > 0.0:
+            seg2_items.append(("OVEN_BASE", oven_base_w))
         if not wide_mode and has_rice and rem2 >= 300.0:
             rw = locked.get("RICE_BIN", 300.0)
             if rem2 - rw == 0.0 or rem2 - rw >= MIN_KITCHEN_MODULE_W:
@@ -1009,6 +1206,7 @@ def _solve_kitchen_l_shape(
             wide_mode=wide_mode,
             custom_items=custom_items,
             base_dir=base_dir,
+            oven_height=oven_height,
         )
 
         # Tủ bếp trên SEG_2 chỉ phủ phần không có TALL, khóa cân tim HOOD <-> COOKTOP
@@ -1372,6 +1570,14 @@ def solve_layout(
     fridge_height: Optional[float] = None,
     fridge_depth: Optional[float] = None,
     fridge_is_cavity: bool = False,
+    pantry_position: str = "AUTO",
+    pantry_width: Optional[float] = None,
+    pantry_depth: Optional[float] = None,
+    pantry_door_style: str = "SOLID",
+    pantry_interior: str = "SHELVES_5",
+    oven_placement: str = "BASE",
+    oven_width: Optional[float] = None,
+    oven_height: Optional[float] = None,
 ) -> Dict[str, CabinetSpec]:
     """Sinh 2 phương án `CabinetSpec` (`PA1_BALANCED`, `PA2_WIDE_BAYS`) cân tim cho đủ 4 hệ tủ xưởng."""
     ctype = str(cabinet_type).strip().lower()
@@ -1405,6 +1611,14 @@ def solve_layout(
                 fridge_height=fridge_height,
                 fridge_depth=fridge_depth,
                 fridge_is_cavity=fridge_is_cavity,
+                pantry_position=pantry_position,
+                pantry_width=pantry_width,
+                pantry_depth=pantry_depth,
+                pantry_door_style=pantry_door_style,
+                pantry_interior=pantry_interior,
+                oven_placement=oven_placement,
+                oven_width=oven_width,
+                oven_height=oven_height,
             )
         return _solve_kitchen(
             total_width=float(total_width),
@@ -1424,6 +1638,14 @@ def solve_layout(
             fridge_height=fridge_height,
             fridge_depth=fridge_depth,
             fridge_is_cavity=fridge_is_cavity,
+            pantry_position=pantry_position,
+            pantry_width=pantry_width,
+            pantry_depth=pantry_depth,
+            pantry_door_style=pantry_door_style,
+            pantry_interior=pantry_interior,
+            oven_placement=oven_placement,
+            oven_width=oven_width,
+            oven_height=oven_height,
         )
     if ctype == "wardrobe":
         return _solve_wardrobe(

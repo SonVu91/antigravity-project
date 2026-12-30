@@ -68,6 +68,14 @@ class V6SolveRequest(BaseModel):
     fridge_height: Optional[float] = Field(default=None, gt=0.0)
     fridge_depth: Optional[float] = Field(default=None, gt=0.0)
     fridge_is_cavity: bool = False
+    pantry_position: Literal["AUTO", "LEFT", "RIGHT", "BESIDE_FRIDGE"] = "AUTO"
+    pantry_width: Optional[float] = Field(default=None, gt=0.0)
+    pantry_depth: Optional[float] = Field(default=None, gt=0.0)
+    pantry_door_style: Literal["SOLID", "GLASS_FRAME_80"] = "SOLID"
+    pantry_interior: Literal["SHELVES_5", "PULLOUT_6_TIER"] = "SHELVES_5"
+    oven_placement: Literal["BASE", "TOWER"] = "BASE"
+    oven_width: Optional[float] = Field(default=None, gt=0.0)
+    oven_height: Optional[float] = Field(default=None, gt=0.0)
 
 
 class V6RenderRequest(BaseModel):
@@ -318,6 +326,14 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
             fridge_height=req.fridge_height,
             fridge_depth=req.fridge_depth,
             fridge_is_cavity=req.fridge_is_cavity,
+            pantry_position=req.pantry_position,
+            pantry_width=req.pantry_width,
+            pantry_depth=req.pantry_depth,
+            pantry_door_style=req.pantry_door_style,
+            pantry_interior=req.pantry_interior,
+            oven_placement=req.oven_placement,
+            oven_width=req.oven_width,
+            oven_height=req.oven_height,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

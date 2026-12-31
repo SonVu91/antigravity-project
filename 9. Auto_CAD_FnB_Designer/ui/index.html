@@ -5,80 +5,223 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Auto CAD FnB Designer — Studio 2D</title>
   <style>
-    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --green:#22c55e; --yellow:#f59e0b; --red:#ef4444; }
+    :root {
+      --bg:#0b1120; --card:#162033; --panel:#0f172a; --border:#2b3b55;
+      --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --accent-dark:#0284c7;
+      --green:#22c55e; --yellow:#f59e0b; --red:#ef4444; --orange:#f97316;
+    }
     * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); }
-    header { padding: 16px 24px; background: #020617; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
-    header h1 { margin: 0; font-size: 18px; color: var(--accent); }
-    .container { max-width: 1320px; margin: 20px auto; padding: 0 20px; display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
-    .card { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    header {
+      padding: 14px 24px; background: #020617; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    header h1 { margin: 0; font-size: 18px; color: var(--accent); display: flex; align-items: center; gap: 10px; }
+    .status-pill {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .status-ok { background: rgba(34,197,94,.18); color: var(--green); border: 1px solid rgba(34,197,94,.4); }
+    .status-err { background: rgba(239,68,68,.2); color: #fca5a5; border: 1px solid rgba(239,68,68,.5); }
+    #offlineBanner {
+      display: none; background: #451a03; border-bottom: 1px solid #f59e0b; color: #fef3c7;
+      padding: 12px 24px; font-size: 13px; line-height: 1.5;
+    }
+    #offlineBanner code { background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 4px; color: #fde68a; }
+    .container {
+      max-width: 1440px; margin: 18px auto; padding: 0 20px;
+      display: grid; grid-template-columns: 390px 1fr; gap: 20px; align-items: start;
+    }
+    @media (max-width: 980px) { .container { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
     .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
-    input, select, button { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: var(--text); font-size: 13px; }
-    button { background: #0284c7; border: none; font-weight: 600; cursor: pointer; margin-top: 10px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; font-weight: 500; }
+    input, select, button {
+      width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid #475569;
+      background: var(--panel); color: var(--text); font-size: 13px;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    button {
+      background: var(--accent-dark); border: none; font-weight: 600; cursor: pointer;
+      margin-top: 10px; transition: background .15s;
+    }
     button:hover { background: #0369a1; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.cad-btn { background: #1d4ed8; }
+    button.cad-btn:hover { background: #1e40af; }
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-    .plan-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px; }
+    .brand-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .brand-pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+      background: #1e293b; border: 1px solid #475569; color: #e2e8f0; width: auto; margin: 0; font-weight: 500;
+    }
+    .brand-pill.active { background: rgba(56,189,248,.22); border-color: var(--accent); color: var(--accent); }
+
+    /* Mode Selector Cards (Gộp vs Tách) */
+    .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+    .mode-card {
+      background: var(--panel); border: 1.5px solid #334155; border-radius: 8px;
+      padding: 10px; cursor: pointer; text-align: left; transition: all .15s; margin: 0;
+    }
+    .mode-card:hover { border-color: #64748b; }
+    .mode-card.active { border-color: var(--accent); background: rgba(56,189,248,.12); }
+    .mode-card .title { font-size: 13px; font-weight: 700; color: var(--text); display: block; }
+    .mode-card .desc { font-size: 11px; color: var(--muted); display: block; margin-top: 3px; line-height: 1.35; }
+    .sub-pos-wrap {
+      margin-top: 8px; padding: 8px 10px; border-radius: 7px;
+      background: rgba(249,115,22,.10); border: 1px solid rgba(249,115,22,.35);
+    }
+    .pos-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+    .pos-btn {
+      padding: 6px 8px; font-size: 12px; margin: 0; background: var(--panel);
+      border: 1px solid #475569; color: #cbd5e1; font-weight: 600;
+    }
+    .pos-btn.active { background: rgba(249,115,22,.25); border-color: var(--orange); color: #fdba74; }
+
+    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .plan-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .GREEN { background: rgba(34,197,94,.2); color: var(--green); }
     .YELLOW { background: rgba(245,158,11,.2); color: var(--yellow); }
     .RED { background: rgba(239,68,68,.2); color: var(--red); }
-    svg.preview { width: 100%; height: 240px; background: #020617; border-radius: 6px; border: 1px solid #334155; margin: 8px 0; }
-    .kpi { font-size: 12px; color: var(--muted); line-height: 1.6; }
-    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-    .actions a, .actions button { flex: 1; text-align: center; text-decoration: none; padding: 7px 8px; border-radius: 6px; font-size: 12px; margin-top: 0; }
+
+    .svg-wrap { position: relative; margin: 8px 0; cursor: zoom-in; }
+    svg.preview {
+      width: 100%; height: 290px; background: #040915; border-radius: 8px;
+      border: 1px solid #334155; display: block;
+    }
+    .zoom-hint {
+      position: absolute; right: 8px; bottom: 8px; background: rgba(2,6,23,.82);
+      border: 1px solid #475569; color: #e2e8f0; font-size: 11px; padding: 3px 8px; border-radius: 5px;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .kpi { font-size: 12px; color: #cbd5e1; line-height: 1.65; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+    .actions a, .actions button {
+      text-align: center; text-decoration: none; padding: 7px 8px; border-radius: 6px;
+      font-size: 12px; margin-top: 0; font-weight: 600;
+    }
     .actions a { background: #334155; color: #fff; }
-    pre.log { background: #020617; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+    .actions a:hover { background: #475569; }
+    .actions .full { grid-column: 1 / -1; }
+    pre.log { background: #020617; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; color: #fde68a; }
+    .error-box { background: rgba(239,68,68,.15); border: 1px solid var(--red); color: #fecaca; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
+
+    /* Zoom Lightbox Modal */
+    #zoomModal {
+      display: none; position: fixed; inset: 0; background: rgba(2,6,23,.9); z-index: 999;
+      padding: 24px; align-items: center; justify-content: center; flex-direction: column;
+    }
+    #zoomModal.open { display: flex; }
+    #zoomBox { width: min(92vw, 1100px); height: min(84vh, 760px); background: #040915; border: 1px solid var(--accent); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; }
+    #zoomBox svg { width: 100%; height: 100%; }
   </style>
 </head>
 <body>
+  <div id="offlineBanner">
+    <strong>⚠ Bạn đang mở file HTML tĩnh (Preview IDE) — chưa kết nối với Backend Server!</strong><br/>
+    Vì vậy danh sách thương hiệu không tải được và các nút sinh bản vẽ sẽ không hoạt động.
+    Hãy nhấp đúp file <code>run_studio.bat</code> trong thư mục <code>9. Auto_CAD_FnB_Designer</code> (hoặc mở trình duyệt vào <code>http://127.0.0.1:8190</code>).
+  </div>
+
   <header>
-    <h1>Auto CAD FnB Designer — Multi-Brand 2D Studio</h1>
-    <a href="/api/site-template" style="color:#38bdf8;font-size:13px;text-decoration:none;">⬇ Tải Template Hiện Trạng (.dxf)</a>
+    <h1>
+      Auto CAD FnB Designer — Multi-Brand 2D Studio
+      <span id="serverStatus" class="status-pill status-err">● Đang kết nối...</span>
+    </h1>
+    <a href="/api/site-template" style="color:#38bdf8;font-size:13px;text-decoration:none;font-weight:600;">⬇ Tải Template Hiện Trạng (.dxf)</a>
   </header>
 
   <div class="container">
     <div>
+      <!-- 1. THƯƠNG HIỆU -->
       <div class="card">
-        <h2>1. Thương Hiệu & Đổi Tên Nhanh</h2>
-        <label>Chọn thương hiệu áp dụng</label>
-        <select id="brandSelect"></select>
-        <details style="margin-top:10px;">
-          <summary style="font-size:12px;color:#38bdf8;cursor:pointer;">+ Tạo thương hiệu kế thừa mới (VD: Phở Bát Đàn)</summary>
-          <label>Tên thương hiệu hiển thị</label>
-          <input id="newBrandName" placeholder="Phở Bát Đàn" />
-          <label>Tiền tố tên file (Prefix)</label>
-          <input id="newBrandPrefix" placeholder="PBD" />
-          <button class="secondary" onclick="createBrand()">Tạo & Kế Thừa Chuẩn Gốc</button>
-        </details>
+        <h2>1. Thương Hiệu (Chọn Sẵn Hoặc Gõ Mới)</h2>
+        <label>Tên thương hiệu áp dụng (gõ thẳng tên mới nếu muốn tạo nhanh)</label>
+        <input id="brandInput" list="brandDatalist" placeholder="VD: Phở Lý Quốc Sư, Phở Bát Đàn, Phở Thìn..." autocomplete="off" />
+        <datalist id="brandDatalist"></datalist>
+        <div id="brandPills" class="brand-pills"></div>
+        <div class="row2" style="margin-top:6px;">
+          <div>
+            <label>Tiền tố file (tuỳ chọn)</label>
+            <input id="newBrandPrefix" placeholder="VD: PBD, PLQS..." />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button class="secondary" style="margin-top:0;" onclick="saveTypedBrand()">+ Lưu Thương Hiệu</button>
+          </div>
+        </div>
       </div>
 
+      <!-- 2. MẶT BẰNG & CHẾ ĐỘ GỘP/TÁCH -->
       <div class="card">
-        <h2>2. Mặt Bằng Hiện Trạng & Chế Độ</h2>
+        <h2>2. Mặt Bằng & Chế Độ Bếp – Quầy</h2>
         <label>Tên công trình</label>
         <input id="projectName" value="co_so_moi_01" />
+
         <label>Chế độ tầng</label>
-        <select id="floorMode">
+        <select id="floorMode" onchange="toggleKitchenVisibility()">
           <option value="GROUND_FULL">Tầng trệt đầy đủ (Quầy + Bếp + Khách + WC)</option>
           <option value="UPPER_DINING_ONLY">Tầng bổ sung / Gác lửng (Chỉ Khu khách + WC)</option>
         </select>
-        <label>Kiểu bố cục Bếp & Quầy</label>
-        <select id="kitchenMode">
-          <option value="AUTO">Tự động chọn theo diện tích mặt bằng</option>
-          <option value="SPLIT_COUNTER_KITCHEN">Tách làm 2 khu (Quầy phở trước + Bếp sau)</option>
-          <option value="COMBINED_KITCHEN_COUNTER">Gộp làm 1 khu Bếp–Quầy chung</option>
-        </select>
+
+        <div id="kitchenModeSection">
+          <label>Chọn bố cục Quầy ra đồ & Bếp nấu</label>
+          <div class="mode-grid">
+            <button type="button" id="btnModeCombined" class="mode-card" onclick="selectKitchenMode('COMBINED_KITCHEN_COUNTER')">
+              <span class="title">🔗 Gộp 1 Khu Chung</span>
+              <span class="desc">Gộp Quầy ra đồ (nồi Chan/Chần) & Bếp nấu thành 1 cụm liên hoàn</span>
+            </button>
+            <button type="button" id="btnModeSplit" class="mode-card active" onclick="selectKitchenMode('SPLIT_COUNTER_KITCHEN')">
+              <span class="title">✂️ Tách 2 Khu Riêng</span>
+              <span class="desc">Quầy ra đồ 2 lớp ở đầu nhà, Bếp nấu tách riêng cuối nhà</span>
+            </button>
+          </div>
+
+          <div id="combinedPosWrap" class="sub-pos-wrap" style="display:none;">
+            <div style="font-size:11px;color:#fdba74;font-weight:600;">Vị trí đặt Khu Gộp (Quầy + Bếp):</div>
+            <div class="pos-toggle">
+              <button type="button" id="posFront" class="pos-btn active" onclick="selectCombinedPos('FRONT')">📍 Đầu nhà (Mặt tiền)</button>
+              <button type="button" id="posRear" class="pos-btn" onclick="selectCombinedPos('REAR')">📍 Cuối nhà</button>
+            </div>
+          </div>
+
+          <label>Kiểu kê Khu Bàn Ăn (chuẩn 8 mẫu mới project_16..23)</label>
+          <select id="seatingStyle">
+            <option value="AUTO">Tự động theo mặt bằng (PA1 rời thoáng · PA2 cặp 2 bàn 8 chỗ)</option>
+            <option value="SPACED_SINGLE">Bàn 4 kê rời cách đều (thoáng, sang như project_20/21)</option>
+            <option value="PAIRED_8_SEATS">Ghép cặp 2 bàn 4 thành cụm 8 chỗ (như project_17/18/21)</option>
+          </select>
+
+          <label>Khu Rửa Bát (góc ướt cuối nhà)</label>
+          <select id="dishwashType">
+            <option value="SINK_WASH">Chậu rửa 2 hố / Rửa bệt + Phơi đồ</option>
+            <option value="DISHWASHER_1M8">Máy rửa bát công nghiệp 1m8 + Chậu tráng</option>
+          </select>
+
+          <div class="row2" style="margin-top:8px;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:#e2e8f0;">
+              <input type="checkbox" id="chkThanTai" checked style="width:auto;" /> 🏮 Bàn Thần Tài góc cửa
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:#e2e8f0;">
+              <input type="checkbox" id="chkDrinkFridge" checked style="width:auto;" /> 🧊 Tủ mát bán nước
+            </label>
+          </div>
+        </div>
+
         <label>Tải file hiện trạng (.dxf hoặc .json) — hoặc nhập nhanh W×D bên dưới</label>
         <input type="file" id="siteFile" accept=".dxf,.json" />
         <div class="row2">
-          <div><label>Mặt tiền W (mm)</label><input type="number" id="widthMm" value="6000" /></div>
-          <div><label>Chiều sâu D (mm)</label><input type="number" id="depthMm" value="13000" /></div>
+          <div><label>Mặt tiền W (mm)</label><input type="number" id="widthMm" value="6000" min="2500" step="100" /></div>
+          <div><label>Chiều sâu D (mm)</label><input type="number" id="depthMm" value="13000" min="4000" step="100" /></div>
         </div>
-        <button onclick="generatePlans()">⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)</button>
+        <button id="btnGenerate" onclick="generatePlans()">⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)</button>
       </div>
 
+      <!-- 3. NẠP LAYOUT ĐÃ CHỈNH TAY -->
       <div class="card">
         <h2>3. Nạp <code>layout_chot.dxf</code> Đã Chỉnh Tay</h2>
         <label>File .dxf đã tinh chỉnh trên AutoCAD</label>
@@ -91,8 +234,17 @@
     <div>
       <div class="card">
         <h2>So Sánh Trực Quan 3 Phương Án & Điểm Đối Chiếu Kho Mẫu</h2>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8;"></i>Bàn 4 / Bàn 2 (kèm ghế)</span>
+          <span><i class="dot" style="background:#f59e0b;"></i>Quầy phở & Nồi phở</span>
+          <span><i class="dot" style="background:#f97316;"></i>Bếp nấu / Khu gộp</span>
+          <span><i class="dot" style="background:#eab308;"></i>Thu ngân</span>
+          <span><i class="dot" style="background:#a855f7;"></i>WC (Bồn cầu + Lavabo)</span>
+          <span><i class="dot" style="background:#22c55e;"></i>Cửa ra vào</span>
+        </div>
+        <div id="uiAlert"></div>
         <div id="plansContainer" class="plans-grid">
-          <div style="color:#94a3b8;font-size:13px;">Bấm "Sinh 3 Phương Án" ở cột trái để xem mô phỏng 2D & Scorecard đối chiếu 23 công trình mẫu.</div>
+          <div style="color:#94a3b8;font-size:13px;">Chọn Thương hiệu + chế độ <b>Gộp / Tách</b> rồi bấm <b>"⚡ Sinh 3 Phương Án"</b> để xem bản vẽ 2D chi tiết & xuất DXF.</div>
         </div>
       </div>
 
@@ -103,147 +255,484 @@
     </div>
   </div>
 
+  <!-- Zoom Lightbox -->
+  <div id="zoomModal" onclick="if(event.target.id==='zoomModal') closeZoom()">
+    <div id="zoomBox">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong id="zoomTitle" style="color:#38bdf8;font-size:15px;"></strong>
+        <button class="secondary" style="width:auto;margin:0;padding:5px 12px;" onclick="closeZoom()">✕ Đóng</button>
+      </div>
+      <div id="zoomSvgContainer" style="flex:1;min-height:0;"></div>
+    </div>
+  </div>
+
   <script>
-    let currentSessionId = null;
+    let serverOnline = false;
+    let brandsList = [];
+    let selectedKitchenMode = 'SPLIT_COUNTER_KITCHEN';
+    let selectedCombinedPos = 'FRONT';
+    let lastPlanSvgs = {};
+
+    function showAlert(msg) {
+      const el = document.getElementById('uiAlert');
+      el.innerHTML = msg ? `<div class="error-box">${msg}</div>` : '';
+    }
+
+    function selectKitchenMode(mode) {
+      selectedKitchenMode = mode;
+      document.getElementById('btnModeCombined').classList.toggle('active', mode === 'COMBINED_KITCHEN_COUNTER');
+      document.getElementById('btnModeSplit').classList.toggle('active', mode === 'SPLIT_COUNTER_KITCHEN');
+      document.getElementById('combinedPosWrap').style.display = (mode === 'COMBINED_KITCHEN_COUNTER') ? 'block' : 'none';
+    }
+
+    function selectCombinedPos(pos) {
+      selectedCombinedPos = pos;
+      document.getElementById('posFront').classList.toggle('active', pos === 'FRONT');
+      document.getElementById('posRear').classList.toggle('active', pos === 'REAR');
+    }
+
+    function toggleKitchenVisibility() {
+      const fm = document.getElementById('floorMode').value;
+      document.getElementById('kitchenModeSection').style.display = (fm === 'GROUND_FULL') ? 'block' : 'none';
+    }
+
+    function setOfflineUI(reason) {
+      serverOnline = false;
+      document.getElementById('offlineBanner').style.display = 'block';
+      const st = document.getElementById('serverStatus');
+      st.className = 'status-pill status-err';
+      st.textContent = '● Chưa kết nối Server';
+      showAlert(reason || 'Chưa kết nối tới Backend Server. Hãy chạy file <b>run_studio.bat</b> và mở <b>http://127.0.0.1:8190</b>.');
+    }
+
+    function setOnlineUI() {
+      serverOnline = true;
+      document.getElementById('offlineBanner').style.display = 'none';
+      const st = document.getElementById('serverStatus');
+      st.className = 'status-pill status-ok';
+      st.textContent = `● Server sẵn sàng (${window.location.host})`;
+      showAlert('');
+    }
 
     async function loadBrands() {
-      const res = await fetch('/api/brands');
-      const data = await res.json();
-      const sel = document.getElementById('brandSelect');
-      sel.innerHTML = '';
-      for (const b of data.brands) {
-        const opt = document.createElement('option');
-        opt.value = b.brand_id;
-        opt.textContent = `${b.brand_name} (${b.overrides.file_prefix})`;
-        sel.appendChild(opt);
+      if (window.location.protocol === 'file:') {
+        setOfflineUI();
+        return;
+      }
+      try {
+        const res = await fetch('/api/brands');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        brandsList = data.brands || [];
+        setOnlineUI();
+        renderBrandSelector();
+      } catch (err) {
+        setOfflineUI();
       }
     }
 
-    async function createBrand() {
-      const name = document.getElementById('newBrandName').value.trim();
-      const prefix = document.getElementById('newBrandPrefix').value.trim();
-      if (!name) return alert('Vui lòng nhập tên thương hiệu');
-      const id = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-      await fetch('/api/brands', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ brand_id: id, brand_name: name, base_brand_id: 'pho_ly_quoc_su', file_prefix: prefix || undefined })
-      });
-      await loadBrands();
-      document.getElementById('brandSelect').value = id;
+    function renderBrandSelector() {
+      const dl = document.getElementById('brandDatalist');
+      const pills = document.getElementById('brandPills');
+      const input = document.getElementById('brandInput');
+      dl.innerHTML = '';
+      pills.innerHTML = '';
+
+      if (!input.value.trim() && brandsList.length > 0) {
+        input.value = brandsList[0].brand_name;
+      }
+      const curVal = input.value.trim().toLowerCase();
+
+      for (const b of brandsList) {
+        const opt = document.createElement('option');
+        opt.value = b.brand_name;
+        dl.appendChild(opt);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'brand-pill' + (b.brand_name.toLowerCase() === curVal ? ' active' : '');
+        btn.textContent = `${b.brand_name} (${b.overrides.file_prefix})`;
+        btn.onclick = () => {
+          input.value = b.brand_name;
+          renderBrandSelector();
+        };
+        pills.appendChild(btn);
+      }
     }
 
+    function resolveBrandPayload() {
+      const typed = document.getElementById('brandInput').value.trim();
+      const matched = brandsList.find(b => b.brand_name.toLowerCase() === typed.toLowerCase() || b.brand_id === typed);
+      if (matched) return { brand_id: matched.brand_id, custom_brand_name: '' };
+      return { brand_id: 'pho_ly_quoc_su', custom_brand_name: typed || 'Phở Lý Quốc Sư' };
+    }
+
+    async function saveTypedBrand() {
+      if (!serverOnline) return setOfflineUI();
+      const name = document.getElementById('brandInput').value.trim();
+      const prefix = document.getElementById('newBrandPrefix').value.trim();
+      if (!name) return alert('Vui lòng gõ tên thương hiệu trước khi lưu.');
+      const id = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      try {
+        const res = await fetch('/api/brands', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ brand_id: id, brand_name: name, base_brand_id: 'pho_ly_quoc_su', file_prefix: prefix || undefined })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        await loadBrands();
+        document.getElementById('brandInput').value = name;
+        renderBrandSelector();
+      } catch (err) {
+        showAlert('Lỗi tạo thương hiệu: ' + err.message);
+      }
+    }
+
+    // --- ARCHITECTURAL 2D SVG RENDERER ---
     function renderSvg(site, plan) {
       const xs = site.boundary_polygon.map(p => p[0]);
       const ys = site.boundary_polygon.map(p => p[1]);
-      const maxX = Math.max(...xs), maxY = Math.max(...ys);
-      const pad = 400;
-      const vb = `${-pad} ${-pad} ${maxX + pad*2} ${maxY + pad*2}`;
-      const polyPts = site.boundary_polygon.map(p => `${p[0]},${maxY - p[1]}`).join(' ');
-      let rects = '';
-      const colors = { TABLE_4:'#38bdf8', TABLE_2:'#7dd3fc', PHO_COUNTER:'#f59e0b', COMBINED_KITCHEN_COUNTER:'#f97316', BACK_KITCHEN:'#fb923c', CASHIER:'#eab308', WC_ZONE:'#a855f7' };
-      for (const b of plan.placed_blocks) {
-        const col = colors[b.role] || '#94a3b8';
-        const x = b.x - b.w_mm / 2;
-        const y = (maxY - b.y) - b.d_mm / 2;
-        rects += `<rect x="${x}" y="${y}" width="${b.w_mm}" height="${b.d_mm}" fill="${col}" fill-opacity="0.35" stroke="${col}" stroke-width="45" />`;
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const W = maxX - minX, D = maxY - minY;
+      const pad = 950;
+      const vb = `${minX - pad} ${-pad} ${W + pad * 2} ${D + pad * 2}`;
+      const toY = (y) => (maxY - y);
+
+      const polyPts = site.boundary_polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
+      const wt = 220;
+
+      // Entrance X centered in the open frontage gap (clear of front counter/cashier)
+      let entX = 0.5 * (minX + maxX);
+      const frontBlocks = plan.placed_blocks.filter(b =>
+        (b.role === 'PHO_COUNTER' || b.role === 'CASHIER' || b.role === 'COMBINED_KITCHEN_COUNTER') &&
+        (b.y - b.d_mm / 2) < (minY + 1500)
+      );
+      if (frontBlocks.length > 0) {
+        const fbMin = Math.min(...frontBlocks.map(b => b.x - b.w_mm / 2));
+        const fbMax = Math.max(...frontBlocks.map(b => b.x + b.w_mm / 2));
+        const leftGap = fbMin - minX, rightGap = maxX - fbMax;
+        entX = rightGap >= leftGap ? (fbMax + rightGap / 2) : (minX + leftGap / 2);
       }
-      return `<svg class="preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">
-        <polygon points="${polyPts}" fill="#1e293b" stroke="#e2e8f0" stroke-width="80" />
-        ${rects}
-      </svg>`;
+      const doorW = Math.min(1500, Math.max(1100, W * 0.24));
+      const leafW = doorW / 2;
+      entX = Math.max(minX + leafW + 150, Math.min(maxX - leafW - 150, entX));
+      const dL = entX - leafW, dR = entX + leafW;
+      const frontY = toY(minY);
+
+      let parts = [];
+
+      // Thick exterior wall shell
+      parts.push(`<rect x="${minX - wt}" y="${-wt}" width="${W + wt*2}" height="${D + wt*2}" fill="#334155" stroke="#94a3b8" stroke-width="35" />`);
+      parts.push(`<polygon points="${polyPts}" fill="#0f172a" stroke="#e2e8f0" stroke-width="50" />`);
+
+      // Obstacles
+      for (const o of (site.obstacles || [])) {
+        const opts = o.polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
+        parts.push(`<polygon points="${opts}" fill="#475569" stroke="#cbd5e1" stroke-width="40" />`);
+      }
+
+      // Double entrance door with swing arcs
+      parts.push(`<rect x="${dL}" y="${frontY - 20}" width="${doorW}" height="${wt + 40}" fill="#0f172a" />`);
+      parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - leafW}" stroke="#22c55e" stroke-width="45" />`);
+      parts.push(`<path d="M ${dL + leafW} ${frontY} A ${leafW} ${leafW} 0 0 0 ${dL} ${frontY - leafW}" fill="none" stroke="#22c55e" stroke-width="25" stroke-dasharray="80,60" />`);
+      parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - leafW}" stroke="#22c55e" stroke-width="45" />`);
+      parts.push(`<path d="M ${dR - leafW} ${frontY} A ${leafW} ${leafW} 0 0 1 ${dR} ${frontY - leafW}" fill="none" stroke="#22c55e" stroke-width="25" stroke-dasharray="80,60" />`);
+      parts.push(`<text x="${entX}" y="${frontY + wt + 320}" fill="#4ade80" font-size="220" font-weight="700" text-anchor="middle">▲ LỐI VÀO</text>`);
+
+      // Render each placed block with architectural detail
+      for (const b of plan.placed_blocks) {
+        const rot90 = Math.abs(Math.round(b.rotation_deg || 0)) % 180 === 90;
+        const w = rot90 ? b.d_mm : b.w_mm;
+        const h = rot90 ? b.w_mm : b.d_mm;
+        const x = b.x - w / 2;
+        const y = toY(b.y) - h / 2;
+        const cx = b.x, cy = toY(b.y);
+
+        if (b.role === 'TABLE_4' || b.role === 'TABLE_2') {
+          const isT4 = b.role === 'TABLE_4';
+          // Chairs sit along the 1487mm axis (horizontal when w > h, vertical when h > w)
+          const chairsHoriz = w >= h;
+          const tw = chairsHoriz ? w * 0.50 : w * 0.94;
+          const th = chairsHoriz ? h * 0.94 : h * 0.50;
+          const tx = cx - tw / 2, ty = cy - th / 2;
+          parts.push(`<rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="25" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="32" />`);
+          if (chairsHoriz) {
+            const cw = Math.min(260, (w - tw) * 0.42), ch = Math.min(340, th * (isT4 ? 0.38 : 0.58));
+            const offs = isT4 ? [-th * 0.25, th * 0.25] : [0];
+            for (const sy of offs) {
+              parts.push(`<rect x="${tx - cw - 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              parts.push(`<rect x="${tx + tw + 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+            }
+          } else {
+            const ch = Math.min(260, (h - th) * 0.42), cw = Math.min(340, tw * (isT4 ? 0.38 : 0.58));
+            const offs = isT4 ? [-tw * 0.25, tw * 0.25] : [0];
+            for (const sx of offs) {
+              parts.push(`<rect x="${cx + sx - cw/2}" y="${ty - ch - 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              parts.push(`<rect x="${cx + sx - cw/2}" y="${ty + th + 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+            }
+          }
+          parts.push(`<text x="${cx}" y="${cy + 60}" fill="#e0f2fe" font-size="165" font-weight="700" text-anchor="middle">${isT4 ? 'B4' : 'B2'}</text>`);
+        }
+        else if (b.role === 'PHO_COUNTER') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="45" />`);
+          if (w >= h) {
+            const r1 = Math.min(185, h * 0.27), r2 = Math.min(160, h * 0.23);
+            parts.push(`<circle cx="${x + w * 0.14}" cy="${cy}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<circle cx="${x + w * 0.34}" cy="${cy}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<rect x="${x + w * 0.78}" y="${y + 45}" width="${w * 0.19}" height="${h - 90}" fill="#1e293b" stroke="#fbbf24" stroke-width="22" />`);
+            parts.push(`<text x="${x + w * 0.62}" y="${cy + 55}" fill="#fde68a" font-size="145" font-weight="700" text-anchor="middle">RA ĐỒ</text>`);
+          } else {
+            const r1 = Math.min(180, w * 0.27), r2 = Math.min(155, w * 0.23);
+            parts.push(`<circle cx="${cx}" cy="${y + h * 0.16}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<circle cx="${cx}" cy="${y + h * 0.36}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<text x="${cx}" y="${y + h * 0.75}" fill="#fde68a" font-size="140" font-weight="700" text-anchor="middle">RA ĐỒ</text>`);
+          }
+        }
+        else if (b.role === 'CASHIER') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(234,179,8,0.28)" stroke="#eab308" stroke-width="40" />`);
+          parts.push(`<text x="${cx}" y="${cy + 50}" fill="#fef08a" font-size="145" font-weight="700" text-anchor="middle">THU NGÂN</text>`);
+        }
+        else if (b.role === 'BACK_KITCHEN') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="45" />`);
+          const sd = Math.min(680, h * 0.34);
+          // Gas stove (left 30%) + Bone pot (next 20%) under shared dashed Exhaust Hood
+          parts.push(`<rect x="${x + 35}" y="${y + 35}" width="${w * 0.30}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
+          parts.push(`<circle cx="${x + w * 0.11}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
+          parts.push(`<circle cx="${x + w * 0.24}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
+          parts.push(`<rect x="${x + w * 0.32}" y="${y + 35}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
+          parts.push(`<circle cx="${x + w * 0.415}" cy="${y + 35 + sd/2}" r="${Math.min(200, sd*0.33)}" fill="none" stroke="#fde047" stroke-width="26" />`);
+          // Shared exhaust hood dashed outline
+          parts.push(`<rect x="${x + 20}" y="${y + 20}" width="${w * 0.51}" height="${sd + 35}" fill="none" stroke="#e879f9" stroke-width="28" stroke-dasharray="90,60" />`);
+          // Double sink + Fridge
+          parts.push(`<rect x="${x + w * 0.53}" y="${y + 35}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
+          parts.push(`<rect x="${x + w * 0.81}" y="${y + 35}" width="${w * 0.17}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
+          // Floor drain trench 250mm
+          parts.push(`<rect x="${x + 35}" y="${y + 35 + sd + 30}" width="${w * 0.76}" height="180" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="18" />`);
+          // Bottom prep: Bàn chặt + Tủ đông
+          const pd = Math.min(520, h * 0.24);
+          parts.push(`<rect x="${x + 40}" y="${y + h - pd - 120}" width="${w * 0.36}" height="${pd}" fill="#1e293b" stroke="#fb923c" stroke-width="20" />`);
+          parts.push(`<rect x="${x + w * 0.42}" y="${y + h - pd - 120}" width="${w * 0.26}" height="${pd}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+          parts.push(`<text x="${cx}" y="${cy + 90}" fill="#fdba74" font-size="155" font-weight="700" text-anchor="middle">BẾP GA + XƯƠNG (HÚT MÙI) · RỬA</text>`);
+        }
+        else if (b.role === 'COMBINED_KITCHEN_COUNTER') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.18)" stroke="#f97316" stroke-width="50" />`);
+          const isFront = (plan.combined_zone_position !== 'REAR') && (b.y < 0.5 * (minY + maxY));
+          const sd = Math.min(640, h * 0.30);
+          const serveY = isFront ? (y + 35) : (y + h - sd - 35);
+          const cookY = isFront ? (y + h - sd - 35) : (y + 35);
+          // Serving strip: Nồi Chan + Nồi Chần + Ra đồ + Kệ bát
+          parts.push(`<rect x="${x + 35}" y="${serveY}" width="${w - 70}" height="${sd}" fill="rgba(245,158,11,0.32)" stroke="#fbbf24" stroke-width="28" />`);
+          parts.push(`<circle cx="${x + w * 0.14}" cy="${serveY + sd/2}" r="${Math.min(165, sd * 0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+          parts.push(`<circle cx="${x + w * 0.32}" cy="${serveY + sd/2}" r="${Math.min(145, sd * 0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+          parts.push(`<rect x="${x + w * 0.78}" y="${serveY + 25}" width="${w * 0.19}" height="${sd - 50}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
+          // Cooking strip: [Gas stove + Bone pot under shared dashed hood] + Sink + Fridge/Freezer
+          parts.push(`<rect x="${x + 35}" y="${cookY}" width="${w * 0.27}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
+          parts.push(`<rect x="${x + w * 0.31}" y="${cookY}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
+          parts.push(`<rect x="${x + 20}" y="${cookY - 18}" width="${w * 0.50}" height="${sd + 36}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
+          parts.push(`<rect x="${x + w * 0.52}" y="${cookY}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
+          parts.push(`<rect x="${x + w * 0.80}" y="${cookY}" width="${w * 0.18}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
+          parts.push(`<text x="${cx}" y="${cy + 55}" fill="#ffedd5" font-size="150" font-weight="700" text-anchor="middle">GỘP: CHAN/CHẦN · GA+XƯƠNG (HÚT MÙI)</text>`);
+        }
+        else if (b.role === 'WC_ZONE') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(168,85,247,0.20)" stroke="#a855f7" stroke-width="50" />`);
+          // Toilet + Lavabo symbols
+          parts.push(`<rect x="${x + w - 420}" y="${y + 140}" width="300" height="440" rx="90" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
+          parts.push(`<circle cx="${x + 300}" cy="${y + 280}" r="160" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
+          parts.push(`<text x="${cx}" y="${cy + 180}" fill="#e9d5ff" font-size="210" font-weight="700" text-anchor="middle">WC</text>`);
+        }
+        else if (b.role === 'THAN_TAI') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(239,68,68,0.28)" stroke="#f87171" stroke-width="36" />`);
+          parts.push(`<circle cx="${cx}" cy="${cy}" r="${Math.min(w, h) * 0.28}" fill="none" stroke="#fca5a5" stroke-width="24" />`);
+          parts.push(`<text x="${cx}" y="${y - 60}" fill="#fca5a5" font-size="135" font-weight="700" text-anchor="middle">THẦN TÀI</text>`);
+        }
+        else if (b.role === 'DRINK_FRIDGE') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(6,182,212,0.26)" stroke="#22d3ee" stroke-width="36" />`);
+          parts.push(`<line x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="#67e8f9" stroke-width="20" />`);
+          parts.push(`<text x="${cx}" y="${cy + 45}" fill="#cffafe" font-size="120" font-weight="700" text-anchor="middle">TỦ NƯỚC</text>`);
+        }
+        else if (b.role === 'DISHWASH_ZONE') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(59,130,246,0.24)" stroke="#60a5fa" stroke-width="40" />`);
+          const lbl = plan.dishwash_type === 'DISHWASHER_1M8' ? 'MÁY RỬA 1M8' : 'RỬA BÁT';
+          parts.push(`<text x="${cx}" y="${cy + 55}" fill="#bfdbfe" font-size="145" font-weight="700" text-anchor="middle">${lbl}</text>`);
+        }
+      }
+
+      // Dimension callouts
+      parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
+      parts.push(`<text x="${minX - wt - 240}" y="${D/2}" fill="#94a3b8" font-size="230" text-anchor="middle" transform="rotate(-90 ${minX - wt - 240} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
+
+      return `<svg class="preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
+    }
+
+    function openZoom(planId, title) {
+      document.getElementById('zoomTitle').textContent = title;
+      document.getElementById('zoomSvgContainer').innerHTML = lastPlanSvgs[planId] || '';
+      document.getElementById('zoomModal').classList.add('open');
+    }
+
+    function closeZoom() {
+      document.getElementById('zoomModal').classList.remove('open');
     }
 
     async function generatePlans() {
-      const fd = new FormData();
-      fd.append('brand_id', document.getElementById('brandSelect').value);
-      fd.append('project_name', document.getElementById('projectName').value);
-      fd.append('floor_mode', document.getElementById('floorMode').value);
-      fd.append('kitchen_counter_mode', document.getElementById('kitchenMode').value);
-      fd.append('width_mm', document.getElementById('widthMm').value);
-      fd.append('depth_mm', document.getElementById('depthMm').value);
-      const f = document.getElementById('siteFile').files[0];
-      if (f) fd.append('site_file', f);
+      if (!serverOnline) return setOfflineUI();
+      showAlert('');
+      const btn = document.getElementById('btnGenerate');
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang tính toán 3 phương án...';
 
-      const res = await fetch('/api/plan', { method: 'POST', body: fd });
-      const data = await res.json();
-      currentSessionId = data.session_id;
+      try {
+        const bp = resolveBrandPayload();
+        const fd = new FormData();
+        fd.append('brand_id', bp.brand_id);
+        if (bp.custom_brand_name) fd.append('custom_brand_name', bp.custom_brand_name);
+        fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
+        fd.append('floor_mode', document.getElementById('floorMode').value);
+        fd.append('kitchen_counter_mode', selectedKitchenMode);
+        fd.append('combined_zone_position', selectedCombinedPos);
+        fd.append('seating_style', document.getElementById('seatingStyle').value);
+        fd.append('dishwash_type', document.getElementById('dishwashType').value);
+        fd.append('include_than_tai', document.getElementById('chkThanTai').checked ? 'true' : 'false');
+        fd.append('include_drink_fridge', document.getElementById('chkDrinkFridge').checked ? 'true' : 'false');
+        fd.append('width_mm', document.getElementById('widthMm').value);
+        fd.append('depth_mm', document.getElementById('depthMm').value);
+        const f = document.getElementById('siteFile').files[0];
+        if (f) fd.append('site_file', f);
 
-      const wrap = document.getElementById('plansContainer');
-      wrap.innerHTML = '';
-      for (const item of data.plans) {
-        const p = item.plan, sc = item.scorecard;
-        const refs = sc.nearest_references.map(r => r.project_file).join(', ');
-        const div = document.createElement('div');
-        div.className = 'plan-card';
-        div.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${p.plan_id}</strong>
-            <span class="badge ${sc.overall_flag}">${sc.score}/100 (${sc.overall_flag})</span>
-          </div>
-          <div class="kpi">${p.label}</div>
-          ${renderSvg(data.site, p)}
-          <div class="kpi">
-            🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
-            📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Có lỗi ❌'}<br/>
-            📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
-          </div>
-          <div class="actions">
-            <a href="${item.download_url}">⬇ Tải .dxf</a>
-            <button onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất MB-01..04</button>
-          </div>`;
-        wrap.appendChild(div);
+        const res = await fetch('/api/plan', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+
+        // Refresh brand pills in case a new typed brand was auto-created
+        if (bp.custom_brand_name) await loadBrands();
+
+        const wrap = document.getElementById('plansContainer');
+        wrap.innerHTML = '';
+        lastPlanSvgs = {};
+
+        for (const item of data.plans) {
+          const p = item.plan, sc = item.scorecard;
+          const refs = (sc.nearest_references || []).map(r => r.project_file).join(', ');
+          const svgHtml = renderSvg(data.site, p);
+          lastPlanSvgs[p.plan_id] = svgHtml;
+          const cardTitle = `${p.plan_id} — ${p.label}`;
+
+          const div = document.createElement('div');
+          div.className = 'plan-card';
+          div.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>${p.plan_id}</strong>
+              <span class="badge ${sc.overall_flag}">${sc.score}/100 (${sc.overall_flag})</span>
+            </div>
+            <div class="kpi" style="color:#38bdf8;font-weight:600;margin-top:2px;">${p.label}</div>
+            <div class="svg-wrap" onclick="openZoom('${p.plan_id}', '${cardTitle.replace(/'/g, '')}')">
+              ${svgHtml}
+              <span class="zoom-hint">🔍 Phóng to</span>
+            </div>
+            <div class="kpi">
+              🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
+              📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Có lỗi ❌'}<br/>
+              📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
+            </div>
+            <div class="actions">
+              <a href="${item.download_url}">⬇ Tải .dxf</a>
+              <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
+              <button class="full" onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất Trọn Bộ MB-01..04 + BOQ</button>
+            </div>`;
+          wrap.appendChild(div);
+        }
+      } catch (err) {
+        showAlert('Lỗi sinh phương án: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)';
+      }
+    }
+
+    async function openInAutoCAD(sid, fname) {
+      if (!serverOnline) return setOfflineUI();
+      try {
+        const fd = new FormData();
+        fd.append('session_id', sid);
+        fd.append('filename', fname);
+        const res = await fetch('/api/open-autocad', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Không mở được AutoCAD');
+        alert('Đã gửi lệnh mở file trên AutoCAD:\n' + data.opened);
+      } catch (err) {
+        alert('Không thể mở AutoCAD trực tiếp: ' + err.message + '\nBạn vẫn có thể bấm "⬇ Tải .dxf" để mở thủ công.');
       }
     }
 
     async function deployFromSession(sid, fname) {
+      if (!serverOnline) return setOfflineUI();
+      const bp = resolveBrandPayload();
       const fd = new FormData();
-      fd.append('brand_id', document.getElementById('brandSelect').value);
-      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('brand_id', bp.brand_id);
+      fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('session_id', sid);
       fd.append('dxf_filename', fname);
-      const res = await fetch('/api/deploy', { method: 'POST', body: fd });
-      showDeployResult(await res.json());
+      try {
+        const res = await fetch('/api/deploy', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await res.text());
+        showDeployResult(await res.json());
+      } catch (err) {
+        showAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+      }
     }
 
     async function deployFromUpload() {
+      if (!serverOnline) return setOfflineUI();
       const f = document.getElementById('approvedFile').files[0];
       if (!f) return alert('Vui lòng chọn file layout_chot.dxf');
+      const bp = resolveBrandPayload();
       const fd = new FormData();
-      fd.append('brand_id', document.getElementById('brandSelect').value);
-      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('brand_id', bp.brand_id);
+      fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('approved_file', f);
-      const res = await fetch('/api/deploy', { method: 'POST', body: fd });
-      showDeployResult(await res.json());
+      try {
+        const res = await fetch('/api/deploy', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await res.text());
+        showDeployResult(await res.json());
+      } catch (err) {
+        showAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+      }
     }
 
     function showDeployResult(data) {
       document.getElementById('deployCard').style.display = 'block';
       const sc = data.scorecard;
-      const checksHtml = sc.checks.map(c => `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`).join('');
+      const dxfName = (data.dxf_download_url || '').split('/').pop();
+      const checksHtml = (sc.checks || []).map(c => `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`).join('');
       const warns = (data.result.warnings || []).length ? `<pre class="log">⚠ Cảnh báo:\n${data.result.warnings.join('\n')}</pre>` : '';
       document.getElementById('deployResult').innerHTML = `
         <p><span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span></p>
-        <div class="actions" style="max-width:460px;">
-          <a href="${data.dxf_download_url}">⬇ Tải Bộ Bản Vẽ MB-01..MB-04 (.dxf)</a>
-          <a href="${data.boq_download_url}">⬇ Tải Bảng BOQ (.xlsx)</a>
+        <div class="actions" style="max-width:560px;grid-template-columns:1fr 1fr 1fr;">
+          <a href="${data.dxf_download_url}">⬇ Tải MB-01..04 (.dxf)</a>
+          <a href="${data.boq_download_url}">⬇ Tải BOQ (.xlsx)</a>
+          <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>
         </div>
-        <ul style="font-size:12px;line-height:1.7;padding-left:18px;">${checksHtml}</ul>
+        <ul style="font-size:12px;line-height:1.7;padding-left:18px;margin-top:12px;">${checksHtml}</ul>
         ${warns}`;
+      document.getElementById('deployCard').scrollIntoView({ behavior: 'smooth' });
     }
 
     async function promoteRef() {
+      if (!serverOnline) return setOfflineUI();
       const f = document.getElementById('approvedFile').files[0];
       if (!f) return alert('Chọn file .dxf hoàn thiện ở mục 3 trước khi lưu vào kho mẫu');
+      const bp = resolveBrandPayload();
       const fd = new FormData();
-      fd.append('brand_id', document.getElementById('brandSelect').value);
-      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('brand_id', bp.brand_id);
+      fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('finalized_file', f);
       const res = await fetch('/api/promote-reference', { method: 'POST', body: fd });
       const data = await res.json();
       alert('Đã lưu vào kho công trình mẫu: ' + data.archived_path);
     }
 
+    document.getElementById('brandInput').addEventListener('input', renderBrandSelector);
     loadBrands();
   </script>
 </body>

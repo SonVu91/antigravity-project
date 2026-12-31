@@ -120,7 +120,10 @@ def find_nearest_references(
     def dist(ref: ReferenceProjectSummary) -> float:
         seat_diff = abs(ref.total_seats - target_seats)
         mode_penalty = 0.0 if ref.kitchen_mode == kitchen_mode else 8.0
-        return seat_diff + mode_penalty
+        # Prioritize the 8 newest high-finish projects (project_16..23) as gold standard
+        is_newest = any(f"project_{n}" in ref.project_file for n in range(16, 24))
+        recency_penalty = 0.0 if is_newest else 12.0
+        return seat_diff + mode_penalty + recency_penalty
 
     return sorted(valid, key=dist)[:top_k]
 

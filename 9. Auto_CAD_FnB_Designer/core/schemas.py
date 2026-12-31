@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 
 FloorMode = Literal["GROUND_FULL", "UPPER_DINING_ONLY"]
 KitchenCounterMode = Literal["AUTO", "SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"]
+CombinedZonePosition = Literal["FRONT", "REAR"]
+SeatingStyle = Literal["AUTO", "SPACED_SINGLE", "PAIRED_8_SEATS"]
+DishwashType = Literal["SINK_WASH", "DISHWASHER_1M8"]
 SiteArchetype = Literal[
     "TUBE_NARROW",
     "MEDIUM_RECT",
@@ -161,6 +164,11 @@ class SiteIR(BaseModel):
     site_archetype: SiteArchetype = "MEDIUM_RECT"
     floor_mode: FloorMode = "GROUND_FULL"
     kitchen_counter_mode: KitchenCounterMode = "AUTO"
+    combined_zone_position: CombinedZonePosition = "FRONT"
+    seating_style: SeatingStyle = "AUTO"
+    include_than_tai: bool = True
+    include_drink_fridge: bool = True
+    dishwash_type: DishwashType = "SINK_WASH"
 
 
 class PlacedBlock(BaseModel):
@@ -179,6 +187,9 @@ class LayoutPlan(BaseModel):
     plan_id: str
     label: str
     kitchen_counter_mode: Literal["SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"]
+    combined_zone_position: Optional[CombinedZonePosition] = None
+    seating_style_used: str = "SPACED_SINGLE"
+    dishwash_type: DishwashType = "SINK_WASH"
     floor_mode: FloorMode = "GROUND_FULL"
     placed_blocks: List[PlacedBlock] = Field(default_factory=list)
     total_seats: int = 0

@@ -20,6 +20,7 @@ from ezdxf import bbox as ezdxf_bbox
 from ezdxf.addons import Importer
 
 from core.boq_exporter import export_boq_xlsx
+from core.dxf_exporter import draw_architectural_shell
 from core.dxf_ingestor import classify_block_role
 from core.reference_auditor import BenchmarkScorecard, audit_tech_drawing_against_references
 from core.schemas import BrandStandards, TechDrawingSet
@@ -64,6 +65,9 @@ def _classify_approved_block(block_name: str, standards: BrandStandards) -> Opti
         "BACK_KITCHEN",
         "CASHIER",
         "WC_ZONE",
+        "THAN_TAI",
+        "DRINK_FRIDGE",
+        "DISHWASH_ZONE",
     ):
         if upper.startswith(prefix):
             return prefix
@@ -280,17 +284,15 @@ def _draw_base_architecture(
     dy: float,
     wall_layer: str,
 ) -> None:
-    msp.add_lwpolyline(
-        [(x + dx, y + dy) for x, y in data.boundary_pts],
-        close=True,
-        dxfattribs={"layer": wall_layer},
+    draw_architectural_shell(
+        msp=msp,
+        boundary_polygon=data.boundary_pts,
+        obstacles=data.obstacles,
+        wall_layer=wall_layer,
+        door_layer="A-Cua",
+        dx=dx,
+        dy=dy,
     )
-    for obs in data.obstacles:
-        msp.add_lwpolyline(
-            [(x + dx, y + dy) for x, y in obs],
-            close=True,
-            dxfattribs={"layer": "SITE_OBSTACLE"},
-        )
 
 
 def generate_technical_drawings(
@@ -323,9 +325,11 @@ def generate_technical_drawings(
 
     for lname, aci in [
         (wall_layer, 31),
+        ("WALL_OUTER", 31),
         ("WALL_NEW", 1),
         ("PARTITION_NEW", 4),
         (furn_layer, 21),
+        ("A-Cua", 3),
         (dim_layer, 8),
         (text_layer, 7),
         (mep_elec_layer, 1),
@@ -555,11 +559,12 @@ def generate_technical_drawings(
     # Mandatory MEP construction notes panel on MB-03
     mep_rules = standards.mep_rules
     notes_lines = [
-        f"GHI CHÚ KỸ THUẬT ĐIỆN – NƯỚC ({brand_title}):",
-        f"1. Nồi phở điện: nguồn {mep_rules.pho_pot_power}, dây {mep_rules.pho_pot_cable_spec}, H=+{mep_rules.pho_pot_elevation_z_mm:.0f}mm.",
-        f"2. Ổ cắm thiết bị / khu khách: H=+{mep_rules.outlet_elevation_z_mm:.0f}mm.",
-        "3. Bắt buộc lắp hố ga tách mỡ (Grease Trap) cho tuyến thoát quầy phở & khu rửa bát.",
-        "4. Rãnh thoát sàn bếp rộng 250 sâu 200, nối ống thoát chính D110–D200.",
+        f"GHI CHÚ KỸ THUẬT ĐIỆN – NƯỚC CHUẨN ({brand_title}):",
+        "1. Nồi Chan & Nồi Chần (Quầy ra đồ): mỗi nồi 1 AT 3P-32A riêng, dây 4x6 mm2, khoét mặt đá theo nồi thực tế.",
+        "2. Cụm Bếp ga CN 2 họng + Nồi Xương đặt sát nhau dưới 1 Chụp hút mùi công nghiệp chung (cao độ >= 2000mm).",
+        "3. Vòi cấp nước cao 1500mm riêng cho Nồi Xương; vòi xịt rửa sàn dài 8m tại khu bếp.",
+        "4. Rãnh thoát sàn rộng 250 sâu 200 chạy dọc bếp ga – nồi xương – rửa bát, nối ống thoát chính qua Hệ thống bể tách mỡ.",
+        f"5. Ổ cắm đôi khu khách, thu ngân, tủ đông, tủ mát: H=+{mep_rules.outlet_elevation_z_mm:.0f}mm.",
     ]
     msp.add_mtext(
         "\\P".join(notes_lines),

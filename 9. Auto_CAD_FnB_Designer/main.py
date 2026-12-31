@@ -18,7 +18,7 @@ from core.reference_auditor import (
     audit_layout_against_references,
     promote_project_to_reference,
 )
-from core.schemas import FloorMode, KitchenCounterMode
+from core.schemas import CombinedZonePosition, DishwashType, FloorMode, KitchenCounterMode, SeatingStyle
 from core.site_parser import create_site_template_dxf, parse_site_dxf, parse_site_json
 from core.space_planner import generate_layout_options
 from core.tech_drawing_generator import generate_technical_drawings
@@ -45,6 +45,11 @@ def serve_ui() -> HTMLResponse:
     if not ui_file.is_file():
         return HTMLResponse("<h1>UI not found</h1>", status_code=404)
     return HTMLResponse(ui_file.read_text(encoding="utf-8"))
+
+
+@app.get("/api/health")
+def api_health():
+    return {"status": "ok", "version": "1.2.0"}
 
 
 @app.get("/api/brands")
@@ -76,15 +81,44 @@ def api_download_site_template():
 @app.post("/api/plan")
 async def api_generate_plans(
     brand_id: str = Form("pho_ly_quoc_su"),
+    custom_brand_name: Optional[str] = Form(None),
     project_name: str = Form("du_an_moi"),
     floor_mode: FloorMode = Form("GROUND_FULL"),
     kitchen_counter_mode: KitchenCounterMode = Form("AUTO"),
+    combined_zone_position: CombinedZonePosition = Form("FRONT"),
+    seating_style: SeatingStyle = Form("AUTO"),
+    include_than_tai: bool = Form(True),
+    include_drink_fridge: bool = Form(True),
+    dishwash_type: DishwashType = Form("SINK_WASH"),
     width_mm: Optional[float] = Form(None),
     depth_mm: Optional[float] = Form(None),
     site_file: Optional[UploadFile] = File(None),
 ):
+    resolved_brand_id = (brand_id or "").strip() or "pho_ly_quoc_su"
+    if custom_brand_name and custom_brand_name.strip():
+        import re
+        import unicodedata
+
+        raw_name = custom_brand_name.strip()
+        existing = {b.brand_name.lower(): b.brand_id for b in list_brands(BRANDS_ROOT)}
+        if raw_name.lower() in existing:
+            resolved_brand_id = existing[raw_name.lower()]
+        else:
+            norm = unicodedata.normalize("NFD", raw_name)
+            norm = "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
+            norm = norm.replace("đ", "d").replace("Đ", "D").lower()
+            slug = re.sub(r"[^a-z0-9]+", "_", norm).strip("_") or "thuong_hieu_moi"
+            if not (BRANDS_ROOT / slug / "brand_profile.json").is_file() and not (BRANDS_ROOT / slug / "brand_standards.json").is_file():
+                create_derived_brand_profile(
+                    brands_root=BRANDS_ROOT,
+                    brand_id=slug,
+                    brand_name=raw_name,
+                    base_brand_id="pho_ly_quoc_su",
+                )
+            resolved_brand_id = slug
+
     try:
-        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, brand_id)
+        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, resolved_brand_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -117,6 +151,15 @@ async def api_generate_plans(
             floor_mode=floor_mode,
             kitchen_counter_mode=kitchen_counter_mode,
         )
+    site = site.model_copy(
+        update={
+            "combined_zone_position": combined_zone_position,
+            "seating_style": seating_style,
+            "include_than_tai": include_than_tai,
+            "include_drink_fridge": include_drink_fridge,
+            "dishwash_type": dishwash_type,
+        }
+    )
 
     plans = generate_layout_options(site, standards)
     plan_payloads = []

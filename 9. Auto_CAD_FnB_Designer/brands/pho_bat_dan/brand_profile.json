@@ -1,0 +1,11 @@
+{
+  "brand_id": "pho_bat_dan",
+  "base_brand_id": "pho_ly_quoc_su",
+  "brand_name": "Phở Bát Đàn",
+  "overrides": {
+    "title_block_brand_text": "PHỞ BÁT ĐÀN",
+    "logo_wall_text": "PHỞ BÁT ĐÀN",
+    "file_prefix": "PBD",
+    "project_subtitle": "THIẾT KẾ NỘI THẤT NHÀ HÀNG PHỞ"
+  }
+}

@@ -662,6 +662,25 @@ class ShellBuilder:
                     )
                 )
                 if carcass_d - t > cleat_y + t + 5.0:
+                    # Thanh đỡ ngang 60mm ngay sau thanh chặn đứng mặt trước (chuẩn Tủ Áo sx T2 aTruong __88)
+                    sup_d = 60.0
+                    sup_y = carcass_d - t - sup_d
+                    if group == "WARDROBE_UPPER" and sup_y > cleat_y + t + 5.0:
+                        parts.append(
+                            _make_box(
+                                part_id=f"{c.module_id}_JOINT_SUPPORT_FRONT_60",
+                                module_id=c.module_id,
+                                group=group,
+                                role="JOINT_SUPPORT_60",
+                                material_group=c.material_group,
+                                x=c.x0,
+                                y=sup_y,
+                                z=run_z0,
+                                w=c.inner_w,
+                                d=sup_d,
+                                h=t,
+                            )
+                        )
                     parts.append(
                         _make_box(
                             part_id=f"{c.module_id}_JOINT_CLEAT_BACK_60",
@@ -1601,6 +1620,9 @@ def _apply_flush_outer_end_panels(
         trim_roles = {
             "DOOR_WOOD",
             "DOOR_BEVELED_45",
+            "DOOR_GLASS",
+            "DOOR_GLASS_FRAME",
+            "DOOR_GLASS_FRAME_ALU",
             "DOOR_GLASS_FRAME_WOOD",
             "DRAWER_FRONT",
             "OUTER_DRAWER_BOX",
@@ -1620,6 +1642,9 @@ def _apply_flush_outer_end_panels(
             is_door = p.role in {
                 "DOOR_WOOD",
                 "DOOR_BEVELED_45",
+                "DOOR_GLASS",
+                "DOOR_GLASS_FRAME",
+                "DOOR_GLASS_FRAME_ALU",
                 "DOOR_GLASS_FRAME_WOOD",
                 "DRAWER_FRONT",
                 "OUTER_DRAWER_BOX",

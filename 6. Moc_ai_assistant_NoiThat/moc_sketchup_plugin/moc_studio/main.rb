@@ -210,13 +210,13 @@ module MocStudioV6
 
     face.pushpull(thickness.mm)
 
-    # Làm mịn các cạnh dọc trên mặt cong (đa giác bo cung >= 10 đỉnh) để hiển thị mượt trên SketchUp
-    if outer_pts.length >= 10
+    # Làm mịn các cạnh dọc trên mặt cong (đa giác bo cung >= 8 đỉnh) để hiển thị mượt không sọc đen trên SketchUp
+    if outer_pts.length >= 8
       grp.entities.grep(Sketchup::Edge).each do |edge|
         faces = edge.faces
         next unless faces.length == 2
         angle = faces[0].normal.angle_between(faces[1].normal)
-        if angle > 0.001 && angle < 0.62 # < ~35 độ -> cạnh cung cong
+        if angle > 0.0005 && angle < 0.85 # < ~48 độ -> cạnh cung cong mượt (giữ nguyên góc vuông 90°)
           edge.soft = true
           edge.smooth = true
         end

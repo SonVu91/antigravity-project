@@ -95,7 +95,9 @@ class V6SolveRequest(BaseModel):
     wardrobe_door_type: Literal["HINGED", "SLIDING"] = "HINGED"
     wardrobe_full_height: bool = True
     wardrobe_upper_door_style: Literal["BEVELED_45", "HANDLE"] = "BEVELED_45"
-    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "OPEN_CURVED"
+    wardrobe_upper_door_mode: Literal["AUTO", "FLIP_UP", "HINGED"] = "AUTO"
+    wardrobe_plinth_height: float = Field(default=60.0, ge=0.0, le=150.0)
+    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "SOLID_FULL"
     wardrobe_rounded_radius: float = Field(default=120.0, ge=30.0, le=300.0)
     wardrobe_rounded_lower_height: float = Field(default=850.0, ge=400.0, le=1400.0)
     wardrobe_rounded_lower_mode: Literal["HINGED_BEVELED", "DRAWERS_3"] = "HINGED_BEVELED"
@@ -120,7 +122,9 @@ class V6WardrobeQuickComboRequest(BaseModel):
     wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
     wardrobe_full_height: bool = True
     wardrobe_upper_door_style: Literal["BEVELED_45", "HANDLE"] = "BEVELED_45"
-    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "CUTOUT_MID"
+    wardrobe_upper_door_mode: Literal["AUTO", "FLIP_UP", "HINGED"] = "AUTO"
+    wardrobe_plinth_height: float = Field(default=60.0, ge=0.0, le=150.0)
+    wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "SOLID_FULL"
     wardrobe_rounded_radius: float = Field(default=120.0, ge=30.0, le=300.0)
     wardrobe_rounded_lower_height: float = Field(default=850.0, ge=400.0, le=1400.0)
     wardrobe_rounded_lower_mode: Literal["HINGED_BEVELED", "DRAWERS_3"] = "HINGED_BEVELED"
@@ -440,6 +444,9 @@ def post_v6_solve(req: V6SolveRequest) -> Dict[str, Any]:
 
     enriched_plans: Dict[str, Any] = {}
     for variant, spec in plans.items():
+        if req.cabinet_type == "wardrobe":
+            spec.overrides.wardrobe_upper_door_mode = req.wardrobe_upper_door_mode
+            spec.overrides.plinth_height = float(req.wardrobe_plinth_height)
         compiled = compile_universal(spec, base_dir=BASE_DIR)
         fit_validation = _validate_spec_modules_fit(spec)
         enriched_plans[variant] = {
@@ -526,6 +533,8 @@ def post_v6_wardrobe_quick_combo(req: V6WardrobeQuickComboRequest) -> Dict[str, 
             right_wall_filler=req.right_wall_filler,
             room_name=req.room_name,
         )
+        spec.overrides.wardrobe_upper_door_mode = req.wardrobe_upper_door_mode
+        spec.overrides.plinth_height = float(req.wardrobe_plinth_height)
         compiled = compile_universal(spec, base_dir=BASE_DIR)
         fit_validation = _validate_spec_modules_fit(spec)
     except ValueError as exc:

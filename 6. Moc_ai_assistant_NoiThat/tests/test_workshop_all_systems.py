@@ -40,9 +40,10 @@ def test_wardrobe_upper_beveled_bottom_and_clean_top_filler() -> None:
     spec = solve_layout(cabinet_type="wardrobe", total_width=2400.0, depth=600.0, height=2700.0)["PA1_BALANCED"]
     compiled = compile_universal(spec)
 
-    # Cánh tầng kịch trần tủ áo là EXTRUDED_POLY vát cạnh 45° cạnh dưới (y=t-bevel ở z=0)
+    # Cánh tầng kịch trần tủ áo là EXTRUDED_POLY vát cạnh 45° cạnh dưới (cao <= 650mm mặc định 1 cánh lật ngang/khoang chuẩn sx T2 aTruong)
     upper_doors = [p for p in compiled.parts if p.group == "WARDROBE_UPPER" and p.role == "DOOR_BEVELED_45"]
-    assert len(upper_doors) >= 4
+    assert len(upper_doors) >= 3
+    assert all(d.opening_symbol is not None and d.opening_symbol.swing_dir == "UP" for d in upper_doors)
     for ud in upper_doors:
         assert ud.geom_type == "EXTRUDED_POLY"
         assert ud.extrude_plane == "YZ"

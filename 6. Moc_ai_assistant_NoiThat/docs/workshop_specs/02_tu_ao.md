@@ -17,11 +17,11 @@ Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC th
 | Sâu tủ áo cánh lùa | — | **`650 mm`** (khấu ray `85 mm`) | Đã tích hợp MỘC v6: ray nhôm trên/dưới + 2–3 cánh lồng so le (`0` va chạm AABB) |
 | Cao khối dưới (`WARDROBE_LOWER`) | `2040–2225 mm` | **`2150–2220 mm`** (tự tính) | Không vượt khổ ván `2440 mm` |
 | Cao khối trên (`WARDROBE_UPPER`) | `500–620 mm` | **`500 mm`** (tự co giãn theo trần) | `total_h - lower_z1 - top_filler` |
-| Len chân & Phào trần | `80 mm` / `60 mm` (6/6 file) | **`80 mm`** (len) / **`60 mm`** (phào) | Thanh `60 mm` áp đảo tuyệt đối ở 6/6 file |
+| Len chân & Phào trần | `60–80 mm` / `60 mm` (`sx T2 aTruong`: `60 mm`) | **`60 mm`** (len, tùy chọn `80 mm`) / **`60 mm`** (phào kín nắp) | Khớp `sx T2 aTruong`; tất cả khe cánh mặc định **`2.5 mm`**, khe móc tay **`26 mm`** |
 | Rộng cánh mở gỗ (`17 mm`) | `445–480 mm` (mode `465–480 mm`) | **`450–480 mm`** (tối đa `550 mm`) | Cánh cao `> 2000 mm` bắt buộc nẹp chống cong |
 | Rộng cánh kính | `395–445 mm` (max `560 mm`), khung `21 mm` + kính `5 mm` (`DC_01`/`DC_07`) | **`400–480 mm`** | Mặc định **khung nhôm mảnh `20–21 mm` (`4_Lic_Canh_Kinh` + hèm `ABF_Z6_HEM_KINH`) + kính `5 mm`** (`CANH_KINH`); tùy chọn **khung gỗ MDF giật `80 mm`** |
 | Ngăn kéo âm (`3. ngan keo`) | Sâu hộp `400–420 mm`, cao thành `80–120 mm`, mặt `120–165 mm`, đáy `8 mm` | Sâu **`400 mm`**, mặt **`150–165 mm`**, khe móc **`25 mm`** | Dùng ray bi 3 tầng `400 mm` |
-| Thanh đệm bản lề ngăn kéo âm | `17 × 60 mm` (hoặc `50 mm`), cao `480–685 mm` (mode **`610 mm`**) | **`17 × 60 mm`** (cặp trái/phải) | Role `DRAWER_HINGE_SPACER`, tránh cấn chén bản lề |
+| Thanh đệm bản lề ngăn kéo âm | Hộp chữ L (`sx T2 aTruong`): nẹp mặt `70×17 mm` + vách phụ bắt ray kịch hậu + chặn `50 mm` | **Hộp chữ L `70 mm` + vách bắt ray + chặn `50 mm`**, mặt thụt `90 mm`, đợt trên thụt `80 mm` | Role `DRAWER_HINGE_SPACER` + `DRAWER_SUBSIDE`; khoang `≥ 800 mm` tự chia 2 cột; ngăn kéo ngoài không cần nẹp |
 | Kệ bo cong đầu hồi (`TAM BO CONG` / `Tu TT 1–3`) | Sâu bằng tủ `600 mm`, rộng `250–357 mm` (`Tu TT 1–3` & 4/5 PN) | Rộng **`350 mm`** (`200–500 mm`), **`EXTRUDED_POLY` 24 đoạn cong**, `R = 120 mm` | Đủ 3 kiểu: `OPEN_CURVED` (4–6 đợt hở LED), `SOLID_FULL` (bo đặc nền→trần), `CUTOUT_MID` (hở giữa + đáy đặc cánh mở/3 ngăn kéo) |
 | Bàn phấn / Bàn cong liền tủ (Đợt 2) | `05G Bàn cong`: `900×450×140 mm` khung xương; mặt cao `750 mm` | Cao **`750 mm`**, sâu **`450–500 mm`**, hộp mặt `140 mm` (2 ngăn kéo) | Gắn liền hồi phủ tủ áo / đầu giường (`DC_07`, `HH_DC_Giuong`) |
 | Hệ LED (`ABF_LED7`) | Có ở **6/6 file** (>98% ngang âm đợt/nóc, 18×7 mm) | **`HORIZONTAL`** âm đáy đợt/nóc + tùy chọn **`VERTICAL`** dọc hồi kính | Rãnh cách mép trước `50 mm`; dây chờ Driver `12V` trên nóc tủ |
@@ -35,13 +35,13 @@ Nguồn phân tích tự động từ **14 file sản xuất & thư viện DC th
 2. **Vách ngăn chung & Tách khối vượt khổ ván `2440 mm`:**
    - Dùng **hồi đơn `17 mm`** làm vách ngăn chung trong cùng khối `≤ 2400 mm`.
    - Dải khoang dài **`> 2400 mm`** bắt buộc tách khối tại ranh giới vách đứng (thêm hồi kép `2 × 17 mm`).
-3. **Khớp nối 2 khối trên – dưới (`WARDROBE_LOWER` ↔ `WARDROBE_UPPER`, chuẩn `Khach bep aTruong`):**
-   - Khối trên kịch trần **không có tấm đáy riêng** (đặt thẳng lên nóc khối dưới) + **thanh chặn khe trước `60 mm` (`MDF_THUNG`)** + **thanh giằng sau `60 mm`**.
-   - Cánh khối trên dùng **`DOOR_BEVELED_45`** (`bevel_edge="BOTTOM"`), nâng đáy **`25 mm`** tạo khe móc tay rõ ràng.
-   - Phào trần **`60 mm`** đặt phẳng `0.00 mm` với mặt cánh tủ (`y = carcass_d + door_gap`).
-4. **Ngăn kéo âm trong khoang cánh mở:**
-   - Bắt buộc sinh **cặp thanh đệm bản lề đứng (`DRAWER_HINGE_SPACER`, dày `17 mm × sâu 60 mm`)** sát mặt trong 2 vách khoang suốt chiều cao cụm ngăn kéo âm để kéo ngăn kéo không cấn chén bản lề cánh mở.
-   - Bề rộng hộp ngăn kéo tự động khấu trừ `2 × 17 mm` thanh đệm + `2 × 13 mm` ray bi (`26 mm`).
+3. **Khớp nối 2 khối trên – dưới (`WARDROBE_LOWER` ↔ `WARDROBE_UPPER`, chuẩn `sx T2 aTruong.skp`):**
+   - Khối trên kịch trần **không có tấm đáy riêng** (đặt thẳng lên nóc khối dưới) + **đủ 3 thanh khớp nối**: thanh chặn khe đứng mặt trước `17 × 60 mm` (`JOINT_BLOCKER_60`) + thanh đỡ nằm ngang ngay sau `60 × 17 mm` (`JOINT_SUPPORT_60`) + thanh giằng sau `60 mm` (`WALL_CLEAT`).
+   - Cánh khối trên dùng **`DOOR_BEVELED_45`** (`bevel_edge="BOTTOM"`), nâng đáy **`26 mm`** tạo khe móc tay rõ ràng; chế độ cánh trên `AUTO` mặc định dùng **1 cánh lật ngang (`UP`)** khi cao `≤ 650 mm` & rộng `≤ 1050 mm`, ngược lại chia cánh mở dọc thẳng mạch (tùy chọn `AUTO / FLIP_UP / HINGED`).
+   - Phào trần **`60 mm`** đặt phẳng `0.00 mm` với mặt cánh tủ (`y = carcass_d + door_gap`) và đóng kín nắp trên (`TOP_FILLER_CAP`).
+4. **Ngăn kéo âm trong khoang cánh mở/kính (chuẩn hộp chữ L `sx T2 aTruong.skp`):**
+   - Bắt buộc sinh **cụm hộp chữ L 2 bên**: mặt nẹp đứng che bản lề **`70 × 17 mm`** (`DRAWER_HINGE_SPACER`) + **vách hồi phụ bắt ray bi chạy kịch hậu** (`DRAWER_SUBSIDE`) + **thanh chặn khe móc trên `50 mm`** (`DRAWER_FACE_STOP`), mặt ngăn kéo thụt sau cánh **`90 mm`** (khe móc `26 mm`), đợt trên thụt **`80 mm`** tránh cấn bản lề.
+   - Khoang rộng **`≥ 800 mm`** tự chia đôi **2 cột × N tầng** (VD 2×2 = 4 hộc) với vách đứng chia giữa `17 mm`. Riêng **ngăn kéo ngoài** (`drawer_count > 0`) không cần thanh đệm bản lề.
 5. **Chống cong cánh cao (`> 2000 mm`):**
    - Mọi cánh mở gỗ có chiều cao **`> 2000 mm`** bắt buộc phát cảnh báo `WARN` (`ANTI_WARP_REQUIRED`) và tự động cộng mã phụ kiện **nẹp nhôm chống cong cánh** vào BOM (2 thanh/cánh cao `> 2000 mm`).
 6. **Hệ Cánh Kính & LED `ABF_LED7`:**

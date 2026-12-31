@@ -237,3 +237,76 @@ def test_wardrobe_a3_sheet_curved_polygon_sliding_and_wall_fillers(tmp_path) -> 
     assert "Hệ cánh lùa" in svg_s
     assert res_c["svg_path"] and res_s["svg_path"]
 
+
+def test_wardrobe_showroom_sample_full_structure_and_2col_inner_drawers() -> None:
+    """Đối chiếu 100% mẫu tủ áo Showroom (Ảnh mẫu 4–5):
+    - Hộc hở trái có cánh đáy 400mm + thanh chặn + cánh khoang trên kín.
+    - 2 khoang giữa (gỗ + kính) bằng nhau tuyệt đối (0mm lệch).
+    - Khoang cánh kính rộng >= 800mm có 2 tầng x 2 cột = 4 hộc ngăn kéo âm + vách giữa + cặp nẹp bản lề 60mm.
+    - Khoang ngăn kéo ngoài KHÔNG sinh nẹp bản lề 60mm.
+    - Bo cong phải SOLID_FULL đủ cánh hông trên/dưới, đáy trên, thanh kẹp 70mm, phào trần kín & 0 va chạm AABB.
+    """
+    spec = solve_layout(
+        cabinet_type="wardrobe",
+        total_width=2600.0,
+        depth=600.0,
+        height=2900.0,
+        wardrobe_preset="SHOWROOM_4BAY",
+        wardrobe_rounded_style="SOLID_FULL",
+    )["PA1_BALANCED"]
+    base_mods = [m for m in spec.modules if m.tier == "BASE"]
+    assert len(base_mods) == 4
+    # 2 khoang giữa chia đều tuyệt đối (0mm lệch)
+    assert abs(base_mods[1].width - base_mods[2].width) <= 0.1
+
+    compiled = compile_universal(spec)
+    assert check_aabb_overlaps(compiled.parts, eps=0.1) == []
+    part_ids = {p.id for p in compiled.parts}
+    roles = {p.role for p in compiled.parts}
+
+    # 1. Hộc hở trái tách khối độc lập: tấm bịt chết kín khít + đợt ngăn dưới khe móc sâu đủ 600mm + cánh trên lọt lòng
+    assert "OPEN_SHELF_LOWER_COVER" in roles
+    assert "W_BASE_OPEN_L_OPEN_BOT_TOP" in part_ids
+    assert "W_BASE_OPEN_L_OPEN_BOT_STOP" not in part_ids
+    dead_cover = next(p for p in compiled.parts if p.id == "W_BASE_OPEN_L_OPEN_BOT_COVER")
+    assert dead_cover.opening_symbol is None  # tấm bịt chết, không tay nắm/mở cánh
+    lower_top_open = next(p for p in compiled.parts if p.id == "W_BASE_OPEN_L_LOWER_TOP")
+    assert (lower_top_open.origin.y + lower_top_open.size.d) == pytest.approx(600.0, abs=0.5)
+    assert any(p.group == "WARDROBE_UPPER" and p.module_id == "W_UPPER_1" and p.role in {"DOOR_BEVELED_45", "DOOR_WOOD"} for p in compiled.parts)
+
+    # 2. Khoang cánh kính: mặt ngoài khung nhôm phẳng đúng 600mm + 2 tầng x 2 cột ngăn kéo âm + hộp chữ L 70mm
+    alu_stiles = [p for p in compiled.parts if p.role == "DOOR_GLASS_FRAME_ALU"]
+    assert alu_stiles and all((p.origin.y + p.size.d) == pytest.approx(600.0, abs=0.5) for p in alu_stiles)
+    assert "W_BASE_2_DRW_MID_DIVIDER" in part_ids
+    assert "W_BASE_2_HINGE_SPACER_L" in part_ids
+    assert "W_BASE_2_HINGE_SPACER_R" in part_ids
+    assert "W_BASE_2_DRW_1_L_BOTTOM" in part_ids
+    assert "W_BASE_2_DRW_1_R_BOTTOM" in part_ids
+    assert "W_BASE_2_DRW_2_L_BOTTOM" in part_ids
+    assert "W_BASE_2_DRW_2_R_BOTTOM" in part_ids
+
+    # 3. Bo cong phải SOLID_FULL: lưng là hồi đứng 17mm, nắp phào bo cong EXTRUDED_POLY kín khít, đủ cánh hông trên/dưới
+    curved_back = next(p for p in compiled.parts if p.id == "W_BASE_END_R_BACK")
+    assert curved_back.role == "SIDE_BACK_17" and curved_back.size.d == pytest.approx(17.0, abs=0.1)
+    curved_cap = next(p for p in compiled.parts if p.id == "W_BASE_END_R_ROUNDED_TOP_FILLER_CAP")
+    assert curved_cap.geom_type == "EXTRUDED_POLY"
+    assert "W_BASE_END_R_ROUNDED_TOP_COVER" in part_ids
+    assert "W_BASE_END_R_ROUNDED_UPP_BOTTOM" in part_ids
+    assert "W_BASE_END_R_ROUNDED_TOP_STOP" in part_ids
+    assert "W_BASE_END_R_ROUNDED_BOT_STOP" in part_ids
+    assert "W_BASE_END_R_ROUNDED_SIDE_CLAMP" in part_ids
+    assert any(pid.startswith("WARDROBE_TOP_FILLER_CAP_") for pid in part_ids)
+
+    # 4. Ngăn kéo ngoài KHÔNG sinh thanh đệm bản lề 60mm
+    spec_out = solve_layout(
+        cabinet_type="wardrobe",
+        total_width=2400.0,
+        depth=600.0,
+        height=2700.0,
+        wardrobe_preset="OUTER_DRW_3BAY",
+    )["PA1_BALANCED"]
+    comp_out = compile_universal(spec_out)
+    assert check_aabb_overlaps(comp_out.parts, eps=0.1) == []
+    assert not any(p.role == "DRAWER_HINGE_SPACER" for p in comp_out.parts)
+
+

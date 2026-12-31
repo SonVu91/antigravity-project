@@ -107,6 +107,7 @@ class CabinetOverrides(BaseModel):
     wardrobe_lower_handle_mode: Literal["HANDLE", "BEVELED_45"] = "HANDLE"
     wardrobe_full_height: bool = True
     wardrobe_upper_door_style: Literal["BEVELED_45", "HANDLE"] = "BEVELED_45"
+    wardrobe_upper_door_mode: Literal["AUTO", "FLIP_UP", "HINGED"] = "AUTO"
     wardrobe_rounded_style: Literal["OPEN_CURVED", "SOLID_FULL", "CUTOUT_MID"] = "OPEN_CURVED"
     wardrobe_rounded_radius: float = Field(default=120.0, ge=30.0, le=300.0)
     wardrobe_rounded_lower_height: float = Field(default=850.0, ge=400.0, le=1400.0)

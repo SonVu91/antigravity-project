@@ -50,8 +50,13 @@ def compile_universal(
     board_t = float(params.get("board_thickness", 17.0))
     back_t = float(params.get("back_panel_thickness", 8.0))
     back_recess = float(params.get("back_panel_recess", 10.0))
-    door_gap = float(params.get("door_gap", 2.0))
-    finger_gap = float(params.get("drawer_finger_gap", 25.0))
+    # Chuẩn xưởng Tủ Áo (sx T2 aTruong): tất cả khe cánh mặc định 2.5mm, khe móc tay 26mm
+    if spec.cabinet_type == "wardrobe":
+        door_gap = 2.5
+        finger_gap = 26.0
+    else:
+        door_gap = float(params.get("door_gap", 2.0))
+        finger_gap = float(params.get("drawer_finger_gap", 25.0))
     stone_t_cfg = float(params.get("stone_thickness", 20.0))
     stone_apron_cfg = float(params.get("stone_apron_height", 0.0))
     door_drop_below_apron_cfg = float(params.get("door_drop_below_apron", 0.0))
@@ -82,6 +87,7 @@ def compile_universal(
         wardrobe_led_mode=str(getattr(spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL"),
         wardrobe_lower_handle_mode=str(getattr(spec.overrides, "wardrobe_lower_handle_mode", "HANDLE") or "HANDLE"),
         wardrobe_upper_door_style=str(getattr(spec.overrides, "wardrobe_upper_door_style", "BEVELED_45") or "BEVELED_45"),
+        wardrobe_upper_door_mode=str(getattr(spec.overrides, "wardrobe_upper_door_mode", "AUTO") or "AUTO"),
         wardrobe_door_type=str(getattr(spec.overrides, "door_type", "HINGED") or "HINGED"),
         wardrobe_end_shelf_levels=int(getattr(spec.overrides, "wardrobe_end_shelf_levels", 5) or 5),
     )

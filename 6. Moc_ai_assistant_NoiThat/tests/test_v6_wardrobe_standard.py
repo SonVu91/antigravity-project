@@ -32,12 +32,14 @@ def test_wardrobe_wood_hinged_standard_and_block_split(width: float) -> None:
         overlaps = check_aabb_overlaps(compiled.parts, eps=0.1)
         assert overlaps == [], f"{variant} ({width}mm) có va chạm AABB: {overlaps}"
 
-        # Thanh đệm bản lề ngăn kéo âm 17 x 60mm
+        # Cụm hộp chữ L ngăn kéo âm chuẩn sx T2 aTruong: mặt nẹp đứng 70 x 17mm + vách hồi phụ bắt ray kịch hậu
         spacers = [p for p in compiled.parts if p.role == "DRAWER_HINGE_SPACER"]
-        assert len(spacers) >= 2, f"{variant} thiếu cặp thanh đệm bản lề ngăn kéo âm"
+        subsides = [p for p in compiled.parts if p.role == "DRAWER_SUBSIDE"]
+        assert len(spacers) >= 2, f"{variant} thiếu cặp mặt nẹp che bản lề 70mm"
+        assert len(subsides) >= 2, f"{variant} thiếu cặp vách hồi phụ bắt ray bi kịch hậu"
         for sp in spacers:
-            assert sp.size.w == pytest.approx(17.0, abs=0.5)
-            assert sp.size.d == pytest.approx(60.0, abs=1.0)
+            assert sp.size.w == pytest.approx(70.0, abs=0.5)
+            assert sp.size.d == pytest.approx(17.0, abs=0.5)
 
         # Cảnh báo chống cong cánh > 2000mm
         anti_warp = [it for it in compiled.audit_report.items if it.code.startswith("ANTI_WARP_2000:")]

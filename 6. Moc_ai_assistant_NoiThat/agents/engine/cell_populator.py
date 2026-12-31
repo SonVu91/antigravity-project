@@ -39,6 +39,7 @@ class CellPopulator:
         wardrobe_led_mode: str = "HORIZONTAL",
         wardrobe_lower_handle_mode: str = "HANDLE",
         wardrobe_upper_door_style: str = "BEVELED_45",
+        wardrobe_upper_door_mode: str = "AUTO",
         wardrobe_door_type: str = "HINGED",
         wardrobe_end_shelf_levels: int = 5,
     ) -> None:
@@ -57,6 +58,7 @@ class CellPopulator:
         self.wardrobe_led_mode = str(wardrobe_led_mode or "HORIZONTAL").strip().upper()
         self.wardrobe_lower_handle_mode = str(wardrobe_lower_handle_mode or "HANDLE").strip().upper()
         self.wardrobe_upper_door_style = str(wardrobe_upper_door_style or "BEVELED_45").strip().upper()
+        self.wardrobe_upper_door_mode = str(wardrobe_upper_door_mode or "AUTO").strip().upper()
         self.wardrobe_door_type = str(wardrobe_door_type or "HINGED").strip().upper()
         self.wardrobe_end_shelf_levels = max(3, min(7, int(wardrobe_end_shelf_levels or 5)))
 
@@ -109,12 +111,20 @@ class CellPopulator:
         bt = self.back_t
         parts: List[PartIR] = []
 
-        # Thanh đệm bản lề dạng hộp rỗng 17mm khi là ngăn kéo âm trong tủ áo cánh mở
+        # Cụm hộp chữ L chuẩn xưởng (sx T2 aTruong) khi là ngăn kéo âm trong tủ áo cánh mở/kính:
+        # - Mặt nẹp đứng che bản lề 70mm + vách hồi phụ bắt ray bi chạy kịch hậu + mặt ngăn kéo thụt 90mm
+        # - Ngăn kéo ngoài (outer_fronts=True): KHÔNG sinh nẹp che bản lề
+        top_z = z_top_limit if z_top_limit is not None else cell.z1
+        spacer_h = min(max(40.0, top_z - cell.z0), cell.inner_h)
+        use_l_box = (not outer_fronts) and add_hinge_spacer and cell.inner_w > 240.0
+        spacer_w = 70.0
+        front_recess = 90.0
+        y_face = max(cell.y0 + 180.0, cell.carcass_d - front_recess)
+
         left_inset = 13.0
         right_inset = 13.0
-        if add_hinge_spacer and cell.inner_w > 180.0:
-            spacer_h = min((z_top_limit or (cell.z0 + count * 190.0)) - cell.z0, cell.inner_h)
-            spacer_d = min(self.door_stop, cell.inner_d - 20.0)
+        if use_l_box:
+            # 1) Mặt nẹp đứng che bản lề 2 bên (rộng 70mm, dày 17mm, đặt tại y_face)
             parts.append(
                 _make_box(
                     part_id=f"{cell.module_id}_HINGE_SPACER_L",
@@ -123,10 +133,10 @@ class CellPopulator:
                     role="DRAWER_HINGE_SPACER",
                     material_group=cell.material_group,
                     x=cell.x0,
-                    y=cell.y1 - 30.0 - spacer_d,
+                    y=y_face,
                     z=cell.z0,
-                    w=t,
-                    d=spacer_d,
+                    w=spacer_w,
+                    d=t,
                     h=spacer_h,
                 )
             )
@@ -137,16 +147,53 @@ class CellPopulator:
                     group=group,
                     role="DRAWER_HINGE_SPACER",
                     material_group=cell.material_group,
-                    x=cell.x1 - t,
-                    y=cell.y1 - 30.0 - spacer_d,
+                    x=cell.x1 - spacer_w,
+                    y=y_face,
                     z=cell.z0,
-                    w=t,
-                    d=spacer_d,
+                    w=spacer_w,
+                    d=t,
                     h=spacer_h,
                 )
             )
-            left_inset = t + 13.0
-            right_inset = t + 13.0
+            # 2) Vách hồi phụ bắt ray bi chạy kịch hậu (từ cell.y0 tới y_face)
+            sub_d = max(40.0, y_face - cell.y0)
+            parts.append(
+                _make_box(
+                    part_id=f"{cell.module_id}_DRAWER_SUBSIDE_L",
+                    module_id=cell.module_id,
+                    group=group,
+                    role="DRAWER_SUBSIDE",
+                    material_group=cell.material_group,
+                    x=cell.x0 + spacer_w - t,
+                    y=cell.y0,
+                    z=cell.z0,
+                    w=t,
+                    d=sub_d,
+                    h=spacer_h,
+                )
+            )
+            parts.append(
+                _make_box(
+                    part_id=f"{cell.module_id}_DRAWER_SUBSIDE_R",
+                    module_id=cell.module_id,
+                    group=group,
+                    role="DRAWER_SUBSIDE",
+                    material_group=cell.material_group,
+                    x=cell.x1 - spacer_w,
+                    y=cell.y0,
+                    z=cell.z0,
+                    w=t,
+                    d=sub_d,
+                    h=spacer_h,
+                )
+            )
+            left_inset = spacer_w + 13.0
+            right_inset = spacer_w + 13.0
+            clear_x0 = cell.x0 + spacer_w
+            clear_x1 = cell.x1 - spacer_w
+        else:
+            clear_x0 = cell.x0
+            clear_x1 = cell.x1
 
         bx0 = cell.x0 + left_inset
         bx1 = cell.x1 - right_inset
@@ -155,52 +202,134 @@ class CellPopulator:
             return parts, cell.z0
 
         by0 = cell.y0 + 10.0
-        by1 = cell.y1 - (15.0 if outer_fronts else 35.0)
+        by1 = (y_face - t - 2.0) if use_l_box else (cell.y1 - (15.0 if outer_fronts else 35.0))
         bd = by1 - by0
         if bd <= 2.0 * t + 20.0:
             return parts, cell.z0
 
-        top_z = z_top_limit if z_top_limit is not None else cell.z1
         avail_h = top_z - cell.z0
         slot_h = avail_h / count
         box_h = min(max(slot_h - self.finger_gap - 10.0, 90.0), 165.0)
+
+        # Ngăn kéo âm trong khoang rộng >= 800mm: tự chia đôi 2 cột x N tầng (VD 2x2 = 4 hộc)
+        # vẫn giữ cặp hộp chữ L che bản lề 70mm 2 bên + thêm vách đứng chia giữa 17mm
+        split_2col = (not outer_fronts) and (cell.module_w >= 800.0) and (bw >= 420.0)
+        if split_2col:
+            mid_x = bx0 + 0.5 * (bw - t)
+            div_y0 = cell.y0 if use_l_box else by0
+            div_d = (y_face - div_y0) if use_l_box else bd
+            parts.append(
+                _make_box(
+                    f"{cell.module_id}_DRW_MID_DIVIDER",
+                    cell.module_id,
+                    group,
+                    "DIVIDER",
+                    cell.material_group,
+                    mid_x,
+                    div_y0,
+                    cell.z0,
+                    t,
+                    div_d,
+                    max(40.0, top_z - cell.z0),
+                )
+            )
+            col_ranges: List[Tuple[str, float, float, float, float]] = [
+                ("L", bx0, mid_x - 13.0, clear_x0, mid_x),
+                ("R", mid_x + t + 13.0, bx1, mid_x + t, clear_x1),
+            ]
+        else:
+            col_ranges = [("", bx0, bx1, clear_x0, clear_x1)]
+
+        # Thanh chặn khe móc trên cùng 50mm cho mỗi cột ngăn kéo âm (chuẩn sx T2 aTruong __127)
+        if use_l_box and avail_h >= 120.0:
+            stop_h = 50.0
+            for col_tag, _, _, col_cl0, col_cl1 in col_ranges:
+                sw_col = col_cl1 - col_cl0
+                if sw_col >= 40.0:
+                    suf = f"_{col_tag}" if col_tag else ""
+                    parts.append(
+                        _make_box(
+                            f"{cell.module_id}_DRW_TOP_STOP_50{suf}",
+                            cell.module_id,
+                            group,
+                            "DRAWER_FACE_STOP",
+                            cell.material_group,
+                            col_cl0,
+                            y_face - t,
+                            top_z - stop_h,
+                            sw_col,
+                            t,
+                            stop_h,
+                        )
+                    )
 
         for idx in range(count):
             bz0 = cell.z0 + idx * slot_h + 10.0
             if bz0 + box_h > top_z - 5.0:
                 box_h = max(60.0, top_z - 5.0 - bz0)
+
+            for col_tag, cx0, cx1, col_cl0, col_cl1 in col_ranges:
+                cw = cx1 - cx0
+                if cw <= 2.0 * t + 20.0:
+                    continue
+                suffix = f"_{col_tag}" if col_tag else ""
+                prefix = f"{cell.module_id}_DRW_{idx + 1}{suffix}"
+                # 4 thành ngăn kéo 17mm + đáy 8mm lọt giữa (0 giao cắt)
+                parts.append(
+                    _make_box(
+                        f"{prefix}_SIDE_L", cell.module_id, group, "DRAWER_SIDE_L",
+                        cell.material_group, cx0, by0, bz0, t, bd, box_h,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        f"{prefix}_SIDE_R", cell.module_id, group, "DRAWER_SIDE_R",
+                        cell.material_group, cx1 - t, by0, bz0, t, bd, box_h,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        f"{prefix}_BACK", cell.module_id, group, "DRAWER_BACK",
+                        cell.material_group, cx0 + t, by0, bz0, cw - 2.0 * t, t, box_h,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        f"{prefix}_SUBFRONT", cell.module_id, group, "DRAWER_SUBFRONT",
+                        cell.material_group, cx0 + t, by1 - t, bz0, cw - 2.0 * t, t, box_h,
+                    )
+                )
+                parts.append(
+                    _make_box(
+                        f"{prefix}_BOTTOM", cell.module_id, group, "DRAWER_BOTTOM",
+                        "MDF_HAU", cx0 + t, by0 + t, bz0, cw - 2.0 * t, bd - 2.0 * t, bt,
+                    )
+                )
+                # Mặt ngăn kéo âm đặt tại y_face (lọt giữa 2 nẹp 70mm, khe 2.5mm, khe móc trên 26mm)
+                if use_l_box:
+                    fg_gap = self.door_gap
+                    ifw = (col_cl1 - col_cl0) - 2.0 * fg_gap
+                    ifh = max(60.0, slot_h - self.finger_gap - fg_gap)
+                    ifz = cell.z0 + idx * slot_h + fg_gap
+                    if ifw >= 40.0 and ifz + ifh <= top_z - 1.0:
+                        parts.append(
+                            _make_box(
+                                f"{prefix}_INNER_FRONT",
+                                cell.module_id,
+                                group,
+                                "INNER_DRAWER_BOX",
+                                cell.material_group,
+                                col_cl0 + fg_gap,
+                                y_face,
+                                ifz,
+                                ifw,
+                                t,
+                                ifh,
+                                opening_symbol=OpeningSymbol(swing_dir="DRAWER", hinge_side="NONE", drawer_count=1),
+                            )
+                        )
+
             prefix = f"{cell.module_id}_DRW_{idx + 1}"
-            # 4 thành ngăn kéo 17mm + đáy 8mm lọt giữa (0 giao cắt)
-            parts.append(
-                _make_box(
-                    f"{prefix}_SIDE_L", cell.module_id, group, "DRAWER_SIDE_L",
-                    cell.material_group, bx0, by0, bz0, t, bd, box_h,
-                )
-            )
-            parts.append(
-                _make_box(
-                    f"{prefix}_SIDE_R", cell.module_id, group, "DRAWER_SIDE_R",
-                    cell.material_group, bx1 - t, by0, bz0, t, bd, box_h,
-                )
-            )
-            parts.append(
-                _make_box(
-                    f"{prefix}_BACK", cell.module_id, group, "DRAWER_BACK",
-                    cell.material_group, bx0 + t, by0, bz0, bw - 2.0 * t, t, box_h,
-                )
-            )
-            parts.append(
-                _make_box(
-                    f"{prefix}_SUBFRONT", cell.module_id, group, "DRAWER_SUBFRONT",
-                    cell.material_group, bx0 + t, by1 - t, bz0, bw - 2.0 * t, t, box_h,
-                )
-            )
-            parts.append(
-                _make_box(
-                    f"{prefix}_BOTTOM", cell.module_id, group, "DRAWER_BOTTOM",
-                    "MDF_HAU", bx0 + t, by0 + t, bz0, bw - 2.0 * t, bd - 2.0 * t, bt,
-                )
-            )
 
             if outer_fronts:
                 # Mặt ngăn kéo ngoài thay cánh cửa (nếu có z_top_limit thì chỉ chiếm từ run_z0 lên z_top_limit)
@@ -302,9 +431,14 @@ class CellPopulator:
                         )
                     )
 
-        # Đợt che đỉnh cụm ngăn kéo âm (trong tủ áo)
+        # Đợt che đỉnh cụm ngăn kéo âm (chuẩn sx T2 aTruong __128: thụt mặt trước 80mm tránh bản lề)
         used_top_z = top_z
         if not outer_fronts and top_z + t < cell.z1 - 40.0:
+            top_shelf_d = (
+                max(40.0, cell.carcass_d - 80.0 - cell.y0)
+                if use_l_box
+                else max(cell.inner_d - 10.0, 40.0)
+            )
             parts.append(
                 _make_box(
                     part_id=f"{cell.module_id}_DRW_TOP_SHELF",
@@ -316,7 +450,7 @@ class CellPopulator:
                     y=cell.y0,
                     z=top_z,
                     w=cell.inner_w,
-                    d=max(cell.inner_d - 10.0, 40.0),
+                    d=top_shelf_d,
                     h=t,
                 )
             )
@@ -459,7 +593,13 @@ class CellPopulator:
             return []
         t = self.board_t
         gap = self.door_gap
-        total_w = cell.module_w - (count + 1) * gap
+        # Lọt gọn trong hồi phủ ngoài cùng (SIDE_LEFT/SIDE_RIGHT dày t=17mm) nếu khoang nằm ở đầu/cuối dải
+        # (vách ngăn chung DIVIDER chỉ chiếm nửa ván 8.5mm < t - 0.5) -> khung nhôm giữ nguyên 21mm, không đâm hồi phủ
+        is_left_end = (cell.x0 - cell.module_x0) >= (t - 0.5)
+        is_right_end = (cell.module_x1 - cell.x1) >= (t - 0.5)
+        span_x0 = (cell.x0 + gap) if is_left_end else (cell.module_x0 + 0.5 * gap)
+        span_x1 = (cell.x1 - gap) if is_right_end else (cell.module_x1 - 0.5 * gap)
+        total_w = (span_x1 - span_x0) - (count - 1) * gap
         if total_w <= 60.0:
             return []
         single_w = total_w / count
@@ -467,12 +607,14 @@ class CellPopulator:
         door_h = (cell.run_z1 - gap) - dz0
         if door_h <= 120.0:
             return []
-        dy0 = cell.carcass_d + gap
 
         st = str(style or "GLASS_ALUMINUM_20").strip().upper()
         is_wood_frame = st == "GLASS_FRAME_80"
         frame_w = min(80.0, single_w * 0.30, door_h * 0.20) if is_wood_frame else min(21.0, single_w * 0.15)
-        frame_d = t if is_wood_frame else 20.0
+        # Khung nhôm mảnh dày 19mm đặt sát trước mặt thùng -> mặt ngoài phẳng tuyệt đối 0.00mm với mặt hồi phủ & cánh gỗ (600mm), 0 va chạm thùng
+        d_outer_plane = cell.carcass_d + gap + t
+        frame_d = t if is_wood_frame else min(20.0, max(t, t + gap - 0.5))
+        dy0 = (cell.carcass_d + gap) if is_wood_frame else (d_outer_plane - frame_d)
         frame_mat = (
             ("MDF_CANH" if cell.door_material == "CANH_KINH" else cell.door_material)
             if is_wood_frame
@@ -482,7 +624,7 @@ class CellPopulator:
 
         parts: List[PartIR] = []
         for idx in range(count):
-            dx0 = cell.module_x0 + gap + idx * (single_w + gap)
+            dx0 = span_x0 + idx * (single_w + gap)
             swing = "LEFT" if (count == 1 or idx == 0) else "RIGHT"
             osym = OpeningSymbol(swing_dir=swing, hinge_side=swing, door_count=1)
             inner_gw = max(20.0, single_w - 2.0 * frame_w)
@@ -1325,8 +1467,8 @@ class CellPopulator:
         if cabinet_type == "wardrobe":
             mod_ov = (mod.module_overrides or {}) if mod is not None else {}
             if cell.tier == "UPPER":
-                if role in {"END_CURVED_SHELF", "OPEN_SHELF"}:
-                    # Kệ bo cong tầng trên: để hở đồng bộ cột kệ đầu hồi, có LED âm nóc
+                if role == "END_CURVED_SHELF":
+                    # Kệ bo cong tầng trên dựng trực tiếp tại wardrobe.py (kèm cánh hông ROUNDED_TOP_COVER)
                     if self.wardrobe_led_mode in {"HORIZONTAL", "BOTH"} and cell.inner_w > 80.0:
                         parts.append(
                             _make_box(
@@ -1344,12 +1486,26 @@ class CellPopulator:
                             )
                         )
                     return parts
-                # Khoang kịch trần: không đợt giữa (để vali/chăn màn), cánh vát 45° khe móc 25mm hoặc tay nắm nổi
+                # Khoang kịch trần (bao gồm cả tầng trên của OPEN_SHELF giống sx T2 aTruong & Ảnh 4–5):
+                # Chế độ cánh trên: AUTO (<= 650mm & rộng <= 1050mm -> 1 cánh lật ngang UP; ngược lại cánh mở dọc),
+                # FLIP_UP (luôn 1 cánh lật ngang), HINGED (cánh mở dọc thẳng mạch tầng dưới)
                 upper_bevel = self.wardrobe_upper_door_style != "HANDLE"
-                parts.extend(
-                    self.add_doors(
+                tier_h_u = cell.run_z1 - cell.run_z0
+                is_flip_up = (
+                    role != "OPEN_SHELF"
+                    and (
+                        self.wardrobe_upper_door_mode == "FLIP_UP"
+                        or (
+                            self.wardrobe_upper_door_mode == "AUTO"
+                            and tier_h_u <= 650.0
+                            and cell.module_w <= 1050.0
+                        )
+                    )
+                )
+                if is_flip_up:
+                    flip_parts = self.add_doors(
                         cell,
-                        count=default_doors,
+                        count=1,
                         group=group,
                         beveled_45=upper_bevel,
                         audit_items=audit_items,
@@ -1357,12 +1513,151 @@ class CellPopulator:
                         add_handles=(not upper_bevel),
                         bevel_edge="BOTTOM",
                     )
-                )
+                    for fp in flip_parts:
+                        if fp.opening_symbol is not None:
+                            fp.opening_symbol = OpeningSymbol(swing_dir="UP", hinge_side="TOP", door_count=1)
+                    parts.extend(flip_parts)
+                else:
+                    upper_doors = (
+                        (1 if cell.module_w < 550.0 else 2)
+                        if role == "OPEN_SHELF"
+                        else default_doors
+                    )
+                    parts.extend(
+                        self.add_doors(
+                            cell,
+                            count=max(1, upper_doors),
+                            group=group,
+                            beveled_45=upper_bevel,
+                            audit_items=audit_items,
+                            bottom_raise=self.finger_gap if upper_bevel else 0.0,
+                            add_handles=(not upper_bevel),
+                            bevel_edge="BOTTOM",
+                        )
+                    )
                 return parts
 
             # Tầng dưới tủ áo
-            # 1) Kệ bo cong đầu hồi (TAM BO CONG / Tu TT 1-3): không cánh, 4-6 đợt hở + LED đợt ABF_LED7
-            if role in {"END_CURVED_SHELF", "OPEN_SHELF"}:
+            # 1) Hộc hở đầu hồi (`OPEN_SHELF` chuẩn Ảnh mẫu 4–5):
+            #    - Hộc đáy đặc cao 400mm (từ sàn) có nắp đợt + cánh mở lọt lòng phẳng cánh + thanh chặn 60mm
+            #    - Phần hở giữa chia 4 đợt đều (5 ô), đợt sâu bằng mặt cánh + LED âm đợt
+            if role == "OPEN_SHELF":
+                full_shelf_d = max(cell.inner_d, (cell.carcass_d + self.door_gap + self.board_t) - cell.y0)
+                closed_top_z = min(cell.z1 - 300.0, max(cell.z0 + 200.0, 400.0))
+                if closed_top_z > cell.z0 + 140.0:
+                    # Tấm đợt đóng nắp hộc đáy 400mm (sâu bằng mặt cánh)
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_OPEN_BOT_TOP",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="SHELF",
+                            material_group="MDF_CANH",
+                            x=cell.x0,
+                            y=cell.y0,
+                            z=closed_top_z - self.board_t,
+                            w=cell.inner_w,
+                            d=full_shelf_d,
+                            h=self.board_t,
+                        )
+                    )
+                    # Cánh mở hộc đáy (phẳng mặt cánh, lọt lòng giữa 2 vách, chừa khe móc 25mm phía trên)
+                    cover_h = max(60.0, (closed_top_z - self.board_t) - cell.z0 - self.finger_gap - 0.5 * self.door_gap)
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_OPEN_BOT_COVER",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="OPEN_SHELF_LOWER_COVER",
+                            material_group="MDF_CANH",
+                            x=cell.x0 + 0.5 * self.door_gap,
+                            y=cell.carcass_d + self.door_gap,
+                            z=cell.z0 + 0.5 * self.door_gap,
+                            w=max(40.0, cell.inner_w - self.door_gap),
+                            d=self.board_t,
+                            h=cover_h,
+                            opening_symbol=OpeningSymbol(swing_dir="LEFT", hinge_side="LEFT", door_count=1),
+                        )
+                    )
+                    # Thanh chặn khe móc 60mm phía sau mép trên cánh đáy
+                    stop_z = closed_top_z - self.board_t - 60.0
+                    if stop_z > cell.z0 + 10.0:
+                        parts.append(
+                            _make_box(
+                                part_id=f"{cell.module_id}_OPEN_BOT_STOP",
+                                module_id=cell.module_id,
+                                group=group,
+                                role="DRAWER_FACE_STOP",
+                                material_group=cell.material_group,
+                                x=cell.x0,
+                                y=cell.carcass_d - self.board_t,
+                                z=stop_z,
+                                w=cell.inner_w,
+                                d=self.board_t,
+                                h=60.0,
+                            )
+                        )
+                    open_z0 = closed_top_z
+                else:
+                    open_z0 = cell.z0
+
+                open_levels = max(2, min(6, int(mod_ov.get("levels", self.wardrobe_end_shelf_levels)) - 1))
+                open_span = cell.z1 - open_z0
+                step_h = open_span / (open_levels + 1)
+                for idx in range(1, open_levels + 1):
+                    sz = open_z0 + idx * step_h - 0.5 * self.board_t
+                    if sz <= open_z0 + 40.0 or sz + self.board_t >= cell.z1 - 40.0:
+                        continue
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_OPEN_SHELF_{idx}",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="SHELF",
+                            material_group="MDF_CANH",
+                            x=cell.x0,
+                            y=cell.y0,
+                            z=sz,
+                            w=cell.inner_w,
+                            d=full_shelf_d,
+                            h=self.board_t,
+                        )
+                    )
+                    if self.wardrobe_led_mode in {"HORIZONTAL", "BOTH"} and cell.inner_w > 80.0:
+                        parts.append(
+                            _make_box(
+                                part_id=f"{cell.module_id}_LED_SHELF_{idx}",
+                                module_id=cell.module_id,
+                                group=group,
+                                role="LED_STRIP_UNDER",
+                                material_group="LED_GAM_TU",
+                                x=cell.x0 + 20.0,
+                                y=max(cell.y0 + 20.0, cell.y1 - 55.0),
+                                z=sz - 7.0,
+                                w=max(40.0, cell.inner_w - 40.0),
+                                d=18.0,
+                                h=7.0,
+                            )
+                        )
+                if self.wardrobe_led_mode in {"HORIZONTAL", "BOTH"} and cell.inner_w > 80.0:
+                    parts.append(
+                        _make_box(
+                            part_id=f"{cell.module_id}_LED_TOP",
+                            module_id=cell.module_id,
+                            group=group,
+                            role="LED_STRIP_UNDER",
+                            material_group="LED_GAM_TU",
+                            x=cell.x0 + 20.0,
+                            y=max(cell.y0 + 20.0, cell.y1 - 55.0),
+                            z=cell.z1 - 7.0,
+                            w=max(40.0, cell.inner_w - 40.0),
+                            d=18.0,
+                            h=7.0,
+                        )
+                    )
+                return parts
+
+            if role == "END_CURVED_SHELF":
                 levels = int(mod_ov.get("levels", self.wardrobe_end_shelf_levels))
                 levels = max(3, min(7, levels))
                 step_h = cell.inner_h / (levels + 1)
@@ -1376,7 +1671,7 @@ class CellPopulator:
                             part_id=f"{cell.module_id}_CURVED_SHELF_{idx}",
                             module_id=cell.module_id,
                             group=group,
-                            role="CURVED_SHELF" if role == "END_CURVED_SHELF" else "SHELF",
+                            role="CURVED_SHELF",
                             material_group="MDF_CANH",
                             x=cell.x0,
                             y=cell.y0,
@@ -1474,24 +1769,6 @@ class CellPopulator:
                     add_hinge_spacer=(not is_sliding_cell),
                 )
                 parts.extend(drw_parts)
-                # Tấm đợt chắn trên cụm ngăn kéo âm
-                if used_z + self.board_t < cell.z1 - 120.0:
-                    parts.append(
-                        _make_box(
-                            part_id=f"{cell.module_id}_DRAWER_TOP_SHELF",
-                            module_id=cell.module_id,
-                            group=group,
-                            role="SHELF",
-                            material_group=cell.material_group,
-                            x=cell.x0,
-                            y=cell.y0,
-                            z=used_z,
-                            w=cell.inner_w,
-                            d=max(cell.inner_d - 10.0, 40.0),
-                            h=self.board_t,
-                        )
-                    )
-                    used_z += self.board_t
 
             # 3) Công thái học nội thất từng loại khoang
             if role in {"FOLDING", "SHELVES", "WARDROBE_SHELF"}:

@@ -19,6 +19,7 @@ from agents.engine.core import (
     CompileContext,
     _apply_flush_outer_end_panels,
     _compile_tier,
+    _make_beveled_door_45,
     _make_box,
 )
 from agents.schemas import MepPoint, ModuleSpec, OpeningSymbol, PartIR, Point3D, Size3D
@@ -182,23 +183,22 @@ def _compile_curved_end_shelf(
     shell_poly = _make_curved_l_shell_2d(w, d_outer, radius, t, round_right=round_right, segments=24)
 
     body_top_z = upper_z1 if is_full_height else lower_z1
-    y_in = back_recess + bt
-
-    # Hậu kín 8mm chạy suốt chiều cao lọt lòng kệ bo cong
-    back_h = max(50.0, body_top_z - lower_z0 - 2.0 * t)
+    # Lưng sát tường của khối bo cong là TẤM HỒI ĐỨNG 17mm (MDF_CANH), không dùng hậu 8mm
+    y_in = t
+    back_panel_top_z = (total_h - t) if (is_full_height and top_filler_h > t) else body_top_z
     parts.append(
         _make_box(
             part_id=f"{mod.id}_BACK",
             module_id=mod.id,
             group=group,
-            role="BACK_PANEL",
-            material_group="MDF_HAU",
+            role="SIDE_BACK_17",
+            material_group="MDF_CANH",
             x=x0,
-            y=back_recess,
-            z=lower_z0 + t,
+            y=0.0,
+            z=0.0,
             w=w,
-            d=bt,
-            h=back_h,
+            d=t,
+            h=back_panel_top_z,
         )
     )
 
@@ -208,14 +208,16 @@ def _compile_curved_end_shelf(
             parts.append(
                 _make_extruded_xy(
                     f"{mod.id}_CURVED_PLINTH", mod.id, group, "PLINTH", "MDF_CANH",
-                    x0, 0.0, 0.0, w, max(60.0, d_outer - t), plinth_h, poly_plinth,
+                    x0, t, 0.0, w, max(60.0, d_outer - 2.0 * t), plinth_h,
+                    _make_rounded_rect_2d(w, max(60.0, d_outer - 2.0 * t), radius, round_right=round_right, segments=24),
                 )
             )
-        # Đáy bo cong
+        # Đáy bo cong (bắt đầu sau tấm hồi lưng 17mm -> 0 va chạm AABB)
+        poly_open_in = _make_rounded_rect_2d(w, max(60.0, d_outer - t), radius, round_right=round_right, segments=24)
         parts.append(
             _make_extruded_xy(
                 f"{mod.id}_CURVED_BOTTOM", mod.id, group, "BOTTOM_PANEL", "MDF_CANH",
-                x0, 0.0, lower_z0, w, d_outer, t, poly_full,
+                x0, t, lower_z0, w, max(60.0, d_outer - t), t, poly_open_in,
             )
         )
         # Các đợt hở bo cong trong khối dưới
@@ -229,7 +231,7 @@ def _compile_curved_end_shelf(
             parts.append(
                 _make_extruded_xy(
                     f"{mod.id}_CURVED_SHELF_{idx}", mod.id, group, "CURVED_SHELF", "MDF_CANH",
-                    x0, 0.0, sz, w, d_outer, t, poly_full,
+                    x0, t, sz, w, max(60.0, d_outer - t), t, poly_open_in,
                 )
             )
             if has_led:
@@ -245,58 +247,96 @@ def _compile_curved_end_shelf(
         parts.append(
             _make_extruded_xy(
                 f"{mod.id}_CURVED_LOWER_TOP", mod.id, group, "TOP_PANEL", "MDF_CANH",
-                x0, 0.0, lower_z1 - t, w, d_outer, t, poly_full,
+                x0, t, lower_z1 - t, w, max(60.0, d_outer - t), t, poly_open_in,
             )
         )
         if is_full_height:
-            # Khối trên hở bo cong đồng bộ + nóc + phào trần bo cong
             parts.append(
                 _make_extruded_xy(
                     f"{mod.id}_CURVED_UPPER_TOP", mod.id, "WARDROBE_UPPER", "TOP_PANEL", "MDF_CANH",
-                    x0, 0.0, upper_z1 - t, w, d_outer, t, poly_full,
+                    x0, t, upper_z1 - t, w, max(60.0, d_outer - t), t, poly_open_in,
                 )
             )
-            if top_filler_h > 0.0:
+            if top_filler_h > t:
                 parts.append(
                     _make_extruded_xy(
                         f"{mod.id}_CURVED_TOP_FILLER", None, "WARDROBE_UPPER", "TOP_FILLER", "MDF_CANH",
-                        x0, 0.0, upper_z1, w, d_outer, top_filler_h, shell_poly,
+                        x0, 0.0, upper_z1, w, d_outer, top_filler_h - t, shell_poly,
+                    )
+                )
+                parts.append(
+                    _make_extruded_xy(
+                        f"{mod.id}_CURVED_TOP_FILLER_CAP", None, "WARDROBE_UPPER", "TOP_FILLER", "MDF_CANH",
+                        x0, 0.0, total_h - t, w, d_outer, t, poly_full,
                     )
                 )
         return parts
 
-    # Kiểu 2 (SOLID_FULL) & Kiểu 3 (CUTOUT_MID) — Kế thừa trọn bộ hình học 3ds Max
+    # Kiểu 2 (SOLID_FULL) & Kiểu 3 (CUTOUT_MID) — Chuẩn xưởng & Ảnh mẫu 4–5 (0 khe hở, 0 răng cưa)
     y_stop_curve = max(y_in + 60.0, d_outer - radius - t)
     d_sq = max(40.0, y_stop_curve - y_in)
     cover_x = (x0 + w - t) if round_right else x0
+    in_x = x0 if round_right else (x0 + t)
+    in_w = max(40.0, w - t)
     side_y0 = y_in + gap
     side_d = max(40.0, y_stop_curve - y_in - 2.0 * gap)
+    stop_h = 60.0
+    x_stop = (
+        max(x0, cover_x - fg - t)
+        if round_right
+        else min(x0 + w - t, cover_x + t + fg)
+    )
+    clamp_x = x0 if round_right else (x0 + w - t)
+    clamp_y = y_stop_curve + t
+    clamp_d = max(0.0, min(70.0, (d_outer - t) - clamp_y))
+    plinth_side_x = (cover_x - t) if round_right else (x0 + t)
 
     if style == "SOLID_FULL":
-        # Vỏ bo cong đặc nguyên tấm lao từ sàn Z=0 lên hết thân tủ (và phào trần bo cong trên cùng)
+        # Vỏ bo cong đặc nguyên tấm lao từ sàn Z=0 lên hết thân tủ
         parts.append(
             _make_extruded_xy(
                 f"{mod.id}_ROUNDED_FRONT_POST", mod.id, group, "ROUNDED_FRONT_POST", "MDF_CANH",
                 x0, 0.0, 0.0, w, d_outer, body_top_z, shell_poly,
             )
         )
-        # Tấm đứng chắn sau cung bo
+        # Tấm đứng chắn sau cung bo (từ sàn lên hết thân tủ, khép kín khe chân)
         parts.append(
             _make_box(
                 f"{mod.id}_ROUNDED_CURVE_BACKING", mod.id, group, "ROUNDED_CURVE_BACKING", "MDF_THUNG",
-                x0, y_stop_curve, lower_z0, w, t, body_top_z - lower_z0,
+                x0, y_stop_curve, 0.0, w, t, body_top_z,
             )
         )
-        if plinth_h > 0.0:
+        # Thanh kẹp hông đứng (sâu <= 70mm) dừng đúng dưới phào trần (không thò lên nóc)
+        if clamp_d >= 18.0:
             parts.append(
-                _make_extruded_xy(
-                    f"{mod.id}_ROUNDED_PLINTH", None, group, "PLINTH", "MDF_THUNG",
-                    x0, 0.0, 0.0, w, max(60.0, y_stop_curve), plinth_h,
-                    _make_rounded_rect_2d(w, max(60.0, y_stop_curve), min(radius, 40.0), round_right=round_right, segments=12),
+                _make_box(
+                    f"{mod.id}_ROUNDED_SIDE_CLAMP", mod.id, group, "ROUNDED_SIDE_CLAMP", "MDF_THUNG",
+                    clamp_x, clamp_y, 0.0, t, clamp_d, body_top_z,
                 )
             )
+        # Len chân thụt gọn 17mm sau mặt cánh hông (không lòi bậc răng cưa ở góc chân)
+        if plinth_h > 0.0:
+            parts.append(
+                _make_box(
+                    f"{mod.id}_ROUNDED_PLINTH_SIDE", None, group, "PLINTH", "MDF_THUNG",
+                    plinth_side_x, y_in, 0.0, t, d_sq, plinth_h,
+                )
+            )
+        # Đáy & nắp hộc đáy đặc thu gọn lọt sau cánh hông -> cánh hông phủ đẹp kín cạnh đáy
+        parts.append(
+            _make_box(
+                f"{mod.id}_LOW_BOTTOM", mod.id, group, "BOTTOM_PANEL", "MDF_THUNG",
+                in_x, y_in, lower_z0, in_w, d_sq, t,
+            )
+        )
+        parts.append(
+            _make_box(
+                f"{mod.id}_CLOSED_BOT_TOP", mod.id, group, "SHELF", "MDF_CANH",
+                x0, y_in, lower_z0 + closed_bot_h - t, w, d_sq, t,
+            )
+        )
     else:
-        # CUTOUT_MID: Vỏ bo cong đặc phần đáy (Z=0 .. lower_z0 + closed_bot_h) + giữa hở bo cong + trên đặc bo cong
+        # CUTOUT_MID: Vỏ bo cong đặc phần đáy + giữa hở bo cong + trên đặc bo cong
         bot_shell_h = lower_z0 + closed_bot_h
         parts.append(
             _make_extruded_xy(
@@ -307,11 +347,17 @@ def _compile_curved_end_shelf(
         parts.append(
             _make_box(
                 f"{mod.id}_ROUNDED_BOT_BACKING", mod.id, group, "ROUNDED_CURVE_BACKING", "MDF_THUNG",
-                x0, y_stop_curve, lower_z0, w, t, closed_bot_h,
+                x0, y_stop_curve, 0.0, w, t, bot_shell_h,
             )
         )
+        if plinth_h > 0.0:
+            parts.append(
+                _make_box(
+                    f"{mod.id}_ROUNDED_PLINTH_SIDE", None, group, "PLINTH", "MDF_THUNG",
+                    plinth_side_x, y_in, 0.0, t, d_sq, plinth_h,
+                )
+            )
         if is_full_height and upper_z1 > lower_z1 + t:
-            # Khối trên đặc bo cong kín (lower_z1 .. upper_z1)
             parts.append(
                 _make_extruded_xy(
                     f"{mod.id}_ROUNDED_TOP_SHELL", mod.id, "WARDROBE_UPPER", "ROUNDED_FRONT_POST", "MDF_CANH",
@@ -319,33 +365,32 @@ def _compile_curved_end_shelf(
                 )
             )
             parts.append(
-                _make_extruded_xy(
-                    f"{mod.id}_ROUNDED_UPPER_BOTTOM", mod.id, "WARDROBE_UPPER", "BOTTOM_PANEL", "MDF_CANH",
-                    x0, 0.0, lower_z1, w, d_outer, t, poly_full,
+                _make_box(
+                    f"{mod.id}_ROUNDED_TOP_BACKING", mod.id, "WARDROBE_UPPER", "ROUNDED_CURVE_BACKING", "MDF_THUNG",
+                    x0, y_stop_curve, lower_z1, w, t, upper_z1 - lower_z1,
                 )
             )
-
-    # Đáy & mặt trên hộc đáy đặc
-    parts.append(
-        _make_extruded_xy(
-            f"{mod.id}_LOW_BOTTOM", mod.id, group, "BOTTOM_PANEL", "MDF_THUNG",
-            x0, 0.0, lower_z0, w, d_outer, t, poly_full,
+        parts.append(
+            _make_box(
+                f"{mod.id}_LOW_BOTTOM", mod.id, group, "BOTTOM_PANEL", "MDF_THUNG",
+                in_x, y_in, lower_z0, in_w, d_sq, t,
+            )
         )
-    )
-    parts.append(
-        _make_extruded_xy(
-            f"{mod.id}_CLOSED_BOT_TOP", mod.id, group, "CURVED_SHELF", "MDF_CANH",
-            x0, 0.0, lower_z0 + closed_bot_h - t, w, d_outer, t, poly_full,
+        parts.append(
+            _make_box(
+                f"{mod.id}_CLOSED_BOT_TOP", mod.id, group, "SHELF", "MDF_CANH",
+                x0, y_in, lower_z0 + closed_bot_h - t, w, d_sq, t,
+            )
         )
-    )
 
-    # Hộc đáy đặc: Cánh mở khe 25 vát hoặc 3 ngăn kéo mở phía hông ngoài
+    # Hộc đáy đặc: Cánh mở khe 26 vát hoặc 3 ngăn kéo mở phía hông ngoài (phủ cạnh đáy, khe 2.5mm chuẩn)
+    z_cap_bot = lower_z0 + closed_bot_h - t
     if lower_mode == "DRAWERS_3":
-        drw_h = max(60.0, (closed_bot_h - t - 3.0 * fg) / 3.0)
+        drw_h = max(60.0, (z_cap_bot - lower_z0 - 3.0 * fg) / 3.0)
         for i_drw in range(3):
-            z_drw = lower_z0 + t + i_drw * (drw_h + fg)
-            if z_drw + drw_h > lower_z0 + closed_bot_h - t - 1.0:
-                drw_h = max(40.0, (lower_z0 + closed_bot_h - t - 1.0) - z_drw)
+            z_drw = lower_z0 + gap + i_drw * (drw_h + fg)
+            if z_drw + drw_h > z_cap_bot - 1.0:
+                drw_h = max(40.0, (z_cap_bot - 1.0) - z_drw)
             parts.append(
                 _make_box(
                     f"{mod.id}_ROUNDED_DRW_{i_drw + 1}", mod.id, group, "ROUNDED_LOWER_DRAWER", "MDF_CANH",
@@ -353,22 +398,39 @@ def _compile_curved_end_shelf(
                     opening_symbol=OpeningSymbol(swing_dir="DRAWER", hinge_side="NONE", drawer_count=1),
                 )
             )
+            z_stop_top = min(z_drw + drw_h + fg, z_cap_bot)
+            if z_stop_top - stop_h >= lower_z0 + t:
+                parts.append(
+                    _make_box(
+                        f"{mod.id}_ROUNDED_DRW_{i_drw + 1}_STOP", mod.id, group, "DRAWER_FACE_STOP", "MDF_THUNG",
+                        x_stop, side_y0, z_stop_top - stop_h, t, side_d, stop_h,
+                    )
+                )
     else:
-        door_h = max(60.0, closed_bot_h - 2.0 * t - fg)
+        door_z0 = lower_z0 + gap
+        door_h = max(60.0, (z_cap_bot - fg) - door_z0)
         parts.append(
             _make_box(
                 f"{mod.id}_ROUNDED_BOT_COVER", mod.id, group, "ROUNDED_LOWER_COVER", "MDF_CANH",
-                cover_x, side_y0, lower_z0 + t + gap, t, side_d, door_h,
+                cover_x, side_y0, door_z0, t, side_d, door_h,
                 opening_symbol=OpeningSymbol(swing_dir="RIGHT" if round_right else "LEFT", hinge_side="LEFT" if round_right else "RIGHT", door_count=1),
             )
         )
+        if z_cap_bot - stop_h >= lower_z0 + t:
+            parts.append(
+                _make_box(
+                    f"{mod.id}_ROUNDED_BOT_STOP", mod.id, group, "DRAWER_FACE_STOP", "MDF_THUNG",
+                    x_stop, side_y0, z_cap_bot - stop_h, t, side_d, stop_h,
+                )
+            )
 
-    # Phần giữa hở (từ lower_z0 + closed_bot_h lên lower_z1 - t): chia 3–4 đợt bo cong + LED
+    # Phần giữa hở (từ lower_z0 + closed_bot_h lên lower_z1): chia đợt + LED
     mid_z0 = lower_z0 + closed_bot_h
-    mid_z1 = lower_z1 - t
+    mid_z1 = lower_z1 if (is_full_height and upper_z1 > lower_z1 + t) else (lower_z1 - t)
     mid_levels = max(2, min(5, levels - 1))
     if mid_z1 - mid_z0 > 240.0:
         mid_step = (mid_z1 - mid_z0) / (mid_levels + 1)
+        poly_cut_shelf = _make_rounded_rect_2d(w, max(60.0, d_outer - t), radius, round_right=round_right, segments=24)
         for idx in range(1, mid_levels + 1):
             sz = mid_z0 + idx * mid_step - 0.5 * t
             if style == "SOLID_FULL":
@@ -382,7 +444,7 @@ def _compile_curved_end_shelf(
                 parts.append(
                     _make_extruded_xy(
                         f"{mod.id}_CURVED_MID_SHELF_{idx}", mod.id, group, "CURVED_SHELF", "MDF_CANH",
-                        x0, 0.0, sz, w, d_outer, t, poly_full,
+                        x0, t, sz, w, max(60.0, d_outer - t), t, poly_cut_shelf,
                     )
                 )
             if has_led:
@@ -395,21 +457,315 @@ def _compile_curved_end_shelf(
                     )
                 )
 
-    # Nóc trên cùng & phào trần bo cong
-    parts.append(
-        _make_extruded_xy(
-            f"{mod.id}_CURVED_TOP_PANEL", mod.id, "WARDROBE_UPPER" if is_full_height else group,
-            "TOP_PANEL", "MDF_CANH",
-            x0, 0.0, body_top_z - t, w, d_outer, t, poly_full,
+    # Khoang trên kịch trần (đáy tầng trên bằng mặt ngoài + cánh hông phủ cạnh nóc trên, khe 2.5mm + khe móc 26mm)
+    if is_full_height and upper_z1 > lower_z1 + t:
+        upper_span = upper_z1 - lower_z1
+        parts.append(
+            _make_box(
+                f"{mod.id}_ROUNDED_UPP_BOTTOM", mod.id, "WARDROBE_UPPER", "BOTTOM_PANEL", "MDF_CANH",
+                x0, y_in, lower_z1, w, d_sq, t,
+            )
         )
-    )
-    if is_full_height and top_filler_h > 0.0:
+        parts.append(
+            _make_box(
+                f"{mod.id}_CURVED_TOP_PANEL", mod.id, "WARDROBE_UPPER", "TOP_PANEL", "MDF_CANH",
+                in_x, y_in, upper_z1 - t, in_w, d_sq, t,
+            )
+        )
+        top_door_z0 = lower_z1 + t + fg
+        top_door_h = max(40.0, (upper_z1 - gap) - top_door_z0)
+        parts.append(
+            _make_box(
+                f"{mod.id}_ROUNDED_TOP_COVER", mod.id, "WARDROBE_UPPER", "ROUNDED_TOP_COVER", "MDF_CANH",
+                cover_x, side_y0, top_door_z0, t, side_d, top_door_h,
+                opening_symbol=OpeningSymbol(swing_dir="RIGHT" if round_right else "LEFT", hinge_side="LEFT" if round_right else "RIGHT", door_count=1),
+            )
+        )
+        if upper_span > 2.0 * t + stop_h:
+            parts.append(
+                _make_box(
+                    f"{mod.id}_ROUNDED_TOP_STOP", mod.id, "WARDROBE_UPPER", "DRAWER_FACE_STOP", "MDF_THUNG",
+                    x_stop, side_y0, lower_z1 + t, t, side_d, stop_h,
+                )
+            )
+    else:
+        parts.append(
+            _make_box(
+                f"{mod.id}_CURVED_TOP_PANEL", mod.id, group, "TOP_PANEL", "MDF_CANH",
+                x0, y_in, body_top_z - t, w, d_sq, t,
+            )
+        )
+
+    # Phào trần bo cong kín 100% không hở khe (vỏ phào đứng + hông phào + NẮP BO CONG NGUYÊN TẤM EXTRUDED_POLY trên đỉnh)
+    if is_full_height and top_filler_h > t:
+        filler_wall_h = top_filler_h - t
         parts.append(
             _make_extruded_xy(
                 f"{mod.id}_ROUNDED_TOP_FILLER", None, "WARDROBE_UPPER", "TOP_FILLER", "MDF_CANH",
-                x0, 0.0, body_top_z, w, d_outer, top_filler_h, shell_poly,
+                x0, 0.0, body_top_z, w, d_outer, filler_wall_h, shell_poly,
             )
         )
+        parts.append(
+            _make_box(
+                f"{mod.id}_ROUNDED_TOP_FILLER_SIDE", None, "WARDROBE_UPPER", "TOP_FILLER", "MDF_CANH",
+                cover_x, y_in, body_top_z, t, y_stop_curve - y_in, filler_wall_h,
+            )
+        )
+        parts.append(
+            _make_extruded_xy(
+                f"{mod.id}_ROUNDED_TOP_FILLER_CAP", None, "WARDROBE_UPPER", "TOP_FILLER", "MDF_CANH",
+                x0, 0.0, total_h - t, w, d_outer, t, poly_full,
+            )
+        )
+
+    return parts
+
+
+# ---------------------------------------------------------------------------
+# Dựng Khối Hộc Hở Đầu Hồi Độc Lập (ghép chung ĐÚNG 1 hồi 17mm sâu 600mm với Thùng tủ áo)
+# ---------------------------------------------------------------------------
+
+def _compile_open_end_unit(
+    mod: ModuleSpec,
+    x0: float,
+    d_outer: float,
+    plinth_h: float,
+    lower_z0: float,
+    lower_z1: float,
+    upper_z1: float,
+    total_h: float,
+    top_filler_h: float,
+    is_full_height: bool,
+    side: str,
+    upper_mod_id: Optional[str],
+    ctx: CompileContext,
+) -> List[PartIR]:
+    """Khối Hộc hở trái/phải tách độc lập, dùng chung hồi sâu 600mm của Thùng tủ áo (không tốn ván đôi):
+    - Chỉ dựng 1 hồi phủ ngoài cùng sâu 600mm (sàn Z=0 lên kịch trần).
+    - Hộc đáy dưới cao 400mm dùng TẤM BỊT CHẾT kín khít (không tay nắm, không khe móc, phẳng mặt cánh).
+    - Các đợt giữa & đợt ngăn tầng dưới khe móc cánh trên kéo sâu đủ 600mm bằng mặt cánh.
+    - Tầng trên kịch trần có khớp nối 3 thanh 60mm + cánh mở lọt lòng khe 2.5mm + khe móc 26mm + phào trần kín.
+    """
+    t = ctx.board_t
+    bt = ctx.back_t
+    back_recess = ctx.back_recess
+    gap = ctx.door_gap
+    fg = ctx.finger_gap
+    w = float(mod.width)
+    ov = dict(mod.module_overrides or {})
+    levels = max(3, min(7, int(ov.get("levels", getattr(ctx.spec.overrides, "wardrobe_end_shelf_levels", 5)) or 5)))
+    led_mode = str(getattr(ctx.spec.overrides, "wardrobe_led_mode", "HORIZONTAL") or "HORIZONTAL").strip().upper()
+    has_led = led_mode in {"HORIZONTAL", "BOTH"} and w > 120.0
+
+    group = "WARDROBE_LOWER"
+    parts: List[PartIR] = []
+    body_top_z = upper_z1 if is_full_height else lower_z1
+    y_in = back_recess + bt
+    carcass_d = d_outer - t - gap
+    full_d = d_outer - y_in
+
+    is_left = side.upper() == "LEFT"
+    outer_side_x = x0 if is_left else (x0 + w - t)
+    inner_x0 = (x0 + t) if is_left else x0
+    inner_w = max(40.0, w - t)
+
+    # 1) Hồi phủ ngoài cùng nguyên tấm sâu đủ 600mm, từ sàn Z=0 lên kịch trần
+    parts.append(
+        _make_box(
+            f"{mod.id}_OUTER_SIDE",
+            mod.id,
+            group,
+            "SIDE_LEFT" if is_left else "SIDE_RIGHT",
+            "MDF_CANH",
+            outer_side_x,
+            0.0,
+            0.0,
+            t,
+            d_outer,
+            total_h,
+        )
+    )
+
+    # 2) Hậu 8mm chạy suốt lọt lòng
+    parts.append(
+        _make_box(
+            f"{mod.id}_BACK",
+            mod.id,
+            group,
+            "BACK_PANEL",
+            "MDF_HAU",
+            inner_x0,
+            back_recess,
+            lower_z0 + t,
+            inner_w,
+            bt,
+            max(50.0, body_top_z - lower_z0 - 2.0 * t),
+        )
+    )
+
+    # 3) Len chân trước/sau cao plinth_h (bằng mặt thùng)
+    if plinth_h > 0.0:
+        parts.append(
+            _make_box(
+                f"{mod.id}_PLINTH_FRONT", None, group, "PLINTH", "MDF_THUNG",
+                inner_x0, carcass_d - t, 0.0, inner_w, t, plinth_h,
+            )
+        )
+        parts.append(
+            _make_box(
+                f"{mod.id}_PLINTH_BACK", None, group, "PLINTH", "MDF_THUNG",
+                inner_x0, 0.0, 0.0, inner_w, t, plinth_h,
+            )
+        )
+
+    # 4) Đáy thùng dưới sâu đủ 600mm bằng mặt cánh
+    parts.append(
+        _make_box(
+            f"{mod.id}_BOTTOM", mod.id, group, "BOTTOM_PANEL", "MDF_CANH",
+            inner_x0, y_in, lower_z0, inner_w, full_d, t,
+        )
+    )
+
+    # 5) Hộc đáy dưới cao 400mm: Nắp hộc sâu 600mm + TẤM BỊT CHẾT KÍN KHÍT (không tay nắm, không khe móc)
+    closed_top_z = min(lower_z1 - 300.0, max(lower_z0 + 180.0, 400.0))
+    if closed_top_z > lower_z0 + 2.0 * t + 60.0:
+        parts.append(
+            _make_box(
+                f"{mod.id}_OPEN_BOT_TOP", mod.id, group, "SHELF", "MDF_CANH",
+                inner_x0, y_in, closed_top_z - t, inner_w, full_d, t,
+            )
+        )
+        dead_panel_h = (closed_top_z - t) - (lower_z0 + t)
+        parts.append(
+            _make_box(
+                f"{mod.id}_OPEN_BOT_COVER",
+                mod.id,
+                group,
+                "OPEN_SHELF_LOWER_COVER",
+                "MDF_CANH",
+                inner_x0,
+                d_outer - t,
+                lower_z0 + t,
+                inner_w,
+                t,
+                dead_panel_h,
+            )
+        )
+        open_z0 = closed_top_z
+    else:
+        open_z0 = lower_z0 + t
+
+    # 6) Đợt ngăn tầng dưới khe móc cánh trên — SÂU ĐỦ 600mm BẰNG MẶT CÁNH
+    parts.append(
+        _make_box(
+            f"{mod.id}_LOWER_TOP", mod.id, group, "TOP_PANEL", "MDF_CANH",
+            inner_x0, y_in, lower_z1 - t, inner_w, full_d, t,
+        )
+    )
+
+    # 7) Các đợt hở giữa sâu đủ 600mm bằng mặt cánh + LED âm đợt
+    open_z1 = lower_z1 - t
+    open_levels = max(2, min(6, levels - 1))
+    if open_z1 - open_z0 > 240.0:
+        step_h = (open_z1 - open_z0) / (open_levels + 1)
+        for idx in range(1, open_levels + 1):
+            sz = open_z0 + idx * step_h - 0.5 * t
+            parts.append(
+                _make_box(
+                    f"{mod.id}_OPEN_SHELF_{idx}", mod.id, group, "SHELF", "MDF_CANH",
+                    inner_x0, y_in, sz, inner_w, full_d, t,
+                )
+            )
+            if has_led and inner_w > 80.0:
+                parts.append(
+                    _make_box(
+                        f"{mod.id}_LED_SHELF_{idx}", mod.id, group, "LED_STRIP_UNDER", "LED_GAM_TU",
+                        inner_x0 + 20.0, max(y_in + 20.0, d_outer - 55.0), sz - 7.0, inner_w - 40.0, 18.0, 7.0,
+                    )
+                )
+    if has_led and inner_w > 80.0:
+        parts.append(
+            _make_box(
+                f"{mod.id}_LED_TOP", mod.id, group, "LED_STRIP_UNDER", "LED_GAM_TU",
+                inner_x0 + 20.0, max(y_in + 20.0, d_outer - 55.0), open_z1 - 7.0, inner_w - 40.0, 18.0, 7.0,
+            )
+        )
+
+    # 8) Tầng trên kịch trần: khớp nối 3 thanh 60mm + nóc trên + cánh lọt lòng khe 2.5mm nâng khe móc 26mm + phào trần kín
+    if is_full_height and upper_z1 > lower_z1 + t:
+        u_mid = upper_mod_id or f"{mod.id}_UPPER"
+        u_group = "WARDROBE_UPPER"
+        jh = min(60.0, max(20.0, (upper_z1 - lower_z1) - 2.0 * t))
+        parts.append(
+            _make_box(
+                f"{u_mid}_JOINT_BLOCKER_60", u_mid, u_group, "JOINT_BLOCKER_60", "MDF_THUNG",
+                inner_x0, carcass_d - t, lower_z1, inner_w, t, jh,
+            )
+        )
+        sup_y = carcass_d - t - 60.0
+        if sup_y > y_in + t + 5.0:
+            parts.append(
+                _make_box(
+                    f"{u_mid}_JOINT_SUPPORT_FRONT_60", u_mid, u_group, "JOINT_SUPPORT_60", "MDF_THUNG",
+                    inner_x0, sup_y, lower_z1, inner_w, 60.0, t,
+                )
+            )
+        parts.append(
+            _make_box(
+                f"{u_mid}_JOINT_CLEAT_BACK_60", u_mid, u_group, "WALL_CLEAT", "MDF_THUNG",
+                inner_x0, y_in, lower_z1, inner_w, t, jh,
+            )
+        )
+        parts.append(
+            _make_box(
+                f"{u_mid}_UPPER_TOP", u_mid, u_group, "TOP_PANEL", "MDF_THUNG",
+                inner_x0, y_in, upper_z1 - t, inner_w, carcass_d - y_in, t,
+            )
+        )
+        # Cánh mở lọt lòng giữa 2 hồi 600mm (khe 2.5mm 2 bên & đỉnh, khe móc dưới 26mm)
+        u_door_w = max(40.0, inner_w - 2.0 * gap)
+        u_door_z0 = lower_z1 + fg
+        u_door_h = max(60.0, (upper_z1 - gap) - u_door_z0)
+        parts.append(
+            _make_beveled_door_45(
+                part_id=f"{u_mid}_DOOR_1",
+                module_id=u_mid,
+                group=u_group,
+                role="DOOR_BEVELED_45",
+                material_group="MDF_CANH",
+                x=inner_x0 + gap,
+                y=d_outer - t,
+                z=u_door_z0,
+                w=u_door_w,
+                t=t,
+                h=u_door_h,
+                bevel_edge="BOTTOM",
+                opening_symbol=OpeningSymbol(
+                    swing_dir="LEFT" if is_left else "RIGHT",
+                    hinge_side="LEFT" if is_left else "RIGHT",
+                    door_count=1,
+                ),
+            )
+        )
+        if top_filler_h > t:
+            parts.append(
+                _make_box(
+                    f"{u_mid}_TOP_FILLER_FRONT", None, u_group, "TOP_FILLER", "MDF_CANH",
+                    inner_x0, d_outer - t, upper_z1, inner_w, t, top_filler_h,
+                )
+            )
+            parts.append(
+                _make_box(
+                    f"{u_mid}_TOP_FILLER_BACK", None, u_group, "TOP_FILLER", "MDF_THUNG",
+                    inner_x0, 0.0, upper_z1, inner_w, t, top_filler_h,
+                )
+            )
+            parts.append(
+                _make_box(
+                    f"{u_mid}_TOP_FILLER_CAP", None, u_group, "TOP_FILLER", "MDF_CANH",
+                    inner_x0, t, total_h - t, inner_w, d_outer - 2.0 * t, t,
+                )
+            )
 
     return parts
 
@@ -512,7 +868,11 @@ def compile_wardrobe(ctx: CompileContext) -> None:
     lwf = max(0.0, float(getattr(spec.overrides, "left_wall_filler", 0.0) or 0.0))
     rwf = max(0.0, float(getattr(spec.overrides, "right_wall_filler", 0.0) or 0.0))
 
-    plinth_h = float(params.get("plinth_height", 80.0))
+    plinth_h = (
+        float(spec.overrides.plinth_height)
+        if spec.overrides.plinth_height is not None
+        else 60.0
+    )
     top_filler_h = float(params.get("top_filler", 60.0)) if is_full_height else 0.0
     max_run_len = float(params.get("max_run_length_mm", 2400.0))
     if not is_full_height:
@@ -523,21 +883,33 @@ def compile_wardrobe(ctx: CompileContext) -> None:
     lower_z1 = total_h - top_filler_h - upper_h
     upper_z1 = total_h - top_filler_h
 
-    # Tách riêng Kệ bo cong đầu hồi (trái/phải) khỏi dải thùng chính hình chữ nhật
+    # Tách hẳn 3 khối độc lập: Khối đầu trái (Hộc hở hoặc Bo cong) | Thùng tủ áo chính | Khối đầu phải (Hộc hở hoặc Bo cong)
+    # Mỗi ranh giới dùng chung ĐÚNG 1 hồi đơn 17mm sâu 600mm (SIDE_LEFT / SIDE_RIGHT của Thùng tủ áo chính -> không tốn ván đôi)
     left_curved_mod: Optional[ModuleSpec] = None
     right_curved_mod: Optional[ModuleSpec] = None
+    left_open_mod: Optional[ModuleSpec] = None
+    right_open_mod: Optional[ModuleSpec] = None
     main_base_mods = list(base_mods)
-    if main_base_mods and str(main_base_mods[0].role or "").strip().upper() in {"END_CURVED_SHELF", "ROUNDED_END_SHELF"}:
-        left_curved_mod = main_base_mods.pop(0)
-    if main_base_mods and str(main_base_mods[-1].role or "").strip().upper() in {"END_CURVED_SHELF", "ROUNDED_END_SHELF"}:
-        right_curved_mod = main_base_mods.pop(-1)
+    if main_base_mods:
+        r0 = str(main_base_mods[0].role or "").strip().upper()
+        if r0 in {"END_CURVED_SHELF", "ROUNDED_END_SHELF"}:
+            left_curved_mod = main_base_mods.pop(0)
+        elif r0 == "OPEN_SHELF" and len(main_base_mods) >= 2:
+            left_open_mod = main_base_mods.pop(0)
+    if main_base_mods:
+        r_last = str(main_base_mods[-1].role or "").strip().upper()
+        if r_last in {"END_CURVED_SHELF", "ROUNDED_END_SHELF"}:
+            right_curved_mod = main_base_mods.pop(-1)
+        elif r_last == "OPEN_SHELF" and len(main_base_mods) >= 2:
+            right_open_mod = main_base_mods.pop(-1)
 
-    curved_ids = {m.id for m in (left_curved_mod, right_curved_mod) if m is not None}
+    end_ids = {m.id for m in (left_curved_mod, right_curved_mod, left_open_mod, right_open_mod) if m is not None}
+    upper_by_align = {m.align_to_module_id: m for m in upper_mods if m.align_to_module_id}
     main_upper_mods = [
         m
         for m in upper_mods
         if str(m.role or "").strip().upper() not in {"END_CURVED_SHELF", "ROUNDED_END_SHELF"}
-        and m.align_to_module_id not in curved_ids
+        and m.align_to_module_id not in end_ids
     ]
 
     d_outer = float(seg0.base_depth)
@@ -578,6 +950,37 @@ def compile_wardrobe(ctx: CompileContext) -> None:
             }
         )
         x_cursor += float(left_curved_mod.width)
+    elif left_open_mod is not None:
+        u_l = upper_by_align.get(left_open_mod.id)
+        open_l_parts = _compile_open_end_unit(
+            mod=left_open_mod,
+            x0=x_cursor,
+            d_outer=d_outer,
+            plinth_h=plinth_h,
+            lower_z0=lower_z0,
+            lower_z1=lower_z1,
+            upper_z1=upper_z1,
+            total_h=total_h,
+            top_filler_h=top_filler_h,
+            is_full_height=is_full_height and bool(upper_mods),
+            side="LEFT",
+            upper_mod_id=u_l.id if u_l is not None else None,
+            ctx=ctx,
+        )
+        parts.extend(open_l_parts)
+        elevation_cells.append(
+            {
+                "module_id": left_open_mod.id,
+                "tier": "BASE",
+                "role": left_open_mod.role,
+                "x0": round(x_cursor, 2),
+                "x1": round(x_cursor + float(left_open_mod.width), 2),
+                "center_x": round(x_cursor + 0.5 * float(left_open_mod.width), 2),
+                "inner_w": round(max(0.0, float(left_open_mod.width) - board_t), 2),
+                "hardware_code": left_open_mod.hardware_code,
+            }
+        )
+        x_cursor += float(left_open_mod.width)
 
     main_x0 = x_cursor
     main_parts: List[PartIR] = []
@@ -669,6 +1072,44 @@ def compile_wardrobe(ctx: CompileContext) -> None:
         main_w_sum = sum(float(m.width) for m in main_base_mods)
         main_x1 = main_x0 + main_w_sum
 
+        # Nắp phào trần kín mặt trên theo từng khối phào (hỗ trợ tách khối > 2400mm, 0 va chạm AABB)
+        if top_filler_h > board_t:
+            front_fillers = [
+                p for p in main_parts
+                if p.role == "TOP_FILLER" and p.id.endswith("_TOP_FILLER_FRONT")
+            ]
+            side_fillers = [
+                p for p in main_parts
+                if p.role == "TOP_FILLER" and ("_TOP_FILLER_SIDE_L" in p.id or "_TOP_FILLER_SIDE_R" in p.id)
+            ]
+            for f_idx, ff in enumerate(front_fillers, start=1):
+                cap_x0 = ff.origin.x
+                cap_x1 = ff.origin.x + ff.size.w
+                # Thu gọn lọt giữa 2 thanh hông phào nếu run này có SIDE_L / SIDE_R
+                for sf in side_fillers:
+                    if abs(sf.origin.x - cap_x0) <= 1.0:
+                        cap_x0 = sf.origin.x + sf.size.w
+                    if abs((sf.origin.x + sf.size.w) - cap_x1) <= 1.0:
+                        cap_x1 = sf.origin.x
+                cap_w = cap_x1 - cap_x0
+                cap_d = ff.origin.y - board_t
+                if cap_w >= 20.0 and cap_d >= 20.0:
+                    parts.append(
+                        _make_box(
+                            f"WARDROBE_TOP_FILLER_CAP_{f_idx}",
+                            None,
+                            ff.group,
+                            "TOP_FILLER",
+                            "MDF_CANH",
+                            cap_x0,
+                            board_t,
+                            ff.origin.z + ff.size.h - board_t,
+                            cap_w,
+                            cap_d,
+                            board_t,
+                        )
+                    )
+
         # Nếu là hệ cánh lùa: dựng cặp ray trượt trên/dưới + các cánh lùa lồng nhau
         if is_sliding:
             carcass_d_slide = d_outer - sliding_track_deduct
@@ -715,6 +1156,37 @@ def compile_wardrobe(ctx: CompileContext) -> None:
             }
         )
         x_cursor += float(right_curved_mod.width)
+    elif right_open_mod is not None:
+        u_r = upper_by_align.get(right_open_mod.id)
+        open_r_parts = _compile_open_end_unit(
+            mod=right_open_mod,
+            x0=x_cursor,
+            d_outer=d_outer,
+            plinth_h=plinth_h,
+            lower_z0=lower_z0,
+            lower_z1=lower_z1,
+            upper_z1=upper_z1,
+            total_h=total_h,
+            top_filler_h=top_filler_h,
+            is_full_height=is_full_height and bool(upper_mods),
+            side="RIGHT",
+            upper_mod_id=u_r.id if u_r is not None else None,
+            ctx=ctx,
+        )
+        parts.extend(open_r_parts)
+        elevation_cells.append(
+            {
+                "module_id": right_open_mod.id,
+                "tier": "BASE",
+                "role": right_open_mod.role,
+                "x0": round(x_cursor, 2),
+                "x1": round(x_cursor + float(right_open_mod.width), 2),
+                "center_x": round(x_cursor + 0.5 * float(right_open_mod.width), 2),
+                "inner_w": round(max(0.0, float(right_open_mod.width) - board_t), 2),
+                "hardware_code": right_open_mod.hardware_code,
+            }
+        )
+        x_cursor += float(right_open_mod.width)
 
     # Nẹp tường trái / phải (bằng mặt cánh tủ, kéo từ sàn Z=0 lên kịch trần)
     filler_y = max(0.0, d_outer - board_t)

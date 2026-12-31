@@ -430,28 +430,47 @@
                   </select>
                 </div>
                 <div class="field" style="flex:1;">
-                  <label>Cánh khối trên</label>
-                  <select id="wardrobeUpperDoorSelect" style="width:100%;">
-                    <option value="BEVELED_45" selected>Vát 45° khe móc 25mm</option>
-                    <option value="HANDLE">Tay nắm nổi</option>
+                  <label>Cánh khối trên (khe 26mm)</label>
+                  <select id="wardrobeUpperDoorModeSelect" style="width:100%;">
+                    <option value="AUTO" selected>Tự động (≤650 lật ngang)</option>
+                    <option value="FLIP_UP">Luôn cánh lật ngang</option>
+                    <option value="HINGED">Cánh mở dọc thẳng mạch</option>
                   </select>
                 </div>
               </div>
 
               <div class="row" style="gap:6px;">
                 <div class="field" style="flex:1;">
-                  <label>Loại cánh dưới</label>
-                  <select id="wardrobeDoorStyleSelect" style="width:100%;">
-                    <option value="WOOD_HINGED" selected>Cánh gỗ mở MDF 17mm</option>
-                    <option value="GLASS_ALUMINUM_20">Cánh kính khung nhôm 21mm</option>
-                    <option value="GLASS_FRAME_80">Cánh khung gỗ giật 80mm + kính</option>
+                  <label>Tay nắm tầng dưới</label>
+                  <select id="wardrobeLowerHandleSelect" style="width:100%;">
+                    <option value="BEVELED_45" selected>Không tay nắm (Vát 45°)</option>
+                    <option value="HANDLE">Tay nắm nổi / dài</option>
                   </select>
                 </div>
                 <div class="field" style="flex:1;">
-                  <label>Tay nắm tầng dưới</label>
-                  <select id="wardrobeLowerHandleSelect" style="width:100%;">
-                    <option value="HANDLE" selected>Tay nắm nổi / dài</option>
-                    <option value="BEVELED_45">Không tay nắm (Vát 45°)</option>
+                  <label>Khung cánh kính</label>
+                  <select id="wardrobeDoorStyleSelect" style="width:100%;">
+                    <option value="GLASS_ALUMINUM_20" selected>Khung nhôm mảnh 20mm</option>
+                    <option value="GLASS_FRAME_80">Khung gỗ MDF giật 80mm</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="row" style="gap:6px;">
+                <div class="field" style="flex:0.85;">
+                  <label>Len chân</label>
+                  <select id="wardrobePlinthSelect" style="width:100%;">
+                    <option value="60" selected>60 mm (chuẩn xưởng)</option>
+                    <option value="80">80 mm</option>
+                  </select>
+                </div>
+                <div class="field" style="flex:1.15;">
+                  <label>Đèn LED ABF_LED7</label>
+                  <select id="wardrobeLedModeSelect" style="width:100%;">
+                    <option value="HORIZONTAL" selected>Ngang âm nóc/đợt</option>
+                    <option value="VERTICAL">Dọc hồi tủ</option>
+                    <option value="BOTH">Cả ngang &amp; dọc</option>
+                    <option value="NONE">Không gắn LED</option>
                   </select>
                 </div>
               </div>
@@ -465,37 +484,24 @@
                   <label>Nẹp tường phải (mm)</label>
                   <input type="number" id="inputWallFillerR" value="0" min="0" max="300" step="5" style="width:100%;" />
                 </div>
-                <div class="field" style="flex:1;">
-                  <label>Đèn LED ABF_LED7</label>
-                  <select id="wardrobeLedModeSelect" style="width:100%;">
-                    <option value="HORIZONTAL" selected>Ngang âm nóc/đợt</option>
-                    <option value="VERTICAL">Dọc hồi tủ</option>
-                    <option value="BOTH">Cả ngang &amp; dọc</option>
-                    <option value="NONE">Không gắn LED</option>
-                  </select>
-                </div>
               </div>
 
-              <!-- Mẫu nhanh 6 Preset (từ 3ds Max) -->
+              <!-- Khối 2: Chọn nhanh Bố cục (Mẫu nhanh + Tạo tổ hợp nhanh gộp 1 khu vực) -->
               <div style="border-top:1px solid #1e293b; padding-top:6px; display:flex; flex-direction:column; gap:5px;">
-                <div style="font-size:10.5px; color:#86efac; font-weight:700;">Mẫu nhanh (6 Preset 3ds Max)</div>
+                <div style="font-size:10.5px; color:#86efac; font-weight:700;">Chọn nhanh bố cục (Mẫu sẵn hoặc Tự ghép tổ hợp)</div>
                 <div class="row" style="gap:5px;">
                   <select id="wardrobePresetSelect" style="flex:1; font-size:11.5px;">
+                    <option value="SHOWROOM_4BAY" selected>Showroom: Hộc hở trái + Gỗ/Kính + Bo cong phải</option>
                     <option value="STD_3BAY">3 khoang tiêu chuẩn (Treo dài + Treo 2 tầng + Đợt)</option>
                     <option value="GLASS_3BAY">3 khoang + 1 khoang cánh kính</option>
                     <option value="MASTER_4BAY">4 khoang Master (2 treo + 1 đợt + 1 kính)</option>
                     <option value="SLIDING_2BAY">2 khoang cánh lùa hiện đại</option>
                     <option value="OUTER_DRW_3BAY">3 khoang + Ngăn kéo ngoài</option>
-                    <option value="SHOWROOM_4BAY">Showroom: Hộc hở trái + 2 khoang gỗ/kính + Bo cong phải</option>
                   </select>
-                  <button type="button" class="btn" id="btnLoadWardrobePreset" style="padding:4px 9px; font-size:11.5px; white-space:nowrap;">Nạp mẫu</button>
+                  <button type="button" class="btn primary" id="btnLoadWardrobePreset" style="padding:4px 9px; font-size:11.5px; white-space:nowrap;">Nạp mẫu</button>
                 </div>
-              </div>
 
-              <!-- Thanh tạo tổ hợp nhanh 1 dòng (từ 3ds Max) -->
-              <div style="border-top:1px solid #1e293b; padding-top:6px; display:flex; flex-direction:column; gap:5px;">
-                <div style="font-size:10.5px; color:#fcd34d; font-weight:700;">Tạo tổ hợp nhanh (Đầu trái · Giữa · Kính · Đầu phải)</div>
-                <div class="row" style="gap:4px;">
+                <div class="row" style="gap:4px; margin-top:2px;">
                   <div class="field" style="flex:1.1;">
                     <label>Đầu trái</label>
                     <select id="comboLeftType" style="width:100%; font-size:11px;">
@@ -504,7 +510,7 @@
                       <option value="END_CURVED_SHELF">Bo cong</option>
                     </select>
                   </div>
-                  <div class="field" style="width:58px;">
+                  <div class="field" style="width:54px;">
                     <label>R (mm)</label>
                     <input type="number" id="comboLeftW" value="350" min="200" max="500" step="10" style="width:100%; font-size:11px;" />
                   </div>
@@ -516,7 +522,7 @@
                       <option value="END_CURVED_SHELF">Bo cong</option>
                     </select>
                   </div>
-                  <div class="field" style="width:58px;">
+                  <div class="field" style="width:54px;">
                     <label>R (mm)</label>
                     <input type="number" id="comboRightW" value="350" min="200" max="500" step="10" style="width:100%; font-size:11px;" />
                   </div>
@@ -540,55 +546,40 @@
                       <option value="3">3 kính</option>
                     </select>
                   </div>
-                  <button type="button" class="btn primary" id="btnWardrobeQuickCombo" style="padding:5px 9px; font-size:11.5px; white-space:nowrap;">Tạo tổ hợp / 2D</button>
+                  <button type="button" class="btn" id="btnWardrobeQuickCombo" style="padding:5px 9px; font-size:11.5px; white-space:nowrap;">Ghép tổ hợp</button>
                 </div>
               </div>
 
-              <!-- Thông số Kệ bo cong chi tiết (3 kiểu) -->
-              <div style="border-top:1px solid #1e293b; padding-top:6px; display:flex; flex-direction:column; gap:5px;">
-                <div style="font-size:10.5px; color:#c4b5fd; font-weight:700;">Thông số Kệ bo cong đầu hồi (3D cong thật)</div>
+              <!-- Thông số Kệ bo cong chi tiết (Tự động ẩn khi không có khoang Bo cong) -->
+              <div id="wardrobeCurvedDetailBox" style="border-top:1px solid #1e293b; padding-top:6px; display:none; flex-direction:column; gap:5px;">
+                <div style="font-size:10.5px; color:#c4b5fd; font-weight:700;">Thông số Kệ bo cong đầu hồi</div>
                 <div class="row" style="gap:5px;">
-                  <div class="field" style="flex:1;">
-                    <label>Vị trí (khi Tự chia)</label>
-                    <select id="wardrobeEndShelfSelect" style="width:100%; font-size:11px;">
-                      <option value="NONE" selected>Không làm</option>
-                      <option value="LEFT">Đầu trái (350mm)</option>
-                      <option value="RIGHT">Đầu phải (350mm)</option>
-                      <option value="BOTH">Cả 2 đầu (350mm)</option>
-                    </select>
-                  </div>
                   <div class="field" style="flex:1.25;">
                     <label>Kiểu bo cong</label>
                     <select id="wardrobeRoundedStyleSelect" style="width:100%; font-size:11px;">
-                      <option value="OPEN_CURVED">Bo cong hở 5 đợt có LED (Tu TT)</option>
-                      <option value="CUTOUT_MID" selected>Bo cong hở giữa + đáy đặc</option>
-                      <option value="SOLID_FULL">Bo cong đặc nền → trần</option>
+                      <option value="SOLID_FULL" selected>Bo cong đặc nền → trần (chuẩn xưởng)</option>
+                      <option value="CUTOUT_MID">Bo cong hở giữa + đáy đặc</option>
+                      <option value="OPEN_CURVED">Bo cong hở 5 đợt có LED</option>
                     </select>
-                  </div>
-                </div>
-                <div class="row" style="gap:5px;">
-                  <div class="field" style="width:68px;">
-                    <label>Bán kính R</label>
-                    <input type="number" id="inputRoundedRadius" value="120" min="30" max="300" step="10" style="width:100%; font-size:11px;" />
-                  </div>
-                  <div class="field" style="width:72px;">
-                    <label>Đáy đặc</label>
-                    <input type="number" id="inputRoundedLowerH" value="850" min="400" max="1400" step="10" style="width:100%; font-size:11px;" />
                   </div>
                   <div class="field" style="flex:1;">
                     <label>Kiểu đáy bo cong</label>
                     <select id="wardrobeRoundedLowerModeSelect" style="width:100%; font-size:11px;">
-                      <option value="HINGED_BEVELED" selected>Cánh mở khe 25 vát</option>
+                      <option value="HINGED_BEVELED" selected>Cánh mở khe 26 vát</option>
                       <option value="DRAWERS_3">3 ngăn kéo</option>
                     </select>
                   </div>
                 </div>
-              </div>
-
-              <div class="row" style="gap:10px; align-items:center;">
-                <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text);">
-                  <input type="checkbox" id="chkWardrobeTrouserRack" /> Kèm Giá treo quần âu (Eurogold/Garis)
-                </label>
+                <div class="row" style="gap:5px;">
+                  <div class="field" style="flex:1;">
+                    <label>Bán kính R (mm)</label>
+                    <input type="number" id="inputRoundedRadius" value="120" min="30" max="300" step="10" style="width:100%; font-size:11px;" />
+                  </div>
+                  <div class="field" style="flex:1;">
+                    <label>Cao hộc đáy (mm)</label>
+                    <input type="number" id="inputRoundedLowerH" value="750" min="400" max="1400" step="10" style="width:100%; font-size:11px;" />
+                  </div>
+                </div>
               </div>
 
               <!-- Bảng chỉnh chi tiết từng khoang Tủ Áo (y hệt 3ds Max) -->
@@ -601,21 +592,23 @@
                   <table id="wardrobeBayTable" style="width:100%; border-collapse:collapse; font-size:10.5px; color:#e2e8f0;">
                     <thead>
                       <tr style="background:#1e293b; color:#93c5fd; text-align:left;">
-                        <th style="padding:3px 4px;">#</th>
-                        <th style="padding:3px 4px;">Rộng</th>
-                        <th style="padding:3px 4px;">Công năng</th>
-                        <th style="padding:3px 4px;">Cánh</th>
-                        <th style="padding:3px 4px;">SC</th>
-                        <th style="padding:3px 4px;" title="Ngăn kéo âm bên trong">NK âm</th>
-                        <th style="padding:3px 4px;" title="Ngăn kéo ngoài">NK ng</th>
+                        <th style="padding:3px 3px;">#</th>
+                        <th style="padding:3px 3px; text-align:center;" title="Khóa chiều rộng khoang khi tự cân">🔒</th>
+                        <th style="padding:3px 3px;">Rộng</th>
+                        <th style="padding:3px 3px;">Công năng</th>
+                        <th style="padding:3px 3px;">Cánh</th>
+                        <th style="padding:3px 3px;">SC</th>
+                        <th style="padding:3px 3px;" title="Ngăn kéo âm bên trong (tự có nẹp bản lề 60mm)">NK âm</th>
+                        <th style="padding:3px 3px;" title="Ngăn kéo ngoài">NK ng</th>
                       </tr>
                     </thead>
                     <tbody id="wardrobeBayTableBody"></tbody>
                   </table>
                 </div>
                 <div class="row" style="gap:5px;">
-                  <button type="button" class="btn" id="btnWardrobeFlip" style="flex:1; justify-content:center; font-size:11px;">⇄ Đảo vế Trái ↔ Phải</button>
-                  <button type="button" class="btn primary" id="btnWardrobeApplyTable" style="flex:1.2; justify-content:center; font-size:11px;">✅ Áp dụng vào 2D</button>
+                  <button type="button" class="btn" id="btnWardrobeEqualDoors" style="flex:1; justify-content:center; font-size:11px;" title="Khóa tổng tủ theo Rộng (mm) và chia đều các khoang mở khóa theo số cánh">⚖ Cân đều cánh</button>
+                  <button type="button" class="btn" id="btnWardrobeFlip" style="flex:0.9; justify-content:center; font-size:11px;">⇄ Đảo vế</button>
+                  <button type="button" class="btn primary" id="btnWardrobeApplyTable" style="flex:1.1; justify-content:center; font-size:11px;">✅ Áp dụng 2D</button>
                 </div>
               </div>
             </div>
@@ -627,7 +620,7 @@
               </div>
             </div>
 
-            <details class="ux-section" open>
+            <details class="ux-section" id="kitchenFeaturesSection" open>
               <summary>Phụ kiện &amp; Thiết bị tích hợp</summary>
               <div class="chips" id="featureChips" style="margin-top:6px;">
                 <div class="chip on" data-feat="SINK">Chậu rửa</div>
@@ -714,7 +707,7 @@
               </div>
             </details>
 
-            <details class="ux-section" open>
+            <details class="ux-section" id="kitchenWorkshopSection" open>
               <summary>Cấu hình kết cấu xưởng</summary>
               <div class="row" id="kitchenWorkshopOpts" style="gap:6px; margin-top:6px; flex-wrap:wrap;">
                 <div class="field" style="flex:1; min-width:140px;">
@@ -1221,18 +1214,23 @@
     const isKitchen = isKitchenI || isKitchenL;
     const isTv = val === "tv_unit";
     const isVanity = val === "vanity";
+    const isWardrobe = val === "wardrobe";
 
     $("fieldW2").style.display = isKitchenL ? "flex" : "none";
     $("labelW").textContent = isKitchenL ? "Cạnh 1 (mm)" : "Rộng (mm)";
     $("featureChips").style.display = isKitchen ? "flex" : "none";
     $("kitchenWorkshopOpts").style.display = isKitchen ? "flex" : "none";
+    if ($("kitchenFeaturesSection")) $("kitchenFeaturesSection").style.display = isKitchen ? "block" : "none";
+    if ($("kitchenWorkshopSection")) $("kitchenWorkshopSection").style.display = isKitchen ? "block" : "none";
+    if ($("btnSolve")) $("btnSolve").style.display = isWardrobe ? "none" : "flex";
     $("fieldLDirection").style.display = isKitchenL ? "flex" : "none";
     document.querySelectorAll("#featureChips .l-only").forEach((el) => {
       el.style.display = isKitchenL ? "inline-flex" : "none";
     });
     $("fieldTvOpts").style.display = isTv ? "flex" : "none";
     $("fieldVanityOpts").style.display = isVanity ? "flex" : "none";
-    if ($("wardrobeWorkshopOpts")) $("wardrobeWorkshopOpts").style.display = (val === "wardrobe") ? "flex" : "none";
+    if ($("wardrobeWorkshopOpts")) $("wardrobeWorkshopOpts").style.display = isWardrobe ? "flex" : "none";
+    if (isWardrobe && typeof syncWardrobeCurvedBoxVisibility === "function") syncWardrobeCurvedBoxVisibility();
     $("fieldBrand").style.display = (isTv || isVanity) ? "none" : "flex";
 
     if (isKitchenI) { $("inputW").value = 3450; $("inputD").value = 600; $("inputH").value = 2700; }
@@ -1522,9 +1520,12 @@
     const syPlan = (yMm) => oy + 36 + yMm * scale;
 
     const modeTitle = viewMode === "section"
-      ? "MẶT CẮT TRONG (X-RAY NỘI THẤT TỦ ÁO)"
-      : (viewMode === "plan" ? "MẶT BẰNG CẮT NGANG TỦ ÁO (BO CONG THẬT)" : "MẶT ĐỨNG CÁNH TỦ ÁO (TỈ LỆ 1:1 — KHỚP 100% 3D)");
-    const subTitle = `${isSliding ? "Cánh lùa (sâu " + Math.round(totalD) + "mm, ray 85mm)" : "Cánh mở (sâu " + Math.round(totalD) + "mm)"} · ${isFullH ? "Kịch trần + Phào 60 phẳng cánh" : "Không kịch trần"} · Bo cong R${Math.round(rVal)} (${rStyleLabel}) · LED ${ledLabel}`;
+      ? "MẶT CẮT TRONG (X-RAY TỦ ÁO)"
+      : (viewMode === "plan" ? "MẶT BẰNG TỦ ÁO (BO CONG THẬT)" : "MẶT ĐỨNG TỦ ÁO (1:1 KHỚP 3D)");
+    const mainHeaderText = `${modeTitle} · ${Math.round(totalW)}×${Math.round(totalD)}×${Math.round(totalH)} mm`;
+    const subTitle = `${isSliding ? "Cánh lùa " + Math.round(totalD) + "mm" : "Cánh mở " + Math.round(totalD) + "mm"} · ${isFullH ? "Kịch trần + Phào 60" : "Không kịch trần"} · Bo R${Math.round(rVal)} (${rStyleLabel}) · LED ${ledLabel}`;
+    const hdrFontMain = Math.max(9.5, Math.min(12.2, (svgW - 44) / Math.max(24, mainHeaderText.length * 0.62)));
+    const hdrFontSub = Math.max(8.5, Math.min(10.2, (svgW - 44) / Math.max(30, subTitle.length * 0.56)));
 
     const svg = [];
     svg.push(`<svg id="moc2dSvg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg" style="background:#ffffff; display:block; margin:auto; border-radius:4px; box-shadow:0 2px 10px rgba(0,0,0,0.22);">`);
@@ -1540,10 +1541,10 @@
       </linearGradient>
     </defs>`);
 
-    // Banner chuẩn Tủ Áo
+    // Banner chuẩn Tủ Áo (tự co giãn chữ chống cắt 2 mép)
     svg.push(`<rect x="12" y="10" width="${svgW - 24}" height="${headerH - 8}" rx="4" fill="#0f172a"/>`);
-    svg.push(`<text x="${svgW / 2}" y="29" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700" font-family="Segoe UI, Arial">${modeTitle} — ${spec.moc_cabinet_id} (${Math.round(totalW)} × ${Math.round(totalD)} × ${Math.round(totalH)} mm)</text>`);
-    svg.push(`<text x="${svgW / 2}" y="46" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="Segoe UI, Arial">${subTitle}</text>`);
+    svg.push(`<text x="${svgW / 2}" y="28" text-anchor="middle" fill="#f8fafc" font-size="${hdrFontMain.toFixed(1)}" font-weight="700" font-family="Segoe UI, Arial">${mainHeaderText}</text>`);
+    svg.push(`<text x="${svgW / 2}" y="45" text-anchor="middle" fill="#93c5fd" font-size="${hdrFontSub.toFixed(1)}" font-family="Segoe UI, Arial">${subTitle}</text>`);
 
     const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -1605,13 +1606,18 @@
     } else {
       // ---- MẶT ĐỨNG CÁNH (front) & MẶT CẮT TRONG X-RAY (section) ----
       const isSection = viewMode === "section";
-      const DOOR_ROLES = new Set(["DOOR_WOOD", "DOOR_BEVELED_45", "DOOR_GLASS", "DOOR_GLASS_FRAME", "DOOR_GLASS_FRAME_WOOD", "SLIDING_DOOR", "DOOR_HANDLE"]);
+      const DOOR_ROLES = new Set(["DOOR_WOOD", "DOOR_BEVELED_45", "DOOR_GLASS", "DOOR_GLASS_FRAME", "DOOR_GLASS_FRAME_WOOD", "SLIDING_DOOR", "DOOR_HANDLE", "OPEN_SHELF_LOWER_COVER"]);
       const FRONT_STRUCT = new Set([
         "SIDE_LEFT", "SIDE_RIGHT", "WALL_FILLER_LEFT", "WALL_FILLER_RIGHT", "PLINTH", "TOP_FILLER",
         "DOOR_WOOD", "DOOR_BEVELED_45", "DOOR_GLASS", "DOOR_GLASS_FRAME", "DOOR_GLASS_FRAME_WOOD",
-        "SLIDING_DOOR", "SLIDING_TRACK", "OUTER_DRAWER_BOX", "DOOR_HANDLE",
-        "ROUNDED_FRONT_POST", "ROUNDED_LOWER_COVER", "ROUNDED_LOWER_DRAWER", "CURVED_SHELF"
+        "SLIDING_DOOR", "SLIDING_TRACK", "OUTER_DRAWER_BOX", "DOOR_HANDLE", "OPEN_SHELF_LOWER_COVER",
+        "ROUNDED_FRONT_POST", "ROUNDED_LOWER_COVER", "ROUNDED_TOP_COVER", "ROUNDED_LOWER_DRAWER", "CURVED_SHELF"
       ]);
+      const glassModIds = new Set(
+        baseMods
+          .filter((m) => String(m.door_material || "").toUpperCase() === "CANH_KINH" || String(ov.wardrobe_door_style || "").toUpperCase().startsWith("GLASS"))
+          .map((m) => m.id)
+      );
 
       const zOrder = (r) => {
         if (r === "BACK_PANEL" || r === "ROUNDED_CURVE_BACKING") return 5;
@@ -1620,8 +1626,8 @@
         if (r === "INNER_DRAWER_BOX" || r === "DRAWER_SUBFRONT" || r === "DRAWER_SIDE_L" || r === "DRAWER_SIDE_R" || r === "DRAWER_HINGE_SPACER") return 20;
         if (r === "HANGING_ROD" || r === "HARDWARE_TROUSER_RACK" || r === "LED_STRIP_UNDER" || r === "LED_STRIP_VERTICAL") return 24;
         if (r === "SLIDING_TRACK") return 26;
-        if (r === "ROUNDED_FRONT_POST" || r === "ROUNDED_LOWER_COVER" || r === "ROUNDED_LOWER_DRAWER") return 28;
-        if (r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "OUTER_DRAWER_BOX" || r === "SLIDING_DOOR") return 30;
+        if (r === "ROUNDED_FRONT_POST" || r === "ROUNDED_LOWER_COVER" || r === "ROUNDED_TOP_COVER" || r === "ROUNDED_LOWER_DRAWER") return 28;
+        if (r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "OUTER_DRAWER_BOX" || r === "SLIDING_DOOR" || r === "OPEN_SHELF_LOWER_COVER") return 30;
         if (r === "DOOR_GLASS") return 32;
         if (r === "DOOR_GLASS_FRAME" || r === "DOOR_GLASS_FRAME_WOOD") return 34;
         if (r === "DOOR_HANDLE") return 40;
@@ -1638,6 +1644,10 @@
           // Với khoang mở (END_CURVED_SHELF / OPEN_SHELF): hiện luôn hậu, đáy, nóc, đợt, LED trên Mặt đứng
           if (p.module_id && openModIds.has(p.module_id)) {
             return ["BACK_PANEL", "BOTTOM_PANEL", "TOP_PANEL", "SHELF", "CURVED_SHELF", "LED_STRIP_UNDER", "LED_STRIP_VERTICAL", "ROUNDED_CURVE_BACKING"].includes(r);
+          }
+          // Với khoang cánh kính: hiện mờ nội thất bên trong (ngăn kéo âm 2 cột, nẹp 60mm, đợt, suốt treo) xuyên qua kính
+          if (p.module_id && glassModIds.has(p.module_id)) {
+            return ["SHELF", "DIVIDER", "HANGING_ROD", "DRAWER_SUBFRONT", "DRAWER_SIDE_L", "DRAWER_SIDE_R", "DRAWER_HINGE_SPACER", "INNER_DRAWER_BOX", "LED_STRIP_UNDER"].includes(r);
           }
           return false;
         })
@@ -1674,8 +1684,8 @@
           fill = isLeftEnd ? "url(#wCurvedGradL)" : "url(#wCurvedGradR)";
           stroke = "#334155"; sw = 1.2;
         }
-        else if (r === "ROUNDED_LOWER_COVER" || r === "ROUNDED_LOWER_DRAWER") { fill = "#d6b894"; stroke = "#334155"; sw = 1; }
-        else if (r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "OUTER_DRAWER_BOX") { fill = "#f0dfc7"; stroke = "#334155"; sw = 1.1; }
+        else if (r === "ROUNDED_LOWER_COVER" || r === "ROUNDED_TOP_COVER" || r === "ROUNDED_LOWER_DRAWER") { fill = "#d6b894"; stroke = "#334155"; sw = 1; }
+        else if (r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "OUTER_DRAWER_BOX" || r === "OPEN_SHELF_LOWER_COVER") { fill = "#f0dfc7"; stroke = "#334155"; sw = 1.1; }
         else if (r === "DOOR_HANDLE") { fill = "#1e293b"; stroke = "#0f172a"; sw = 0.8; }
 
         svg.push(`<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`);
@@ -1691,7 +1701,9 @@
           } else if (sdir === "DRAWER") {
             const cx = rx + rw / 2, cy = ry + rh * 0.35;
             svg.push(`<line x1="${(cx - Math.min(24, rw * 0.22)).toFixed(1)}" y1="${cy.toFixed(1)}" x2="${(cx + Math.min(24, rw * 0.22)).toFixed(1)}" y2="${cy.toFixed(1)}" stroke="#475569" stroke-width="2" stroke-linecap="round"/>`);
-          } else if ((r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "DOOR_GLASS") && (hside === "LEFT" || hside === "RIGHT")) {
+          } else if (sdir === "UP") {
+            svg.push(`<polyline points="${rx.toFixed(1)},${(ry + rh).toFixed(1)} ${(rx + rw / 2).toFixed(1)},${ry.toFixed(1)} ${(rx + rw).toFixed(1)},${(ry + rh).toFixed(1)}" fill="none" stroke="#94a3b8" stroke-width="0.9" stroke-dasharray="4,3"/>`);
+          } else if ((r === "DOOR_WOOD" || r === "DOOR_BEVELED_45" || r === "DOOR_GLASS" || r === "OPEN_SHELF_LOWER_COVER") && (hside === "LEFT" || hside === "RIGHT")) {
             const hx = hside === "LEFT" ? rx : (rx + rw);
             const ox_ = hside === "LEFT" ? (rx + rw) : rx;
             const cy = ry + rh / 2;
@@ -3100,6 +3112,86 @@
     });
   }
 
+  function _updateWardrobeBaySumLabel() {
+    const sumEl = $("wardrobeBaySumLabel");
+    if (!sumEl) return;
+    const rows = Array.from(document.querySelectorAll("#wardrobeBayTableBody tr[data-mod-id]"));
+    const lwf = Number($("inputWallFillerL") ? $("inputWallFillerL").value : 0) || 0;
+    const rwf = Number($("inputWallFillerR") ? $("inputWallFillerR").value : 0) || 0;
+    const targetTotalW = Number($("inputW") ? $("inputW").value : 0) || 0;
+    const sumW = rows.reduce((s, tr) => s + (Number(tr.querySelector(".wb-w").value) || 0), 0);
+    const totalNow = Math.round(sumW + lwf + rwf);
+    const diff = Math.round(targetTotalW - totalNow);
+    const diffTxt = diff === 0 ? "✓ Khớp tổng" : ` (lệch ${diff > 0 ? "+" : ""}${diff}mm)`;
+    sumEl.textContent = `${rows.length} khoang · ${totalNow}/${Math.round(targetTotalW)}mm${diffTxt}`;
+    sumEl.style.color = diff === 0 ? "#4ade80" : "#fbbf24";
+  }
+
+  /**
+   * Khóa cứng tổng chiều rộng tủ (inputW) làm chuẩn:
+   * - Các khoang đang khóa (🔒) và khoang vừa chỉnh (editedIdx) giữ nguyên chiều rộng.
+   * - Toàn bộ phần còn lại tự động cộng/trừ vào các khoang mở khóa theo đúng tỉ lệ số cánh (SC)
+   *   để mọi cánh gỗ & cánh kính đều nhau tăm tắp.
+   */
+  function rebalanceWardrobeTableWidths(editedIdx = -1) {
+    const rows = Array.from(document.querySelectorAll("#wardrobeBayTableBody tr[data-mod-id]"));
+    if (!rows.length) return;
+    const targetTotalW = Math.max(800, Number($("inputW") ? $("inputW").value : 2400) || 2400);
+    const lwf = Math.max(0, Number($("inputWallFillerL") ? $("inputWallFillerL").value : 0) || 0);
+    const rwf = Math.max(0, Number($("inputWallFillerR") ? $("inputWallFillerR").value : 0) || 0);
+    const usableW = Math.max(400, targetTotalW - lwf - rwf);
+
+    const items = rows.map((tr, idx) => {
+      const role = tr.querySelector(".wb-role").value;
+      const isOpen = role === "OPEN_SHELF" || role === "END_CURVED_SHELF" || role === "ROUNDED_END_SHELF";
+      const locked = Boolean(tr.querySelector(".wb-lock") && tr.querySelector(".wb-lock").checked);
+      const w = Math.max(200, Number(tr.querySelector(".wb-w").value) || 350);
+      const dc = isOpen ? 0 : Math.max(1, Number(tr.querySelector(".wb-dc").value) || (w >= 550 ? 2 : 1));
+      return { tr, idx, isOpen, locked, w, dc };
+    });
+
+    // Chọn nhóm khoang mở khóa sẽ nhận phần bù/trừ
+    let adjustable = items.filter((it) => !it.locked && it.idx !== editedIdx);
+    if (!adjustable.length && editedIdx >= 0) {
+      adjustable = items.filter((it) => it.idx !== editedIdx);
+    }
+    if (!adjustable.length) {
+      _updateWardrobeBaySumLabel();
+      return;
+    }
+
+    const adjSet = new Set(adjustable.map((it) => it.idx));
+    let fixedSum = items.reduce((s, it) => s + (adjSet.has(it.idx) ? 0 : it.w), 0);
+
+    // Kẹp khoang vừa sửa để không làm khoang mở khóa nhỏ hơn 250mm
+    const minAdjTotal = adjustable.length * 250;
+    if (editedIdx >= 0 && !adjSet.has(editedIdx) && fixedSum > usableW - minAdjTotal) {
+      const editedItem = items[editedIdx];
+      const otherFixed = fixedSum - editedItem.w;
+      editedItem.w = Math.max(200, Math.round(usableW - minAdjTotal - otherFixed));
+      editedItem.tr.querySelector(".wb-w").value = editedItem.w;
+      fixedSum = otherFixed + editedItem.w;
+    }
+
+    const remaining = Math.max(minAdjTotal, usableW - fixedSum);
+    // Trọng số theo số cánh SC (cân đều cánh tuyệt đối)
+    const weights = adjustable.map((it) => (it.isOpen ? 1 : Math.max(1, it.dc)));
+    const totalWt = weights.reduce((a, b) => a + b, 0) || adjustable.length;
+
+    let acc = 0;
+    adjustable.forEach((it, k) => {
+      let nw;
+      if (k === adjustable.length - 1) {
+        nw = Math.max(200, Math.round(remaining - acc));
+      } else {
+        nw = Math.max(200, Math.round((remaining * weights[k]) / totalWt));
+        acc += nw;
+      }
+      it.tr.querySelector(".wb-w").value = nw;
+    });
+    _updateWardrobeBaySumLabel();
+  }
+
   function renderWardrobeBayTable() {
     const wrap = $("wardrobeBayTableWrap");
     const tbody = $("wardrobeBayTableBody");
@@ -3115,9 +3207,13 @@
     const lwf = Number(ov.left_wall_filler || 0);
     const rwf = Number(ov.right_wall_filler || 0);
     const sumW = baseMods.reduce((s, m) => s + Number(m.width || 0), 0);
-    if (sumEl) {
-      sumEl.textContent = `${baseMods.length} khoang · ${Math.round(sumW)}mm` + (lwf + rwf > 0 ? ` (+nẹp ${Math.round(lwf + rwf)})` : "");
+    const segLen = (state.spec.placement && state.spec.placement.segments && state.spec.placement.segments[0])
+      ? Number(state.spec.placement.segments[0].length || (sumW + lwf + rwf))
+      : (sumW + lwf + rwf);
+    if ($("inputW") && Math.abs(Number($("inputW").value) - segLen) > 1) {
+      $("inputW").value = Math.round(segLen);
     }
+
     const roleOpts = [
       ["HANGING_LONG", "Treo dài"],
       ["HANGING_DOUBLE", "Treo 2 tầng"],
@@ -3126,24 +3222,74 @@
       ["OPEN_SHELF", "Hộc hở"],
       ["END_CURVED_SHELF", "Bo cong"]
     ];
+    if (!state.wardrobeUnlockedIds) state.wardrobeUnlockedIds = new Set();
     tbody.innerHTML = baseMods.map((m, idx) => {
       const rU = String(m.role || "HANGING_LONG").toUpperCase();
       const isOpen = rU === "OPEN_SHELF" || rU === "END_CURVED_SHELF" || rU === "ROUNDED_END_SHELF";
+      // Hộc hở & Bo cong mặc định khóa 🔒 (trừ khi người dùng chủ động mở khóa)
+      if (isOpen && !state.wardrobeUnlockedIds.has(m.id)) {
+        state.lockedIds.add(m.id);
+      }
+      const isLocked = state.lockedIds.has(m.id);
       const isGlass = String(m.door_material || "").toUpperCase() === "CANH_KINH";
       const dc = isOpen ? 0 : (m.door_count != null ? Number(m.door_count) : (Number(m.width) >= 550 ? 2 : 1));
       const idrw = Number(m.inner_drawers || 0);
       const odrw = Number(m.drawer_count || 0);
       const selRoleHtml = roleOpts.map(([rv, rl]) => `<option value="${rv}" ${rU === rv ? "selected" : ""}>${rl}</option>`).join("");
-      return `<tr data-mod-id="${m.id}" style="border-top:1px solid #1e293b; background:${state.selectedModuleId === m.id ? "#1e3a5f" : "transparent"};">
-        <td style="padding:2px 4px; color:#94a3b8;">${idx + 1}</td>
-        <td style="padding:2px 3px;"><input type="number" class="wb-w" value="${Math.round(Number(m.width))}" min="200" max="1500" step="10" style="width:48px; padding:2px 3px; font-size:10.5px;" /></td>
-        <td style="padding:2px 3px;"><select class="wb-role" style="width:74px; padding:2px; font-size:10.5px;">${selRoleHtml}</select></td>
-        <td style="padding:2px 3px;"><select class="wb-mat" style="width:52px; padding:2px; font-size:10.5px;" ${isOpen ? "disabled" : ""}><option value="WOOD" ${!isGlass ? "selected" : ""}>Gỗ</option><option value="CANH_KINH" ${isGlass ? "selected" : ""}>Kính</option></select></td>
-        <td style="padding:2px 3px;"><input type="number" class="wb-dc" value="${dc}" min="0" max="2" style="width:32px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
-        <td style="padding:2px 3px;"><input type="number" class="wb-idrw" value="${idrw}" min="0" max="4" style="width:32px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
-        <td style="padding:2px 3px;"><input type="number" class="wb-odrw" value="${odrw}" min="0" max="4" style="width:32px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
+      return `<tr data-mod-id="${m.id}" data-row-idx="${idx}" style="border-top:1px solid #1e293b; background:${state.selectedModuleId === m.id ? "#1e3a5f" : "transparent"};">
+        <td style="padding:2px 3px; color:#94a3b8;">${idx + 1}</td>
+        <td style="padding:2px 2px; text-align:center;"><input type="checkbox" class="wb-lock" ${isLocked ? "checked" : ""} title="Khóa chiều rộng khoang này" /></td>
+        <td style="padding:2px 2px;"><input type="number" class="wb-w" value="${Math.round(Number(m.width))}" min="200" max="1500" step="10" style="width:46px; padding:2px 3px; font-size:10.5px;" /></td>
+        <td style="padding:2px 2px;"><select class="wb-role" style="width:70px; padding:2px; font-size:10.5px;">${selRoleHtml}</select></td>
+        <td style="padding:2px 2px;"><select class="wb-mat" style="width:50px; padding:2px; font-size:10.5px;" ${isOpen ? "disabled" : ""}><option value="WOOD" ${!isGlass ? "selected" : ""}>Gỗ</option><option value="CANH_KINH" ${isGlass ? "selected" : ""}>Kính</option></select></td>
+        <td style="padding:2px 2px;"><input type="number" class="wb-dc" value="${dc}" min="0" max="2" style="width:30px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
+        <td style="padding:2px 2px;"><input type="number" class="wb-idrw" value="${idrw}" min="0" max="4" style="width:30px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
+        <td style="padding:2px 2px;"><input type="number" class="wb-odrw" value="${odrw}" min="0" max="4" style="width:30px; padding:2px 3px; font-size:10.5px;" ${isOpen ? "disabled" : ""} /></td>
       </tr>`;
     }).join("");
+
+    // Gắn tự động cộng/trừ & cân đều cánh khi người dùng chỉnh trực tiếp từng dòng
+    tbody.querySelectorAll("tr[data-mod-id]").forEach((tr, rowIdx) => {
+      const mid = tr.getAttribute("data-mod-id");
+      const lockChk = tr.querySelector(".wb-lock");
+      const wInp = tr.querySelector(".wb-w");
+      const dcInp = tr.querySelector(".wb-dc");
+      const roleSel = tr.querySelector(".wb-role");
+      if (lockChk) {
+        lockChk.addEventListener("change", () => {
+          if (lockChk.checked) {
+            state.lockedIds.add(mid);
+            state.wardrobeUnlockedIds.delete(mid);
+          } else {
+            state.lockedIds.delete(mid);
+            state.wardrobeUnlockedIds.add(mid);
+          }
+        });
+      }
+      if (wInp) {
+        wInp.addEventListener("change", () => rebalanceWardrobeTableWidths(rowIdx));
+      }
+      if (dcInp) {
+        dcInp.addEventListener("change", () => rebalanceWardrobeTableWidths(-1));
+      }
+      if (roleSel) {
+        roleSel.addEventListener("change", () => {
+          const isOpenNow = roleSel.value === "OPEN_SHELF" || roleSel.value === "END_CURVED_SHELF";
+          tr.querySelector(".wb-mat").disabled = isOpenNow;
+          tr.querySelector(".wb-dc").disabled = isOpenNow;
+          tr.querySelector(".wb-idrw").disabled = isOpenNow;
+          tr.querySelector(".wb-odrw").disabled = isOpenNow;
+          if (isOpenNow) {
+            tr.querySelector(".wb-dc").value = 0;
+            if (lockChk) { lockChk.checked = true; state.lockedIds.add(mid); }
+          } else if (Number(tr.querySelector(".wb-dc").value) <= 0) {
+            tr.querySelector(".wb-dc").value = Number(wInp.value) >= 550 ? 2 : 1;
+          }
+          rebalanceWardrobeTableWidths(-1);
+        });
+      }
+    });
+    _updateWardrobeBaySumLabel();
   }
 
   function renderAll() {
@@ -3346,9 +3492,28 @@
     });
   }
 
+  function syncWardrobeCurvedBoxVisibility() {
+    const box = $("wardrobeCurvedDetailBox");
+    if (!box) return;
+    const hasComboCurved =
+      ($("comboLeftType") && $("comboLeftType").value === "END_CURVED_SHELF") ||
+      ($("comboRightType") && $("comboRightType").value === "END_CURVED_SHELF");
+    const hasPresetCurved = $("wardrobePresetSelect") && $("wardrobePresetSelect").value === "SHOWROOM_4BAY";
+    const hasSpecCurved = Boolean(
+      state.spec &&
+      state.spec.cabinet_type === "wardrobe" &&
+      (state.spec.modules || []).some((m) => String(m.role || "").toUpperCase().includes("CURVED"))
+    );
+    box.style.display = (hasComboCurved || hasPresetCurved || hasSpecCurved) ? "flex" : "none";
+  }
+
+  ["comboLeftType", "comboRightType", "wardrobePresetSelect"].forEach((id) => {
+    if ($(id)) $(id).addEventListener("change", syncWardrobeCurvedBoxVisibility);
+  });
+
   if ($("btnLoadWardrobePreset")) {
     $("btnLoadWardrobePreset").addEventListener("click", async () => {
-      const presetId = $("wardrobePresetSelect") ? $("wardrobePresetSelect").value : "STD_3BAY";
+      const presetId = $("wardrobePresetSelect") ? $("wardrobePresetSelect").value : "SHOWROOM_4BAY";
       if (presetId === "SLIDING_2BAY" && $("wardrobeDoorTypeSelect")) {
         $("wardrobeDoorTypeSelect").value = "SLIDING";
         $("inputD").value = 650;
@@ -3363,15 +3528,17 @@
           height: Number($("inputH").value) || 2700,
           brand: $("brandSelect").value,
           wardrobe_preset: presetId,
-          wardrobe_door_style: $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "WOOD_HINGED",
+          wardrobe_door_style: $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "GLASS_ALUMINUM_20",
           wardrobe_led_mode: $("wardrobeLedModeSelect") ? $("wardrobeLedModeSelect").value : "HORIZONTAL",
-          wardrobe_lower_handle_mode: $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "HANDLE",
+          wardrobe_lower_handle_mode: $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "BEVELED_45",
           wardrobe_door_type: $("wardrobeDoorTypeSelect") ? $("wardrobeDoorTypeSelect").value : "HINGED",
           wardrobe_full_height: $("chkWardrobeFullHeight") ? $("chkWardrobeFullHeight").checked : true,
-          wardrobe_upper_door_style: $("wardrobeUpperDoorSelect") ? $("wardrobeUpperDoorSelect").value : "BEVELED_45",
-          wardrobe_rounded_style: $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "CUTOUT_MID",
+          wardrobe_upper_door_style: "BEVELED_45",
+          wardrobe_upper_door_mode: $("wardrobeUpperDoorModeSelect") ? $("wardrobeUpperDoorModeSelect").value : "AUTO",
+          wardrobe_plinth_height: Number($("wardrobePlinthSelect") ? $("wardrobePlinthSelect").value : 60) || 60,
+          wardrobe_rounded_style: $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "SOLID_FULL",
           wardrobe_rounded_radius: Number($("inputRoundedRadius") ? $("inputRoundedRadius").value : 120) || 120,
-          wardrobe_rounded_lower_height: Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 850) || 850,
+          wardrobe_rounded_lower_height: Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 750) || 750,
           wardrobe_rounded_lower_mode: $("wardrobeRoundedLowerModeSelect") ? $("wardrobeRoundedLowerModeSelect").value : "HINGED_BEVELED",
           left_wall_filler: Number($("inputWallFillerL") ? $("inputWallFillerL").value : 0) || 0,
           right_wall_filler: Number($("inputWallFillerR") ? $("inputWallFillerR").value : 0) || 0
@@ -3379,6 +3546,7 @@
         const data = await apiFetch("/v6/solve", { method: "POST", body: JSON.stringify(body) });
         state.plans = data.plans;
         selectVariant("PA1_BALANCED");
+        syncWardrobeCurvedBoxVisibility();
         setToast("Đã nạp mẫu " + presetId + " — 2D & 3D đã đồng bộ 100%!", "ok");
       } catch (err) {
         reportError("Lỗi nạp mẫu Preset Tủ Áo", err);
@@ -3401,14 +3569,16 @@
           glass_count: Number($("comboGlassCount") ? $("comboGlassCount").value : 0) || 0,
           right_end_type: $("comboRightType") ? $("comboRightType").value : "NONE",
           right_end_width: Number($("comboRightW") ? $("comboRightW").value : 350) || 350,
-          wardrobe_door_style: $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "WOOD_HINGED",
+          wardrobe_door_style: $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "GLASS_ALUMINUM_20",
           wardrobe_led_mode: $("wardrobeLedModeSelect") ? $("wardrobeLedModeSelect").value : "HORIZONTAL",
-          wardrobe_lower_handle_mode: $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "HANDLE",
+          wardrobe_lower_handle_mode: $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "BEVELED_45",
           wardrobe_full_height: $("chkWardrobeFullHeight") ? $("chkWardrobeFullHeight").checked : true,
-          wardrobe_upper_door_style: $("wardrobeUpperDoorSelect") ? $("wardrobeUpperDoorSelect").value : "BEVELED_45",
-          wardrobe_rounded_style: $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "CUTOUT_MID",
+          wardrobe_upper_door_style: "BEVELED_45",
+          wardrobe_upper_door_mode: $("wardrobeUpperDoorModeSelect") ? $("wardrobeUpperDoorModeSelect").value : "AUTO",
+          wardrobe_plinth_height: Number($("wardrobePlinthSelect") ? $("wardrobePlinthSelect").value : 60) || 60,
+          wardrobe_rounded_style: $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "SOLID_FULL",
           wardrobe_rounded_radius: Number($("inputRoundedRadius") ? $("inputRoundedRadius").value : 120) || 120,
-          wardrobe_rounded_lower_height: Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 850) || 850,
+          wardrobe_rounded_lower_height: Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 750) || 750,
           wardrobe_rounded_lower_mode: $("wardrobeRoundedLowerModeSelect") ? $("wardrobeRoundedLowerModeSelect").value : "HINGED_BEVELED",
           left_wall_filler: Number($("inputWallFillerL") ? $("inputWallFillerL").value : 0) || 0,
           right_wall_filler: Number($("inputWallFillerR") ? $("inputWallFillerR").value : 0) || 0
@@ -3420,6 +3590,7 @@
         state.auditItems = data.audit_items || [];
         state.selectedModuleId = null;
         renderAll();
+        syncWardrobeCurvedBoxVisibility();
         setToast("Đã tạo tổ hợp nhanh Tủ Áo (" + state.parts.length + " chi tiết 3D thật)!", "ok");
       } catch (err) {
         reportError("Lỗi tạo tổ hợp nhanh Tủ Áo", err);
@@ -3448,23 +3619,48 @@
     });
   }
 
+  if ($("btnWardrobeEqualDoors")) {
+    $("btnWardrobeEqualDoors").addEventListener("click", () => {
+      rebalanceWardrobeTableWidths(-1);
+      setToast("Đã cân đều chiều rộng các khoang mở khóa theo số cánh (SC) và khóa cứng tổng tủ!", "ok");
+    });
+  }
+
+  // Khi đổi Rộng (mm) hoặc Nẹp tường trái/phải lúc đang mở Tủ Áo -> tự động co giãn khoang mở khóa
+  ["inputW", "inputWallFillerL", "inputWallFillerR"].forEach((id) => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener("change", () => {
+        if ($("cabinetType") && $("cabinetType").value === "wardrobe" && state.spec && state.spec.cabinet_type === "wardrobe") {
+          rebalanceWardrobeTableWidths(-1);
+        }
+      });
+    }
+  });
+
   if ($("btnWardrobeApplyTable")) {
     $("btnWardrobeApplyTable").addEventListener("click", async () => {
       if (!state.spec || state.spec.cabinet_type !== "wardrobe") return;
+      // Luôn giữ cố định tổng rộng tủ (inputW) và cân đều khoang mở khóa trước khi biên dịch
+      rebalanceWardrobeTableWidths(-1);
       const specCopy = JSON.parse(JSON.stringify(state.spec));
       const ov = specCopy.overrides || {};
       ov.door_type = $("wardrobeDoorTypeSelect") ? $("wardrobeDoorTypeSelect").value : (ov.door_type || "HINGED");
       ov.wardrobe_full_height = $("chkWardrobeFullHeight") ? $("chkWardrobeFullHeight").checked : true;
-      ov.wardrobe_upper_door_style = $("wardrobeUpperDoorSelect") ? $("wardrobeUpperDoorSelect").value : "BEVELED_45";
-      ov.wardrobe_door_style = $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "WOOD_HINGED";
-      ov.wardrobe_lower_handle_mode = $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "HANDLE";
+      ov.wardrobe_upper_door_style = "BEVELED_45";
+      ov.wardrobe_upper_door_mode = $("wardrobeUpperDoorModeSelect") ? $("wardrobeUpperDoorModeSelect").value : "AUTO";
+      ov.plinth_height = Number($("wardrobePlinthSelect") ? $("wardrobePlinthSelect").value : 60) || 60;
+      ov.wardrobe_door_style = $("wardrobeDoorStyleSelect") ? $("wardrobeDoorStyleSelect").value : "GLASS_ALUMINUM_20";
+      ov.wardrobe_lower_handle_mode = $("wardrobeLowerHandleSelect") ? $("wardrobeLowerHandleSelect").value : "BEVELED_45";
       ov.wardrobe_led_mode = $("wardrobeLedModeSelect") ? $("wardrobeLedModeSelect").value : "HORIZONTAL";
-      ov.wardrobe_rounded_style = $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "CUTOUT_MID";
+      ov.wardrobe_rounded_style = $("wardrobeRoundedStyleSelect") ? $("wardrobeRoundedStyleSelect").value : "SOLID_FULL";
       ov.wardrobe_rounded_radius = Number($("inputRoundedRadius") ? $("inputRoundedRadius").value : 120) || 120;
-      ov.wardrobe_rounded_lower_height = Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 850) || 850;
+      ov.wardrobe_rounded_lower_height = Number($("inputRoundedLowerH") ? $("inputRoundedLowerH").value : 750) || 750;
       ov.wardrobe_rounded_lower_mode = $("wardrobeRoundedLowerModeSelect") ? $("wardrobeRoundedLowerModeSelect").value : "HINGED_BEVELED";
       ov.left_wall_filler = Number($("inputWallFillerL") ? $("inputWallFillerL").value : 0) || 0;
       ov.right_wall_filler = Number($("inputWallFillerR") ? $("inputWallFillerR").value : 0) || 0;
+      ov.total_height = Number($("inputH") ? $("inputH").value : 2700) || 2700;
+      specCopy.ceiling_height = ov.total_height;
       specCopy.overrides = ov;
 
       const rows = document.querySelectorAll("#wardrobeBayTableBody tr[data-mod-id]");
@@ -3500,14 +3696,13 @@
         }
         sumW += nw;
       });
-      const newTotalW = sumW + ov.left_wall_filler + ov.right_wall_filler;
+      const fixedTotalW = Math.max(800, Number($("inputW") ? $("inputW").value : (sumW + ov.left_wall_filler + ov.right_wall_filler)) || (sumW + ov.left_wall_filler + ov.right_wall_filler));
       if (specCopy.placement && specCopy.placement.segments && specCopy.placement.segments[0]) {
-        specCopy.placement.segments[0].length = newTotalW;
+        specCopy.placement.segments[0].length = fixedTotalW;
         specCopy.placement.segments[0].base_depth = Number($("inputD").value) || specCopy.placement.segments[0].base_depth;
         specCopy.placement.segments[0].upper_depth = specCopy.placement.segments[0].base_depth;
-        specCopy.placement.wall_polyline = [[0, 0], [newTotalW, 0]];
+        specCopy.placement.wall_polyline = [[0, 0], [fixedTotalW, 0]];
       }
-      if ($("inputW")) $("inputW").value = Math.round(newTotalW);
       setToast("Đang biên dịch lại Tủ Áo theo bảng khoang...");
       try {
         const data = await apiFetch("/v6/wardrobe/compile", {

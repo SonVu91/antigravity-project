@@ -775,7 +775,7 @@ def _rebuild_wardrobe_upper_modules(spec: CabinetSpec) -> None:
             u_dc = 0
         elif role_u == "OPEN_SHELF":
             u_role = "OPEN_SHELF"
-            u_dc = 0
+            u_dc = 1 if bm.width < 550.0 else 2
         else:
             u_role = "UPPER_STORAGE"
             u_dc = bm.door_count if bm.door_count is not None else (2 if bm.width >= 550.0 else 1)
@@ -887,10 +887,10 @@ def _build_wardrobe_preset_spec(
                 )
             )
     elif pid == "GLASS_3BAY":
-        ws = _split_w([1.0, 1.0, 0.85])
+        ws = _split_w([1.0, 1.0, 1.0])
         cfg = [
             ("HANGING_LONG", None, 0, 0),
-            ("HANGING_DOUBLE", "CANH_KINH", 2, 0),
+            ("HANGING_LONG", "CANH_KINH", 2, 0),
             ("FOLDING", None, 2, 0),
         ]
         for idx, (w, (rl, dm, idrw, odrw)) in enumerate(zip(ws, cfg), start=1):
@@ -910,12 +910,12 @@ def _build_wardrobe_preset_spec(
                 )
             )
     elif pid == "MASTER_4BAY":
-        ws = _split_w([1.0, 1.0, 0.9, 0.9])
+        ws = _split_w([1.0, 1.0, 1.0, 1.0])
         cfg = [
             ("HANGING_LONG", None, 0, 0),
             ("HANGING_DOUBLE", None, 2, 0),
             ("FOLDING", None, 2, 0),
-            ("HANGING_LONG", "CANH_KINH", 0, 0),
+            ("HANGING_LONG", "CANH_KINH", 2, 0),
         ]
         for idx, (w, (rl, dm, idrw, odrw)) in enumerate(zip(ws, cfg), start=1):
             ov = {"door_style": glass_style} if dm == "CANH_KINH" else {}
@@ -934,7 +934,7 @@ def _build_wardrobe_preset_spec(
                 )
             )
     elif pid == "OUTER_DRW_3BAY":
-        ws = _split_w([1.0, 1.0, 0.9])
+        ws = _split_w([1.0, 1.0, 1.0])
         cfg = [
             ("HANGING_LONG", None, 0, 0),
             ("HANGING_DOUBLE", None, 0, 3),
@@ -955,10 +955,11 @@ def _build_wardrobe_preset_spec(
                 )
             )
     elif pid == "SHOWROOM_4BAY":
-        left_open_w = _round_mm(min(400.0, max(280.0, usable_w * 0.16)))
-        right_curv_w = _round_mm(min(350.0, max(250.0, usable_w * 0.14)))
+        left_open_w = _round_mm(min(400.0, max(300.0, usable_w * 0.15)))
+        right_curv_w = _round_mm(min(350.0, max(280.0, usable_w * 0.14)))
         mid_w = max(800.0, usable_w - left_open_w - right_curv_w)
-        m1_w = _round_mm(mid_w * 0.52)
+        # Chia đều 50/50 tuyệt đối để 4 cánh (2 gỗ + 2 kính) bằng nhau tăm tắp (0mm lệch)
+        m1_w = _round_mm(mid_w * 0.5)
         m2_w = _round_mm(mid_w - m1_w)
         end_side = "RIGHT"
         end_w = right_curv_w
@@ -979,16 +980,17 @@ def _build_wardrobe_preset_spec(
                 role="HANGING_LONG",
                 width=m1_w,
                 door_count=2 if m1_w >= 550.0 else 1,
-                inner_drawers=2,
+                inner_drawers=0,
             ),
             ModuleSpec(
                 id="W_BASE_2",
                 segment_id=seg_id,
                 tier="BASE",
-                role="HANGING_DOUBLE",
+                role="HANGING_LONG",
                 width=m2_w,
                 door_count=2 if m2_w >= 550.0 else 1,
                 door_material="CANH_KINH",
+                inner_drawers=2,
                 module_overrides={"door_style": glass_style},
             ),
             ModuleSpec(
@@ -1009,7 +1011,7 @@ def _build_wardrobe_preset_spec(
             ),
         ]
     else:
-        ws = _split_w([1.0, 1.0, 0.85])
+        ws = _split_w([1.0, 1.0, 1.0])
         cfg = [
             ("HANGING_LONG", None, 0, 0),
             ("HANGING_DOUBLE", None, 2, 0),

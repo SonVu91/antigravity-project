@@ -245,3 +245,68 @@ def parse_site_dxf(
         floor_mode=floor_mode,
         kitchen_counter_mode=kitchen_counter_mode,
     )
+
+
+def parse_site_json(
+    payload: dict,
+    floor_mode: FloorMode = "GROUND_FULL",
+    kitchen_counter_mode: KitchenCounterMode = "AUTO",
+) -> SiteIR:
+    """Parse site survey JSON (compatible with `8. Web app do hien trang` or direct W/D)."""
+    site_id = str(payload.get("site_id") or payload.get("name") or "site_json")
+    raw_poly = payload.get("boundary_polygon") or payload.get("polygon")
+    if raw_poly and len(raw_poly) >= 3:
+        pts: List[Point2D] = [(float(p[0]), float(p[1])) for p in raw_poly]
+    else:
+        w = float(payload.get("width_mm") or payload.get("frontage_w_mm") or 5500.0)
+        d = float(payload.get("depth_mm") or 12000.0)
+        pts = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d)]
+
+    # Shift to min_x=0, min_y=0
+    min_x = min(p[0] for p in pts)
+    min_y = min(p[1] for p in pts)
+    norm_boundary = [(round(x - min_x, 2), round(y - min_y, 2)) for x, y in pts]
+
+    poly = Polygon(norm_boundary)
+    bx1, by1, bx2, by2 = poly.bounds
+    frontage_w = round(bx2 - bx1, 1)
+    depth = round(by2 - by1, 1)
+    area_m2 = round(poly.area / 1_000_000.0, 2)
+    archetype = _classify_archetype(frontage_w, depth, area_m2)
+
+    obstacles: List[ObstacleIR] = []
+    for obs in payload.get("obstacles", []):
+        o_pts = obs.get("polygon") if isinstance(obs, dict) else obs
+        if o_pts and len(o_pts) >= 3:
+            obstacles.append(
+                ObstacleIR(
+                    kind=obs.get("kind", "COLUMN") if isinstance(obs, dict) else "COLUMN",
+                    polygon=[(round(float(p[0]) - min_x, 2), round(float(p[1]) - min_y, 2)) for p in o_pts],
+                )
+            )
+
+    door_w = min(1600.0, max(1000.0, round(frontage_w * 0.3, 0)))
+    mid_x = frontage_w / 2.0
+    openings = [
+        OpeningIR(
+            kind="MAIN_DOOR",
+            start=(round(mid_x - door_w / 2, 1), 0.0),
+            end=(round(mid_x + door_w / 2, 1), 0.0),
+            width_mm=door_w,
+        )
+    ]
+
+    return SiteIR(
+        site_id=site_id,
+        boundary_polygon=norm_boundary,
+        frontage_edge=((0.0, 0.0), (frontage_w, 0.0)),
+        frontage_w_mm=frontage_w,
+        depth_mm=depth,
+        area_m2=area_m2,
+        openings=openings,
+        obstacles=obstacles,
+        existing_mep=[],
+        site_archetype=archetype,
+        floor_mode=floor_mode,
+        kitchen_counter_mode=kitchen_counter_mode,
+    )

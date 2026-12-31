@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto CAD FnB Designer — Studio 2D</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --green:#22c55e; --yellow:#f59e0b; --red:#ef4444; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { padding: 16px 24px; background: #020617; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; color: var(--accent); }
+    .container { max-width: 1320px; margin: 20px auto; padding: 0 20px; display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
+    .card { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    input, select, button { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: var(--text); font-size: 13px; }
+    button { background: #0284c7; border: none; font-weight: 600; cursor: pointer; margin-top: 10px; }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .plan-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .GREEN { background: rgba(34,197,94,.2); color: var(--green); }
+    .YELLOW { background: rgba(245,158,11,.2); color: var(--yellow); }
+    .RED { background: rgba(239,68,68,.2); color: var(--red); }
+    svg.preview { width: 100%; height: 240px; background: #020617; border-radius: 6px; border: 1px solid #334155; margin: 8px 0; }
+    .kpi { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .actions a, .actions button { flex: 1; text-align: center; text-decoration: none; padding: 7px 8px; border-radius: 6px; font-size: 12px; margin-top: 0; }
+    .actions a { background: #334155; color: #fff; }
+    pre.log { background: #020617; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Auto CAD FnB Designer — Multi-Brand 2D Studio</h1>
+    <a href="/api/site-template" style="color:#38bdf8;font-size:13px;text-decoration:none;">⬇ Tải Template Hiện Trạng (.dxf)</a>
+  </header>
+
+  <div class="container">
+    <div>
+      <div class="card">
+        <h2>1. Thương Hiệu & Đổi Tên Nhanh</h2>
+        <label>Chọn thương hiệu áp dụng</label>
+        <select id="brandSelect"></select>
+        <details style="margin-top:10px;">
+          <summary style="font-size:12px;color:#38bdf8;cursor:pointer;">+ Tạo thương hiệu kế thừa mới (VD: Phở Bát Đàn)</summary>
+          <label>Tên thương hiệu hiển thị</label>
+          <input id="newBrandName" placeholder="Phở Bát Đàn" />
+          <label>Tiền tố tên file (Prefix)</label>
+          <input id="newBrandPrefix" placeholder="PBD" />
+          <button class="secondary" onclick="createBrand()">Tạo & Kế Thừa Chuẩn Gốc</button>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>2. Mặt Bằng Hiện Trạng & Chế Độ</h2>
+        <label>Tên công trình</label>
+        <input id="projectName" value="co_so_moi_01" />
+        <label>Chế độ tầng</label>
+        <select id="floorMode">
+          <option value="GROUND_FULL">Tầng trệt đầy đủ (Quầy + Bếp + Khách + WC)</option>
+          <option value="UPPER_DINING_ONLY">Tầng bổ sung / Gác lửng (Chỉ Khu khách + WC)</option>
+        </select>
+        <label>Kiểu bố cục Bếp & Quầy</label>
+        <select id="kitchenMode">
+          <option value="AUTO">Tự động chọn theo diện tích mặt bằng</option>
+          <option value="SPLIT_COUNTER_KITCHEN">Tách làm 2 khu (Quầy phở trước + Bếp sau)</option>
+          <option value="COMBINED_KITCHEN_COUNTER">Gộp làm 1 khu Bếp–Quầy chung</option>
+        </select>
+        <label>Tải file hiện trạng (.dxf hoặc .json) — hoặc nhập nhanh W×D bên dưới</label>
+        <input type="file" id="siteFile" accept=".dxf,.json" />
+        <div class="row2">
+          <div><label>Mặt tiền W (mm)</label><input type="number" id="widthMm" value="6000" /></div>
+          <div><label>Chiều sâu D (mm)</label><input type="number" id="depthMm" value="13000" /></div>
+        </div>
+        <button onclick="generatePlans()">⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)</button>
+      </div>
+
+      <div class="card">
+        <h2>3. Nạp `layout_chot.dxf` Đã Chỉnh Tay</h2>
+        <label>File .dxf đã tinh chỉnh trên AutoCAD</label>
+        <input type="file" id="approvedFile" accept=".dxf" />
+        <button onclick="deployFromUpload()">📐 Xuất Trọn Bộ MB-01..MB-04 + BOQ</button>
+        <button class="secondary" onclick="promoteRef()">⭐ Lưu Công Trình Này Vào Kho Mẫu</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>So Sánh Trực Quan 3 Phương Án & Điểm Đối Chiếu Kho Mẫu</h2>
+        <div id="plansContainer" class="plans-grid">
+          <div style="color:#94a3b8;font-size:13px;">Bấm "Sinh 3 Phương Án" ở cột trái để xem mô phỏng 2D & Scorecard đối chiếu 23 công trình mẫu.</div>
+        </div>
+      </div>
+
+      <div class="card" id="deployCard" style="display:none;">
+        <h2>Kết Quả Hồ Sơ Kỹ Thuật 2D (MB-01..MB-04) & BOQ.xlsx</h2>
+        <div id="deployResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentSessionId = null;
+
+    async function loadBrands() {
+      const res = await fetch('/api/brands');
+      const data = await res.json();
+      const sel = document.getElementById('brandSelect');
+      sel.innerHTML = '';
+      for (const b of data.brands) {
+        const opt = document.createElement('option');
+        opt.value = b.brand_id;
+        opt.textContent = `${b.brand_name} (${b.overrides.file_prefix})`;
+        sel.appendChild(opt);
+      }
+    }
+
+    async function createBrand() {
+      const name = document.getElementById('newBrandName').value.trim();
+      const prefix = document.getElementById('newBrandPrefix').value.trim();
+      if (!name) return alert('Vui lòng nhập tên thương hiệu');
+      const id = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      await fetch('/api/brands', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ brand_id: id, brand_name: name, base_brand_id: 'pho_ly_quoc_su', file_prefix: prefix || undefined })
+      });
+      await loadBrands();
+      document.getElementById('brandSelect').value = id;
+    }
+
+    function renderSvg(site, plan) {
+      const xs = site.boundary_polygon.map(p => p[0]);
+      const ys = site.boundary_polygon.map(p => p[1]);
+      const maxX = Math.max(...xs), maxY = Math.max(...ys);
+      const pad = 400;
+      const vb = `${-pad} ${-pad} ${maxX + pad*2} ${maxY + pad*2}`;
+      const polyPts = site.boundary_polygon.map(p => `${p[0]},${maxY - p[1]}`).join(' ');
+      let rects = '';
+      const colors = { TABLE_4:'#38bdf8', TABLE_2:'#7dd3fc', PHO_COUNTER:'#f59e0b', COMBINED_KITCHEN_COUNTER:'#f97316', BACK_KITCHEN:'#fb923c', CASHIER:'#eab308', WC_ZONE:'#a855f7' };
+      for (const b of plan.placed_blocks) {
+        const col = colors[b.role] || '#94a3b8';
+        const x = b.x - b.w_mm / 2;
+        const y = (maxY - b.y) - b.d_mm / 2;
+        rects += `<rect x="${x}" y="${y}" width="${b.w_mm}" height="${b.d_mm}" fill="${col}" fill-opacity="0.35" stroke="${col}" stroke-width="45" />`;
+      }
+      return `<svg class="preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">
+        <polygon points="${polyPts}" fill="#1e293b" stroke="#e2e8f0" stroke-width="80" />
+        ${rects}
+      </svg>`;
+    }
+
+    async function generatePlans() {
+      const fd = new FormData();
+      fd.append('brand_id', document.getElementById('brandSelect').value);
+      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('floor_mode', document.getElementById('floorMode').value);
+      fd.append('kitchen_counter_mode', document.getElementById('kitchenMode').value);
+      fd.append('width_mm', document.getElementById('widthMm').value);
+      fd.append('depth_mm', document.getElementById('depthMm').value);
+      const f = document.getElementById('siteFile').files[0];
+      if (f) fd.append('site_file', f);
+
+      const res = await fetch('/api/plan', { method: 'POST', body: fd });
+      const data = await res.json();
+      currentSessionId = data.session_id;
+
+      const wrap = document.getElementById('plansContainer');
+      wrap.innerHTML = '';
+      for (const item of data.plans) {
+        const p = item.plan, sc = item.scorecard;
+        const refs = sc.nearest_references.map(r => r.project_file).join(', ');
+        const div = document.createElement('div');
+        div.className = 'plan-card';
+        div.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${p.plan_id}</strong>
+            <span class="badge ${sc.overall_flag}">${sc.score}/100 (${sc.overall_flag})</span>
+          </div>
+          <div class="kpi">${p.label}</div>
+          ${renderSvg(data.site, p)}
+          <div class="kpi">
+            🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
+            📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Có lỗi ❌'}<br/>
+            📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
+          </div>
+          <div class="actions">
+            <a href="${item.download_url}">⬇ Tải .dxf</a>
+            <button onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất MB-01..04</button>
+          </div>`;
+        wrap.appendChild(div);
+      }
+    }
+
+    async function deployFromSession(sid, fname) {
+      const fd = new FormData();
+      fd.append('brand_id', document.getElementById('brandSelect').value);
+      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('session_id', sid);
+      fd.append('dxf_filename', fname);
+      const res = await fetch('/api/deploy', { method: 'POST', body: fd });
+      showDeployResult(await res.json());
+    }
+
+    async function deployFromUpload() {
+      const f = document.getElementById('approvedFile').files[0];
+      if (!f) return alert('Vui lòng chọn file layout_chot.dxf');
+      const fd = new FormData();
+      fd.append('brand_id', document.getElementById('brandSelect').value);
+      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('approved_file', f);
+      const res = await fetch('/api/deploy', { method: 'POST', body: fd });
+      showDeployResult(await res.json());
+    }
+
+    function showDeployResult(data) {
+      document.getElementById('deployCard').style.display = 'block';
+      const sc = data.scorecard;
+      const checksHtml = sc.checks.map(c => `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`).join('');
+      const warns = (data.result.warnings || []).length ? `<pre class="log">⚠ Cảnh báo:\n${data.result.warnings.join('\n')}</pre>` : '';
+      document.getElementById('deployResult').innerHTML = `
+        <p><span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span></p>
+        <div class="actions" style="max-width:460px;">
+          <a href="${data.dxf_download_url}">⬇ Tải Bộ Bản Vẽ MB-01..MB-04 (.dxf)</a>
+          <a href="${data.boq_download_url}">⬇ Tải Bảng BOQ (.xlsx)</a>
+        </div>
+        <ul style="font-size:12px;line-height:1.7;padding-left:18px;">${checksHtml}</ul>
+        ${warns}`;
+    }
+
+    async function promoteRef() {
+      const f = document.getElementById('approvedFile').files[0];
+      if (!f) return alert('Chọn file .dxf hoàn thiện ở mục 3 trước khi lưu vào kho mẫu');
+      const fd = new FormData();
+      fd.append('brand_id', document.getElementById('brandSelect').value);
+      fd.append('project_name', document.getElementById('projectName').value);
+      fd.append('finalized_file', f);
+      const res = await fetch('/api/promote-reference', { method: 'POST', body: fd });
+      const data = await res.json();
+      alert('Đã lưu vào kho công trình mẫu: ' + data.archived_path);
+    }
+
+    loadBrands();
+  </script>
+</body>
+</html>

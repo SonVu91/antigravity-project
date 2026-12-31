@@ -110,10 +110,13 @@ def export_boq_xlsx(
         if scorecard.auto_patch_suggestions:
             row_ptr += 1
             ws_qa[f"A{row_ptr}"] = "Các hạng mục đã tự động bổ sung (Auto-Patch):"
-            ws_qa[f"A{row_ptr}"].font = Font(name="Arial", size=10, bold=True)
+            ws_qa[f"A{row_ptr}"].font = Font(name="Arial", size=10, bold=True, color="1F4E78")
             row_ptr += 1
             for patch in scorecard.auto_patch_suggestions:
-                ws_qa[f"A{row_ptr}"] = f"- {patch}"
+                ws_qa.merge_cells(start_row=row_ptr, start_column=1, end_row=row_ptr, end_column=5)
+                c_patch = ws_qa.cell(row=row_ptr, column=1, value=f"- {patch}")
+                c_patch.font = body_font
+                c_patch.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
                 row_ptr += 1
 
     if warnings:

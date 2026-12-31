@@ -210,6 +210,60 @@ def _ensure_symbol_block(doc: ezdxf.document.Drawing, name: str, radius: float, 
     return name
 
 
+STANDARD_PRINT_SCALES = (50, 75, 100, 125, 150, 200)
+TITLEBLOCK_PAPER_W = 420.26
+TITLEBLOCK_PAPER_H = 297.19
+
+
+def _compute_titleblock_scale(site_w: float, site_h: float) -> float:
+    """Choose standard architectural print scale so site + notes fit inside A3 clean zone."""
+    for s in STANDARD_PRINT_SCALES:
+        if (site_w + 3200.0) <= 340.0 * s and (site_h + 2600.0) <= 270.0 * s:
+            return float(s)
+    req = max((site_w + 3200.0) / 340.0, (site_h + 2600.0) / 270.0)
+    return float(max(50, math.ceil(req)))
+
+
+def _place_standard_titleblock(
+    msp,
+    tb_block_name: str,
+    x_off: float,
+    y_off: float,
+    scale: float,
+    sheet_code: str,
+    sheet_title: str,
+    brand_title: str,
+    project_name: str,
+    subtitle: str,
+    layer_frame: str = "KHUNG_TEN",
+    text_layer: str = "TEXT",
+) -> None:
+    """Insert standard A3 TitleBlock block with 3 ATTDEFs + clean Unicode MTEXT overlay."""
+    blk_ref = msp.add_blockref(
+        tb_block_name,
+        (x_off, y_off),
+        dxfattribs={"layer": layer_frame, "xscale": scale, "yscale": scale},
+    )
+    blk_ref.add_auto_attribs(
+        {
+            "KIHIEU": sheet_code,
+            "TILE1": f"1:{int(scale)}",
+            "HOSO": "T.K.B.V.T.C",
+        }
+    )
+    # Unicode MTEXT inside the right-hand Drawing Title box (x in [365..416], y in [31..55])
+    # Ensures 100% readable Unicode text on rebranding (e.g., PHỞ BÁT ĐÀN) without overlapping plan
+    msp.add_mtext(
+        f"{sheet_title}\\P{brand_title}\\P{subtitle}\\PCÔNG TRÌNH: {project_name.upper()}\\PKÝ HIỆU: {sheet_code} | TỶ LỆ: 1:{int(scale)}",
+        dxfattribs={
+            "layer": text_layer,
+            "char_height": round(1.85 * scale, 1),
+            "width": round(51.0 * scale, 1),
+            "insert": (round(x_off + 365.0 * scale, 1), round(y_off + 55.0 * scale, 1)),
+        },
+    )
+
+
 def _draw_sheet_frame(
     msp,
     x_off: float,
@@ -380,8 +434,9 @@ def generate_technical_drawings(
                 pass
         imp_layout.finalize()
 
-    # Import MEP / Lighting / Fan blocks from master_blocks.dxf
+    # Import MEP / Lighting / Fan / TitleBlock blocks from master_blocks.dxf
     mep_block_map: Dict[str, str] = {}
+    tb_block_name: Optional[str] = None
     if master_blocks_dxf and Path(master_blocks_dxf).is_file():
         mb_doc = ezdxf.readfile(str(master_blocks_dxf))
         mep_roles = ["OUTLET", "FAN_WALL", "FAN_CEILING", "LIGHT_DOWNLIGHT", "FLOOR_DRAIN", "FAUCET_SINK"]
@@ -392,6 +447,11 @@ def generate_technical_drawings(
                 mep_block_map[r] = bspec.block_name
                 if bspec.block_name not in doc.blocks:
                     to_import.append(bspec.block_name)
+        tb_spec = standards.blocks_catalog.get("TITLE_BLOCK")
+        if tb_spec and tb_spec.block_name in mb_doc.blocks:
+            tb_block_name = tb_spec.block_name
+            if tb_block_name not in doc.blocks:
+                to_import.append(tb_block_name)
         if to_import:
             imp_mb = Importer(mb_doc, doc)
             for bn in to_import:
@@ -400,6 +460,21 @@ def generate_technical_drawings(
                 except Exception:
                     pass
             imp_mb.finalize()
+            # Normalize any imported MEP symbol block whose geometry is far from (0, 0) (e.g. 'Thoát sàn')
+            for r, bn in mep_block_map.items():
+                if bn in doc.blocks:
+                    blk_def = doc.blocks.get(bn)
+                    try:
+                        bext = ezdxf_bbox.extents(blk_def, fast=True)
+                        if bext.has_data:
+                            bcx = 0.5 * (bext.extmin.x + bext.extmax.x)
+                            bcy = 0.5 * (bext.extmin.y + bext.extmax.y)
+                            if abs(bcx) > 2000.0 or abs(bcy) > 2000.0:
+                                blk_def.base_point = (bcx, bcy, 0.0)
+                    except Exception:
+                        pass
+
+    use_std_titleblock = bool(tb_block_name and tb_block_name in doc.blocks)
 
     # Fallback clean symbol blocks for any MEP/lighting symbols not in master_blocks.dxf
     sym_outlet = mep_block_map.get("OUTLET") or _ensure_symbol_block(doc, "SYM_OUTLET", 120.0, "OC", mep_elec_layer)
@@ -421,9 +496,16 @@ def generate_technical_drawings(
     site_w = site_max_x - site_min_x
     site_h = site_max_y - site_min_y
 
-    frame_w = max(15000.0, site_w + 6500.0)
-    frame_h = max(11000.0, site_h + 5200.0)
-    sheet_pitch_x = frame_w + 2500.0
+    if use_std_titleblock:
+        tb_scale = _compute_titleblock_scale(site_w, site_h)
+        frame_w = TITLEBLOCK_PAPER_W * tb_scale
+        frame_h = TITLEBLOCK_PAPER_H * tb_scale
+        sheet_pitch_x = frame_w + 2500.0
+    else:
+        tb_scale = 50.0
+        frame_w = max(15000.0, site_w + 6500.0)
+        frame_h = max(11000.0, site_h + 5200.0)
+        sheet_pitch_x = frame_w + 2500.0
 
     brand_title = standards.brand_overrides.title_block_brand_text
     logo_wall_text = standards.brand_overrides.logo_wall_text
@@ -435,10 +517,52 @@ def generate_technical_drawings(
     def sheet_origin(idx: int) -> Tuple[float, float, float, float]:
         fx = idx * sheet_pitch_x
         fy = 0.0
-        # Place site nicely inside upper-left area of the frame (above TitleBlock)
-        dx = fx + 2200.0 - site_min_x
-        dy = fy + 2800.0 - site_min_y
+        if use_std_titleblock:
+            # Center site + right-side notes inside clean drawing zone [10*s..350*s] x [12*s..285*s]
+            zone_x0 = fx + 10.0 * tb_scale
+            zone_y0 = fy + 12.0 * tb_scale
+            zone_w = 340.0 * tb_scale
+            zone_h = 273.0 * tb_scale
+            left_dim_pad = 900.0
+            right_note_w = 2200.0
+            bottom_dim_pad = 900.0
+            content_w = left_dim_pad + site_w + right_note_w
+            content_h = bottom_dim_pad + site_h
+            x_margin = max(0.0, (zone_w - content_w) / 2.0)
+            y_margin = max(0.0, (zone_h - content_h) / 2.0)
+            dx = zone_x0 + x_margin + left_dim_pad - site_min_x
+            dy = zone_y0 + y_margin + bottom_dim_pad - site_min_y
+        else:
+            # Fallback: place site inside upper-left area of the manual frame (above TitleBlock)
+            dx = fx + 2200.0 - site_min_x
+            dy = fy + 2800.0 - site_min_y
         return fx, fy, dx, dy
+
+    def draw_frame_for_sheet(fx: float, fy: float, sheet_code: str, sheet_title: str) -> None:
+        if use_std_titleblock and tb_block_name:
+            _place_standard_titleblock(
+                msp=msp,
+                tb_block_name=tb_block_name,
+                x_off=fx,
+                y_off=fy,
+                scale=tb_scale,
+                sheet_code=sheet_code,
+                sheet_title=sheet_title,
+                brand_title=brand_title,
+                project_name=project_name,
+                subtitle=subtitle,
+                layer_frame="KHUNG_TEN",
+                text_layer=text_layer,
+            )
+        else:
+            _draw_sheet_frame(
+                msp, fx, fy, frame_w, frame_h, sheet_code, sheet_title, brand_title, project_name, subtitle
+            )
+
+    def note_box_width(fx: float, note_x: float) -> float:
+        if use_std_titleblock:
+            return max(1600.0, (fx + 348.0 * tb_scale) - note_x)
+        return max(2200.0, (fx + frame_w - 400.0) - note_x)
 
     tables = [it for it in data.items if it.role in ("TABLE_4", "TABLE_2", "TABLE_6")]
     counters = [it for it in data.items if it.role in ("PHO_COUNTER", "COMBINED_KITCHEN_COUNTER")]
@@ -456,7 +580,7 @@ def generate_technical_drawings(
     # SHEET 1: MB-01 — MẶT BẰNG BỐ TRÍ NỘI THẤT & KÍCH THƯỚC
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(0)
-    _draw_sheet_frame(msp, fx, fy, frame_w, frame_h, "MB-01", "MẶT BẰNG BỐ TRÍ NỘI THẤT & KÍCH THƯỚC", brand_title, project_name, subtitle)
+    draw_frame_for_sheet(fx, fy, "MB-01", "MẶT BẰNG BỐ TRÍ NỘI THẤT & KÍCH THƯỚC")
     _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
     for it in data.items:
         if it.block_name in doc.blocks:
@@ -481,16 +605,22 @@ def generate_technical_drawings(
         dxfattribs={"layer": dim_layer},
     )
     dh.render()
+    note_x_mb01 = site_max_x + dx + 450.0
     msp.add_mtext(
         f"TỔNG SỐ CHỖ NGỒI: {total_seats} GHẾ\\PKIỂU BẾP–QUẦY: {data.kitchen_mode}",
-        dxfattribs={"layer": text_layer, "char_height": 220.0, "insert": (site_max_x + dx + 500.0, site_max_y + dy)},
+        dxfattribs={
+            "layer": text_layer,
+            "char_height": 200.0,
+            "width": note_box_width(fx, note_x_mb01),
+            "insert": (note_x_mb01, site_max_y + dy),
+        },
     )
 
     # =========================================================================
     # SHEET 2: MB-02 — MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(1)
-    _draw_sheet_frame(msp, fx, fy, frame_w, frame_h, "MB-02", "MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY", brand_title, project_name, subtitle)
+    draw_frame_for_sheet(fx, fy, "MB-02", "MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY")
     _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
     # New walls & partitions with Hatch
     wall_len_m = 0.0
@@ -537,16 +667,23 @@ def generate_technical_drawings(
             d_pos.render()
 
     # Brand Logo Wall callout on MB-02
+    note_x_mb02 = site_max_x + dx + 450.0
     msp.add_mtext(
         f"VÁCH LOGO THƯƠNG HIỆU: {logo_wall_text}\\P(Ốp gỗ/decal chuẩn nhận diện)",
-        dxfattribs={"layer": text_layer, "char_height": 200.0, "insert": (site_max_x + dx + 500.0, site_max_y + dy)},
+        dxfattribs={
+            "layer": text_layer,
+            "char_height": 190.0,
+            "width": note_box_width(fx, note_x_mb02),
+            "insert": (note_x_mb02, site_max_y + dy),
+        },
     )
 
     # =========================================================================
     # SHEET 3: MB-03 — MẶT BẰNG ĐIỆN – NƯỚC (MEP)
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(2)
-    _draw_sheet_frame(msp, fx, fy, frame_w, frame_h, "MB-03", "MẶT BẰNG ĐIỆN – NƯỚC (MEP)", brand_title, project_name, subtitle)
+    mb03_dx, mb03_dy = dx, dy
+    draw_frame_for_sheet(fx, fy, "MB-03", "MẶT BẰNG ĐIỆN – NƯỚC (MEP)")
     _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
 
     # 3-phase power (Chan/Chần 3P-32A, Xương 3P-40A, Tủ tổng bếp 3P-60A) + plumbing + grease trap
@@ -618,9 +755,6 @@ def generate_technical_drawings(
         msp.add_blockref(sym_faucet, (wc.cx + dx - 250, wc.cy + dy), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["FAUCET_SINK"] += 1
 
-    if not has_grease_trap and counters:
-        has_grease_trap = True
-
     # Dedicated outlets at Cashier, Drink Fridge, and Bàn Thần Tài
     for cash in cashiers:
         msp.add_blockref(sym_outlet, (cash.cx + dx, cash.cy + dy), dxfattribs={"layer": mep_elec_layer})
@@ -651,16 +785,23 @@ def generate_technical_drawings(
         "4. Rãnh thoát sàn rộng 250 sâu 200 chạy dọc bếp ga – nồi xương – rửa bát, nối ống thoát chính qua Hệ thống bể tách mỡ.",
         f"5. Ổ cắm đôi khu khách, thu ngân, tủ đông, tủ mát: H=+{mep_rules.outlet_elevation_z_mm:.0f}mm.",
     ]
+    note_x_mb03 = site_max_x + dx + 450.0
     msp.add_mtext(
         "\\P".join(notes_lines),
-        dxfattribs={"layer": text_layer, "char_height": 170.0, "insert": (site_max_x + dx + 500.0, site_max_y + dy)},
+        dxfattribs={
+            "layer": text_layer,
+            "char_height": 150.0,
+            "width": note_box_width(fx, note_x_mb03),
+            "insert": (note_x_mb03, site_max_y + dy),
+        },
     )
 
     # =========================================================================
     # SHEET 4: MB-04 — MẶT BẰNG TRẦN – ĐÈN – QUẠT & HÚT MÙI
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(3)
-    _draw_sheet_frame(msp, fx, fy, frame_w, frame_h, "MB-04", "MẶT BẰNG TRẦN – ĐÈN – QUẠT & HÚT MÙI", brand_title, project_name, subtitle)
+    mb04_dx, mb04_dy = dx, dy
+    draw_frame_for_sheet(fx, fy, "MB-04", "MẶT BẰNG TRẦN – ĐÈN – QUẠT & HÚT MÙI")
     _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
 
     # 1. Pendant light centered over EVERY dining table
@@ -710,6 +851,37 @@ def generate_technical_drawings(
         )
         mep_counts["EXHAUST_HOOD"] += 1
 
+    # =========================================================================
+    # AUTO-PATCH (REAL DXF + BOQ INSERTION) BEFORE SAVING DXF & AUDITING
+    # =========================================================================
+    applied_patches: List[str] = []
+
+    # Auto-Patch 1: Ensure minimum wall fans on MB-04 match seat scale
+    required_min_fans = max(2, round(total_seats / 10))
+    if mep_counts["FAN_WALL"] < required_min_fans:
+        missing_fans = required_min_fans - mep_counts["FAN_WALL"]
+        y_span = max(800.0, site_h - 1600.0)
+        for idx_f in range(missing_fans):
+            frac = (idx_f + 1) / (missing_fans + 1)
+            py = site_min_y + 800.0 + frac * y_span
+            px = (site_min_x + 180.0) if (idx_f % 2 == 0) else (site_max_x - 180.0)
+            msp.add_blockref(sym_fan, (px + mb04_dx, py + mb04_dy), dxfattribs={"layer": ceil_layer})
+        mep_counts["FAN_WALL"] += missing_fans
+        applied_patches.append(
+            f"Auto-Patch MB-04: Đã chèn bổ sung {missing_fans} quạt ({sym_fan}) đạt tối thiểu {required_min_fans} cái cho {total_seats} ghế."
+        )
+
+    # Auto-Patch 2: Ensure Grease Trap on MB-03 whenever counter/kitchen/dishwash exists
+    if (counters or kitchens or dishwashes) and mep_counts["GREASE_TRAP"] == 0:
+        gx_trap = site_min_x + 450.0 + mb03_dx
+        gy_trap = site_max_y - 450.0 + mb03_dy
+        msp.add_blockref(sym_grease, (gx_trap, gy_trap), dxfattribs={"layer": mep_plumb_layer})
+        mep_counts["GREASE_TRAP"] += 1
+        has_grease_trap = True
+        applied_patches.append(
+            f"Auto-Patch MB-03: Đã chèn bổ sung 1 Hố ga tách mỡ ({sym_grease}) tại góc thoát nước cuối nhà."
+        )
+
     # Save combined 4-sheet DXF
     safe_proj = re.sub(r"[^A-Za-z0-9_\-]+", "_", project_name).strip("_") or "project"
     prefix = standards.brand_overrides.file_prefix
@@ -722,9 +894,10 @@ def generate_technical_drawings(
         total_seats=total_seats,
         kitchen_mode=data.kitchen_mode,
         mep_counts=dict(mep_counts),
-        has_grease_trap=has_grease_trap or (len(counters) == 0),
+        has_grease_trap=has_grease_trap or (len(counters) == 0 and len(kitchens) == 0 and len(dishwashes) == 0),
         has_mandatory_notes=True,
         brand_dir=ref_dir,
+        applied_patches=applied_patches,
     )
 
     # Build exact 100%-matching BOQ rows

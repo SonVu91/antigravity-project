@@ -89,13 +89,26 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
     assert out_xlsx.is_file()
     assert any("UNKNOWN_DECOR_XYZ" in w for w in result.warnings)
 
-    # 4. Reverse-verify DXF contains all 4 sheets (MB-01..MB-04) & rebranded "PHỞ BÁT ĐÀN"
+    # 4. Reverse-verify DXF contains all 4 sheets (MB-01..MB-04), standard TitleBlock + ATTDEFs & rebranded "PHỞ BÁT ĐÀN"
     reloaded = ezdxf.readfile(str(out_dxf))
     all_mtext = "\n".join(e.text for e in reloaded.modelspace().query("MTEXT"))
     for code in ("MB-01", "MB-02", "MB-03", "MB-04"):
         assert code in all_mtext, f"Missing sheet code {code} in combined Model Space DXF"
     assert "PHỞ BÁT ĐÀN" in all_mtext
     assert "VÁCH LOGO THƯƠNG HIỆU: PHỞ BÁT ĐÀN" in all_mtext
+
+    tb_inserts = [
+        ins for ins in reloaded.modelspace().query("INSERT") if ins.dxf.name == "Khung bản vẽ"
+    ]
+    assert len(tb_inserts) == 4, f"Expected 4 'Khung bản vẽ' INSERTs, got {len(tb_inserts)}"
+    kihieu_vals = []
+    for tb in tb_inserts:
+        attribs = {a.dxf.tag: a.dxf.text for a in tb.attribs}
+        kihieu_vals.append(attribs.get("KIHIEU"))
+        assert attribs.get("HOSO") == "T.K.B.V.T.C"
+        tile1 = attribs.get("TILE1", "")
+        assert tile1.startswith("1:") and tile1[2:].isdigit() and int(tile1[2:]) >= 50, f"Invalid TILE1: {tile1}"
+    assert kihieu_vals == ["MB-01", "MB-02", "MB-03", "MB-04"]
 
     # 5. Reverse-verify Phase 3 Scorecard against real 23 projects
     assert scorecard.stage == "PHASE_3_TECH_DRAWING"
@@ -120,3 +133,74 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
     assert boq_by_name["Bàn ăn 4 chỗ (kèm ghế)"] == expected_t4
     assert boq_by_name["Bàn ăn 2 chỗ (kèm ghế)"] == expected_t2
     assert boq_by_name["Đèn thả tâm bàn ăn"] == expected_t4 + expected_t2
+
+
+def test_autopatch_real_dxf_and_boq_fans_and_grease_trap(tmp_path: Path) -> None:
+    """Verify Auto-Patch inserts real FAN_WALL & GREASE_TRAP blockrefs into DXF and syncs BOQ.xlsx 100%."""
+    if not (BRANDS_ROOT / "pho_ly_quoc_su" / "brand_standards.json").is_file():
+        return
+
+    standards, master_blocks, _ = load_brand_standards(BRANDS_ROOT, "pho_ly_quoc_su")
+
+    # Build a wide-but-shallow approved layout (12000 x 3800 mm) with 12x TABLE_4 (48 seats -> min_fans=5)
+    # and only BACK_KITCHEN (no PHO_COUNTER/DISHWASH_ZONE -> initial GREASE_TRAP=0).
+    approved_dxf = tmp_path / "layout_autopatch.dxf"
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 4
+    msp = doc.modelspace()
+    msp.add_lwpolyline(
+        [(0, 0), (12000, 0), (12000, 3800), (0, 3800)],
+        close=True,
+        dxfattribs={"layer": "Tuong"},
+    )
+
+    t4_name = standards.blocks_catalog["TABLE_4"].block_name
+    blk_t4 = doc.blocks.new(name=t4_name)
+    blk_t4.add_lwpolyline([(-600, -400), (600, -400), (600, 400), (-600, 400)], close=True)
+    for row_i in range(2):
+        for col_i in range(6):
+            msp.add_blockref(t4_name, (1200 + col_i * 1500, 1000 + row_i * 1400), dxfattribs={"layer": "NOITHAT"})
+
+    blk_kit = doc.blocks.new(name="BACK_KITCHEN_TEST")
+    blk_kit.add_lwpolyline([(-900, -800), (900, -800), (900, 800), (-900, 800)], close=True)
+    msp.add_blockref("BACK_KITCHEN_TEST", (10800, 2600), dxfattribs={"layer": "NOITHAT"})
+    doc.saveas(str(approved_dxf))
+
+    out_dir = tmp_path / "tech_autopatch"
+    result, scorecard = generate_technical_drawings(
+        approved_layout_dxf=approved_dxf,
+        standards=standards,
+        output_dir=out_dir,
+        project_name="test_autopatch",
+        master_blocks_dxf=master_blocks,
+        reference_brand_dir=BRANDS_ROOT / "pho_ly_quoc_su",
+    )
+
+    reloaded = ezdxf.readfile(result.output_dxf_path)
+    fan_block_name = standards.blocks_catalog["FAN_WALL"].block_name
+    fan_inserts = [e for e in reloaded.modelspace().query("INSERT") if e.dxf.name == fan_block_name]
+    grease_inserts = [e for e in reloaded.modelspace().query("INSERT") if e.dxf.name == "SYM_GREASE_TRAP"]
+
+    # 48 seats -> min_fans = round(48/10) = 5; BACK_KITCHEN -> 1 grease trap patched
+    assert len(fan_inserts) == 5, f"Expected 5 patched fan INSERTs, got {len(fan_inserts)}"
+    assert len(grease_inserts) == 1, f"Expected 1 patched grease trap INSERT, got {len(grease_inserts)}"
+
+    # Scorecard preserves applied Auto-Patch history
+    assert any("Auto-Patch MB-04" in p for p in scorecard.auto_patch_suggestions)
+    assert any("Auto-Patch MB-03" in p for p in scorecard.auto_patch_suggestions)
+
+    # BOQ.xlsx matches 100% with patched DXF blockref counts
+    wb = load_workbook(result.boq_xlsx_path)
+    ws = wb["THONG_KE_KHOI_LUONG"]
+    boq_by_name = {}
+    for row in ws.iter_rows(min_row=5, values_only=True):
+        if row[2]:
+            boq_by_name[str(row[2])] = row[5]
+    assert boq_by_name["Quạt treo tường / trần"] == len(fan_inserts)
+    assert boq_by_name["Hố ga tách mỡ (Grease Trap)"] == len(grease_inserts)
+
+    # QA sheet displays Auto-Patch history
+    ws_qa = wb["DOI_CHIEU_VA_CANH_BAO"]
+    qa_text = "\n".join(str(cell.value or "") for row in ws_qa.iter_rows() for cell in row)
+    assert "Auto-Patch MB-04" in qa_text
+    assert "Auto-Patch MB-03" in qa_text

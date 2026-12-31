@@ -277,6 +277,7 @@ def audit_tech_drawing_against_references(
     has_grease_trap: bool,
     has_mandatory_notes: bool,
     brand_dir: Path,
+    applied_patches: Optional[List[str]] = None,
 ) -> BenchmarkScorecard:
     """Phase 3 Benchmark Audit: compare generated MB-01..MB-04 MEP/Lighting/BOQ vs Top 3 references."""
     refs = load_reference_summaries(brand_dir)
@@ -284,6 +285,9 @@ def audit_tech_drawing_against_references(
 
     checks: List[AuditCheckItem] = []
     auto_patches: List[str] = []
+    for p in applied_patches or []:
+        if p and p not in auto_patches:
+            auto_patches.append(p)
     score = 100
 
     # 1. Outlets check

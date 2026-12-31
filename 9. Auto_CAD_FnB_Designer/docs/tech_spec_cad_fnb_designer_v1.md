@@ -80,6 +80,7 @@ E:\Antigravity\9. Auto_CAD_FnB_Designer\
 │   ├── site_parser.py                 # Đọc mặt bằng hiện trạng (DXF / JSON) -> SiteIR (tường, cửa, cột, trục)
 │   ├── space_planner.py               # Auto-Solver sinh 3 phương án mặt bằng công năng (PA1, PA2, PA3)
 │   ├── collision_gate.py              # Cổng kiểm tra hình học 2D bằng Shapely (0 chồng lấn, đủ lối đi)
+│   ├── reference_auditor.py           # Đối chiếu ngược với Top 3 công trình mẫu (Scorecard Pha 2 & Pha 3) + Nạp mẫu mới
 │   ├── tech_drawing_generator.py      # Đọc lại DXF đã chốt -> sinh bộ bản vẽ kỹ thuật (MB01..MB04)
 │   ├── dxf_exporter.py                # Xuất file .dxf sạch (giữ Block chuẩn, Layer chuẩn, Auto-Dim, Khung tên)
 │   └── boq_exporter.py                # Thống kê thiết bị, bàn ghế, mét dài quầy, điểm MEP, đèn -> Excel/CSV
@@ -181,6 +182,17 @@ E:\Antigravity\9. Auto_CAD_FnB_Designer\
 | **`MB-03`** | **Mặt bằng Điện – Nước (MEP)** | Tự động bám theo tọa độ từng thiết bị đã chốt: điểm nguồn **3 pha / CB riêng** cho cụm nồi phở điện, ổ cắm đôi cho thu ngân/tủ mát/tủ đông/quạt/điều hòa, đầu **cấp nước + thoát sàn + vị trí hố ga tách mỡ** cho quầy phở & khu rửa bát, kèm bảng ghi chú tiết diện dây & đường kính ống chuẩn của chuỗi. |
 | **`MB-04`** | **Mặt bằng Trần – Đèn – Hút Mùi** | Tự động rải **đèn thả đúng tâm từng bàn ăn**, đèn rọi vách logo/quầy phở, đèn downlight lối đi/bếp/WC theo bước lưới chuẩn; vẽ tuyến gợi ý chụp hút mùi & ống thoát mùi bếp. |
 | **`BOQ`** | **Bảng Thống Kê Khối Lượng (`.xlsx`)** | Tự động đếm số lượng từng loại Block (bàn 2/4/6, ghế, nồi phở, tủ mát, chậu rửa, đèn thả, đèn downlight, ổ cắm, CB, cấp/thoát nước), tính mét dài quầy & diện tích vách ngăn. |
+
+### 4.5. Module 5 — Reference Benchmark Auditor & Continuous Learning (`reference_auditor.py`)
+**Mục tiêu:** Đảm bảo mỗi dự án mới sinh ra không chỉ đúng hình học (0 va chạm) mà còn **khớp thực tế thi công** với kho 23+ công trình mẫu của chuỗi.
+
+- **Đối chiếu ở 2 mốc (Benchmark Cross-Check):**
+  1. **Cuối Pha 2 (Mặt bằng công năng):** So sánh từng phương án `PA1/PA2/PA3` với **Top 3 công trình mẫu gần cỡ nhất** (`project_XX.dxf`) về mật độ ghế, tỷ lệ bàn 4/bàn 2, tỷ lệ diện tích khu khách–bếp.
+  2. **Cuối Pha 3 (Hồ sơ kỹ thuật & BOQ):** Đối chiếu mật độ ổ cắm, quạt treo/trần, đèn thả/downlight, thoát sàn, bẫy mỡ và danh mục ghi chú kỹ thuật bắt buộc so với Top 3 công trình mẫu.
+- **Cơ chế xử lý sai lệch:**
+  - Xuất **Bảng Điểm Đối Chiếu (Benchmark Scorecard 0–100)** kèm cờ **Xanh / Vàng / Đỏ** và trích dẫn rõ tên Top 3 công trình mẫu để KTS đối chiếu trực tiếp.
+  - **Tự động bổ sung** các hạng mục thiếu rõ ràng (thiếu ghi chú kỹ thuật bắt buộc, thiếu ký hiệu bẫy mỡ hoặc thiếu quạt tối thiểu); phần bố cục bàn ghế để KTS quyết định.
+- **Vòng lặp học tích lũy (Continuous Learning):** Cung cấp lệnh/nút **"Lưu công trình đã chốt vào kho mẫu"** để nạp bản vẽ `.dxf` đã hoàn thiện sau khi KTS chỉnh tay vào kho tham chiếu (`23 → 24 → 25...` công trình) và cập nhật lại chỉ số Benchmark.
 
 ---
 

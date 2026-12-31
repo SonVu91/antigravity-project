@@ -10,6 +10,7 @@ Tệp này áp dụng cho dự án con trong Monorepo `E:\Antigravity` khi vận
 - **Antigravity ("Tay" — thực thi cục bộ):**
   - Đọc đúng tệp `docs/specs/task_XX.md` được giao và chỉ sửa các tệp trong mục **Danh sách file được phép sửa**.
   - Chạy bộ test chỉ định, ghi kết quả ra `docs/reports/report_XX.md`, và commit Git khi `PASS`.
+  - **Khi chạy song song 2 dự án (Slot 1 & Slot 2):** CHỈ `git add` các file nằm trong đúng thư mục dự án của mình (tuyệt đối không dùng `git add .` hoặc chạy `sync_push.bat` khi Slot kia đang dở việc).
 
 ## 2. Quy tắc tiết kiệm ngữ cảnh & token
 - Đầu mỗi phiên, Gemini Web gọi `workspace_context` trước (không dựa vào cache `initialize`).

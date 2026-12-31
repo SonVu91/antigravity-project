@@ -75,7 +75,7 @@ class MepRulesSpec(BaseModel):
     """Electrical, plumbing, and ceiling/lighting rules."""
 
     pho_pot_power: str = "3-phase"
-    pho_pot_cable_spec: str = "3x4mm2 + 1x2.5mm2 + E (CB 3P-40A)"
+    pho_pot_cable_spec: str = "Nồi Chan/Chần: AT 3P-32A, dây 4x6mm2 | Nồi Xương: AT 3P-40A, dây 4x8mm2 | Tủ bếp: AT 3P-60A, dây 4x10mm2"
     pho_pot_elevation_z_mm: float = 600.0
     outlet_elevation_z_mm: float = 400.0
     grease_trap_required: bool = True

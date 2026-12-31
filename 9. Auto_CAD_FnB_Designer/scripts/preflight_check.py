@@ -16,6 +16,8 @@ from core.schemas import BrandStandards
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print("[Preflight 1/3] Checking real brand standards & master_blocks.dxf ...")
     std_path = ROOT / "brands" / "pho_ly_quoc_su" / "brand_standards.json"
     mb_path = ROOT / "brands" / "pho_ly_quoc_su" / "blocks" / "master_blocks.dxf"

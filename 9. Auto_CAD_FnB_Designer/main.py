@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -25,10 +26,27 @@ from core.tech_drawing_generator import generate_technical_drawings
 
 ROOT = Path(__file__).resolve().parent
 BRANDS_ROOT = ROOT / "brands"
-SESSIONS_ROOT = ROOT / "output" / "sessions"
+SESSIONS_ROOT = (ROOT / "output" / "sessions").resolve()
 SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
+_SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-app = FastAPI(title="Auto CAD FnB Designer", version="1.1.0")
+
+def _safe_session_file(session_id: str, filename: str) -> Path:
+    """Resolve a session file safely inside SESSIONS_ROOT, blocking path traversal."""
+    if not _SAFE_SESSION_RE.match(session_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid session_id")
+    safe_name = Path(filename).name
+    if not safe_name or safe_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    target = (SESSIONS_ROOT / session_id / safe_name).resolve()
+    try:
+        target.relative_to(SESSIONS_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    return target
+
+
+app = FastAPI(title="Auto CAD FnB Designer", version="1.2.0")
 
 
 class CreateBrandRequest(BaseModel):
@@ -212,7 +230,7 @@ async def api_deploy_technical_drawings(
         approved_path = session_dir / "layout_chot_uploaded.dxf"
         approved_path.write_bytes(await approved_file.read())
     elif session_id and dxf_filename:
-        approved_path = (SESSIONS_ROOT / session_id / Path(dxf_filename).name).resolve()
+        approved_path = _safe_session_file(session_id, dxf_filename)
         if not approved_path.is_file():
             raise HTTPException(status_code=404, detail="Layout DXF not found in session")
     else:
@@ -257,7 +275,7 @@ async def api_promote_reference(
 
 @app.post("/api/open-autocad")
 def api_open_in_autocad(session_id: str = Form(...), filename: str = Form(...)):
-    target = (SESSIONS_ROOT / session_id / Path(filename).name).resolve()
+    target = _safe_session_file(session_id, filename)
     if not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     try:
@@ -269,7 +287,7 @@ def api_open_in_autocad(session_id: str = Form(...), filename: str = Form(...)):
 
 @app.get("/api/download/{session_id}/{filename}")
 def api_download(session_id: str, filename: str):
-    target = (SESSIONS_ROOT / session_id / Path(filename).name).resolve()
+    target = _safe_session_file(session_id, filename)
     if not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(path=str(target), filename=target.name)

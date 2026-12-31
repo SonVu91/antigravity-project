@@ -4,10 +4,11 @@ Hệ thống tự động hóa thiết kế CAD 2D cho chuỗi nhà hàng F&B th
 
 ## Khởi Chạy Nhanh (Web UI Cục Bộ)
 
+Nhấp đúp `run_studio.bat` hoặc chạy:
 ```powershell
-.\.venv\Scripts\uvicorn.exe main:app --reload --port 8090
+.\.venv\Scripts\uvicorn.exe main:app --reload --port 8190
 ```
-Mở trình duyệt tại: `http://127.0.0.1:8090`
+Mở trình duyệt tại: `http://127.0.0.1:8190`
 
 ## Các Lệnh CLI Chính
 - **Tách `LQS.dwg` & thăm dò:** `.\.venv\Scripts\python.exe scripts\probe_lqs.py`

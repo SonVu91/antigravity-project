@@ -39,46 +39,52 @@ def _check_aisle_connectivity(
     entrance_pt: Tuple[float, float],
     min_aisle_mm: float,
 ) -> bool:
-    """Grid BFS over free space eroded by ~half aisle width to verify main walkway flow."""
+    """Grid BFS over free space eroded by aisle clearance to verify real main walkway flow."""
     if not block_polys:
         return True
 
-    # Build walkable area (eroded by wall/furniture clearance margin)
     min_x, min_y, max_x, max_y = site_poly.bounds
-    step = 250.0  # 25cm grid cell for fast, accurate check
+    step = 200.0  # 20cm grid cell for accurate aisle-width verification
     cols = max(1, int((max_x - min_x) / step))
     rows = max(1, int((max_y - min_y) / step))
 
     # Avoid excessive grid size on huge sites
     if cols * rows > 40_000:
-        step = 500.0
+        step = 400.0
         cols = max(1, int((max_x - min_x) / step))
         rows = max(1, int((max_y - min_y) / step))
 
-    occupied = obstacle_polys + block_polys
+    # Erode walkable space by 35% of min_aisle_mm (clear width >= 70% of target aisle + grid snap,
+    # guaranteeing genuine walkway flow while rejecting narrow < 700mm bottlenecks).
+    clearance_r = max(180.0, min_aisle_mm * 0.35)
+    walkable_shell = site_poly.buffer(-min(clearance_r, 320.0))
+    if walkable_shell.is_empty:
+        walkable_shell = site_poly.buffer(-min(150.0, clearance_r * 0.5))
+    inflated_occupied = [poly.buffer(clearance_r) for poly in (obstacle_polys + block_polys)]
 
     def is_free(c: int, r: int) -> bool:
         cx = min_x + (c + 0.5) * step
         cy = min_y + (r + 0.5) * step
         pt = Point(cx, cy)
-        if not site_poly.buffer(1.0).contains(pt):
+        if not walkable_shell.contains(pt):
             return False
-        for poly in occupied:
+        for poly in inflated_occupied:
             if poly.contains(pt):
                 return False
         return True
 
-    # Seed BFS near entrance
+    # Seed BFS from open frontage strip (closest free cell to entrance_pt[0])
     start_c = min(max(int((entrance_pt[0] - min_x) / step), 0), cols - 1)
-    start_r = min(max(int((entrance_pt[1] - min_y) / step), 0), rows - 1)
-
+    max_front_r = min(rows, max(4, int(1800.0 / step)))
     seed = None
-    for dr in range(0, 6):
-        for dc in range(-4, 5):
-            nc, nr = start_c + dc, start_r + dr
-            if 0 <= nc < cols and 0 <= nr < rows and is_free(nc, nr):
-                seed = (nc, nr)
-                break
+    best_dist = float("inf")
+    for r in range(0, max_front_r):
+        for c in range(0, cols):
+            if is_free(c, r):
+                d = abs(c - start_c) + r * 0.5
+                if d < best_dist:
+                    best_dist = d
+                    seed = (c, r)
         if seed is not None:
             break
     if seed is None:
@@ -95,10 +101,9 @@ def _check_aisle_connectivity(
                     visited.add((nc, nr))
                     q.append((nc, nr))
 
-    # Verify at least 40% of total free cells are reachable from entrance (no deadlocked room)
-    # and entrance reaches into the interior (depth >= 25% of site)
+    # Main walkway must penetrate deep into the shop (>= 45% of depth)
     max_reached_y = max(min_y + (r + 0.5) * step for _, r in visited)
-    return (max_reached_y - min_y) >= 0.25 * (max_y - min_y)
+    return (max_reached_y - min_y) >= 0.45 * (max_y - min_y)
 
 
 def validate_layout(

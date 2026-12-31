@@ -170,14 +170,18 @@
 
         <div id="kitchenModeSection">
           <label>Chọn bố cục Quầy ra đồ & Bếp nấu</label>
-          <div class="mode-grid">
+          <div class="mode-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+            <button type="button" id="btnModeAuto" class="mode-card" onclick="selectKitchenMode('AUTO')">
+              <span class="title">✨ Tự động</span>
+              <span class="desc">Tự chọn Gộp/Tách theo diện tích & chiều sâu</span>
+            </button>
             <button type="button" id="btnModeCombined" class="mode-card" onclick="selectKitchenMode('COMBINED_KITCHEN_COUNTER')">
-              <span class="title">🔗 Gộp 1 Khu Chung</span>
-              <span class="desc">Gộp Quầy ra đồ (nồi Chan/Chần) & Bếp nấu thành 1 cụm liên hoàn</span>
+              <span class="title">🔗 Gộp 1 Khu</span>
+              <span class="desc">Gộp Quầy ra đồ & Bếp nấu thành 1 cụm</span>
             </button>
             <button type="button" id="btnModeSplit" class="mode-card active" onclick="selectKitchenMode('SPLIT_COUNTER_KITCHEN')">
-              <span class="title">✂️ Tách 2 Khu Riêng</span>
-              <span class="desc">Quầy ra đồ 2 lớp ở đầu nhà, Bếp nấu tách riêng cuối nhà</span>
+              <span class="title">✂️ Tách 2 Khu</span>
+              <span class="desc">Quầy đầu nhà, Bếp nấu tách cuối nhà</span>
             </button>
           </div>
 
@@ -280,9 +284,10 @@
 
     function selectKitchenMode(mode) {
       selectedKitchenMode = mode;
+      document.getElementById('btnModeAuto').classList.toggle('active', mode === 'AUTO');
       document.getElementById('btnModeCombined').classList.toggle('active', mode === 'COMBINED_KITCHEN_COUNTER');
       document.getElementById('btnModeSplit').classList.toggle('active', mode === 'SPLIT_COUNTER_KITCHEN');
-      document.getElementById('combinedPosWrap').style.display = (mode === 'COMBINED_KITCHEN_COUNTER') ? 'block' : 'none';
+      document.getElementById('combinedPosWrap').style.display = (mode === 'COMBINED_KITCHEN_COUNTER' || mode === 'AUTO') ? 'block' : 'none';
     }
 
     function selectCombinedPos(pos) {
@@ -618,6 +623,11 @@
           lastPlanSvgs[p.plan_id] = svgHtml;
           const cardTitle = `${p.plan_id} — ${p.label}`;
 
+          const scNotes = (sc.checks || [])
+            .filter(c => c.flag !== 'GREEN')
+            .map(c => `<div style="font-size:11px;color:${c.flag === 'RED' ? '#fca5a5' : '#fde68a'};margin-top:2px;">• ${c.metric}: ${c.message}</div>`)
+            .join('');
+
           const div = document.createElement('div');
           div.className = 'plan-card';
           div.innerHTML = `
@@ -635,6 +645,7 @@
               📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Có lỗi ❌'}<br/>
               📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
             </div>
+            ${scNotes}
             <div class="actions">
               <a href="${item.download_url}">⬇ Tải .dxf</a>
               <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
@@ -727,9 +738,14 @@
       fd.append('brand_id', bp.brand_id);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('finalized_file', f);
-      const res = await fetch('/api/promote-reference', { method: 'POST', body: fd });
-      const data = await res.json();
-      alert('Đã lưu vào kho công trình mẫu: ' + data.archived_path);
+      try {
+        const res = await fetch('/api/promote-reference', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        alert('Đã lưu vào kho công trình mẫu: ' + data.archived_path);
+      } catch (err) {
+        showAlert('Lỗi lưu vào kho mẫu: ' + err.message);
+      }
     }
 
     document.getElementById('brandInput').addEventListener('input', renderBrandSelector);

@@ -1,5 +1,8 @@
 # 04. Tiêu Chuẩn Trần – Đèn – Quạt & Hút Mùi — Phở Lý Quốc Sư
 
-- **Đèn thả bàn ăn:** `Rải đúng tâm từng bàn ăn`
-- **Lưới đèn Downlight (lối đi, bếp, WC):** bước lưới chuẩn `1800 mm`
-- **Hệ thống hút mùi:** Tự động vẽ khung chụp hút mùi theo cụm nồi phở và tuyến ống thoát gợi ý (1 tuyến gọn cho `COMBINED`, 2 nhánh cho `SPLIT`).
+> Đồng bộ theo chuẩn vàng 8 công trình mới nhất (`project_16` → `project_23`, xem chi tiết tại `02_quay_pho_va_bep.md`).
+
+- **Đèn thả bàn ăn:** Rải đúng tâm từng bàn ăn (`1 bộ / bàn`).
+- **Lưới đèn Downlight (lối đi, bếp, WC):** Bước lưới chuẩn `1800 mm`.
+- **Quạt treo tường / Quạt trần:** Rải đều dọc 2 bên tường khu khách theo quy mô chỗ ngồi (tối thiểu `max(2, seats / 10)` cái).
+- **Chụp & Quạt Hút Mùi công nghiệp:** Phủ trọn cụm **[Bếp ga CN 2 họng + Nồi Xương]** đặt sát nhau; quạt hút mùi ly tâm `400W`, `1P 220V`, dây `Cu 3×2.5 mm²` có tiếp địa, cao độ đáy chụp `H ≥ 2000 mm`; 1 tuyến gọn cho `COMBINED` hoặc 2 nhánh cho `SPLIT`.

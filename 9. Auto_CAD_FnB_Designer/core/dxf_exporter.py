@@ -137,16 +137,19 @@ def _ensure_dishwash_block(
     blk = doc.blocks.new(name=unique_name)
     hw, hd = w_mm / 2.0, d_mm / 2.0
     _add_rect(blk, -hw, -hd, hw, hd, layer)
+    # Keep drainage trench strictly INSIDE block footprint so it never collides with adjacent tables
+    trench_h = min(150.0, d_mm * 0.20)
+    equip_y1 = -hd + trench_h + 25.0
+    _add_rect(blk, -hw + 35, -hd + 15, hw - 35, -hd + trench_h, "AP_NET NUOC")
     if dishwash_type == "DISHWASHER_1M8":
-        _add_appliance_box(blk, -hw + 35, -hd + 35, hw * 0.35, hd - 35, layer, "MÁY RỬA BÁT 1M8")
-        _add_sink_double(blk, hw * 0.38, -hd + 35, hw - 35, hd - 35, layer)
+        _add_appliance_box(blk, -hw + 35, equip_y1, hw * 0.35, hd - 35, layer, "MÁY RỬA BÁT 1M8")
+        _add_sink_double(blk, hw * 0.38, equip_y1, hw - 35, hd - 35, layer)
     else:
-        _add_sink_double(blk, -hw + 35, -hd + 35, hw * 0.30, hd - 35, layer)
-        _add_appliance_box(blk, hw * 0.34, -hd + 35, hw - 35, hd - 35, layer, "PHƠI ĐỒ")
-    _add_rect(blk, -hw + 35, -hd - 140, hw - 35, -hd - 10, "AP_NET NUOC")
+        _add_sink_double(blk, -hw + 35, equip_y1, hw * 0.30, hd - 35, layer)
+        _add_appliance_box(blk, hw * 0.34, equip_y1, hw - 35, hd - 35, layer, "PHƠI ĐỒ")
     blk.add_mtext(
         "KHU RỬA BÁT",
-        dxfattribs={"layer": "TEXT", "char_height": 95.0, "attachment_point": 5, "insert": (0.0, 0.0)},
+        dxfattribs={"layer": "TEXT", "char_height": 95.0, "attachment_point": 5, "insert": (0.0, 0.5 * (equip_y1 + hd - 35))},
     )
     return unique_name
 

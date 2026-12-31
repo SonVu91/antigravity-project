@@ -1,0 +1,27 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# CAD raw/temp & generated outputs
+thu vien cad/*.dwg
+thu vien cad/*.dxf
+thu vien cad/*.bak
+*.dwg
+*.bak
+*.log
+output/
+brands/*/raw_dxf/
+brands/*/extracted/
+brands/*/preview_images/
+
+# Brain/Hands handoff
+docs/specs/
+docs/reports/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/

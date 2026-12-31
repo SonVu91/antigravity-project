@@ -1,0 +1,265 @@
+{
+  "schema_version": "1.1",
+  "brand_id": "pho_ly_quoc_su",
+  "base_brand_id": null,
+  "brand_name": "Phở Lý Quốc Sư",
+  "brand_overrides": {
+    "title_block_brand_text": "PHỞ LÝ QUỐC SƯ",
+    "logo_wall_text": "PHỞ LÝ QUỐC SƯ",
+    "file_prefix": "PLQS",
+    "project_subtitle": "THIẾT KẾ NỘI THẤT NHÀ HÀNG PHỞ"
+  },
+  "supported_kitchen_modes": [
+    "SPLIT_COUNTER_KITCHEN",
+    "COMBINED_KITCHEN_COUNTER"
+  ],
+  "source_project_count": 23,
+  "unit": "mm",
+  "layers": {
+    "wall_existing": "Tuong",
+    "wall_new": "WALL_NEW",
+    "partition_new": "PARTITION_NEW",
+    "furniture": "NOITHAT",
+    "dim": "DIM",
+    "text_note": "TEXT",
+    "hatch": "TH-Hatch 1",
+    "door": "A-Cua",
+    "mep_electric": "Dây điên 1.5",
+    "mep_plumbing": "AP_NET NUOC",
+    "ceiling_lighting": "CEILING_LIGHTING"
+  },
+  "ergonomics": {
+    "main_aisle_min_mm": 1000.0,
+    "main_aisle_preferred_mm": 1200.0,
+    "chair_pullback_mm": 500.0,
+    "table_to_table_back_to_back_mm": 900.0,
+    "counter_staff_aisle_min_mm": 900.0
+  },
+  "kitchen_counter_presets": {
+    "SPLIT_COUNTER_KITCHEN": {
+      "mode": "SPLIT_COUNTER_KITCHEN",
+      "counter_w_mm": 3200.0,
+      "counter_d_mm": 900.0,
+      "back_kitchen_min_w_mm": 2400.0,
+      "back_kitchen_min_d_mm": 2200.0,
+      "staff_aisle_min_mm": 900.0
+    },
+    "COMBINED_KITCHEN_COUNTER": {
+      "mode": "COMBINED_KITCHEN_COUNTER",
+      "counter_w_mm": 4200.0,
+      "counter_d_mm": 2200.0,
+      "back_kitchen_min_w_mm": 0.0,
+      "back_kitchen_min_d_mm": 0.0,
+      "staff_aisle_min_mm": 1000.0
+    }
+  },
+  "blocks_catalog": {
+    "CHAIR": {
+      "role": "CHAIR",
+      "block_name": "ghe an 2",
+      "w_mm": 469.0,
+      "d_mm": 450.0,
+      "seats": 0,
+      "occurrences": 451,
+      "layer_hint": "NOITHAT",
+      "source_blocks": [
+        "ghe an 2",
+        "GHEBAR2",
+        "GHEBAR1"
+      ]
+    },
+    "FAN_CEILING": {
+      "role": "FAN_CEILING",
+      "block_name": "QUAT TRAN",
+      "w_mm": 529.1,
+      "d_mm": 550.9,
+      "seats": 0,
+      "occurrences": 67,
+      "layer_hint": "DIM",
+      "source_blocks": [
+        "QUAT TRAN"
+      ]
+    },
+    "FAN_WALL": {
+      "role": "FAN_WALL",
+      "block_name": "Quạt",
+      "w_mm": 514.0,
+      "d_mm": 514.0,
+      "seats": 0,
+      "occurrences": 213,
+      "layer_hint": "DIM",
+      "source_blocks": [
+        "Quạt"
+      ]
+    },
+    "FAUCET_SINK": {
+      "role": "FAUCET_SINK",
+      "block_name": "MBVOI",
+      "w_mm": 288.0,
+      "d_mm": 183.3,
+      "seats": 0,
+      "occurrences": 115,
+      "layer_hint": "DIM",
+      "source_blocks": [
+        "MBVOI",
+        "mb-voitam5",
+        "mb-voitam8",
+        "md-voitam1",
+        "md-voitam2"
+      ]
+    },
+    "FLOOR_DRAIN": {
+      "role": "FLOOR_DRAIN",
+      "block_name": "Thoát sàn",
+      "w_mm": 150.0,
+      "d_mm": 150.0,
+      "seats": 0,
+      "occurrences": 78,
+      "layer_hint": "DIM",
+      "source_blocks": [
+        "Thoát sàn"
+      ]
+    },
+    "LAVABO": {
+      "role": "LAVABO",
+      "block_name": "VC2 - THAP C - Basic Design - 13-08-2014$0$lavabo2",
+      "w_mm": 500.0,
+      "d_mm": 450.0,
+      "seats": 0,
+      "occurrences": 51,
+      "layer_hint": "NOITHAT",
+      "source_blocks": [
+        "VC2 - THAP C - Basic Design - 13-08-2014$0$lavabo2",
+        "lavabo8",
+        "mb-lavabo1",
+        "mc-lavabo1",
+        "md-lavabo1"
+      ]
+    },
+    "LIGHT_DOWNLIGHT": {
+      "role": "LIGHT_DOWNLIGHT",
+      "block_name": "ĐÈN LON NỔI",
+      "w_mm": 166.0,
+      "d_mm": 166.0,
+      "seats": 0,
+      "occurrences": 33,
+      "layer_hint": "DIEN-TB",
+      "source_blocks": [
+        "ĐÈN LON NỔI"
+      ]
+    },
+    "OUTLET": {
+      "role": "OUTLET",
+      "block_name": "Ổ CẮM",
+      "w_mm": 338.0,
+      "d_mm": 315.2,
+      "seats": 0,
+      "occurrences": 294,
+      "layer_hint": "NV-HATCH FUNIURE",
+      "source_blocks": [
+        "Ổ CẮM"
+      ]
+    },
+    "TABLE_2": {
+      "role": "TABLE_2",
+      "block_name": "Bàn 2",
+      "w_mm": 1487.2,
+      "d_mm": 700.0,
+      "seats": 2,
+      "occurrences": 100,
+      "layer_hint": "netthay",
+      "source_blocks": [
+        "Bàn 2"
+      ]
+    },
+    "TABLE_4": {
+      "role": "TABLE_4",
+      "block_name": "bàn 4",
+      "w_mm": 1200.0,
+      "d_mm": 1487.2,
+      "seats": 4,
+      "occurrences": 850,
+      "layer_hint": "NOITHAT",
+      "source_blocks": [
+        "bàn 4"
+      ]
+    },
+    "TITLE_BLOCK": {
+      "role": "TITLE_BLOCK",
+      "block_name": "Khung bản vẽ",
+      "w_mm": 15129.5,
+      "d_mm": 10698.7,
+      "seats": 0,
+      "occurrences": 219,
+      "layer_hint": "netthay",
+      "source_blocks": [
+        "Khung bản vẽ"
+      ]
+    },
+    "TOILET": {
+      "role": "TOILET",
+      "block_name": "bonc",
+      "w_mm": 510.6,
+      "d_mm": 814.5,
+      "seats": 0,
+      "occurrences": 46,
+      "layer_hint": "NOITHAT",
+      "source_blocks": [
+        "bonc",
+        "toilets",
+        "D-WC_elevation"
+      ]
+    }
+  },
+  "mep_rules": {
+    "pho_pot_power": "3-phase",
+    "pho_pot_cable_spec": "3x4mm2 + 1x2.5mm2 + E (CB 3P-40A)",
+    "pho_pot_elevation_z_mm": 600.0,
+    "outlet_elevation_z_mm": 400.0,
+    "grease_trap_required": true,
+    "lighting_pendant_over_table_center": true,
+    "downlight_grid_spacing_mm": 1800.0
+  },
+  "standard_notes": [
+    "T.K.B.V.T.C",
+    "Tủ đông",
+    "Tủ mát",
+    "MẶT BẰNG",
+    "MẶT ĐỨNG",
+    "Mặt đá",
+    "BÀN RA ĐỒ",
+    "MẶT BẰNG BÀN RA ĐỒ",
+    "MẶT ĐÚNG BÀN RA ĐỒ",
+    "CHI TIẾT MÁNG THOÁT NƯỚC",
+    "MẶT BẰNG THỂ HIỆN VỊ TRÍ ỐNG THOÁT",
+    "MẶT BẰNG VỈ LÓT SÀN",
+    "Lót nền bằng gạch men",
+    "Ốp gạch men",
+    "MẶT CẮT HOÀN THIỆN SAU KHI ỐP GẠCH",
+    "Thép hộp 50x50",
+    "Thu ngân",
+    "Bếp ga\ncông\nnghiệp",
+    "Menu tranh ảnh",
+    "Khoét đá vừa 2 nồi phở theo kích thước thực tế",
+    "Sắt hộp 40x40",
+    "Rãnh thoát sàn 250\nSâu 200 xem chi tiết\nĐầu ống nối với đường\nống thoát nước phi 200",
+    "Quạt trần nhỏ",
+    "LỐI VÀO",
+    "Kệ\nBát",
+    "Sắt hộp 20x20",
+    "MẶT BẰNG CẤP THOÁT NƯỚC",
+    "MẶT ĐỨNG BÀN CHẶT XƯƠNG",
+    "MẶT BẰNG BÀN CHẶT XƯƠNG",
+    "RỬA BÁT",
+    "Dán decal cam",
+    "Bàn chặt xương",
+    "Quạt hút mùi công nghiệp cao trên 2m",
+    "P. BẾP",
+    "Bàn chặt",
+    "MẶT BÊN",
+    "Cấp nước bếp ga\nĐầu 2 vòi\n1 cho bếp ga\n1 cho đầu vòi dài 8m bơm rửa\nnồi xương và xịt rửa",
+    "MẶT CHÍNH QUẦY BẾP",
+    "BÀN THU NGÂN",
+    "MẶT TRONG"
+  ]
+}

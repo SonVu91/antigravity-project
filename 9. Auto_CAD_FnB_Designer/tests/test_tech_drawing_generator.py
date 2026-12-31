@@ -1,0 +1,122 @@
+"""Stage 3 reverse-verification tests: BrandManager (rebranding), MB-01..MB-04 DXF, BOQ.xlsx & Phase 3 Scorecard."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import ezdxf
+from openpyxl import load_workbook
+
+from core.brand_manager import create_derived_brand_profile, list_brands, load_brand_standards
+from core.dxf_exporter import export_layout_plan_dxf
+from core.site_parser import create_site_template_dxf, parse_site_dxf
+from core.space_planner import generate_layout_options
+from core.tech_drawing_generator import generate_technical_drawings
+
+ROOT = Path(__file__).resolve().parent.parent
+BRANDS_ROOT = ROOT / "brands"
+
+
+def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> None:
+    """Full round-trip: site -> layout_chot (with manual wall & unknown block) -> MB-01..MB-04 + BOQ for Phở Bát Đàn."""
+    if not (BRANDS_ROOT / "pho_ly_quoc_su" / "brand_standards.json").is_file():
+        return
+
+    # 1. Create derived brand profile "Phở Bát Đàn" in temp brands root inheriting real pho_ly_quoc_su
+    temp_brands = tmp_path / "brands"
+    # Copy real pho_ly_quoc_su standards pointer by creating a symlink-free lightweight copy of json + blocks
+    base_dir = temp_brands / "pho_ly_quoc_su"
+    (base_dir / "blocks").mkdir(parents=True)
+    (base_dir / "brand_standards.json").write_text(
+        (BRANDS_ROOT / "pho_ly_quoc_su" / "brand_standards.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (base_dir / "blocks" / "master_blocks.dxf").write_bytes(
+        (BRANDS_ROOT / "pho_ly_quoc_su" / "blocks" / "master_blocks.dxf").read_bytes()
+    )
+
+    create_derived_brand_profile(
+        brands_root=temp_brands,
+        brand_id="pho_bat_dan",
+        brand_name="Phở Bát Đàn",
+        base_brand_id="pho_ly_quoc_su",
+        file_prefix="PBD",
+    )
+    brands = list_brands(temp_brands)
+    assert any(b.brand_id == "pho_bat_dan" for b in brands)
+
+    standards, master_blocks, _ = load_brand_standards(temp_brands, "pho_bat_dan")
+    assert standards.brand_overrides.title_block_brand_text == "PHỞ BÁT ĐÀN"
+    assert standards.brand_overrides.file_prefix == "PBD"
+
+    # 2. Generate Phase 2 layout (COMBINED_KITCHEN_COUNTER) and export layout_chot.dxf
+    site_dxf = tmp_path / "site_pbd.dxf"
+    create_site_template_dxf(site_dxf, width_mm=6000.0, depth_mm=14000.0)
+    site = parse_site_dxf(site_dxf, floor_mode="GROUND_FULL", kitchen_counter_mode="COMBINED_KITCHEN_COUNTER")
+    plan = generate_layout_options(site, standards)[0]
+
+    approved_dxf = tmp_path / "layout_chot.dxf"
+    export_layout_plan_dxf(site, plan, standards, approved_dxf, master_blocks_dxf=master_blocks)
+
+    # Simulate architect manual edits in AutoCAD:
+    # (a) add a new wall on WALL_NEW, (b) insert an unrecognized foreign block
+    edit_doc = ezdxf.readfile(str(approved_dxf))
+    edit_doc.modelspace().add_lwpolyline(
+        [(0, 9500), (2500, 9500), (2500, 9700), (0, 9700)],
+        close=True,
+        dxfattribs={"layer": "WALL_NEW"},
+    )
+    unk = edit_doc.blocks.new(name="UNKNOWN_DECOR_XYZ")
+    unk.add_circle((0, 0), radius=150)
+    edit_doc.modelspace().add_blockref("UNKNOWN_DECOR_XYZ", (3000, 3000), dxfattribs={"layer": "NOITHAT"})
+    edit_doc.saveas(str(approved_dxf))
+
+    # 3. Generate Stage 3 Technical Drawing Set + BOQ + Phase 3 Scorecard (audited against real 23 projects)
+    out_dir = tmp_path / "tech_out"
+    result, scorecard = generate_technical_drawings(
+        approved_layout_dxf=approved_dxf,
+        standards=standards,
+        output_dir=out_dir,
+        project_name="co_so_1_ha_noi",
+        master_blocks_dxf=master_blocks,
+        reference_brand_dir=BRANDS_ROOT / "pho_ly_quoc_su",
+    )
+
+    out_dxf = Path(result.output_dxf_path)
+    out_xlsx = Path(result.boq_xlsx_path)
+    assert out_dxf.is_file()
+    assert out_dxf.name.startswith("PBD_")
+    assert out_xlsx.is_file()
+    assert any("UNKNOWN_DECOR_XYZ" in w for w in result.warnings)
+
+    # 4. Reverse-verify DXF contains all 4 sheets (MB-01..MB-04) & rebranded "PHỞ BÁT ĐÀN"
+    reloaded = ezdxf.readfile(str(out_dxf))
+    all_mtext = "\n".join(e.text for e in reloaded.modelspace().query("MTEXT"))
+    for code in ("MB-01", "MB-02", "MB-03", "MB-04"):
+        assert code in all_mtext, f"Missing sheet code {code} in combined Model Space DXF"
+    assert "PHỞ BÁT ĐÀN" in all_mtext
+    assert "VÁCH LOGO THƯƠNG HIỆU: PHỞ BÁT ĐÀN" in all_mtext
+
+    # 5. Reverse-verify Phase 3 Scorecard against real 23 projects
+    assert scorecard.stage == "PHASE_3_TECH_DRAWING"
+    assert scorecard.score >= 85
+    assert scorecard.overall_flag == "GREEN"
+    assert len(scorecard.nearest_references) == 3
+
+    # 6. Reverse-verify BOQ.xlsx matches exact table & pendant light counts
+    wb = load_workbook(str(out_xlsx))
+    assert "THONG_KE_KHOI_LUONG" in wb.sheetnames
+    assert "DOI_CHIEU_VA_CANH_BAO" in wb.sheetnames
+    ws = wb["THONG_KE_KHOI_LUONG"]
+    assert "PHỞ BÁT ĐÀN" in str(ws["A1"].value)
+
+    boq_by_name = {}
+    for row in ws.iter_rows(min_row=5, values_only=True):
+        if row[2]:
+            boq_by_name[str(row[2])] = row[5]
+
+    expected_t4 = plan.table_counts.get("TABLE_4", 0)
+    expected_t2 = plan.table_counts.get("TABLE_2", 0)
+    assert boq_by_name["Bàn ăn 4 chỗ (kèm ghế)"] == expected_t4
+    assert boq_by_name["Bàn ăn 2 chỗ (kèm ghế)"] == expected_t2
+    assert boq_by_name["Đèn thả tâm bàn ăn"] == expected_t4 + expected_t2

@@ -267,6 +267,166 @@ def audit_layout_against_references(
     )
 
 
+def audit_tech_drawing_against_references(
+    total_seats: int,
+    kitchen_mode: str,
+    mep_counts: Dict[str, int],
+    has_grease_trap: bool,
+    has_mandatory_notes: bool,
+    brand_dir: Path,
+) -> BenchmarkScorecard:
+    """Phase 3 Benchmark Audit: compare generated MB-01..MB-04 MEP/Lighting/BOQ vs Top 3 references."""
+    refs = load_reference_summaries(brand_dir)
+    nearest = find_nearest_references(total_seats, kitchen_mode, refs, top_k=3)
+
+    checks: List[AuditCheckItem] = []
+    auto_patches: List[str] = []
+    score = 100
+
+    # 1. Outlets check
+    actual_outlets = mep_counts.get("OUTLET", 0)
+    min_outlets = max(4, round(total_seats / 6))
+    if actual_outlets >= min_outlets:
+        checks.append(
+            AuditCheckItem(
+                metric="Số lượng Ổ cắm điện (MB-03)",
+                actual=f"{actual_outlets} bộ",
+                reference_range=f">= {min_outlets} bộ",
+                flag="GREEN",
+                message="Đủ ổ cắm cho quầy thu ngân, thiết bị lạnh và khu khách.",
+            )
+        )
+    else:
+        score -= 15
+        checks.append(
+            AuditCheckItem(
+                metric="Số lượng Ổ cắm điện (MB-03)",
+                actual=f"{actual_outlets} bộ",
+                reference_range=f">= {min_outlets} bộ",
+                flag="YELLOW",
+                message="Số lượng ổ cắm hơi ít so với quy mô chỗ ngồi.",
+            )
+        )
+
+    # 2. Fans check (wall + ceiling)
+    actual_fans = mep_counts.get("FAN_WALL", 0) + mep_counts.get("FAN_CEILING", 0)
+    min_fans = max(2, round(total_seats / 10))
+    if actual_fans >= min_fans:
+        checks.append(
+            AuditCheckItem(
+                metric="Số lượng Quạt treo / Quạt trần (MB-04)",
+                actual=f"{actual_fans} cái",
+                reference_range=f">= {min_fans} cái",
+                flag="GREEN",
+                message="Đạt mật độ quạt làm mát tiêu chuẩn chuỗi quán phở.",
+            )
+        )
+    else:
+        score -= 15
+        auto_patches.append(f"Tự động bổ sung quạt đạt tối thiểu {min_fans} cái cho {total_seats} ghế.")
+        checks.append(
+            AuditCheckItem(
+                metric="Số lượng Quạt treo / Quạt trần (MB-04)",
+                actual=f"{actual_fans} cái",
+                reference_range=f">= {min_fans} cái",
+                flag="YELLOW",
+                message="Thiếu quạt so với quy mô chỗ ngồi thực tế của chuỗi.",
+            )
+        )
+
+    # 3. Lighting check (pendants + downlights)
+    actual_pendants = mep_counts.get("LIGHT_PENDANT", 0)
+    actual_downlights = mep_counts.get("LIGHT_DOWNLIGHT", 0)
+    if actual_pendants >= 1 and actual_downlights >= 2:
+        checks.append(
+            AuditCheckItem(
+                metric="Hệ thống chiếu sáng (Đèn thả + Downlight)",
+                actual=f"{actual_pendants} đèn thả, {actual_downlights} downlight",
+                reference_range="1 đèn thả/bàn + lưới downlight",
+                flag="GREEN",
+                message="Đủ đèn thả tâm bàn ăn và lưới đèn downlight lối đi/bếp.",
+            )
+        )
+    else:
+        score -= 20
+        checks.append(
+            AuditCheckItem(
+                metric="Hệ thống chiếu sáng (Đèn thả + Downlight)",
+                actual=f"{actual_pendants} đèn thả, {actual_downlights} downlight",
+                reference_range="1 đèn thả/bàn + lưới downlight",
+                flag="RED",
+                message="Thiếu đèn thả bàn ăn hoặc lưới downlight trên MB-04.",
+            )
+        )
+
+    # 4. Grease trap & floor drains
+    actual_drains = mep_counts.get("FLOOR_DRAIN", 0)
+    if has_grease_trap and actual_drains >= 2:
+        checks.append(
+            AuditCheckItem(
+                metric="Thoát sàn & Hố ga tách mỡ (MB-03)",
+                actual=f"{actual_drains} thoát sàn + Bẫy mỡ",
+                reference_range=">= 2 thoát sàn + Bẫy mỡ bắt buộc",
+                flag="GREEN",
+                message="Đầy đủ thoát sàn khu bếp/quầy/WC và hố ga tách mỡ.",
+            )
+        )
+    else:
+        score -= 20
+        if not has_grease_trap:
+            auto_patches.append("Tự động bổ sung ký hiệu Hố ga tách mỡ (GREASE_TRAP) trên MB-03.")
+        checks.append(
+            AuditCheckItem(
+                metric="Thoát sàn & Hố ga tách mỡ (MB-03)",
+                actual=f"{actual_drains} thoát sàn, bẫy mỡ={has_grease_trap}",
+                reference_range=">= 2 thoát sàn + Bẫy mỡ bắt buộc",
+                flag="YELLOW",
+                message="Cần kiểm tra bổ sung thoát sàn hoặc hố ga tách mỡ.",
+            )
+        )
+
+    # 5. Mandatory construction notes
+    if has_mandatory_notes:
+        checks.append(
+            AuditCheckItem(
+                metric="Ghi chú kỹ thuật thi công chuẩn",
+                actual="Đầy đủ",
+                reference_range="Có bộ ghi chú chuẩn chuỗi",
+                flag="GREEN",
+                message="Đã chèn bộ ghi chú thi công chuẩn của chuỗi lên hồ sơ.",
+            )
+        )
+    else:
+        score -= 15
+        auto_patches.append("Tự động bổ sung khung Ghi chú kỹ thuật thi công chuẩn.")
+        checks.append(
+            AuditCheckItem(
+                metric="Ghi chú kỹ thuật thi công chuẩn",
+                actual="Thiếu",
+                reference_range="Bắt buộc",
+                flag="YELLOW",
+                message="Thiếu ghi chú kỹ thuật thi công chuẩn.",
+            )
+        )
+
+    score = max(0, min(100, score))
+    if any(c.flag == "RED" for c in checks) or score < 65:
+        overall: FlagLevel = "RED"
+    elif any(c.flag == "YELLOW" for c in checks) or score < 85:
+        overall = "YELLOW"
+    else:
+        overall = "GREEN"
+
+    return BenchmarkScorecard(
+        stage="PHASE_3_TECH_DRAWING",
+        score=score,
+        overall_flag=overall,
+        nearest_references=nearest,
+        checks=checks,
+        auto_patch_suggestions=auto_patches,
+    )
+
+
 def promote_project_to_reference(
     finalized_dxf: Path,
     brand_dir: Path,

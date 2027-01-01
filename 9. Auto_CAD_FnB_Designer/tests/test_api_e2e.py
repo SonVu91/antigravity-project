@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from pathlib import Path
 
 import ezdxf
@@ -86,3 +88,54 @@ def test_full_api_workflow_plan_and_deploy_json_and_download(tmp_path: Path) -> 
     assert dl_png.status_code == 200
     assert "image/png" in dl_png.headers.get("content-type", "").lower()
     assert dl_png.content.startswith(b"\x89PNG")
+
+
+def test_api_plan_accepts_survey_zip() -> None:
+    payload = {
+        "schemaVersion": "1.4",
+        "projectId": "zip_e2e_01",
+        "meta": {"name": "PLQS Zip Test"},
+        "rooms": [
+            {
+                "roomId": "r1",
+                "name": "Mặt bằng trệt",
+                "vertices": [
+                    {"id": "v1", "x": 0, "y": 0},
+                    {"id": "v2", "x": 6000, "y": 0},
+                    {"id": "v3", "x": 6000, "y": 13000},
+                    {"id": "v4", "x": 0, "y": 13000},
+                ],
+                "walls": [
+                    {
+                        "id": "w1",
+                        "startVertexId": "v1",
+                        "endVertexId": "v2",
+                        "isFacade": True,
+                        "openings": [{"type": "door", "offsetFromStart": 2200, "width": 1600}],
+                    }
+                ],
+                "columns": [
+                    {"kind": "column", "shape": "rect", "x": 150, "y": 6000, "width": 300, "depth": 300, "rotationDeg": 0}
+                ],
+            }
+        ],
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("project.json", json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    res = client.post(
+        "/api/plan",
+        data={
+            "brand_id": "pho_ly_quoc_su",
+            "project_name": "zip_test_quan",
+            "floor_mode": "GROUND_FULL",
+            "kitchen_counter_mode": "AUTO",
+        },
+        files={"site_file": ("hien_trang.survey.zip", buf.getvalue(), "application/zip")},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["plans"]) >= 1
+    assert abs(data["site"]["frontage_w_mm"] - 6000.0) < 1.0
+    assert abs(data["site"]["depth_mm"] - 13000.0) < 1.0

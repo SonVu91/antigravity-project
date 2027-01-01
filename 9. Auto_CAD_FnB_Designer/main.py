@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -20,7 +21,12 @@ from core.reference_auditor import (
     promote_project_to_reference,
 )
 from core.schemas import CombinedZonePosition, DishwashType, FloorMode, KitchenCounterMode, SeatingStyle
-from core.site_parser import create_site_template_dxf, parse_site_dxf, parse_site_json
+from core.site_parser import (
+    create_site_template_dxf,
+    parse_site_dxf,
+    parse_site_json,
+    parse_site_survey_zip,
+)
 from core.space_planner import generate_layout_options
 from core.tech_drawing_generator import generate_technical_drawings
 
@@ -148,10 +154,20 @@ async def api_generate_plans(
         raw_bytes = await site_file.read()
         fname = site_file.filename.lower()
         if fname.endswith(".json"):
-            payload = json.loads(raw_bytes.decode("utf-8"))
-            site = parse_site_json(
-                payload, floor_mode=floor_mode, kitchen_counter_mode=kitchen_counter_mode
-            )
+            try:
+                payload = json.loads(raw_bytes.decode("utf-8"))
+                site = parse_site_json(
+                    payload, floor_mode=floor_mode, kitchen_counter_mode=kitchen_counter_mode
+                )
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid JSON site file: {exc}")
+        elif fname.endswith(".zip"):
+            try:
+                site = parse_site_survey_zip(
+                    raw_bytes, floor_mode=floor_mode, kitchen_counter_mode=kitchen_counter_mode
+                )
+            except (ValueError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid survey zip file: {exc}")
         else:
             up_path = session_dir / "site_input.dxf"
             up_path.write_bytes(raw_bytes)

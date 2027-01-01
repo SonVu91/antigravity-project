@@ -576,6 +576,13 @@
       document.getElementById('zoomModal').classList.add('open');
     }
 
+    function openZoomImage(imgUrl, title) {
+      document.getElementById('zoomTitle').textContent = title;
+      document.getElementById('zoomSvgContainer').innerHTML =
+        `<img src="${imgUrl}" alt="${title}" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:8px;background:#040915;" />`;
+      document.getElementById('zoomModal').classList.add('open');
+    }
+
     function closeZoom() {
       document.getElementById('zoomModal').classList.remove('open');
     }
@@ -717,13 +724,30 @@
       const dxfName = (data.dxf_download_url || '').split('/').pop();
       const checksHtml = (sc.checks || []).map(c => `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`).join('');
       const warns = (data.result.warnings || []).length ? `<pre class="log">⚠ Cảnh báo:\n${data.result.warnings.join('\n')}</pre>` : '';
+      const previewUrl = data.preview_png_url || null;
+      const safePreviewUrl = previewUrl ? previewUrl.replace(/'/g, '%27') : '';
+      const previewHtml = previewUrl ? `
+        <div style="margin:12px 0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span style="font-size:12px;color:#94a3b8;font-weight:600;">Xem trước 4 bản vẽ kỹ thuật (MB-01 → MB-04)</span>
+            <button type="button" class="secondary" style="width:auto;margin:0;padding:4px 10px;font-size:12px;" onclick="openZoomImage('${safePreviewUrl}', 'Bản vẽ kỹ thuật MB-01..MB-04')">🔍 Phóng to ảnh</button>
+          </div>
+          <div class="svg-wrap" style="margin:0;" onclick="openZoomImage('${safePreviewUrl}', 'Bản vẽ kỹ thuật MB-01..MB-04')">
+            <img src="${previewUrl}" alt="Preview MB-01..MB-04" style="width:100%;max-height:420px;object-fit:contain;cursor:zoom-in;background:#040915;border:1px solid #334155;border-radius:8px;display:block;" />
+            <span class="zoom-hint">🔍 Bấm để phóng to</span>
+          </div>
+        </div>` : '';
+      const previewDownloadBtn = previewUrl ? `<a href="${previewUrl}" download>⬇ Tải Ảnh Preview (.png)</a>` : '';
+      const actionCols = previewUrl ? 'repeat(4, minmax(120px, 1fr))' : '1fr 1fr 1fr';
       document.getElementById('deployResult').innerHTML = `
         <p><span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span></p>
-        <div class="actions" style="max-width:560px;grid-template-columns:1fr 1fr 1fr;">
+        <div class="actions" style="max-width:760px;grid-template-columns:${actionCols};">
           <a href="${data.dxf_download_url}">⬇ Tải MB-01..04 (.dxf)</a>
           <a href="${data.boq_download_url}">⬇ Tải BOQ (.xlsx)</a>
+          ${previewDownloadBtn}
           <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>
         </div>
+        ${previewHtml}
         <ul style="font-size:12px;line-height:1.7;padding-left:18px;margin-top:12px;">${checksHtml}</ul>
         ${warns}`;
       document.getElementById('deployCard').scrollIntoView({ behavior: 'smooth' });

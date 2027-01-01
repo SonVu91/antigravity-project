@@ -55,6 +55,29 @@ def _add_sink_double(blk, x1: float, y1: float, x2: float, y2: float, layer: str
     blk.add_circle((0.5 * (mid_x + x2), 0.5 * (y1 + y2)), radius=r_drain, dxfattribs={"layer": layer})
 
 
+def _add_sink_single(blk, x1: float, y1: float, x2: float, y2: float, layer: str, label: str = "CHẬU SƠ CHẾ") -> None:
+    _add_rect(blk, x1, y1, x2, y2, layer)
+    w = x2 - x1
+    h = y2 - y1
+    pad_x = max(40.0, w * 0.12)
+    pad_y = max(45.0, h * 0.14)
+    _add_rect(blk, x1 + pad_x, y1 + pad_y, x2 - pad_x, y2 - pad_y, layer)
+    r_drain = min(35.0, min(w, h) * 0.08)
+    cx = 0.5 * (x1 + x2)
+    cy = 0.5 * (y1 + y2)
+    blk.add_circle((cx, cy), radius=r_drain, dxfattribs={"layer": layer})
+    if label:
+        blk.add_mtext(
+            label,
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": max(60.0, min(95.0, min(w, h) * 0.16)),
+                "attachment_point": 5,
+                "insert": (cx, cy),
+            },
+        )
+
+
 def _add_appliance_box(blk, x1: float, y1: float, x2: float, y2: float, layer: str, label: str) -> None:
     _add_rect(blk, x1, y1, x2, y2, layer)
     # Subtle inner diagonal corner mark for refrigeration/prep
@@ -225,9 +248,11 @@ def _ensure_back_kitchen_block(
     w_mm: float,
     d_mm: float,
     layer: str,
+    has_separate_dishwash: bool = False,
 ) -> str:
-    """Bếp Nấu chuẩn 23 mẫu thật: [Bếp ga CN 2 họng + Nồi Xương sát nhau dưới 1 Chụp Hút Mùi chung] + Rãnh thoát sàn 250 + Rửa bát + Bàn chặt + Tủ đông + Tủ mát."""
-    unique_name = f"BACK_KITCHEN_{int(round(w_mm))}x{int(round(d_mm))}"
+    """Bếp Nấu chuẩn 23 mẫu thật: [Bếp ga CN 2 họng + Nồi Xương sát nhau dưới 1 Chụp Hút Mùi chung] + Rãnh thoát sàn 250 + Sơ chế/Rửa bát + Bàn chặt + Tủ đông + Tủ mát."""
+    prefix = "BACK_KITCHEN_SEP" if has_separate_dishwash else "BACK_KITCHEN"
+    unique_name = f"{prefix}_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
         return unique_name
     blk = doc.blocks.new(name=unique_name)
@@ -267,12 +292,20 @@ def _ensure_back_kitchen_block(
     # Shared Exhaust Hood outline covering BOTH Gas Stove + Bone Pot (H >= 2000mm)
     _add_rect(blk, x0 - 20.0, y_bot - 50.0, bone_x2 + 20.0, y_top + 20.0, "HVAC_EXHAUST")
 
-    # 2. Industrial double sink / Rửa bát (next 28%)
-    sink_x2 = bone_x2 + w_mm * 0.28
-    _add_sink_double(blk, bone_x2 + 30.0, y_bot, sink_x2, y_top, layer)
-
-    # 3. Tủ Mát (right 19%)
-    _add_appliance_box(blk, sink_x2 + 30.0, y_bot, hw - 35.0, y_top, layer, "TỦ MÁT")
+    if has_separate_dishwash:
+        # 2. Compact single prep sink (CHẬU SƠ CHẾ, next 16%) — avoids duplicating DISHWASH_ZONE
+        sink_x2 = bone_x2 + w_mm * 0.16
+        _add_sink_single(blk, bone_x2 + 25.0, y_bot, sink_x2, y_top, layer, "CHẬU SƠ CHẾ")
+        # 3. Expanded Kệ Bát Gia Vị / Tủ Mát (remaining right ~31%)
+        _add_appliance_box(blk, sink_x2 + 25.0, y_bot, hw - 35.0, y_top, layer, "KỆ BÁT GIA VỊ / TỦ MÁT")
+        kitchen_label = "BẾP NẤU (GA + NỒI XƯƠNG + HÚT MÙI CHUNG) & SƠ CHẾ"
+    else:
+        # 2. Industrial double sink / Rửa bát (next 28%)
+        sink_x2 = bone_x2 + w_mm * 0.28
+        _add_sink_double(blk, bone_x2 + 30.0, y_bot, sink_x2, y_top, layer)
+        # 3. Tủ Mát (right 19%)
+        _add_appliance_box(blk, sink_x2 + 30.0, y_bot, hw - 35.0, y_top, layer, "TỦ MÁT")
+        kitchen_label = "BẾP NẤU (GA + NỒI XƯƠNG + HÚT MÙI CHUNG) & RỬA BÁT"
 
     # Floor drainage trench 250mm wide running along cooking + bone pot + sink
     trench_y1 = y_bot - 260.0
@@ -290,7 +323,7 @@ def _ensure_back_kitchen_block(
         _add_appliance_box(blk, mid_b + 20.0, prep_y1, hw - entry_w - 40.0, prep_y2, layer, "TỦ ĐÔNG")
 
     blk.add_mtext(
-        "BẾP NẤU (GA + NỒI XƯƠNG + HÚT MÙI CHUNG) & RỬA BÁT",
+        kitchen_label,
         dxfattribs={
             "layer": "TEXT",
             "char_height": min(115.0, max(75.0, w_mm * 0.028)),
@@ -634,6 +667,7 @@ def export_layout_plan_dxf(
     center_cache: Dict[str, Tuple[float, float]] = {}
     toilet_bn = toilet_spec.block_name if (toilet_spec and toilet_spec.block_name in imported_blocks) else None
     lavabo_bn = lavabo_spec.block_name if (lavabo_spec and lavabo_spec.block_name in imported_blocks) else None
+    has_separate_dishwash = any(blk.role == "DISHWASH_ZONE" for blk in plan.placed_blocks)
 
     for b in plan.placed_blocks:
         if b.role in ("TABLE_4", "TABLE_2", "TABLE_6") and b.block_name in imported_blocks:
@@ -657,7 +691,9 @@ def export_layout_plan_dxf(
             blk_name = _ensure_cashier_block(doc, b.w_mm, b.d_mm, furn_layer)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role == "BACK_KITCHEN":
-            blk_name = _ensure_back_kitchen_block(doc, b.w_mm, b.d_mm, furn_layer)
+            blk_name = _ensure_back_kitchen_block(
+                doc, b.w_mm, b.d_mm, furn_layer, has_separate_dishwash=has_separate_dishwash
+            )
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role == "COMBINED_KITCHEN_COUNTER":
             facing_top = (plan.combined_zone_position != "REAR") and (b.y < 0.5 * (min_y + max_y))

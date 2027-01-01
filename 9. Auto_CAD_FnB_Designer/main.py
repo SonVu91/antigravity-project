@@ -247,12 +247,15 @@ async def api_deploy_technical_drawings(
 
     dxf_name = Path(result.output_dxf_path).name
     boq_name = Path(result.boq_xlsx_path).name
+    preview_name = f"{Path(result.output_dxf_path).stem}_preview.png"
+    preview_path = session_dir / preview_name
     return {
         "session_id": sid,
         "result": result.model_dump(),
         "scorecard": scorecard.model_dump(),
         "dxf_download_url": f"/api/download/{sid}/{dxf_name}",
         "boq_download_url": f"/api/download/{sid}/{boq_name}",
+        "preview_png_url": f"/api/download/{sid}/{preview_name}" if preview_path.is_file() else None,
     }
 
 

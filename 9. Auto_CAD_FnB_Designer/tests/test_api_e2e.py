@@ -79,3 +79,10 @@ def test_full_api_workflow_plan_and_deploy_json_and_download(tmp_path: Path) -> 
     dl_boq = client.get(ddata["boq_download_url"])
     assert dl_boq.status_code == 200
     assert len(dl_boq.content) > 2000
+
+    # 5. Verify PNG preview generated & downloadable for MB-01..MB-04
+    assert ddata.get("preview_png_url") is not None
+    dl_png = client.get(ddata["preview_png_url"])
+    assert dl_png.status_code == 200
+    assert "image/png" in dl_png.headers.get("content-type", "").lower()
+    assert dl_png.content.startswith(b"\x89PNG")

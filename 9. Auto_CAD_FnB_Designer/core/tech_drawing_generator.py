@@ -375,6 +375,21 @@ def _draw_base_architecture(
     )
 
 
+def _render_dxf_preview_png(dxf_path: Path, png_path: Path, dpi: int = 160) -> Optional[Path]:
+    """Render a DXF file to a PNG preview image using headless matplotlib (Agg)."""
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from ezdxf.addons.drawing import matplotlib as ezdxf_mpl
+
+        preview_doc = ezdxf.readfile(str(dxf_path))
+        ezdxf_mpl.qsave(preview_doc.modelspace(), str(png_path), dpi=dpi)
+        return png_path if png_path.is_file() else None
+    except Exception:
+        return None
+
+
 def generate_technical_drawings(
     approved_layout_dxf: Path,
     standards: BrandStandards,
@@ -887,6 +902,10 @@ def generate_technical_drawings(
     prefix = standards.brand_overrides.file_prefix
     out_dxf = output_dir / f"{prefix}_{safe_proj}_MB01_MB04.dxf"
     doc.saveas(str(out_dxf))
+
+    # Render PNG preview of MB-01..MB-04 alongside DXF (safe fallback on error)
+    out_preview_png = output_dir / f"{prefix}_{safe_proj}_MB01_MB04_preview.png"
+    _render_dxf_preview_png(out_dxf, out_preview_png, dpi=160)
 
     # Phase 3 Reference Benchmark Audit
     ref_dir = reference_brand_dir or (Path(__file__).resolve().parent.parent / "brands" / (standards.base_brand_id or standards.brand_id))

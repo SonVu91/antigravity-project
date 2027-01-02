@@ -1,0 +1,2102 @@
+{
+  "project_file": "project_11.dxf",
+  "dxf_version": "AC1032",
+  "insunits": 4,
+  "total_entities": 867,
+  "entity_types": {
+    "MTEXT": 110,
+    "LWPOLYLINE": 262,
+    "LINE": 41,
+    "CIRCLE": 17,
+    "INSERT": 112,
+    "DIMENSION": 289,
+    "ARC": 3,
+    "HATCH": 12,
+    "LEADER": 21
+  },
+  "layers": [
+    {
+      "name": "DIM",
+      "count": 340,
+      "aci_color": 8
+    },
+    {
+      "name": "NOITHAT",
+      "count": 211,
+      "aci_color": 21
+    },
+    {
+      "name": "netthay",
+      "count": 155,
+      "aci_color": 7
+    },
+    {
+      "name": "SH8M-MB nguon$0$KT-Dim",
+      "count": 51,
+      "aci_color": 252
+    },
+    {
+      "name": "TEXT",
+      "count": 29,
+      "aci_color": 7
+    },
+    {
+      "name": "TH-Text",
+      "count": 22,
+      "aci_color": 7
+    },
+    {
+      "name": "0",
+      "count": 21,
+      "aci_color": 7
+    },
+    {
+      "name": "NV-HATCH FUNIURE",
+      "count": 13,
+      "aci_color": 253
+    },
+    {
+      "name": "TH-Hatch 1",
+      "count": 12,
+      "aci_color": 250
+    },
+    {
+      "name": "A-Cua",
+      "count": 9,
+      "aci_color": 147
+    },
+    {
+      "name": "17 CAY CO",
+      "count": 3,
+      "aci_color": 84
+    },
+    {
+      "name": "Tuong",
+      "count": 1,
+      "aci_color": 31
+    }
+  ],
+  "inserts": [
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1199990.3,
+      "y": -104331.3,
+      "rotation": 179.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "MB",
+      "role": null,
+      "seats": 0,
+      "layer": "17 CAY CO",
+      "x": -282761.5,
+      "y": 77608.0,
+      "rotation": 74.0,
+      "w_mm": 686.7,
+      "d_mm": 686.8
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -309549.8,
+      "y": 67495.9,
+      "rotation": 0.0,
+      "w_mm": 32952.1,
+      "d_mm": 23301.9
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -410955.5,
+      "y": -663990.8,
+      "rotation": 90.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 79735.1,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 79188.6,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 80678.5,
+      "rotation": 0.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 78578.5,
+      "rotation": 180.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U2327",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -304475.0,
+      "y": 80838.5,
+      "rotation": 0.0,
+      "w_mm": 700.0,
+      "d_mm": 700.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -298925.0,
+      "y": 80918.5,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -295925.0,
+      "y": 80918.5,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -285479.0,
+      "y": 78428.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -287379.0,
+      "y": 78428.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289279.0,
+      "y": 78428.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "*U3193",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286795.0,
+      "y": 81428.5,
+      "rotation": 0.0,
+      "w_mm": 2499.8,
+      "d_mm": 1499.8
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289095.0,
+      "y": 81028.5,
+      "rotation": 0.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 78318.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 80018.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 81575.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 81255.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 80966.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 80646.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 80347.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 80027.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292235.1,
+      "y": 82046.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292554.9,
+      "y": 82046.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -291896.3,
+      "y": 82046.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1199990.3,
+      "y": -132476.8,
+      "rotation": 179.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "MB",
+      "role": null,
+      "seats": 0,
+      "layer": "17 CAY CO",
+      "x": -282761.5,
+      "y": 49462.5,
+      "rotation": 74.0,
+      "w_mm": 686.7,
+      "d_mm": 686.8
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -309549.8,
+      "y": 39350.4,
+      "rotation": 0.0,
+      "w_mm": 32952.1,
+      "d_mm": 23301.9
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -410955.5,
+      "y": -692136.3,
+      "rotation": 90.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 51589.6,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 51043.1,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 52533.0,
+      "rotation": 0.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 50433.0,
+      "rotation": 180.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U2327",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -304475.0,
+      "y": 52693.0,
+      "rotation": 0.0,
+      "w_mm": 700.0,
+      "d_mm": 700.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -298925.0,
+      "y": 52773.0,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -295925.0,
+      "y": 52773.0,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -285479.0,
+      "y": 50283.0,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -287379.0,
+      "y": 50283.0,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289279.0,
+      "y": 50283.0,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "*U3193",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286795.0,
+      "y": 53283.0,
+      "rotation": 0.0,
+      "w_mm": 2499.8,
+      "d_mm": 1499.8
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289095.0,
+      "y": 52883.0,
+      "rotation": 0.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 50173.0,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 51873.0,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 53429.9,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 53110.1,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 52820.9,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 52501.1,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 52201.9,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 51882.1,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292235.1,
+      "y": 53900.8,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292554.9,
+      "y": 53900.8,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -291896.3,
+      "y": 53900.8,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -300569.0,
+      "y": 27408.0,
+      "rotation": 0.0,
+      "w_mm": 15129.5,
+      "d_mm": 10698.7
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1199990.3,
+      "y": -171016.3,
+      "rotation": 179.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "MB",
+      "role": null,
+      "seats": 0,
+      "layer": "17 CAY CO",
+      "x": -282761.5,
+      "y": 10923.0,
+      "rotation": 74.0,
+      "w_mm": 686.7,
+      "d_mm": 686.8
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -309549.8,
+      "y": 810.9,
+      "rotation": 0.0,
+      "w_mm": 32952.1,
+      "d_mm": 23301.9
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -410955.5,
+      "y": -730675.8,
+      "rotation": 90.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 13050.1,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -306755.1,
+      "y": 12503.6,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 13993.5,
+      "rotation": 0.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U3446",
+      "role": null,
+      "seats": 0,
+      "layer": "0",
+      "x": -282445.0,
+      "y": 11893.5,
+      "rotation": 180.0,
+      "w_mm": 100.0,
+      "d_mm": 1300.0
+    },
+    {
+      "block_name": "*U2327",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -304475.0,
+      "y": 14153.5,
+      "rotation": 0.0,
+      "w_mm": 700.0,
+      "d_mm": 700.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -298925.0,
+      "y": 14233.5,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "*U3449",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -295925.0,
+      "y": 14233.5,
+      "rotation": 0.0,
+      "w_mm": 900.0,
+      "d_mm": 900.0
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -285479.0,
+      "y": 11743.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -287379.0,
+      "y": 11743.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289279.0,
+      "y": 11743.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "*U3193",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286795.0,
+      "y": 14743.5,
+      "rotation": 0.0,
+      "w_mm": 2499.8,
+      "d_mm": 1499.8
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -289095.0,
+      "y": 14343.5,
+      "rotation": 0.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 11633.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "bàn 4",
+      "role": "TABLE_4",
+      "seats": 4,
+      "layer": "NOITHAT",
+      "x": -291595.0,
+      "y": 13333.5,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 1487.2
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 14890.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 14570.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 14281.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 13961.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 13662.4,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -286667.3,
+      "y": 13342.6,
+      "rotation": 296.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292235.1,
+      "y": 15361.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -292554.9,
+      "y": 15361.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -291896.3,
+      "y": 15361.3,
+      "rotation": 206.0,
+      "w_mm": 379.5,
+      "d_mm": 263.0
+    },
+    {
+      "block_name": "QUAT TRAN",
+      "role": "FAN_CEILING",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -305567.4,
+      "y": 12548.2,
+      "rotation": 0.0,
+      "w_mm": 529.1,
+      "d_mm": 550.9
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -282901.5,
+      "y": 15343.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -287695.0,
+      "y": 14343.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -283395.0,
+      "y": 13493.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -284539.0,
+      "y": 13493.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -283585.5,
+      "y": 10543.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -285479.0,
+      "y": 10543.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -287379.0,
+      "y": 10543.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -289279.0,
+      "y": 10543.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -291595.0,
+      "y": 10433.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -287676.0,
+      "y": 15343.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -289738.0,
+      "y": 15343.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -290892.5,
+      "y": 15445.5,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -301755.0,
+      "y": 12944.1,
+      "rotation": 180.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -301755.0,
+      "y": 12018.0,
+      "rotation": 180.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -289670.7,
+      "y": 14343.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -285461.0,
+      "y": 11143.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -287361.0,
+      "y": 11143.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -289261.0,
+      "y": 11143.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -291577.0,
+      "y": 11033.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -291577.0,
+      "y": 12733.5,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "QUAT TRAN",
+      "role": "FAN_CEILING",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -303067.0,
+      "y": 12548.2,
+      "rotation": 0.0,
+      "w_mm": 529.1,
+      "d_mm": 550.9
+    },
+    {
+      "block_name": "QUAT TRAN",
+      "role": "FAN_CEILING",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -284144.5,
+      "y": 14643.0,
+      "rotation": 0.0,
+      "w_mm": 529.1,
+      "d_mm": 550.9
+    },
+    {
+      "block_name": "QUAT TRAN",
+      "role": "FAN_CEILING",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -284231.2,
+      "y": 12434.9,
+      "rotation": 0.0,
+      "w_mm": 1058.2,
+      "d_mm": 1101.9
+    },
+    {
+      "block_name": "QUAT TRAN",
+      "role": "FAN_CEILING",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -288387.5,
+      "y": 12877.0,
+      "rotation": 0.0,
+      "w_mm": 1058.2,
+      "d_mm": 1101.9
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -297504.4,
+      "y": -5907.6,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -288876.4,
+      "y": -5907.6,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -297366.8,
+      "y": -13692.9,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -305686.9,
+      "y": -5728.5,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -288908.9,
+      "y": -13697.5,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    }
+  ],
+  "texts": [
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "LỐI VÀO"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "P. BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Ra đồ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chần"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chan"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ đông"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bếp ga công nghiệp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "NOITHAT",
+      "style": "Arial",
+      "text": "Thu\nngân"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn chặt"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn soạn"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "LỐI VÀO"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "P. BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Ra đồ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chần"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chan"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ đông"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bếp ga công nghiệp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "NOITHAT",
+      "style": "Arial",
+      "text": "Thu\nngân"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG CÂP THOÁT NƯỚC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn chặt"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn soạn"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Cấp thoát nước cho LAVABO"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Rãnh thoát sàn 250\nSâu 200 xem chi tiết\nĐầu ống nối với đường\nống thoát nước phi 200"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Cấp nước cho đầu vòi dài 5m bơm rửa\nnồi xương và xịt rửa"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Cấp nước bếp ga\nĐầu 2 vòi\n1 cho bếp ga\n1 cho đầu vòi dài 8m xịt rửa"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "CHI TIẾT MÁNG THOÁT NƯỚC"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG THỂ HIỆN VỊ TRÍ ỐNG THOÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG VỈ LÓT SÀN"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Lót nền bằng gạch men"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Ốp gạch men"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT CẮT HOÀN THIỆN SAU KHI ỐP GẠCH"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "LỐI VÀO"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "P. BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Ra đồ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chần"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chan"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ đông"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bếp ga công nghiệp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "NOITHAT",
+      "style": "Arial",
+      "text": "Thu\nngân"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG Ổ CẮM THIẾT BỊ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn chặt"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kệ bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn soạn"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quạt trần nhỏ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quạt hút mùi công nghiệp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT CHÍNH KHU QUẦY"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Kính"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Thép hộp 50x50"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Menu tranh ảnh"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "BÀN RA ĐỒ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BÀN RA ĐỒ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Khoét đá vừa 2 nồi phở theo kích thước thực tế"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐÚNG BÀN RA ĐỒ"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Mặt đá"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Mặt đá"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Sắt hộp 40x40"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Sắt hộp 20x20"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "BÀN SOẠN"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG BÀN SOẠN"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BÀN SOẠN"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Mặt đá"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "VÁCH KÍNH KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BÊN"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Dán decal cam"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "KỆ BÁT"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Dán decal cam"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Mặt đá"
+    }
+  ],
+  "detected_kitchen_mode": "SPLIT_COUNTER_KITCHEN"
+}

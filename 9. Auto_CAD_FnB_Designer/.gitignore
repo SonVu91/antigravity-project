@@ -14,7 +14,8 @@ thu vien cad/*.bak
 *.log
 output/
 brands/*/raw_dxf/
-brands/*/extracted/
+brands/*/extracted/*
+!brands/pho_ly_quoc_su/extracted/project_*.json
 brands/*/preview_images/
 
 # Brain/Hands handoff

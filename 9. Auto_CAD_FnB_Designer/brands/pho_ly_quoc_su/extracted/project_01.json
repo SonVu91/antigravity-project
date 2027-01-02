@@ -1,0 +1,9012 @@
+{
+  "project_file": "project_01.dxf",
+  "dxf_version": "AC1032",
+  "insunits": 4,
+  "total_entities": 3323,
+  "entity_types": {
+    "LWPOLYLINE": 889,
+    "INSERT": 569,
+    "MTEXT": 106,
+    "LINE": 497,
+    "DIMENSION": 585,
+    "HATCH": 226,
+    "LEADER": 58,
+    "TEXT": 183,
+    "CIRCLE": 133,
+    "SPLINE": 6,
+    "ARC": 71
+  },
+  "layers": [
+    {
+      "name": "NOITHAT",
+      "count": 670,
+      "aci_color": 21
+    },
+    {
+      "name": "DIM",
+      "count": 589,
+      "aci_color": 8
+    },
+    {
+      "name": "Tuong",
+      "count": 386,
+      "aci_color": 31
+    },
+    {
+      "name": "Bao",
+      "count": 280,
+      "aci_color": 75
+    },
+    {
+      "name": "Chikihieu",
+      "count": 163,
+      "aci_color": 135
+    },
+    {
+      "name": "HATCH",
+      "count": 155,
+      "aci_color": 8
+    },
+    {
+      "name": "Manh",
+      "count": 94,
+      "aci_color": 8
+    },
+    {
+      "name": "Tencaukien",
+      "count": 74,
+      "aci_color": 6
+    },
+    {
+      "name": "Thay",
+      "count": 73,
+      "aci_color": 125
+    },
+    {
+      "name": "02 NV-BETONG",
+      "count": 73,
+      "aci_color": 1
+    },
+    {
+      "name": "0",
+      "count": 73,
+      "aci_color": 7
+    },
+    {
+      "name": "textthep",
+      "count": 64,
+      "aci_color": 150
+    },
+    {
+      "name": "02_NetThay",
+      "count": 48,
+      "aci_color": 7
+    },
+    {
+      "name": "Dây điên 1.5",
+      "count": 47,
+      "aci_color": 150
+    },
+    {
+      "name": "NOI THAT",
+      "count": 46,
+      "aci_color": 42
+    },
+    {
+      "name": "SH8M-MB nguon$0$KT-Dim",
+      "count": 45,
+      "aci_color": 252
+    },
+    {
+      "name": "DIEN-TB",
+      "count": 42,
+      "aci_color": 12
+    },
+    {
+      "name": "TEXT",
+      "count": 41,
+      "aci_color": 7
+    },
+    {
+      "name": "Thepdai",
+      "count": 40,
+      "aci_color": 2
+    },
+    {
+      "name": "cot",
+      "count": 39,
+      "aci_color": 21
+    },
+    {
+      "name": "Textsohieu",
+      "count": 39,
+      "aci_color": 20
+    },
+    {
+      "name": "NV-HATCH FUNIURE",
+      "count": 34,
+      "aci_color": 253
+    },
+    {
+      "name": "TH-Text",
+      "count": 33,
+      "aci_color": 7
+    },
+    {
+      "name": "03-NETTRUC",
+      "count": 24,
+      "aci_color": 245
+    },
+    {
+      "name": "netthay",
+      "count": 24,
+      "aci_color": 7
+    },
+    {
+      "name": "Tructron",
+      "count": 22,
+      "aci_color": 4
+    },
+    {
+      "name": "15 TEXT",
+      "count": 18,
+      "aci_color": 255
+    },
+    {
+      "name": "11 CUA",
+      "count": 18,
+      "aci_color": 42
+    },
+    {
+      "name": "TRUC",
+      "count": 17,
+      "aci_color": 119
+    },
+    {
+      "name": "A-Cua",
+      "count": 16,
+      "aci_color": 147
+    },
+    {
+      "name": "TH-Hatch 1",
+      "count": 13,
+      "aci_color": 250
+    },
+    {
+      "name": "Ten cau kien",
+      "count": 4,
+      "aci_color": 6
+    },
+    {
+      "name": "08 NV CUA",
+      "count": 4,
+      "aci_color": 154
+    },
+    {
+      "name": "2",
+      "count": 4,
+      "aci_color": 2
+    },
+    {
+      "name": "Thepdoc",
+      "count": 3,
+      "aci_color": 6
+    },
+    {
+      "name": "9 CAT LUNG",
+      "count": 3,
+      "aci_color": 4
+    },
+    {
+      "name": "7 VAT DUNG",
+      "count": 2,
+      "aci_color": 114
+    },
+    {
+      "name": "17 CAY CO",
+      "count": 2,
+      "aci_color": 84
+    },
+    {
+      "name": "Ghichu",
+      "count": 1,
+      "aci_color": 31
+    }
+  ],
+  "inserts": [
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": 110348.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": 59476.6,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -66378.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -862259.5,
+      "y": -56303.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -860657.5,
+      "y": -56453.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -862259.5,
+      "y": -53103.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -862259.5,
+      "y": -51903.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -41034.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -857434.0,
+      "y": -33482.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -857434.0,
+      "y": -30132.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -857434.0,
+      "y": -28932.0,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -93205.4,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -856935.5,
+      "y": -85652.5,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -857434.0,
+      "y": -82302.5,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -857434.0,
+      "y": -81102.5,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "bonnuoc1500l",
+      "role": null,
+      "seats": 0,
+      "layer": "7 VAT DUNG",
+      "x": -877239.9,
+      "y": 68530.5,
+      "rotation": 0.0,
+      "w_mm": 1566.0,
+      "d_mm": 1008.8
+    },
+    {
+      "block_name": "cao do",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -858130.5,
+      "y": -85502.5,
+      "rotation": 0.0,
+      "w_mm": 1185.4,
+      "d_mm": 551.0
+    },
+    {
+      "block_name": "*U803",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -861450.0,
+      "y": -85502.5,
+      "rotation": 0.0,
+      "w_mm": 100.0,
+      "d_mm": 3000.0
+    },
+    {
+      "block_name": "Ẻ5UI",
+      "role": null,
+      "seats": 0,
+      "layer": "7 VAT DUNG",
+      "x": -958296.1,
+      "y": -61883.8,
+      "rotation": 0.0,
+      "w_mm": 2100.0,
+      "d_mm": 1136.3
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -143894.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -124990.9,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -138759.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -138759.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -138759.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -138759.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -138759.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -127549.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -127549.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -134329.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -134329.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -137329.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -137329.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -124990.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -124990.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -124990.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -124990.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -169813.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -150909.9,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -164678.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -164678.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -164678.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -164678.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -164678.6,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -153468.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -153468.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -160248.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -160248.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -163248.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -163248.8,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -150909.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -150909.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -150909.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -150909.9,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -839657.0,
+      "y": -150976.9,
+      "rotation": 0.0,
+      "w_mm": 60518.2,
+      "d_mm": 42795.0
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -831587.0,
+      "y": -176984.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -196484.4,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -176964.4,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -877100.9,
+      "y": -190733.1,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -190733.1,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -190733.1,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -190733.1,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -190733.1,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -179523.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -179523.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -186303.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -186303.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -858511.6,
+      "y": -189303.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -878902.3,
+      "y": -189303.3,
+      "rotation": 0.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -874100.9,
+      "y": -176964.4,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -869760.9,
+      "y": -176964.4,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -866540.9,
+      "y": -176964.4,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "TD",
+      "role": null,
+      "seats": 0,
+      "layer": "02_NetThay",
+      "x": -860320.9,
+      "y": -176964.4,
+      "rotation": 180.0,
+      "w_mm": 358.6,
+      "d_mm": 358.6
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": 86262.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881911.5,
+      "y": 34539.0,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881911.5,
+      "y": 9013.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881911.5,
+      "y": -15685.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "VC2 - THAP C - Basic Design - 13-08-2014$0$lavabo2",
+      "role": "LAVABO",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -874886.9,
+      "y": 93272.9,
+      "rotation": 180.0,
+      "w_mm": 500.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "*U432",
+      "role": null,
+      "seats": 0,
+      "layer": "08 NV CUA",
+      "x": -860606.9,
+      "y": 102832.9,
+      "rotation": 90.0,
+      "w_mm": 6560.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": -813970.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": -814578.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": -814578.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": -815970.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": -816578.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": -815970.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": -816578.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": -813970.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": -814578.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": -813970.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": -814578.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": -813970.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": -814578.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": -813970.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": -814578.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1016494.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1017059.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1017624.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1016494.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1017059.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1017624.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1016494.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1017059.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1017624.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1016494.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1017059.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1017624.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1013175.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1013740.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053604.3,
+      "y": 1014305.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1013175.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1013740.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051019.3,
+      "y": 1014305.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1013175.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1013740.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685839.6,
+      "y": 1014305.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1013175.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1013740.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688424.6,
+      "y": 1014305.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048015.3,
+      "y": 1013175.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048015.3,
+      "y": 1013740.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048015.3,
+      "y": 1014305.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682835.6,
+      "y": 1013175.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682835.6,
+      "y": 1013740.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682835.6,
+      "y": 1014305.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "bonc",
+      "role": "TOILET",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -855654.4,
+      "y": -866485.5,
+      "rotation": 90.0,
+      "w_mm": 510.6,
+      "d_mm": 814.5
+    },
+    {
+      "block_name": "*U440",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874596.9,
+      "y": 99632.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U441",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874596.9,
+      "y": 96162.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U442",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874596.9,
+      "y": 94942.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": 1013175.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": 1013740.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055885.8,
+      "y": 1014305.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": 1013175.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": 1013740.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690706.1,
+      "y": 1014305.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 53638.2,
+      "y": -85277.3,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "mb-voitam5",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -877251.5,
+      "y": 94143.5,
+      "rotation": 90.0,
+      "w_mm": 245.4,
+      "d_mm": 226.8
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134132.0,
+      "y": 197752.0,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134185.2,
+      "y": 200728.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "*U699",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -871316.9,
+      "y": 96119.5,
+      "rotation": 0.0,
+      "w_mm": 1800.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U432",
+      "role": null,
+      "seats": 0,
+      "layer": "08 NV CUA",
+      "x": -860597.4,
+      "y": 51109.4,
+      "rotation": 90.0,
+      "w_mm": 6560.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U440",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 47909.4,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U441",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 44439.4,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U442",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 43219.4,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134122.5,
+      "y": 146028.5,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "*U699",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -871307.4,
+      "y": 44396.0,
+      "rotation": 0.0,
+      "w_mm": 1800.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -117951.7,
+      "y": 154023.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "COTE-V",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -867632.2,
+      "y": 46865.0,
+      "rotation": 0.0,
+      "w_mm": 1100.1,
+      "d_mm": 446.5
+    },
+    {
+      "block_name": "COTE-V",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -864905.7,
+      "y": 48876.9,
+      "rotation": 0.0,
+      "w_mm": 1100.1,
+      "d_mm": 446.5
+    },
+    {
+      "block_name": "COTE-V",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -858805.7,
+      "y": 46865.0,
+      "rotation": 0.0,
+      "w_mm": 1100.1,
+      "d_mm": 446.5
+    },
+    {
+      "block_name": "COTE-V",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -876058.7,
+      "y": 44994.9,
+      "rotation": 0.0,
+      "w_mm": 1100.1,
+      "d_mm": 446.5
+    },
+    {
+      "block_name": "COTE-V",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -875622.7,
+      "y": 42338.9,
+      "rotation": 0.0,
+      "w_mm": 1100.1,
+      "d_mm": 446.5
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134122.5,
+      "y": 148979.9,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -877276.9,
+      "y": 97017.0,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -877276.9,
+      "y": 97656.5,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -877267.4,
+      "y": 45293.5,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -877267.4,
+      "y": 45933.0,
+      "rotation": 270.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "VC2 - THAP C - Basic Design - 13-08-2014$0$lavabo2",
+      "role": "LAVABO",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -874877.4,
+      "y": 41549.4,
+      "rotation": 180.0,
+      "w_mm": 500.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "bonc",
+      "role": "TOILET",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -855644.8,
+      "y": -918209.0,
+      "rotation": 90.0,
+      "w_mm": 510.6,
+      "d_mm": 814.5
+    },
+    {
+      "block_name": "mb-voitam5",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -877242.0,
+      "y": 42420.0,
+      "rotation": 90.0,
+      "w_mm": 245.4,
+      "d_mm": 226.8
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -117971.2,
+      "y": 205717.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "VC2 - THAP C - Basic Design - 13-08-2014$0$lavabo2",
+      "role": "LAVABO",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -874877.4,
+      "y": 16023.9,
+      "rotation": 180.0,
+      "w_mm": 500.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "*U432",
+      "role": null,
+      "seats": 0,
+      "layer": "08 NV CUA",
+      "x": -860597.4,
+      "y": 25583.9,
+      "rotation": 90.0,
+      "w_mm": 6560.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": -891219.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": -891827.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": -891827.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": -893219.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": -893827.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": -893219.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": -893827.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": -891219.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": -891827.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": -891219.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": -891827.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": -891219.9,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": -891827.8,
+      "rotation": 90.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": -891219.9,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": -891827.8,
+      "rotation": 269.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 939245.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 939810.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 940375.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 939245.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 939810.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 940375.6,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 939245.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 939810.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 940375.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 939245.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 939810.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 940375.6,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 935926.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 936491.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1053594.7,
+      "y": 937056.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 935926.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 936491.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1051009.7,
+      "y": 937056.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 935926.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 936491.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -685830.1,
+      "y": 937056.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 935926.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 936491.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -688415.1,
+      "y": 937056.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048005.7,
+      "y": 935926.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048005.7,
+      "y": 936491.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1048005.7,
+      "y": 937056.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682826.1,
+      "y": 935926.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682826.1,
+      "y": 936491.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -682826.1,
+      "y": 937056.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "bonc",
+      "role": "TOILET",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -855644.8,
+      "y": -943734.5,
+      "rotation": 90.0,
+      "w_mm": 510.6,
+      "d_mm": 814.5
+    },
+    {
+      "block_name": "*U440",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 22383.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U441",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 18913.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U442",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": 17693.9,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": 935926.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": 936491.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1055876.2,
+      "y": 937056.1,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": 935926.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": 936491.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -690696.6,
+      "y": 937056.1,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 53647.7,
+      "y": -162526.3,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "mb-voitam5",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -877242.0,
+      "y": 16894.5,
+      "rotation": 90.0,
+      "w_mm": 245.4,
+      "d_mm": 226.8
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134122.5,
+      "y": 120503.0,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134175.7,
+      "y": 123479.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "*U699",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -871307.4,
+      "y": 18870.5,
+      "rotation": 0.0,
+      "w_mm": 1800.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -117961.7,
+      "y": 128468.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "*U1088",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877333.0,
+      "y": 95052.9,
+      "rotation": 90.0,
+      "w_mm": 600.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877333.0,
+      "y": 97272.9,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877349.0,
+      "y": 100632.9,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1088",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": 43329.4,
+      "rotation": 90.0,
+      "w_mm": 600.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": 45549.4,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877339.5,
+      "y": 48909.4,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1088",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": 17803.9,
+      "rotation": 90.0,
+      "w_mm": 600.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": 20023.9,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877339.5,
+      "y": 23383.9,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -862005.5,
+      "y": 18913.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -865392.0,
+      "y": 18913.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -867150.5,
+      "y": 19023.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -870969.5,
+      "y": 19023.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -873400.5,
+      "y": 19023.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -876951.0,
+      "y": 22383.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -875226.5,
+      "y": 25693.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -873253.5,
+      "y": 25583.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -870991.0,
+      "y": 25583.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -867141.5,
+      "y": 25583.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -866287.0,
+      "y": 25693.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -865207.4,
+      "y": 25693.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -861294.8,
+      "y": 25698.0,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -863857.4,
+      "y": 25693.9,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -861523.5,
+      "y": 22893.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -862764.5,
+      "y": 22893.9,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "*U432",
+      "role": null,
+      "seats": 0,
+      "layer": "08 NV CUA",
+      "x": -860597.4,
+      "y": 884.9,
+      "rotation": 90.0,
+      "w_mm": 6560.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U440",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": -2315.1,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U441",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": -5785.1,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U442",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -874587.4,
+      "y": -7005.1,
+      "rotation": 180.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134122.5,
+      "y": 95804.0,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -134175.7,
+      "y": 98780.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "*U699",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -871307.4,
+      "y": -5828.5,
+      "rotation": 0.0,
+      "w_mm": 1800.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1088",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": -6895.1,
+      "rotation": 90.0,
+      "w_mm": 600.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877323.5,
+      "y": -4675.1,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "*U1087",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -877339.5,
+      "y": -1315.1,
+      "rotation": 90.0,
+      "w_mm": 1200.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -861777.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -861777.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -862977.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -862977.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -864177.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -864177.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -865377.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -865377.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -866577.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -866577.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -867777.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -867777.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -868977.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -868977.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -870177.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -870177.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -871377.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -871377.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -872577.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -872577.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -873777.4,
+      "y": -2375.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -873777.4,
+      "y": -4775.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -866577.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -867777.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -868977.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -870177.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -871377.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -872577.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -873777.4,
+      "y": 24.9,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -861777.4,
+      "y": -575.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -862977.4,
+      "y": -575.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -864177.4,
+      "y": -575.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "ĐÈN LON NỔI",
+      "role": "LIGHT_DOWNLIGHT",
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -865377.4,
+      "y": -575.1,
+      "rotation": 0.0,
+      "w_mm": 166.0,
+      "d_mm": 166.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -862336.0,
+      "y": -584.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -863581.5,
+      "y": -584.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -864826.5,
+      "y": -584.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -875995.5,
+      "y": -584.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -876337.5,
+      "y": -4271.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "ĐÈN HUỲNH QUANG 1.2M",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -874487.4,
+      "y": -770.1,
+      "rotation": 180.0,
+      "w_mm": 70.8,
+      "d_mm": 1062.2
+    },
+    {
+      "block_name": "ĐÈN HUỲNH QUANG 1.2M",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -876327.4,
+      "y": -5785.1,
+      "rotation": 90.0,
+      "w_mm": 70.8,
+      "d_mm": 1062.2
+    },
+    {
+      "block_name": "ĐÈN HUỲNH QUANG 1.2M",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -876026.5,
+      "y": -8675.1,
+      "rotation": 90.0,
+      "w_mm": 70.8,
+      "d_mm": 1062.2
+    },
+    {
+      "block_name": "CT4",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -862277.8,
+      "y": -5784.3,
+      "rotation": 270.0,
+      "w_mm": 196.0,
+      "d_mm": 102.9
+    },
+    {
+      "block_name": "CT2",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -865380.5,
+      "y": 994.2,
+      "rotation": 0.0,
+      "w_mm": 144.8,
+      "d_mm": 236.6
+    },
+    {
+      "block_name": "CT2",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -867247.5,
+      "y": 884.2,
+      "rotation": 0.0,
+      "w_mm": 144.8,
+      "d_mm": 236.6
+    },
+    {
+      "block_name": "CT2",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -875543.1,
+      "y": -2317.5,
+      "rotation": 0.0,
+      "w_mm": 144.8,
+      "d_mm": 236.6
+    },
+    {
+      "block_name": "CT2",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -875543.1,
+      "y": -3521.0,
+      "rotation": 0.0,
+      "w_mm": 144.8,
+      "d_mm": 236.6
+    },
+    {
+      "block_name": "CT2",
+      "role": null,
+      "seats": 0,
+      "layer": "DIEN-TB",
+      "x": -874505.6,
+      "y": -6870.3,
+      "rotation": 0.0,
+      "w_mm": 144.8,
+      "d_mm": 236.6
+    },
+    {
+      "block_name": "DAUCAT-NGANG",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -858365.1,
+      "y": 98919.4,
+      "rotation": 0.0,
+      "w_mm": 637.8,
+      "d_mm": 375.9
+    },
+    {
+      "block_name": "DAUCAT-NGANG",
+      "role": null,
+      "seats": 0,
+      "layer": "15 TEXT",
+      "x": -879228.2,
+      "y": 99935.8,
+      "rotation": 0.0,
+      "w_mm": 637.8,
+      "d_mm": 375.9
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": 134445.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -881921.0,
+      "y": -118167.9,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "*U441",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -906307.5,
+      "y": 109751.0,
+      "rotation": 270.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U1227",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -909507.5,
+      "y": 105401.0,
+      "rotation": 90.0,
+      "w_mm": 1300.0,
+      "d_mm": 710.0
+    },
+    {
+      "block_name": "*U1228",
+      "role": null,
+      "seats": 0,
+      "layer": "11 CUA",
+      "x": -909507.5,
+      "y": 107051.0,
+      "rotation": 90.0,
+      "w_mm": 1000.0,
+      "d_mm": 100.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -166871.7,
+      "y": 212575.6,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1820535.2,
+      "y": 291287.9,
+      "rotation": 0.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "*U1229",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -914727.5,
+      "y": 107871.0,
+      "rotation": 270.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "*U1229",
+      "role": null,
+      "seats": 0,
+      "layer": "A-Cua",
+      "x": -914727.5,
+      "y": 105661.0,
+      "rotation": 270.0,
+      "w_mm": 800.0,
+      "d_mm": 800.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 7269.7,
+      "y": -75109.8,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 7877.7,
+      "y": -75109.8,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 7269.7,
+      "y": 290069.9,
+      "rotation": 359.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 7877.7,
+      "y": 290069.9,
+      "rotation": 359.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 9173.9,
+      "y": -76468.8,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 9781.8,
+      "y": -76468.8,
+      "rotation": 180.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 9173.9,
+      "y": 288710.9,
+      "rotation": 359.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": 9781.8,
+      "y": 288710.9,
+      "rotation": 359.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1821678.9,
+      "y": -76468.8,
+      "rotation": 179.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1822286.8,
+      "y": -76468.8,
+      "rotation": 179.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1821678.9,
+      "y": 288710.9,
+      "rotation": 0.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1822286.8,
+      "y": 288710.9,
+      "rotation": 0.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1021815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1022380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1022945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1021815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1022380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1022945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1024815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1025380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1084284.3,
+      "y": 1025945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1024815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1025380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -719104.7,
+      "y": 1025945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1021815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1022380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1022945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1021815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1022380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1022945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1024815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1025380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1082184.3,
+      "y": 1025945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1024815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1025380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -717004.7,
+      "y": 1025945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1021815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1022380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1022945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1021815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1022380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1022945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1024815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1025380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1080084.3,
+      "y": 1025945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1024815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1025380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -714904.7,
+      "y": 1025945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1021815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1022380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1022945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1021815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1022380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1022945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1024815.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1025380.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -1077984.3,
+      "y": 1025945.3,
+      "rotation": 89.9,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1024815.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1025380.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "ghe an 2",
+      "role": "CHAIR",
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -712804.7,
+      "y": 1025945.3,
+      "rotation": 270.1,
+      "w_mm": 469.0,
+      "d_mm": 450.0
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "netthay",
+      "x": -920933.2,
+      "y": 95216.3,
+      "rotation": 0.0,
+      "w_mm": 33285.0,
+      "d_mm": 23537.2
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "17 CAY CO",
+      "x": -904956.0,
+      "y": 109016.6,
+      "rotation": 64.0,
+      "w_mm": 759.1,
+      "d_mm": 526.0
+    },
+    {
+      "block_name": "A$C56186E9B",
+      "role": null,
+      "seats": 0,
+      "layer": "17 CAY CO",
+      "x": -904956.0,
+      "y": 109105.5,
+      "rotation": 116.0,
+      "w_mm": 759.1,
+      "d_mm": 526.0
+    },
+    {
+      "block_name": "Thoát sàn",
+      "role": "FLOOR_DRAIN",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -170892.2,
+      "y": 208620.4,
+      "rotation": 0.0,
+      "w_mm": 150.0,
+      "d_mm": 150.0
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -914248.0,
+      "y": 104151.0,
+      "rotation": 0.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "MBVOI",
+      "role": "FAUCET_SINK",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -914903.0,
+      "y": 104151.0,
+      "rotation": 0.0,
+      "w_mm": 288.0,
+      "d_mm": 183.3
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -834496.2,
+      "y": 51194.0,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -834496.2,
+      "y": 27285.5,
+      "rotation": 0.0,
+      "w_mm": 30259.1,
+      "d_mm": 21397.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 66481.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 66483.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 66434.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 66432.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830294.5,
+      "y": 65281.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829484.8,
+      "y": 65283.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 61601.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 61603.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 61554.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 61552.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830298.9,
+      "y": 64041.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829489.2,
+      "y": 64043.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830298.9,
+      "y": 63994.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829489.2,
+      "y": 63992.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830294.5,
+      "y": 62201.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829484.8,
+      "y": 62203.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 66481.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 66483.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 66434.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 66432.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827854.6,
+      "y": 65281.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827044.8,
+      "y": 65283.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 61601.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 61603.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 61554.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 61552.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827858.9,
+      "y": 64041.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827049.2,
+      "y": 64043.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827858.9,
+      "y": 63994.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827049.2,
+      "y": 63992.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827854.6,
+      "y": 62201.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827044.8,
+      "y": 62203.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 66481.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 66483.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 66434.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 66432.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825414.6,
+      "y": 65281.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824604.9,
+      "y": 65283.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 61601.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 61603.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 61554.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 61552.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825419.0,
+      "y": 64041.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824609.2,
+      "y": 64043.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825419.0,
+      "y": 63994.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824609.2,
+      "y": 63992.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825414.6,
+      "y": 62201.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824604.9,
+      "y": 62203.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 66481.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 66483.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 66434.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 66432.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822974.6,
+      "y": 65281.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822164.9,
+      "y": 65283.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 61601.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 61603.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 61554.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 61552.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822979.0,
+      "y": 64041.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822169.2,
+      "y": 64043.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822979.0,
+      "y": 63994.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822169.2,
+      "y": 63992.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822974.6,
+      "y": 62201.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822164.9,
+      "y": 62203.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 66481.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 66483.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 66434.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 66432.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820534.7,
+      "y": 65281.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819724.9,
+      "y": 65283.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 61601.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 61603.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 61554.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 61552.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820539.0,
+      "y": 64041.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819729.3,
+      "y": 64043.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820539.0,
+      "y": 63994.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819729.3,
+      "y": 63992.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820534.7,
+      "y": 62201.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819724.9,
+      "y": 62203.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 43067.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 43069.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 43020.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 43018.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830294.5,
+      "y": 41867.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829484.8,
+      "y": 41869.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 38187.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 38189.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830297.4,
+      "y": 38140.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829487.7,
+      "y": 38138.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830298.9,
+      "y": 40627.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829489.2,
+      "y": 40629.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830298.9,
+      "y": 40580.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829489.2,
+      "y": 40578.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -830294.5,
+      "y": 38787.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -829484.8,
+      "y": 38789.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 43067.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 43069.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 43020.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 43018.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827854.6,
+      "y": 41867.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827044.8,
+      "y": 41869.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 38187.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 38189.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827857.5,
+      "y": 38140.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827047.7,
+      "y": 38138.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827858.9,
+      "y": 40627.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827049.2,
+      "y": 40629.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827858.9,
+      "y": 40580.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827049.2,
+      "y": 40578.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827854.6,
+      "y": 38787.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -827044.8,
+      "y": 38789.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 43067.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 43069.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 43020.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 43018.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825414.6,
+      "y": 41867.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824604.9,
+      "y": 41869.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 38187.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 38189.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825417.5,
+      "y": 38140.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824607.8,
+      "y": 38138.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825419.0,
+      "y": 40627.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824609.2,
+      "y": 40629.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825419.0,
+      "y": 40580.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824609.2,
+      "y": 40578.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -825414.6,
+      "y": 38787.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -824604.9,
+      "y": 38789.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 43067.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 43069.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 43020.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 43018.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822974.6,
+      "y": 41867.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822164.9,
+      "y": 41869.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 38187.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 38189.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822977.5,
+      "y": 38140.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822167.8,
+      "y": 38138.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822979.0,
+      "y": 40627.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822169.2,
+      "y": 40629.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822979.0,
+      "y": 40580.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822169.2,
+      "y": 40578.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822974.6,
+      "y": 38787.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -822164.9,
+      "y": 38789.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 43067.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 43069.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 43020.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 43018.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820534.7,
+      "y": 41867.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819724.9,
+      "y": 41869.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 38187.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 38189.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820537.6,
+      "y": 38140.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819727.8,
+      "y": 38138.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820539.0,
+      "y": 40627.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819729.3,
+      "y": 40629.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820539.0,
+      "y": 40580.6,
+      "rotation": 89.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819729.3,
+      "y": 40578.6,
+      "rotation": 269.9,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -820534.7,
+      "y": 38787.1,
+      "rotation": 90.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "A$C1786550F",
+      "role": null,
+      "seats": 0,
+      "layer": "NOITHAT",
+      "x": -819724.9,
+      "y": 38789.1,
+      "rotation": 270.1,
+      "w_mm": 543.2,
+      "d_mm": 541.5
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -815449.4,
+      "y": 41961.6,
+      "rotation": 0.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -815449.4,
+      "y": 39752.4,
+      "rotation": 0.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -818053.5,
+      "y": 41642.9,
+      "rotation": 0.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -818053.5,
+      "y": 40552.4,
+      "rotation": 0.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -818053.5,
+      "y": 38052.4,
+      "rotation": 0.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -816714.5,
+      "y": 38729.9,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -816714.5,
+      "y": 40300.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Quạt",
+      "role": "FAN_WALL",
+      "seats": 0,
+      "layer": "DIM",
+      "x": -816714.5,
+      "y": 41774.4,
+      "rotation": 0.0,
+      "w_mm": 514.0,
+      "d_mm": 514.0
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -818756.0,
+      "y": 37452.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -820588.5,
+      "y": 37452.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -821828.0,
+      "y": 37452.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -823740.0,
+      "y": 37452.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -826738.5,
+      "y": 37452.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -830098.5,
+      "y": 37452.4,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -828859.0,
+      "y": 37452.4,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -820588.5,
+      "y": 43752.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -821828.0,
+      "y": 43752.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -823740.0,
+      "y": 43752.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -826738.5,
+      "y": 43752.4,
+      "rotation": 90.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -830098.5,
+      "y": 43752.4,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Ổ CẮM",
+      "role": "OUTLET",
+      "seats": 0,
+      "layer": "NV-HATCH FUNIURE",
+      "x": -828859.0,
+      "y": 43752.4,
+      "rotation": 270.0,
+      "w_mm": 338.0,
+      "d_mm": 315.2
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -815553.9,
+      "y": 14840.5,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -823466.4,
+      "y": 14840.5,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -823762.9,
+      "y": 8182.0,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -815376.9,
+      "y": 8182.0,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    },
+    {
+      "block_name": "Khung bản vẽ",
+      "role": "TITLE_BLOCK",
+      "seats": 0,
+      "layer": "Tuong",
+      "x": -823752.4,
+      "y": 2414.5,
+      "rotation": 0.0,
+      "w_mm": 7564.8,
+      "d_mm": 5349.4
+    }
+  ],
+  "texts": [
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG ĐỊNH VỊ CÔNG TRÌNH"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "TIM ĐƯỜNG QUY HOẠCH"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "PHẦN DIỆN TÍCH XÂY DỰNG"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG MÁI"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Mái tôn"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Biển bảng"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG A-C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+0.000"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "-0.150"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+3.200"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+4.400"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG 1-5"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "-0.150"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+3.200"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+4.400"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Biển quảng cáo"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT CẮT A-A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "-0.150"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+3.200"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+4.400"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "%%P0,000",
+      "layer": "CAO DO 1",
+      "style": "VSIMPLEX",
+      "text": "+0.000"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "Tuong",
+      "style": "Arial",
+      "text": "Tấm nhựa thả trần"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "PHÒNG NGỦ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "KHU TIẾP KHÁCH"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "KHU BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG MÓNG"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%Umóng MĐ-2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Ten cau kien",
+      "style": "Ghichu",
+      "text": "(sl:4)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%U2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%U2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "4ỉ16"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%Umặt cắt 2 - 2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-1,70"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-0,50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-0,05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "4ỉ16"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "gm"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%Umóng MĐ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Ten cau kien",
+      "style": "Ghichu",
+      "text": "(sl:8)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%U1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%U1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "4ỉ16"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "T3",
+      "text": "%%Umặt cắt 1 - 1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-1,70"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-0,50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "",
+      "text": "-0,05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "4ỉ16"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ12"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "gm"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "mđ-2"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG DẦM MÓNG"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-3(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-1(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-1(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-1(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-1(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-2(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-2(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-2(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "dm-4(22x45)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(l=10000)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%Udm-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(sl:2cái)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "5"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(l=7000)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%Udm-2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(sl:3cái)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(l=3220)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%Udm-3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(sl:1cái)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "2"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "3ỉ18"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(l=20000)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%Udm-4"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "Ghichu",
+      "text": "(sl:2cái)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0.50"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "3"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6a150"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "-0,05"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a150"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "Ghichu",
+      "style": "Ghichu",
+      "text": "thép chờ móng"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "a200"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Ten cau kien",
+      "style": "Ghichu",
+      "text": "tầng 1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%ucấu tạo"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "4ỉ16"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "A"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "sohieuthep",
+      "text": "ỉ6"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Textsohieu",
+      "style": "sohieuthep",
+      "text": "1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "soheutruc",
+      "text": "#"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Ten cau kien",
+      "style": "Ghichu",
+      "text": "(Sl: 12cái)"
+    },
+    {
+      "type": "TEXT",
+      "layer": "TEXT",
+      "style": "TENBANVE",
+      "text": "%%Ucột c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "textthep",
+      "style": "BANGTK",
+      "text": "+3.20"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG CỘT"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "B"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "2"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "3"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "4"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "2Y",
+      "layer": "06_NetText",
+      "style": "VnTimeH",
+      "text": "5"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "TEXT",
+      "layer": "Tencaukien",
+      "style": "S1",
+      "text": "c-1"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ đông"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn chặt xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Nồi xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quầy ra đồ phở"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG TẦNG 1"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Bếp ga công nghiệp 2 họng"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Thu ngân"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn thần tài"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Cửa sổ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Chạn bát đĩa"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "KHU QUẦY"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BỐ TRÍ CẤP THOÁT NƯỚC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Cửa sổ"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "COS-VER",
+      "layer": "0",
+      "style": "VSIMPLEX",
+      "text": "0.000"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "COS-VER",
+      "layer": "0",
+      "style": "VSIMPLEX",
+      "text": "-0.100"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "COS-VER",
+      "layer": "0",
+      "style": "VSIMPLEX",
+      "text": "-0.150"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "COS-VER",
+      "layer": "0",
+      "style": "VSIMPLEX",
+      "text": "-0.100"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "COS-VER",
+      "layer": "0",
+      "style": "VSIMPLEX",
+      "text": "-0.100"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Thoát sàn 200x100"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước cao 1500 cho nồi xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước cao 100 cho bếp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Thoát nước phi 140"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước cho\nbệ xí"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước cho\nvòi sen tắm"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước cho chậu rửa"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Cấp nước\nrửa bệt"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Thoát sàn phi 140"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "HATCH",
+      "style": "Arial",
+      "text": "Thoát sàn phi 90"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "2%"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BỐ TRÍ Ổ CẮM"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Hút mùi cao độ 2000"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BỐ TRÍ CHIẾU SÁNG VÀ THIẾT BỊ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quạt"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "A",
+      "layer": "15 TEXT",
+      "style": "VNI-HELVE",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "A",
+      "layer": "15 TEXT",
+      "style": "VNI-HELVE",
+      "text": "A"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "KIẾN TRÚC"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "KẾT CẤU"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "RỬA BÁT"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Nồi xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bàn chặt xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Bếp ga công nhiệp 2 họng"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quầy ra đồ phở"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ đông"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Giá bát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Tủ mát"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Thu ngân"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "WC"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "LỐI VÀO"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 4"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TEXT",
+      "style": "Arial",
+      "text": "Bàn 6"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Vòi cấp cao\n1500 cho nồi xương"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Vòi cấp cao 100 cho bếp"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Thoát nước phi 140"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "Hạ cốt 10cm\nTạo đốc thoát nước sàn"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BỐ TRÍ CẤP THOÁT NƯỚC BẾP"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Hút mùi cao độ 2000"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BỐ TRÍ Ổ CẮM VÀ THIẾT BỊ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Quạt trần"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "QUẦY RA ĐỒ"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT CHÍNH"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "QUẦY RA ĐỒ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BÊN"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BÀN CHẶT XƯƠNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "SH8M-MB nguon$0$KT-Dim",
+      "style": "Arial",
+      "text": "Mặt đá"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "KỆ ĐỰNG ĐỒ"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐỨNG"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "BÀN RA ĐỒ"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "KIHIEU",
+      "layer": "13 NV TEXT",
+      "style": "chuhoa",
+      "text": "KT-01"
+    },
+    {
+      "type": "ATTRIB",
+      "tag": "HOSO",
+      "layer": "13 NV TEXT",
+      "style": "02-VnAvant",
+      "text": "T.K.B.V.T.C"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT BẰNG BÀN RA ĐỒ"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "DIM",
+      "style": "Arial",
+      "text": "Khét đá vừa 2 nồi phở theo kích thước thực tế"
+    },
+    {
+      "type": "MTEXT",
+      "layer": "TH-Text",
+      "style": "Arial-Bold",
+      "text": "MẶT ĐÚNG BÀN RA ĐỒ"
+    }
+  ],
+  "detected_kitchen_mode": "COMBINED_KITCHEN_COUNTER"
+}

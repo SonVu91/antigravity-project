@@ -2,6 +2,12 @@
 
 Hệ thống tự động hóa thiết kế CAD 2D cho chuỗi nhà hàng F&B theo kiến trúc **Lai (Python DXF-First Core + AutoCAD 2022 Bridge)**, học quy chuẩn trực tiếp từ kho công trình CAD thực tế, hỗ trợ **2 mô hình Bếp–Quầy** (tách 2 khu & gộp 1 khu chung), **2 chế độ tầng** (tầng trệt & tầng bổ sung), **kế thừa đổi tên thương hiệu nhanh** (VD: *Phở Lý Quốc Sư* → *Phở Bát Đàn*), tự động xuất trọn bộ **10 tờ hồ sơ kỹ thuật T.K.B.V.T.C (`KT-01..KT-10`) + PDF A3 10 trang + `BOQ.xlsx`**, và **đối chiếu ngược với kho công trình mẫu**.
 
+## Web App Live (Sử Dụng Ngay Trên Trình Duyệt & Điện Thoại — Vercel Cloud)
+
+- **Production URL:** https://auto-cad-fnb-designer.vercel.app
+- Tự động đồng bộ từ nhánh `main` (Vercel FastAPI + Fluid Compute, `CLOUD_MODE=1`, không cần cài AutoCAD hay Python cục bộ).
+- Hỗ trợ đầy đủ: nạp hiện trạng từ App 8 (`.dxf`, `.survey.zip`, `.json`) hoặc nhập kích thước `W × D`, sinh 3 phương án mặt bằng `PA1–PA3`, chỉnh sửa trực tiếp trên Studio 2D, đối chiếu Scorecard 23 công trình mẫu, và xuất tải trực tiếp **10 tờ `KT-01..KT-10` (`.dxf`) + PDF 10 trang A3 (`.pdf`) + `BOQ.xlsx` + ảnh Preview (`.png`)**.
+
 ## Khởi Chạy Nhanh (Local — Windows + AutoCAD 2022)
 
 Nhấp đúp `run_studio.bat` hoặc chạy:

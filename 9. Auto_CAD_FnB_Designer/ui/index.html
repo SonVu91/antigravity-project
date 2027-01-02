@@ -365,6 +365,45 @@
     }
     #zoomBox svg { width: 100%; height: 100%; }
 
+    /* Interactive 2D Plan Editor Modal */
+    #editPlanModal {
+      display: none; position: fixed; inset: 0; background: rgba(2,6,23,.94); z-index: 1050;
+      padding: 16px; align-items: center; justify-content: center;
+    }
+    #editPlanModal.open { display: flex; }
+    #editPlanBox {
+      width: min(96vw, 1340px); height: min(92vh, 880px); background: #0a1222;
+      border: 1px solid var(--accent); border-radius: 12px; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .edit-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .edit-toolbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+    }
+    .edit-info {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #cbd5e1;
+    }
+    .edit-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .edit-banner {
+      display: none; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+    }
+    .edit-banner.ok {
+      display: block; background: rgba(34,197,94,.16); border: 1px solid rgba(34,197,94,.5); color: #86efac;
+    }
+    .edit-banner.err {
+      display: block; background: rgba(239,68,68,.16); border: 1px solid rgba(239,68,68,.55); color: #fecaca;
+    }
+    #editSvgContainer {
+      flex: 1; min-height: 0; background: #040915; border: 1px solid #334155; border-radius: 10px;
+      position: relative; overflow: hidden; user-select: none; touch-action: none;
+    }
+    #editSvgContainer svg.edit-svg { width: 100%; height: 100%; display: block; }
+    g.plan-block.editable { cursor: grab; }
+    g.plan-block.editable:active { cursor: grabbing; }
+
     /* Toast Notifications */
     #toastStack {
       position: fixed; right: 18px; bottom: 18px; z-index: 1200;
@@ -727,6 +766,34 @@
     </div>
   </div>
 
+  <!-- Interactive 2D Plan Editor Modal -->
+  <div id="editPlanModal" onclick="if(event.target.id==='editPlanModal') closeEditModal()">
+    <div id="editPlanBox">
+      <div class="edit-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <strong id="editModalTitle" style="color:#38bdf8;font-size:15px;">✏️ Chỉnh nhanh mặt bằng</strong>
+          <span id="editSeatsBadge" class="info-pill">🪑 0 ghế</span>
+          <span style="font-size:11.5px;color:#94a3b8;">Kéo-thả trực tiếp (snap 50 mm) · Chọn block để xoay / nhân bản / xóa</span>
+        </div>
+        <button type="button" class="secondary sm" onclick="closeEditModal()">✕ Đóng</button>
+      </div>
+
+      <div class="edit-toolbar">
+        <div id="editSelectedInfo" class="edit-info">Chưa chọn block nào — bấm vào bàn, quầy hoặc thiết bị trên bản vẽ để chỉnh sửa.</div>
+        <div class="edit-actions">
+          <button type="button" id="btnEditRotate" class="secondary sm" onclick="editRotateSelected()" disabled>↻ Xoay 90°</button>
+          <button type="button" id="btnEditDuplicate" class="secondary sm" onclick="editDuplicateSelected()" disabled>⧉ Nhân bản</button>
+          <button type="button" id="btnEditDelete" class="danger-ghost sm" onclick="editDeleteSelected()" disabled>🗑 Xóa block</button>
+          <button type="button" id="btnEditUndo" class="secondary sm" onclick="editUndo()" disabled>↩ Hoàn tác (Undo)</button>
+          <button type="button" id="btnEditSave" class="sm" onclick="saveEditedPlan()">💾 Lưu &amp; Kiểm tra va chạm</button>
+        </div>
+      </div>
+
+      <div id="editCollisionBanner" class="edit-banner"></div>
+      <div id="editSvgContainer"></div>
+    </div>
+  </div>
+
   <!-- Toast Stack -->
   <div id="toastStack"></div>
 
@@ -750,6 +817,23 @@
     let lastSitePreviewSvg = '';
     let lastPlanSvgs = {};
     let approvedDxfFile = null;
+    let currentSessionId = null;
+    let currentSite = null;
+    let currentPlanItems = {};
+    let editState = {
+      open: false,
+      planId: null,
+      plan: null,
+      selectedIdx: -1,
+      undoStack: [],
+      errorIndices: new Set(),
+      dragging: false,
+      dragMoved: false,
+      dragOffsetX: 0,
+      dragOffsetY: 0,
+      dragStartSnapshot: null,
+      bounds: null,
+    };
 
     const ARCHETYPE_VI = {
       TUBE_NARROW: 'Nhà ống hẹp (< 4.5m)',
@@ -1262,7 +1346,12 @@
     }
 
     // --- TAB 2: ARCHITECTURAL 2D LAYOUT PLAN SVG RENDERER ---
-    function renderPlanSvg(site, plan) {
+    function renderPlanSvg(site, plan, options = {}) {
+      const editable = Boolean(options.editable);
+      const selectedIdx = typeof options.selectedIdx === 'number' ? options.selectedIdx : -1;
+      const errorIndices = options.errorIndices instanceof Set ? options.errorIndices : new Set();
+      const svgClass = options.svgClass || 'preview';
+
       const xs = site.boundary_polygon.map(p => p[0]);
       const ys = site.boundary_polygon.map(p => p[1]);
       const minX = Math.min(...xs), maxX = Math.max(...xs);
@@ -1301,13 +1390,15 @@
       parts.push(renderOpeningsSvg(site, minX, maxX, minY, maxY, wt, toY, entX));
 
       // Render each placed block with architectural detail
-      for (const b of plan.placed_blocks) {
+      for (let idx = 0; idx < plan.placed_blocks.length; idx++) {
+        const b = plan.placed_blocks[idx];
         const rot90 = Math.abs(Math.round(b.rotation_deg || 0)) % 180 === 90;
         const w = rot90 ? b.d_mm : b.w_mm;
         const h = rot90 ? b.w_mm : b.d_mm;
         const x = b.x - w / 2;
         const y = toY(b.y) - h / 2;
         const cx = b.x, cy = toY(b.y);
+        const blockParts = [];
 
         if (b.role === 'TABLE_4' || b.role === 'TABLE_2') {
           const isT4 = b.role === 'TABLE_4';
@@ -1315,170 +1406,184 @@
           const tw = chairsHoriz ? w * 0.50 : w * 0.94;
           const th = chairsHoriz ? h * 0.94 : h * 0.50;
           const tx = cx - tw / 2, ty = cy - th / 2;
-          parts.push(`<rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="25" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="32" />`);
+          blockParts.push(`<rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="25" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="32" />`);
           if (chairsHoriz) {
             const cw = Math.min(260, (w - tw) * 0.42), ch = Math.min(340, th * (isT4 ? 0.38 : 0.58));
             const offs = isT4 ? [-th * 0.25, th * 0.25] : [0];
             for (const sy of offs) {
-              parts.push(`<rect x="${tx - cw - 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
-              parts.push(`<rect x="${tx + tw + 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              blockParts.push(`<rect x="${tx - cw - 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              blockParts.push(`<rect x="${tx + tw + 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
             }
           } else {
             const ch = Math.min(260, (h - th) * 0.42), cw = Math.min(340, tw * (isT4 ? 0.38 : 0.58));
             const offs = isT4 ? [-tw * 0.25, tw * 0.25] : [0];
             for (const sx of offs) {
-              parts.push(`<rect x="${cx + sx - cw/2}" y="${ty - ch - 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
-              parts.push(`<rect x="${cx + sx - cw/2}" y="${ty + th + 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              blockParts.push(`<rect x="${cx + sx - cw/2}" y="${ty - ch - 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
+              blockParts.push(`<rect x="${cx + sx - cw/2}" y="${ty + th + 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
             }
           }
-          parts.push(`<text x="${cx}" y="${cy + 60}" fill="#e0f2fe" font-size="165" font-weight="700" text-anchor="middle">${isT4 ? 'B4' : 'B2'}</text>`);
+          blockParts.push(`<text x="${cx}" y="${cy + 60}" fill="#e0f2fe" font-size="165" font-weight="700" text-anchor="middle">${isT4 ? 'B4' : 'B2'}</text>`);
         }
         else if (b.role === 'PHO_COUNTER') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="45" />`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="45" />`);
           const face = plan.counter_facing_used || 'FACING_SIDE_AISLE';
           const aisleRight = b.x < 0.5 * (minX + maxX);
           if (w >= h) {
             const r1 = Math.min(185, h * 0.27), r2 = Math.min(160, h * 0.23);
-            parts.push(`<circle cx="${x + w * 0.16}" cy="${cy}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<circle cx="${x + w * 0.36}" cy="${cy}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<rect x="${x + w * 0.78}" y="${y + 45}" width="${w * 0.19}" height="${h - 90}" fill="#1e293b" stroke="#fbbf24" stroke-width="22" />`);
+            blockParts.push(`<circle cx="${x + w * 0.16}" cy="${cy}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<circle cx="${x + w * 0.36}" cy="${cy}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<rect x="${x + w * 0.78}" y="${y + 45}" width="${w * 0.19}" height="${h - 90}" fill="#1e293b" stroke="#fbbf24" stroke-width="22" />`);
             const menuY = face === 'FACING_FRONT' ? (y + h - 45) : (y + 45);
-            parts.push(`<line x1="${x + 40}" y1="${menuY}" x2="${x + w - 40}" y2="${menuY}" stroke="#fb923c" stroke-width="55" />`);
-            parts.push(`<text x="${x + w * 0.60}" y="${cy + 55}" fill="#fde68a" font-size="135" font-weight="700" text-anchor="middle">${face === 'FACING_FRONT' ? '▼ RA ĐỒ & MENU' : 'RA ĐỒ & MENU'}</text>`);
+            blockParts.push(`<line x1="${x + 40}" y1="${menuY}" x2="${x + w - 40}" y2="${menuY}" stroke="#fb923c" stroke-width="55" />`);
+            blockParts.push(`<text x="${x + w * 0.60}" y="${cy + 55}" fill="#fde68a" font-size="135" font-weight="700" text-anchor="middle">${face === 'FACING_FRONT' ? '▼ RA ĐỒ & MENU' : 'RA ĐỒ & MENU'}</text>`);
           } else {
             const r1 = Math.min(180, w * 0.27), r2 = Math.min(155, w * 0.23);
             const menuX = aisleRight ? (x + w - 40) : (x + 40);
-            parts.push(`<line x1="${menuX}" y1="${y + 40}" x2="${menuX}" y2="${y + h - 40}" stroke="#fb923c" stroke-width="55" />`);
-            parts.push(`<circle cx="${cx}" cy="${y + h * 0.20}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<circle cx="${cx}" cy="${y + h * 0.42}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<text x="${cx}" y="${y + h * 0.76}" fill="#fde68a" font-size="130" font-weight="700" text-anchor="middle">${aisleRight ? '▶ MENU' : '◀ MENU'}</text>`);
+            blockParts.push(`<line x1="${menuX}" y1="${y + 40}" x2="${menuX}" y2="${y + h - 40}" stroke="#fb923c" stroke-width="55" />`);
+            blockParts.push(`<circle cx="${cx}" cy="${y + h * 0.20}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<circle cx="${cx}" cy="${y + h * 0.42}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<text x="${cx}" y="${y + h * 0.76}" fill="#fde68a" font-size="130" font-weight="700" text-anchor="middle">${aisleRight ? '▶ MENU' : '◀ MENU'}</text>`);
           }
         }
         else if (b.role === 'CASHIER') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(234,179,8,0.28)" stroke="#eab308" stroke-width="40" />`);
-          parts.push(`<text x="${cx}" y="${cy + 50}" fill="#fef08a" font-size="145" font-weight="700" text-anchor="middle">THU NGÂN</text>`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(234,179,8,0.28)" stroke="#eab308" stroke-width="40" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 50}" fill="#fef08a" font-size="145" font-weight="700" text-anchor="middle">THU NGÂN</text>`);
         }
         else if (b.role === 'BACK_KITCHEN') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="45" />`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="45" />`);
           const sd = Math.min(680, h * 0.34);
-          parts.push(`<rect x="${x + 35}" y="${y + 35}" width="${w * 0.30}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
-          parts.push(`<circle cx="${x + w * 0.11}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
-          parts.push(`<circle cx="${x + w * 0.24}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
-          parts.push(`<rect x="${x + w * 0.32}" y="${y + 35}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
-          parts.push(`<circle cx="${x + w * 0.415}" cy="${y + 35 + sd/2}" r="${Math.min(200, sd*0.33)}" fill="none" stroke="#fde047" stroke-width="26" />`);
-          parts.push(`<rect x="${x + 20}" y="${y + 20}" width="${w * 0.51}" height="${sd + 35}" fill="none" stroke="#e879f9" stroke-width="28" stroke-dasharray="90,60" />`);
-          parts.push(`<rect x="${x + w * 0.53}" y="${y + 35}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
-          parts.push(`<rect x="${x + w * 0.81}" y="${y + 35}" width="${w * 0.17}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
-          parts.push(`<rect x="${x + 35}" y="${y + 35 + sd + 30}" width="${w * 0.76}" height="180" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="18" />`);
+          blockParts.push(`<rect x="${x + 35}" y="${y + 35}" width="${w * 0.30}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
+          blockParts.push(`<circle cx="${x + w * 0.11}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
+          blockParts.push(`<circle cx="${x + w * 0.24}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
+          blockParts.push(`<rect x="${x + w * 0.32}" y="${y + 35}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
+          blockParts.push(`<circle cx="${x + w * 0.415}" cy="${y + 35 + sd/2}" r="${Math.min(200, sd*0.33)}" fill="none" stroke="#fde047" stroke-width="26" />`);
+          blockParts.push(`<rect x="${x + 20}" y="${y + 20}" width="${w * 0.51}" height="${sd + 35}" fill="none" stroke="#e879f9" stroke-width="28" stroke-dasharray="90,60" />`);
+          blockParts.push(`<rect x="${x + w * 0.53}" y="${y + 35}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
+          blockParts.push(`<rect x="${x + w * 0.81}" y="${y + 35}" width="${w * 0.17}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
+          blockParts.push(`<rect x="${x + 35}" y="${y + 35 + sd + 30}" width="${w * 0.76}" height="180" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="18" />`);
           const pd = Math.min(520, h * 0.24);
-          parts.push(`<rect x="${x + 40}" y="${y + h - pd - 120}" width="${w * 0.36}" height="${pd}" fill="#1e293b" stroke="#fb923c" stroke-width="20" />`);
-          parts.push(`<rect x="${x + w * 0.42}" y="${y + h - pd - 120}" width="${w * 0.26}" height="${pd}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
-          parts.push(`<text x="${cx}" y="${cy + 90}" fill="#fdba74" font-size="155" font-weight="700" text-anchor="middle">BẾP GA + XƯƠNG (HÚT MÙI) · RỬA</text>`);
+          blockParts.push(`<rect x="${x + 40}" y="${y + h - pd - 120}" width="${w * 0.36}" height="${pd}" fill="#1e293b" stroke="#fb923c" stroke-width="20" />`);
+          blockParts.push(`<rect x="${x + w * 0.42}" y="${y + h - pd - 120}" width="${w * 0.26}" height="${pd}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 90}" fill="#fdba74" font-size="155" font-weight="700" text-anchor="middle">BẾP GA + XƯƠNG (HÚT MÙI) · RỬA</text>`);
         }
         else if (b.role === 'COMBINED_KITCHEN_COUNTER') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="50" />`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="50" />`);
           const face = plan.counter_facing_used || 'FACING_SIDE_AISLE';
           const aisleRight = b.x < 0.5 * (minX + maxX);
           if (face === 'FACING_SIDE_AISLE') {
-            // Image 3: Street glass/orange-alu on bottom edge (y+h), Serving Counter + Menu facing side walkway!
-            parts.push(`<rect x="${x}" y="${y + h - 110}" width="${w}" height="110" fill="#ea580c" stroke="#fed7aa" stroke-width="22" />`);
+            blockParts.push(`<rect x="${x}" y="${y + h - 110}" width="${w}" height="110" fill="#ea580c" stroke="#fed7aa" stroke-width="22" />`);
             const sw = Math.min(700, w * 0.30);
             const cw = Math.min(680, w * 0.30);
             const sx = aisleRight ? (x + w - sw - 25) : (x + 25);
             const cxCook = aisleRight ? (x + 25) : (x + w - cw - 25);
             const yTop = y + 30, hSpan = h - 165;
-            // Vertical serving strip (Chan + Chần + Kệ bát + Menu highlight bar)
-            parts.push(`<rect x="${sx}" y="${yTop}" width="${sw}" height="${hSpan}" fill="rgba(245,158,11,0.32)" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<rect x="${sx}" y="${yTop}" width="${sw}" height="${hSpan}" fill="rgba(245,158,11,0.32)" stroke="#fbbf24" stroke-width="28" />`);
             const barX = aisleRight ? (sx + sw) : sx;
-            parts.push(`<line x1="${barX}" y1="${yTop}" x2="${barX}" y2="${yTop + hSpan}" stroke="#f97316" stroke-width="65" />`);
-            parts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.25}" r="${Math.min(155, sw*0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-            parts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.52}" r="${Math.min(138, sw*0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-            parts.push(`<rect x="${sx + 25}" y="${yTop + hSpan*0.70}" width="${sw - 50}" height="${hSpan*0.26}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
-            // Vertical cooking strip (Gas + Bone Pot under Hood + Fridge)
-            parts.push(`<rect x="${cxCook}" y="${yTop}" width="${cw}" height="${hSpan*0.36}" fill="#431407" stroke="#fb923c" stroke-width="22" />`);
-            parts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.38}" width="${cw}" height="${hSpan*0.26}" fill="#7c2d12" stroke="#fdba74" stroke-width="22" />`);
-            parts.push(`<rect x="${cxCook - 15}" y="${yTop - 15}" width="${cw + 30}" height="${hSpan*0.66}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
-            parts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.68}" width="${cw}" height="${hSpan*0.30}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
-            parts.push(`<text x="${cx}" y="${cy + 30}" fill="#ffedd5" font-size="135" font-weight="700" text-anchor="middle">${aisleRight ? 'BẾP ▶ MENU LỐI ĐI' : 'MENU LỐI ĐI ◀ BẾP'}</text>`);
+            blockParts.push(`<line x1="${barX}" y1="${yTop}" x2="${barX}" y2="${yTop + hSpan}" stroke="#f97316" stroke-width="65" />`);
+            blockParts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.25}" r="${Math.min(155, sw*0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            blockParts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.52}" r="${Math.min(138, sw*0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            blockParts.push(`<rect x="${sx + 25}" y="${yTop + hSpan*0.70}" width="${sw - 50}" height="${hSpan*0.26}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
+            blockParts.push(`<rect x="${cxCook}" y="${yTop}" width="${cw}" height="${hSpan*0.36}" fill="#431407" stroke="#fb923c" stroke-width="22" />`);
+            blockParts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.38}" width="${cw}" height="${hSpan*0.26}" fill="#7c2d12" stroke="#fdba74" stroke-width="22" />`);
+            blockParts.push(`<rect x="${cxCook - 15}" y="${yTop - 15}" width="${cw + 30}" height="${hSpan*0.66}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
+            blockParts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.68}" width="${cw}" height="${hSpan*0.30}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+            blockParts.push(`<text x="${cx}" y="${cy + 30}" fill="#ffedd5" font-size="135" font-weight="700" text-anchor="middle">${aisleRight ? 'BẾP ▶ MENU LỐI ĐI' : 'MENU LỐI ĐI ◀ BẾP'}</text>`);
           } else {
-            // Image 2: Serving Counter + Menu faces front door (bottom edge y+h); Cooking against rear (y)
             const sd = Math.min(640, h * 0.30);
             const serveY = y + h - sd - 35;
             const cookY = y + 35;
-            parts.push(`<rect x="${x + 35}" y="${serveY}" width="${w - 70}" height="${sd}" fill="rgba(245,158,11,0.34)" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<line x1="${x + 35}" y1="${serveY + sd}" x2="${x + w - 35}" y2="${serveY + sd}" stroke="#f97316" stroke-width="65" />`);
-            parts.push(`<circle cx="${x + w * 0.14}" cy="${serveY + sd/2}" r="${Math.min(165, sd * 0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-            parts.push(`<circle cx="${x + w * 0.32}" cy="${serveY + sd/2}" r="${Math.min(145, sd * 0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-            parts.push(`<rect x="${x + w * 0.78}" y="${serveY + 25}" width="${w * 0.19}" height="${sd - 50}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
-            parts.push(`<rect x="${x + 35}" y="${cookY}" width="${w * 0.27}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
-            parts.push(`<rect x="${x + w * 0.31}" y="${cookY}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
-            parts.push(`<rect x="${x + 20}" y="${cookY - 18}" width="${w * 0.50}" height="${sd + 36}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
-            parts.push(`<rect x="${x + w * 0.52}" y="${cookY}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
-            parts.push(`<rect x="${x + w * 0.80}" y="${cookY}" width="${w * 0.18}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
-            parts.push(`<text x="${cx}" y="${cy + 55}" fill="#ffedd5" font-size="140" font-weight="700" text-anchor="middle">▼ MẶT RA ĐỒ & MENU (QUAY CỬA CHÍNH)</text>`);
+            blockParts.push(`<rect x="${x + 35}" y="${serveY}" width="${w - 70}" height="${sd}" fill="rgba(245,158,11,0.34)" stroke="#fbbf24" stroke-width="28" />`);
+            blockParts.push(`<line x1="${x + 35}" y1="${serveY + sd}" x2="${x + w - 35}" y2="${serveY + sd}" stroke="#f97316" stroke-width="65" />`);
+            blockParts.push(`<circle cx="${x + w * 0.14}" cy="${serveY + sd/2}" r="${Math.min(165, sd * 0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            blockParts.push(`<circle cx="${x + w * 0.32}" cy="${serveY + sd/2}" r="${Math.min(145, sd * 0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            blockParts.push(`<rect x="${x + w * 0.78}" y="${serveY + 25}" width="${w * 0.19}" height="${sd - 50}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
+            blockParts.push(`<rect x="${x + 35}" y="${cookY}" width="${w * 0.27}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
+            blockParts.push(`<rect x="${x + w * 0.31}" y="${cookY}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
+            blockParts.push(`<rect x="${x + 20}" y="${cookY - 18}" width="${w * 0.50}" height="${sd + 36}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
+            blockParts.push(`<rect x="${x + w * 0.52}" y="${cookY}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
+            blockParts.push(`<rect x="${x + w * 0.80}" y="${cookY}" width="${w * 0.18}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
+            blockParts.push(`<text x="${cx}" y="${cy + 55}" fill="#ffedd5" font-size="140" font-weight="700" text-anchor="middle">▼ MẶT RA ĐỒ & MENU (QUAY CỬA CHÍNH)</text>`);
           }
         }
         else if (b.role === 'LOGO_WALL') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#9a3412" stroke="#fb923c" stroke-width="35" />`);
-          parts.push(`<text x="${cx}" y="${cy + 45}" fill="#ffedd5" font-size="125" font-weight="800" text-anchor="middle" transform="rotate(-90 ${cx} ${cy})">VÁCH LOGO</text>`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#9a3412" stroke="#fb923c" stroke-width="35" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 45}" fill="#ffedd5" font-size="125" font-weight="800" text-anchor="middle" transform="rotate(-90 ${cx} ${cy})">VÁCH LOGO</text>`);
         }
         else if (b.role === 'WC_ZONE') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(168,85,247,0.20)" stroke="#a855f7" stroke-width="50" />`);
-          parts.push(`<rect x="${x + w - 420}" y="${y + 140}" width="300" height="440" rx="90" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
-          parts.push(`<circle cx="${x + 300}" cy="${y + 280}" r="160" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
-          parts.push(`<text x="${cx}" y="${cy + 180}" fill="#e9d5ff" font-size="210" font-weight="700" text-anchor="middle">WC</text>`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(168,85,247,0.20)" stroke="#a855f7" stroke-width="50" />`);
+          blockParts.push(`<rect x="${x + w - 420}" y="${y + 140}" width="300" height="440" rx="90" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
+          blockParts.push(`<circle cx="${x + 300}" cy="${y + 280}" r="160" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 180}" fill="#e9d5ff" font-size="210" font-weight="700" text-anchor="middle">WC</text>`);
         }
         else if (b.role === 'THAN_TAI') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(239,68,68,0.28)" stroke="#f87171" stroke-width="36" />`);
-          parts.push(`<circle cx="${cx}" cy="${cy}" r="${Math.min(w, h) * 0.28}" fill="none" stroke="#fca5a5" stroke-width="24" />`);
-          parts.push(`<text x="${cx}" y="${y - 60}" fill="#fca5a5" font-size="135" font-weight="700" text-anchor="middle">THẦN TÀI</text>`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(239,68,68,0.28)" stroke="#f87171" stroke-width="36" />`);
+          blockParts.push(`<circle cx="${cx}" cy="${cy}" r="${Math.min(w, h) * 0.28}" fill="none" stroke="#fca5a5" stroke-width="24" />`);
+          blockParts.push(`<text x="${cx}" y="${y - 60}" fill="#fca5a5" font-size="135" font-weight="700" text-anchor="middle">THẦN TÀI</text>`);
         }
         else if (b.role === 'DRINK_FRIDGE') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(6,182,212,0.26)" stroke="#22d3ee" stroke-width="36" />`);
-          parts.push(`<line x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="#67e8f9" stroke-width="20" />`);
-          parts.push(`<text x="${cx}" y="${cy + 45}" fill="#cffafe" font-size="120" font-weight="700" text-anchor="middle">TỦ NƯỚC</text>`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(6,182,212,0.26)" stroke="#22d3ee" stroke-width="36" />`);
+          blockParts.push(`<line x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="#67e8f9" stroke-width="20" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 45}" fill="#cffafe" font-size="120" font-weight="700" text-anchor="middle">TỦ NƯỚC</text>`);
         }
         else if (b.role === 'DISHWASH_ZONE') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(59,130,246,0.18)" stroke="#60a5fa" stroke-width="40" />`);
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(59,130,246,0.18)" stroke="#60a5fa" stroke-width="40" />`);
           const dt = plan.dishwash_type || 'POSEIDON_FAST';
           if (dt === 'POSEIDON_FAST') {
             const pw = Math.min(650, w * 0.42);
             const pd = Math.min(700, h - 80);
-            parts.push(`<rect x="${x + 30}" y="${y + 30}" width="${pw}" height="${pd}" fill="#172554" stroke="#38bdf8" stroke-width="26" />`);
-            parts.push(`<circle cx="${x + 30 + pw/2}" cy="${y + 30 + pd/2}" r="${Math.min(130, pw*0.25)}" fill="none" stroke="#93c5fd" stroke-width="22" />`);
+            blockParts.push(`<rect x="${x + 30}" y="${y + 30}" width="${pw}" height="${pd}" fill="#172554" stroke="#38bdf8" stroke-width="26" />`);
+            blockParts.push(`<circle cx="${x + 30 + pw/2}" cy="${y + 30 + pd/2}" r="${Math.min(130, pw*0.25)}" fill="none" stroke="#93c5fd" stroke-width="22" />`);
             if (w - pw - 80 >= 380) {
-              parts.push(`<rect x="${x + pw + 55}" y="${y + 30}" width="${w - pw - 85}" height="${Math.min(600, pd)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+              blockParts.push(`<rect x="${x + pw + 55}" y="${y + 30}" width="${w - pw - 85}" height="${Math.min(600, pd)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
             }
-            parts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">POSEIDON + KỆ BÁT</text>`);
+            blockParts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">POSEIDON + KỆ BÁT</text>`);
           } else if (dt === 'ULTRASONIC_1M8_DRYER' || dt === 'DISHWASHER_1M8') {
             const topH = Math.min(760, h * 0.54);
             const mW = Math.min(1800, w * 0.58);
-            parts.push(`<rect x="${x + 28}" y="${y + 28}" width="${mW}" height="${topH}" fill="#172554" stroke="#38bdf8" stroke-width="24" />`);
+            blockParts.push(`<rect x="${x + 28}" y="${y + 28}" width="${mW}" height="${topH}" fill="#172554" stroke="#38bdf8" stroke-width="24" />`);
             if (w - mW - 70 >= 420) {
-              parts.push(`<rect x="${x + mW + 50}" y="${y + 28}" width="${w - mW - 78}" height="${Math.min(600, topH)}" fill="#312e81" stroke="#a5b4fc" stroke-width="24" />`);
+              blockParts.push(`<rect x="${x + mW + 50}" y="${y + 28}" width="${w - mW - 78}" height="${Math.min(600, topH)}" fill="#312e81" stroke="#a5b4fc" stroke-width="24" />`);
             }
-            parts.push(`<rect x="${x + 28}" y="${y + topH + 50}" width="${w - 56}" height="${Math.max(220, h - topH - 110)}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
-            parts.push(`<text x="${cx}" y="${cy + 45}" fill="#bfdbfe" font-size="120" font-weight="700" text-anchor="middle">MÁY 1M8 + SẤY 1M2 + KỆ</text>`);
+            blockParts.push(`<rect x="${x + 28}" y="${y + topH + 50}" width="${w - 56}" height="${Math.max(220, h - topH - 110)}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+            blockParts.push(`<text x="${cx}" y="${cy + 45}" fill="#bfdbfe" font-size="120" font-weight="700" text-anchor="middle">MÁY 1M8 + SẤY 1M2 + KỆ</text>`);
           } else {
             const wH = Math.min(600, h * 0.50);
             const wW = w >= 1650 ? Math.min(1350, w * 0.65) : (w - 60);
-            parts.push(`<rect x="${x + 30}" y="${y + 30}" width="${wW}" height="${wH}" fill="#0f2942" stroke="#38bdf8" stroke-width="24" />`);
-            parts.push(`<circle cx="${x + 30 + wW*0.36}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
-            parts.push(`<circle cx="${x + 30 + wW*0.72}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
+            blockParts.push(`<rect x="${x + 30}" y="${y + 30}" width="${wW}" height="${wH}" fill="#0f2942" stroke="#38bdf8" stroke-width="24" />`);
+            blockParts.push(`<circle cx="${x + 30 + wW*0.36}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
+            blockParts.push(`<circle cx="${x + 30 + wW*0.72}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
             if (w - wW - 75 >= 420) {
-              parts.push(`<rect x="${x + wW + 50}" y="${y + 30}" width="${w - wW - 80}" height="${h - 60}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+              blockParts.push(`<rect x="${x + wW + 50}" y="${y + 30}" width="${w - wW - 80}" height="${h - 60}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
             } else {
-              parts.push(`<rect x="${x + 30}" y="${y + wH + 55}" width="${w - 60}" height="${Math.max(220, h - wH - 95)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+              blockParts.push(`<rect x="${x + 30}" y="${y + wH + 55}" width="${w - 60}" height="${Math.max(220, h - wH - 95)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
             }
-            parts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">RỬA BỆT + KỆ BÁT</text>`);
+            blockParts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">RỬA BỆT + KỆ BÁT</text>`);
           }
         }
+        else {
+          blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(148,163,184,0.22)" stroke="#94a3b8" stroke-width="35" />`);
+          blockParts.push(`<text x="${cx}" y="${cy + 45}" fill="#e2e8f0" font-size="125" font-weight="700" text-anchor="middle">${b.role}</text>`);
+        }
+
+        if (editable) {
+          // Invisible hit area covering full footprint so small gaps between table/chairs are easy to grab
+          blockParts.unshift(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(255,255,255,0.001)" />`);
+          if (errorIndices.has(idx)) {
+            blockParts.push(`<rect x="${x - 22}" y="${y - 22}" width="${w + 44}" height="${h + 44}" fill="rgba(239,68,68,0.22)" stroke="#ef4444" stroke-width="65" />`);
+          }
+          if (idx === selectedIdx) {
+            blockParts.push(`<rect x="${x - 35}" y="${y - 35}" width="${w + 70}" height="${h + 70}" fill="none" stroke="#38bdf8" stroke-width="58" stroke-dasharray="110,65" />`);
+          }
+        }
+
+        const gClass = editable ? 'plan-block editable' : 'plan-block';
+        parts.push(`<g class="${gClass}" data-block-idx="${idx}">${blockParts.join('')}</g>`);
       }
 
       parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
       parts.push(`<text x="${minX - wt - 240}" y="${D/2}" fill="#94a3b8" font-size="230" text-anchor="middle" transform="rotate(-90 ${minX - wt - 240} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
 
-      return `<svg class="preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
+      return `<svg class="${svgClass}" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
     }
 
     function openZoom(planId, title) {
@@ -1536,50 +1641,21 @@
         wrap.innerHTML = '<div class="plans-grid" id="plansGrid"></div>';
         const grid = document.getElementById('plansGrid');
         lastPlanSvgs = {};
+        currentSessionId = data.session_id;
+        currentSite = data.site;
+        currentPlanItems = {};
 
-        let maxSeats = 0;
         for (const item of data.plans) {
-          const p = item.plan, sc = item.scorecard;
-          maxSeats = Math.max(maxSeats, p.total_seats || 0);
-          const refs = (sc.nearest_references || []).map(r => r.project_file).join(', ');
-          const svgHtml = renderPlanSvg(data.site, p);
-          lastPlanSvgs[p.plan_id] = svgHtml;
-          const cardTitle = `${p.plan_id} — ${p.label}`;
-
-          const scNotes = (sc.checks || [])
-            .filter(c => c.flag !== 'GREEN')
-            .map(c => `<div style="font-size:11px;color:${c.flag === 'RED' ? '#fca5a5' : '#fde68a'};margin-top:2px;">• ${c.metric}: ${c.message}</div>`)
-            .join('');
-
+          currentPlanItems[item.plan.plan_id] = item;
           const div = document.createElement('div');
           div.className = 'plan-card';
-          div.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong>${p.plan_id}</strong>
-              <span class="badge ${sc.overall_flag}">${sc.score}/100 (${sc.overall_flag})</span>
-            </div>
-            <div class="kpi" style="color:#38bdf8;font-weight:600;margin-top:2px;">${p.label}</div>
-            <div class="svg-wrap" onclick="openZoom('${p.plan_id}', '${cardTitle.replace(/'/g, '')}')">
-              ${svgHtml}
-              <span class="zoom-hint">🔍 Phóng to</span>
-            </div>
-            <div class="kpi">
-              🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
-              📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Cần kiểm tra ⚠'}<br/>
-              📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
-            </div>
-            ${scNotes}
-            <div class="actions">
-              <a href="${item.download_url}" download>⬇ Tải .dxf</a>
-              <button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
-              <button type="button" class="full" onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất Trọn Bộ MB-01..04 + BOQ</button>
-            </div>`;
+          div.id = `planCard_${item.plan.plan_id}`;
+          div.innerHTML = renderPlanCardInnerHtml(currentSessionId, currentSite, item);
           grid.appendChild(div);
         }
 
-        document.getElementById('badgePlansTab').textContent = `${data.plans.length} PA · tối đa ${maxSeats} ghế`;
+        refreshPlansSummaryBadges();
         document.getElementById('stepBtn2').classList.add('done');
-        document.getElementById('stepSub2').textContent = `Đã sinh ${data.plans.length} phương án · tối đa ${maxSeats} ghế`;
         switchWorkspaceTab('plans');
         showToast(`Đã sinh thành công ${data.plans.length} phương án 2D (${data.source_format})!`, 'success');
       } catch (err) {
@@ -1588,6 +1664,333 @@
       } finally {
         btn.disabled = false;
         btn.textContent = '⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)';
+      }
+    }
+
+    function renderPlanCardInnerHtml(sessionId, site, item) {
+      const p = item.plan, sc = item.scorecard;
+      const refs = (sc.nearest_references || []).map(r => r.project_file).join(', ');
+      const svgHtml = renderPlanSvg(site, p);
+      lastPlanSvgs[p.plan_id] = svgHtml;
+      const cardTitle = `${p.plan_id} — ${p.label}`;
+      const scNotes = (sc.checks || [])
+        .filter(c => c.flag !== 'GREEN')
+        .map(c => `<div style="font-size:11px;color:${c.flag === 'RED' ? '#fca5a5' : '#fde68a'};margin-top:2px;">• ${c.metric}: ${c.message}</div>`)
+        .join('');
+
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong>${p.plan_id}</strong>
+          <span class="badge ${sc.overall_flag}">${sc.score}/100 (${sc.overall_flag})</span>
+        </div>
+        <div class="kpi" style="color:#38bdf8;font-weight:600;margin-top:2px;">${p.label}</div>
+        <div class="svg-wrap" onclick="openZoom('${p.plan_id}', '${cardTitle.replace(/'/g, '')}')">
+          ${svgHtml}
+          <span class="zoom-hint">🔍 Phóng to</span>
+        </div>
+        <div class="kpi">
+          🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
+          📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Cần kiểm tra ⚠'}<br/>
+          📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
+        </div>
+        ${scNotes}
+        <div class="actions">
+          <button type="button" class="secondary full" onclick="openEditModal('${p.plan_id}')">✏️ Chỉnh nhanh mặt bằng</button>
+          <a href="${item.download_url}" download>⬇ Tải .dxf</a>
+          <button type="button" class="cad-btn" onclick="openInAutoCAD('${sessionId}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
+          <button type="button" class="full" onclick="deployFromSession('${sessionId}','${item.dxf_filename}')">📐 Xuất Trọn Bộ MB-01..04 + BOQ</button>
+        </div>`;
+    }
+
+    function refreshPlansSummaryBadges() {
+      const items = Object.values(currentPlanItems);
+      if (!items.length) return;
+      const maxSeats = Math.max(...items.map(it => it.plan.total_seats || 0));
+      document.getElementById('badgePlansTab').textContent = `${items.length} PA · tối đa ${maxSeats} ghế`;
+      document.getElementById('stepSub2').textContent = `Đã sinh ${items.length} phương án · tối đa ${maxSeats} ghế`;
+    }
+
+    // --- INTERACTIVE 2D PLAN EDITOR (STEP 3 HYBRID) ---
+    function clonePlacedBlocks(blocks) {
+      return JSON.parse(JSON.stringify(blocks || []));
+    }
+
+    function computeSiteBounds(site) {
+      const xs = site.boundary_polygon.map(p => p[0]);
+      const ys = site.boundary_polygon.map(p => p[1]);
+      return {
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      };
+    }
+
+    function openEditModal(planId) {
+      const item = currentPlanItems[planId];
+      if (!item || !currentSite || !currentSessionId) {
+        return showToast('Chưa có dữ liệu phương án để chỉnh sửa.', 'warn');
+      }
+      editState = {
+        open: true,
+        planId,
+        plan: JSON.parse(JSON.stringify(item.plan)),
+        selectedIdx: item.plan.placed_blocks.length > 0 ? 0 : -1,
+        undoStack: [],
+        errorIndices: new Set(),
+        dragging: false,
+        dragMoved: false,
+        dragOffsetX: 0,
+        dragOffsetY: 0,
+        dragStartSnapshot: null,
+        bounds: computeSiteBounds(currentSite),
+      };
+      document.getElementById('editModalTitle').textContent = `✏️ Chỉnh nhanh mặt bằng — ${item.plan.plan_id} (${item.plan.label})`;
+      const banner = document.getElementById('editCollisionBanner');
+      banner.className = 'edit-banner';
+      banner.textContent = '';
+      renderEditModal();
+      document.getElementById('editPlanModal').classList.add('open');
+    }
+
+    function closeEditModal() {
+      editState.open = false;
+      editState.dragging = false;
+      document.getElementById('editPlanModal').classList.remove('open');
+    }
+
+    function pushUndoSnapshot(snapshot) {
+      editState.undoStack.push(snapshot);
+      if (editState.undoStack.length > 50) editState.undoStack.shift();
+    }
+
+    function updateEditToolbar() {
+      const blocks = (editState.plan && editState.plan.placed_blocks) || [];
+      const totalSeats = blocks.reduce((acc, b) => acc + Math.max(0, Number(b.seats) || 0), 0);
+      document.getElementById('editSeatsBadge').textContent = `🪑 ${totalSeats} ghế · ${blocks.length} block`;
+
+      const hasSel = editState.selectedIdx >= 0 && editState.selectedIdx < blocks.length;
+      document.getElementById('btnEditRotate').disabled = !hasSel;
+      document.getElementById('btnEditDuplicate').disabled = !hasSel;
+      document.getElementById('btnEditDelete').disabled = !hasSel;
+      document.getElementById('btnEditUndo').disabled = editState.undoStack.length === 0;
+
+      const infoEl = document.getElementById('editSelectedInfo');
+      if (hasSel) {
+        const b = blocks[editState.selectedIdx];
+        infoEl.innerHTML =
+          `<strong>#${editState.selectedIdx} · ${b.role}</strong>` +
+          `<span>X: <b>${Math.round(b.x)}</b> mm</span>` +
+          `<span>Y: <b>${Math.round(b.y)}</b> mm</span>` +
+          `<span>Xoay: <b>${Math.round(b.rotation_deg || 0)}°</b></span>` +
+          `<span>Ghế: <b>${b.seats || 0}</b></span>`;
+      } else {
+        infoEl.textContent = 'Chưa chọn block nào — bấm vào bàn, quầy hoặc thiết bị trên bản vẽ để chỉnh sửa.';
+      }
+    }
+
+    function renderEditModal() {
+      if (!editState.open || !currentSite || !editState.plan) return;
+      const container = document.getElementById('editSvgContainer');
+      container.innerHTML = renderPlanSvg(currentSite, editState.plan, {
+        editable: true,
+        selectedIdx: editState.selectedIdx,
+        errorIndices: editState.errorIndices,
+        svgClass: 'edit-svg',
+      });
+      updateEditToolbar();
+    }
+
+    function clientToSiteCoords(svgEl, clientX, clientY, maxY) {
+      const ctm = svgEl.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svgEl.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const svgPt = pt.matrixTransform(ctm.inverse());
+      return { x: svgPt.x, y: maxY - svgPt.y };
+    }
+
+    function wireEditSvgPointerEvents() {
+      const container = document.getElementById('editSvgContainer');
+      if (!container) return;
+
+      container.addEventListener('pointerdown', e => {
+        if (!editState.open || !editState.plan || !editState.bounds) return;
+        const svgEl = container.querySelector('svg');
+        if (!svgEl) return;
+        const grp = e.target.closest('g[data-block-idx]');
+        if (!grp) {
+          editState.selectedIdx = -1;
+          editState.dragging = false;
+          renderEditModal();
+          return;
+        }
+        const idx = Number(grp.getAttribute('data-block-idx'));
+        if (!Number.isInteger(idx) || idx < 0 || idx >= editState.plan.placed_blocks.length) return;
+        const sitePt = clientToSiteCoords(svgEl, e.clientX, e.clientY, editState.bounds.maxY);
+        if (!sitePt) return;
+
+        const blk = editState.plan.placed_blocks[idx];
+        editState.selectedIdx = idx;
+        editState.dragging = true;
+        editState.dragMoved = false;
+        editState.dragOffsetX = blk.x - sitePt.x;
+        editState.dragOffsetY = blk.y - sitePt.y;
+        editState.dragStartSnapshot = clonePlacedBlocks(editState.plan.placed_blocks);
+        try { container.setPointerCapture(e.pointerId); } catch (_) {}
+        renderEditModal();
+      });
+
+      container.addEventListener('pointermove', e => {
+        if (!editState.open || !editState.dragging || editState.selectedIdx < 0 || !editState.bounds) return;
+        const svgEl = container.querySelector('svg');
+        if (!svgEl) return;
+        const sitePt = clientToSiteCoords(svgEl, e.clientX, e.clientY, editState.bounds.maxY);
+        if (!sitePt) return;
+
+        const b = editState.bounds;
+        const margin = 450;
+        const rawX = sitePt.x + editState.dragOffsetX;
+        const rawY = sitePt.y + editState.dragOffsetY;
+        const snappedX = Math.max(b.minX - margin, Math.min(b.maxX + margin, Math.round(rawX / 50) * 50));
+        const snappedY = Math.max(b.minY - margin, Math.min(b.maxY + margin, Math.round(rawY / 50) * 50));
+
+        const blk = editState.plan.placed_blocks[editState.selectedIdx];
+        if (!blk) return;
+        if (blk.x !== snappedX || blk.y !== snappedY) {
+          editState.dragMoved = true;
+          blk.x = snappedX;
+          blk.y = snappedY;
+          renderEditModal();
+        }
+      });
+
+      const finishDrag = e => {
+        if (!editState.dragging) return;
+        editState.dragging = false;
+        try { container.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (editState.dragMoved && editState.dragStartSnapshot) {
+          pushUndoSnapshot(editState.dragStartSnapshot);
+          editState.dragStartSnapshot = null;
+          updateEditToolbar();
+        }
+      };
+      container.addEventListener('pointerup', finishDrag);
+      container.addEventListener('pointercancel', finishDrag);
+    }
+
+    function editRotateSelected() {
+      if (!editState.open || editState.selectedIdx < 0) return;
+      const blk = editState.plan.placed_blocks[editState.selectedIdx];
+      if (!blk) return;
+      pushUndoSnapshot(clonePlacedBlocks(editState.plan.placed_blocks));
+      blk.rotation_deg = ((Math.round(blk.rotation_deg || 0) + 90) % 360 + 360) % 360;
+      renderEditModal();
+    }
+
+    function editDuplicateSelected() {
+      if (!editState.open || editState.selectedIdx < 0 || !editState.bounds) return;
+      const blk = editState.plan.placed_blocks[editState.selectedIdx];
+      if (!blk) return;
+      pushUndoSnapshot(clonePlacedBlocks(editState.plan.placed_blocks));
+      const copy = JSON.parse(JSON.stringify(blk));
+      const b = editState.bounds;
+      if (copy.x + 600 <= b.maxX) {
+        copy.x = Math.round((copy.x + 600) / 50) * 50;
+      } else {
+        copy.y = Math.round((copy.y + 600) / 50) * 50;
+      }
+      editState.plan.placed_blocks.push(copy);
+      editState.selectedIdx = editState.plan.placed_blocks.length - 1;
+      renderEditModal();
+    }
+
+    function editDeleteSelected() {
+      if (!editState.open || editState.selectedIdx < 0) return;
+      if (editState.selectedIdx >= editState.plan.placed_blocks.length) return;
+      pushUndoSnapshot(clonePlacedBlocks(editState.plan.placed_blocks));
+      editState.plan.placed_blocks.splice(editState.selectedIdx, 1);
+      editState.errorIndices.clear();
+      editState.selectedIdx = Math.min(editState.selectedIdx, editState.plan.placed_blocks.length - 1);
+      renderEditModal();
+    }
+
+    function editUndo() {
+      if (!editState.open || editState.undoStack.length === 0) return;
+      editState.plan.placed_blocks = editState.undoStack.pop();
+      editState.errorIndices.clear();
+      if (editState.selectedIdx >= editState.plan.placed_blocks.length) {
+        editState.selectedIdx = editState.plan.placed_blocks.length - 1;
+      }
+      renderEditModal();
+    }
+
+    async function saveEditedPlan() {
+      if (!serverOnline) return setOfflineUI();
+      if (!editState.open || !currentSessionId || !editState.plan) return;
+
+      const btn = document.getElementById('btnEditSave');
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang lưu & kiểm tra...';
+
+      try {
+        const res = await fetch('/api/plan/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: currentSessionId,
+            plan_id: editState.planId,
+            placed_blocks: editState.plan.placed_blocks,
+          }),
+        });
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+        const data = await res.json();
+
+        editState.plan = JSON.parse(JSON.stringify(data.plan));
+        const rep = data.collision_report || {};
+        const errSet = new Set();
+        for (const i of (rep.out_of_bounds_indices || [])) errSet.add(i);
+        for (const i of (rep.obstacle_collisions || [])) errSet.add(i);
+        for (const pair of (rep.overlapping_pairs || [])) {
+          if (Array.isArray(pair)) pair.forEach(i => errSet.add(i));
+        }
+        editState.errorIndices = errSet;
+
+        const banner = document.getElementById('editCollisionBanner');
+        if (rep.passed) {
+          banner.className = 'edit-banner ok';
+          banner.textContent = `✅ Không va chạm, lối đi thông thoáng · Đã cập nhật ${data.plan.total_seats} ghế, Scorecard ${data.scorecard.score}/100 (${data.scorecard.overall_flag}) và ghi đè ${data.dxf_filename}.`;
+        } else {
+          const issues = [];
+          if ((rep.out_of_bounds_indices || []).length) issues.push(`vượt tường (${rep.out_of_bounds_indices.length} block)`);
+          if ((rep.overlapping_pairs || []).length) issues.push(`chồng lấn (${rep.overlapping_pairs.length} cặp)`);
+          if ((rep.obstacle_collisions || []).length) issues.push(`đụng cột/vật cản (${rep.obstacle_collisions.length} block)`);
+          if (rep.aisle_connected === false) issues.push(`tắc lối đi chính (< ${rep.min_aisle_mm || 900} mm)`);
+          banner.className = 'edit-banner err';
+          banner.textContent = `⚠ Phát hiện lỗi hình học: ${issues.join(' · ')}. Các block lỗi đã được tô viền đỏ — kéo chỉnh lại rồi bấm Lưu!`;
+        }
+
+        // Sync updated plan + scorecard back to main plan card
+        const updatedItem = {
+          plan: data.plan,
+          scorecard: data.scorecard,
+          dxf_filename: data.dxf_filename,
+          download_url: data.download_url,
+        };
+        currentPlanItems[editState.planId] = updatedItem;
+        const cardEl = document.getElementById(`planCard_${editState.planId}`);
+        if (cardEl) {
+          cardEl.innerHTML = renderPlanCardInnerHtml(currentSessionId, currentSite, updatedItem);
+        }
+        refreshPlansSummaryBadges();
+        renderEditModal();
+        showToast(rep.passed ? 'Đã lưu mặt bằng mới & xuất lại .dxf sạch va chạm!' : 'Đã lưu nhưng còn cảnh báo va chạm — xem banner đỏ.', rep.passed ? 'success' : 'warn');
+      } catch (err) {
+        showToast('Lỗi lưu chỉnh sửa: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 Lưu & Kiểm tra va chạm';
       }
     }
 
@@ -1743,7 +2146,13 @@
 
     wireDropzone('siteDropzone', onSiteFileSelected);
     wireDropzone('approvedDropzone', onApprovedFileSelected);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeZoom(); });
+    wireEditSvgPointerEvents();
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeZoom();
+        closeEditModal();
+      }
+    });
 
     // Init
     loadBrands();

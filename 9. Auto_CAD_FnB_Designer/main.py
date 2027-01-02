@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
@@ -14,12 +15,23 @@ from pydantic import BaseModel
 
 from core.autocad_bridge import find_accoreconsole, open_in_autocad
 from core.brand_manager import create_derived_brand_profile, list_brands, load_brand_standards
+from core.collision_gate import validate_layout
 from core.dxf_exporter import export_layout_plan_dxf
 from core.reference_auditor import (
     audit_layout_against_references,
     promote_project_to_reference,
 )
-from core.schemas import CombinedZonePosition, CounterFacing, DishwashType, FloorMode, KitchenCounterMode, SeatingStyle
+from core.schemas import (
+    CombinedZonePosition,
+    CounterFacing,
+    DishwashType,
+    FloorMode,
+    KitchenCounterMode,
+    LayoutPlan,
+    PlacedBlock,
+    SeatingStyle,
+    SiteIR,
+)
 from core.site_parser import (
     create_site_template_dxf,
     inspect_site_upload,
@@ -85,6 +97,12 @@ class CreateBrandRequest(BaseModel):
     base_brand_id: str = "pho_ly_quoc_su"
     file_prefix: Optional[str] = None
     project_subtitle: str = "THIẾT KẾ NỘI THẤT NHÀ HÀNG PHỞ"
+
+
+class UpdatePlanRequest(BaseModel):
+    session_id: str
+    plan_id: str
+    placed_blocks: List[PlacedBlock]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -321,6 +339,16 @@ async def api_generate_plans(
             }
         )
 
+    session_meta = {
+        "brand_id": resolved_brand_id,
+        "site": site.model_dump(),
+        "plans": {p.plan_id: p.model_dump() for p in plans},
+    }
+    (session_dir / "session_meta.json").write_text(
+        json.dumps(session_meta, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
     return {
         "session_id": session_id,
         "source_format": source_format,
@@ -331,6 +359,90 @@ async def api_generate_plans(
         "site": site.model_dump(),
         "summary": _summarize_site(site),
         "plans": plan_payloads,
+    }
+
+
+@app.post("/api/plan/update")
+def api_update_plan(req: UpdatePlanRequest):
+    meta_path = _safe_session_file(req.session_id, "session_meta.json")
+    if not meta_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy session_meta.json cho phiên làm việc này.",
+        )
+
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Không thể đọc session_meta.json: {exc}")
+
+    plans_map = meta.get("plans") or {}
+    if req.plan_id not in plans_map:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy phương án '{req.plan_id}' trong phiên làm việc.",
+        )
+
+    site = SiteIR.model_validate(meta["site"])
+    brand_id = meta.get("brand_id") or "pho_ly_quoc_su"
+    try:
+        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, brand_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    base_plan = LayoutPlan.model_validate(plans_map[req.plan_id])
+    total_seats = sum(max(0, int(b.seats)) for b in req.placed_blocks)
+    table_counts: Dict[str, int] = {}
+    for b in req.placed_blocks:
+        if b.role.startswith("TABLE_"):
+            table_counts[b.role] = table_counts.get(b.role, 0) + 1
+
+    updated_plan = base_plan.model_copy(
+        update={
+            "placed_blocks": req.placed_blocks,
+            "total_seats": total_seats,
+            "table_counts": table_counts,
+        }
+    )
+
+    report = validate_layout(
+        site,
+        updated_plan,
+        min_aisle_mm=standards.ergonomics.main_aisle_min_mm,
+    )
+    updated_plan = updated_plan.model_copy(update={"collision_free": report.passed})
+
+    session_dir = meta_path.parent
+    out_name = f"{standards.brand_overrides.file_prefix}_{updated_plan.plan_id}.dxf"
+    out_dxf = session_dir / out_name
+    export_layout_plan_dxf(
+        site=site,
+        plan=updated_plan,
+        standards=standards,
+        output_dxf=out_dxf,
+        master_blocks_dxf=master_blocks if master_blocks.is_file() else None,
+    )
+
+    scorecard = audit_layout_against_references(site, updated_plan, ref_dir)
+
+    plans_map[req.plan_id] = updated_plan.model_dump()
+    meta["plans"] = plans_map
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {
+        "session_id": req.session_id,
+        "plan": updated_plan.model_dump(),
+        "collision_report": {
+            "passed": report.passed,
+            "out_of_bounds_indices": report.out_of_bounds_indices,
+            "overlapping_pairs": [list(p) for p in report.overlapping_pairs],
+            "obstacle_collisions": report.obstacle_collisions,
+            "aisle_connected": report.aisle_connected,
+            "min_aisle_mm": report.min_aisle_mm,
+        },
+        "scorecard": scorecard.model_dump(),
+        "dxf_filename": out_name,
+        "download_url": f"/api/download/{req.session_id}/{out_name}",
     }
 
 

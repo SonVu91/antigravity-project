@@ -215,3 +215,85 @@ def test_api_inspect_site_and_plan_with_app8_dxf_and_error_handling() -> None:
     )
     assert bad_deploy.status_code == 400
     assert "detail" in bad_deploy.json()
+
+
+def test_api_plan_update_edited_blocks_recomputes_seats_collision_and_dxf(tmp_path: Path) -> None:
+    # 1. Generate a valid session and pick the first layout option
+    plan_res = client.post(
+        "/api/plan",
+        data={
+            "brand_id": "pho_ly_quoc_su",
+            "project_name": "update_e2e_shop",
+            "floor_mode": "GROUND_FULL",
+            "kitchen_counter_mode": "SPLIT_COUNTER_KITCHEN",
+            "width_mm": "6000",
+            "depth_mm": "13000",
+        },
+    )
+    assert plan_res.status_code == 200
+    pdata = plan_res.json()
+    session_id = pdata["session_id"]
+    pa1 = pdata["plans"][0]["plan"]
+    old_seats = pa1["total_seats"]
+
+    edited_blocks = [dict(b) for b in pa1["placed_blocks"]]
+    table_indices = [
+        idx for idx, b in enumerate(edited_blocks)
+        if str(b.get("role", "")).startswith("TABLE_") and int(b.get("seats", 0)) > 0
+    ]
+    assert len(table_indices) >= 2
+
+    # 2. Move first table (+150 mm X, +90 deg) and remove second table
+    move_idx = table_indices[0]
+    remove_idx = table_indices[1]
+    edited_blocks[move_idx]["x"] = float(edited_blocks[move_idx]["x"]) + 150.0
+    edited_blocks[move_idx]["rotation_deg"] = (float(edited_blocks[move_idx]["rotation_deg"]) + 90.0) % 360.0
+    removed_seats = int(edited_blocks[remove_idx]["seats"])
+    edited_blocks.pop(remove_idx)
+
+    # 3. POST /api/plan/update and verify recomputed seats, collision_report, scorecard & DXF
+    upd_res = client.post(
+        "/api/plan/update",
+        json={
+            "session_id": session_id,
+            "plan_id": pa1["plan_id"],
+            "placed_blocks": edited_blocks,
+        },
+    )
+    assert upd_res.status_code == 200
+    udata = upd_res.json()
+    assert udata["session_id"] == session_id
+    assert udata["plan"]["total_seats"] == old_seats - removed_seats
+
+    rep = udata["collision_report"]
+    for key in (
+        "passed",
+        "out_of_bounds_indices",
+        "overlapping_pairs",
+        "obstacle_collisions",
+        "aisle_connected",
+        "min_aisle_mm",
+    ):
+        assert key in rep
+
+    sc = udata["scorecard"]
+    assert isinstance(sc.get("score"), (int, float))
+    assert sc.get("overall_flag") in ("GREEN", "YELLOW", "RED")
+
+    dl_dxf = client.get(udata["download_url"])
+    assert dl_dxf.status_code == 200
+    saved_dxf = tmp_path / udata["dxf_filename"]
+    saved_dxf.write_bytes(dl_dxf.content)
+    doc = ezdxf.readfile(str(saved_dxf))
+    assert len(list(doc.modelspace())) > 10
+
+    # 4. Path-traversal session_id must be rejected with HTTP 400
+    evil_res = client.post(
+        "/api/plan/update",
+        json={
+            "session_id": "../evil",
+            "plan_id": pa1["plan_id"],
+            "placed_blocks": edited_blocks,
+        },
+    )
+    assert evil_res.status_code == 400

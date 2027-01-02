@@ -19,11 +19,13 @@ import ezdxf
 from ezdxf import bbox as ezdxf_bbox
 from ezdxf.addons import Importer
 
+from core.autocad_bridge import plot_dxf_sheets_to_pdf
 from core.boq_exporter import export_boq_xlsx
 from core.dxf_exporter import draw_architectural_shell
 from core.dxf_ingestor import classify_block_role
 from core.reference_auditor import BenchmarkScorecard, audit_tech_drawing_against_references
 from core.schemas import BrandStandards, TechDrawingSet
+from core.site_parser import read_dxf_lenient
 
 
 @dataclass
@@ -68,6 +70,7 @@ def _classify_approved_block(block_name: str, standards: BrandStandards) -> Opti
         "THAN_TAI",
         "DRINK_FRIDGE",
         "DISHWASH_ZONE",
+        "LOGO_WALL",
     ):
         if upper.startswith(prefix):
             return prefix
@@ -81,7 +84,7 @@ def read_approved_layout_dxf(
 ) -> ApprovedLayoutData:
     """Read back architect-edited `layout_chot.dxf` and flag any unrecognized INSERTs."""
     approved_dxf = Path(approved_dxf).resolve()
-    doc = ezdxf.readfile(str(approved_dxf))
+    doc, _ = read_dxf_lenient(approved_dxf)
     msp = doc.modelspace()
 
     wall_layer = standards.layers.get("wall_existing", "Tuong").lower()
@@ -583,6 +586,7 @@ def generate_technical_drawings(
     counters = [it for it in data.items if it.role in ("PHO_COUNTER", "COMBINED_KITCHEN_COUNTER")]
     kitchens = [it for it in data.items if it.role in ("BACK_KITCHEN", "COMBINED_KITCHEN_COUNTER")]
     dishwashes = [it for it in data.items if it.role == "DISHWASH_ZONE"]
+    logo_walls = [it for it in data.items if it.role == "LOGO_WALL"]
     drink_fridges = [it for it in data.items if it.role == "DRINK_FRIDGE"]
     than_tais = [it for it in data.items if it.role == "THAN_TAI"]
     cashiers = [it for it in data.items if it.role == "CASHIER"]
@@ -658,7 +662,7 @@ def generate_technical_drawings(
 
     # Counter / Kitchen / WC / Dishwash positioning frames + positioning Dimensions + Brand Logo Wall
     counter_linear_m = 0.0
-    for it in counters + [k for k in kitchens if k not in counters] + dishwashes + cashiers + wcs:
+    for it in counters + [k for k in kitchens if k not in counters] + dishwashes + cashiers + wcs + logo_walls:
         if it.block_name in doc.blocks:
             msp.add_blockref(
                 it.block_name,
@@ -749,15 +753,43 @@ def generate_technical_drawings(
         msp.add_blockref(sym_outlet, (kit.cx + dx + 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
         mep_counts["OUTLET"] += 2
 
-    # Dedicated MEP for Khu Rửa Bát (DISHWASH_ZONE)
+    # Dedicated MEP for Khu Rửa Bát (DISHWASH_ZONE: PA1 FLOOR_WASH / PA2 ULTRA18 + Tủ sấy 1m2 / PA3 POSEIDON)
     for dw in dishwashes:
-        msp.add_blockref(sym_faucet, (dw.cx + dx - 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-        mep_counts["FAUCET_SINK"] += 1
-        msp.add_blockref(sym_drain, (dw.cx + dx + 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-        mep_counts["FLOOR_DRAIN"] += 1
-        if "M18" in dw.block_name.upper():
-            msp.add_blockref(sym_outlet, (dw.cx + dx, dw.cy + dy + 180), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["OUTLET"] += 1
+        bn_up = dw.block_name.upper()
+        is_poseidon = "POSEIDON" in bn_up
+        is_ultra18 = ("ULTRA18" in bn_up) or ("M18" in bn_up)
+        if is_poseidon:
+            # PA3 POSEIDON (650x700xH1800): 1 cấp nước + 1 thoát sàn + 1 nguồn CB riêng (AT 3P-32A / 1P-32A)
+            msp.add_blockref(sym_faucet, (dw.cx + dx - 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FAUCET_SINK"] += 1
+            msp.add_blockref(sym_drain, (dw.cx + dx + 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FLOOR_DRAIN"] += 1
+            msp.add_blockref(sym_3phase_32a, (dw.cx + dx, dw.cy + dy + 180), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["MEP_POSEIDON_CB"] += 1
+            msp.add_mtext(
+                "NGUỒN MÁY POSEIDON\n(AT 3P-32A / 1P-32A riêng)",
+                dxfattribs={"layer": mep_elec_layer, "char_height": 75.0, "insert": (dw.cx + dx + 140, dw.cy + dy + 240)},
+            )
+        elif is_ultra18:
+            # PA2 Siêu âm 1m8 + Tủ sấy Newsun 1m2: 1 cấp nước + 1 thoát sàn + 2 nguồn riêng (1P-20A/32A)
+            msp.add_blockref(sym_faucet, (dw.cx + dx - 260, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FAUCET_SINK"] += 1
+            msp.add_blockref(sym_drain, (dw.cx + dx + 260, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FLOOR_DRAIN"] += 1
+            msp.add_blockref(sym_outlet, (dw.cx + dx - 180, dw.cy + dy + 200), dxfattribs={"layer": mep_elec_layer})
+            msp.add_blockref(sym_outlet, (dw.cx + dx + 240, dw.cy + dy + 200), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["OUTLET"] += 2
+            msp.add_mtext(
+                "2 NGUỒN RIÊNG: MÁY SIÊU ÂM 1M8 + TỦ SẤY 1M2\n(1P-20A/32A)",
+                dxfattribs={"layer": mep_elec_layer, "char_height": 72.0, "insert": (dw.cx + dx - 200, dw.cy + dy + 310)},
+            )
+        else:
+            # PA1 Rửa bệt (1200-1500x600): 2 vòi cấp nước gắn tường + 1 thoát sàn (0 điện)
+            msp.add_blockref(sym_faucet, (dw.cx + dx - 220, dw.cy + dy + 120), dxfattribs={"layer": mep_plumb_layer})
+            msp.add_blockref(sym_faucet, (dw.cx + dx + 140, dw.cy + dy + 120), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FAUCET_SINK"] += 2
+            msp.add_blockref(sym_drain, (dw.cx + dx - 260, dw.cy + dy - 120), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["FLOOR_DRAIN"] += 1
         if not has_grease_trap:
             msp.add_blockref(sym_grease, (dw.cx + dx, dw.cy + dy - 220), dxfattribs={"layer": mep_plumb_layer})
             mep_counts["GREASE_TRAP"] += 1
@@ -779,6 +811,9 @@ def generate_technical_drawings(
         mep_counts["OUTLET"] += 1
     for tt in than_tais:
         msp.add_blockref(sym_outlet, (tt.cx + dx, tt.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["OUTLET"] += 1
+    for lw in logo_walls:
+        msp.add_blockref(sym_outlet, (lw.cx + dx, lw.cy + dy), dxfattribs={"layer": mep_elec_layer})
         mep_counts["OUTLET"] += 1
 
     target_wall_outlets = max(4, round(total_seats / 5))
@@ -907,6 +942,14 @@ def generate_technical_drawings(
     out_preview_png = output_dir / f"{prefix}_{safe_proj}_MB01_MB04_preview.png"
     _render_dxf_preview_png(out_dxf, out_preview_png, dpi=160)
 
+    # Export 4-page A3 PDF (MB-01..MB-04) via AutoCAD accoreconsole.exe with PdfPages fallback
+    sheet_windows = [
+        (idx * sheet_pitch_x, 0.0, idx * sheet_pitch_x + frame_w, frame_h)
+        for idx in range(4)
+    ]
+    out_pdf = output_dir / f"{prefix}_{safe_proj}_MB01_MB04.pdf"
+    plot_dxf_sheets_to_pdf(out_dxf, out_pdf, sheet_windows)
+
     # Phase 3 Reference Benchmark Audit
     ref_dir = reference_brand_dir or (Path(__file__).resolve().parent.parent / "brands" / (standards.base_brand_id or standards.brand_id))
     scorecard = audit_tech_drawing_against_references(
@@ -921,7 +964,18 @@ def generate_technical_drawings(
 
     # Build exact 100%-matching BOQ rows
     role_counts = Counter(it.role for it in data.items)
-    dishwash_is_m18 = any("M18" in dw.block_name.upper() for dw in dishwashes)
+    dw_names = " ".join(dw.block_name.upper() for dw in dishwashes)
+    dishwash_is_poseidon = "POSEIDON" in dw_names
+    dishwash_is_ultra18 = ("ULTRA18" in dw_names) or ("M18" in dw_names)
+    if dishwash_is_poseidon:
+        dw_boq_name = "Máy rửa bát công nghiệp POSEIDON (rửa nhanh có sấy)"
+        dw_boq_spec = "650x700xH1800 mm (AT 3P-32A / 1P-32A riêng)"
+    elif dishwash_is_ultra18:
+        dw_boq_name = "Máy rửa bát siêu âm 2 bồn 1m8 + Tủ sấy bát Newsun 1m2"
+        dw_boq_spec = "Máy 1800x800 + Tủ sấy 1270x600 (2 nguồn 1P-20A/32A)"
+    else:
+        dw_boq_name = "Khu Rửa bệt (2 vòi cấp nước + thoát sàn)"
+        dw_boq_spec = "(1200-1500)x600 mm (0 điện, nối bể tách mỡ)"
     boq_items: List[Dict[str, Any]] = [
         {"category": "Nội thất", "name": "Bàn ăn 4 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_4").block_name if "TABLE_4" in standards.blocks_catalog else "TABLE_4", "unit": "Bộ", "qty": role_counts.get("TABLE_4", 0), "note": "Khớp 100% MB-01"},
         {"category": "Nội thất", "name": "Bàn ăn 2 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_2").block_name if "TABLE_2" in standards.blocks_catalog else "TABLE_2", "unit": "Bộ", "qty": role_counts.get("TABLE_2", 0), "note": "Khớp 100% MB-01"},
@@ -929,14 +983,18 @@ def generate_technical_drawings(
         {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": "1000x700 mm (gần lối vào)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "MB-01"},
         {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (tách tủ bếp)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "MB-01"},
         {"category": "Nội thất", "name": "Bàn Thần Tài góc cửa", "spec": "500x500 mm", "unit": "Bộ", "qty": role_counts.get("THAN_TAI", 0), "note": "MB-01"},
-        {"category": "Thiết bị Bếp & Rửa", "name": "Khu Rửa Bát (Máy rửa 1m8 / Chậu 2 hố)", "spec": "Máy rửa bát 1m8 + chậu tráng" if dishwash_is_m18 else "Chậu rửa 2 hố / Rửa bệt + phơi đồ", "unit": "Khu", "qty": role_counts.get("DISHWASH_ZONE", 0), "note": "MB-01 / MB-02"},
+        {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": role_counts.get("DISHWASH_ZONE", 0), "note": "MB-01 / MB-02"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": "(1200-1800)x600xH1600 mm", "unit": "Chiếc", "qty": role_counts.get("DISHWASH_ZONE", 0), "note": "Dùng chung cả 3 PA rửa bát"},
         {"category": "Xây dựng & Quầy", "name": "Chiều dài hệ Quầy / Bếp", "spec": data.kitchen_mode, "unit": "md", "qty": round(counter_linear_m, 2), "note": "Đo trực tiếp từ MB-02"},
+        {"category": "Xây dựng & Quầy", "name": "Vách Logo thương hiệu (gỗ nan + bảng hộp đèn)", "spec": standards.brand_overrides.logo_wall_text, "unit": "Bộ", "qty": role_counts.get("LOGO_WALL", 0), "note": "MB-02 (đối diện lối đi vào)"},
+        {"category": "Xây dựng & Quầy", "name": "Vách kính & Biển Menu mặt Quầy Bếp", "spec": f"Khung thép đen + Alu cam + Biển Menu {standards.brand_overrides.title_block_brand_text}", "unit": "Hệ", "qty": len(counters), "note": "MB-02 (theo chuẩn 3D)"},
         {"category": "Xây dựng & Quầy", "name": "Khu WC (Bồn cầu + Lavabo)", "spec": "Tường 110 + cửa 700 + TBVS", "unit": "Phòng", "qty": role_counts.get("WC_ZONE", 0), "note": "MB-01 / MB-02"},
         {"category": "Xây dựng & Quầy", "name": "Tường xây mới (WALL_NEW)", "spec": "Gạch / vách xây", "unit": "md", "qty": round(wall_len_m, 2), "note": "MB-02"},
         {"category": "Xây dựng & Quầy", "name": "Vách ngăn (PARTITION_NEW)", "spec": "Thạch cao / kính", "unit": "md", "qty": round(partition_len_m, 2), "note": "MB-02"},
         {"category": "Điện (MEP)", "name": "Tủ điện tổng khu Bếp", "spec": "AT 3P-60A, dây 4x10 mm2", "unit": "Tủ", "qty": mep_counts.get("MEP_PANEL_60A", 0), "note": "MB-03"},
         {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Chan / Nồi Chần", "spec": "AT 3P-32A riêng/nồi, dây 4x6 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_32A", 0), "note": "MB-03"},
         {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Xương", "spec": "AT 3P-40A, dây 4x8 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_40A", 0), "note": "MB-03"},
+        {"category": "Điện (MEP)", "name": "Điểm nguồn CB riêng Máy rửa bát POSEIDON", "spec": "AT 3P-32A hoặc 1P-32A tùy model", "unit": "Điểm", "qty": mep_counts.get("MEP_POSEIDON_CB", 0), "note": "MB-03 (PA3 POSEIDON)"},
         {"category": "Điện (MEP)", "name": "Ổ cắm đôi thiết bị & khu khách", "spec": sym_outlet, "unit": "Bộ", "qty": mep_counts.get("OUTLET", 0), "note": "MB-03 (H=+400mm)"},
         {"category": "Nước (MEP)", "name": "Đầu cấp nước thiết bị / vòi", "spec": sym_faucet, "unit": "Điểm", "qty": mep_counts.get("FAUCET_SINK", 0), "note": "MB-03 (Nồi xương H=+1500mm)"},
         {"category": "Nước (MEP)", "name": "Phễu thoát sàn", "spec": sym_drain, "unit": "Bộ", "qty": mep_counts.get("FLOOR_DRAIN", 0), "note": "MB-03"},

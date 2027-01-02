@@ -38,6 +38,39 @@ def _resolve_kitchen_mode(
     return "SPLIT_COUNTER_KITCHEN"
 
 
+def _resolve_dishwash_type(
+    site: SiteIR,
+) -> Literal["POSEIDON_FAST", "FLOOR_WASH", "ULTRASONIC_1M8_DRYER"]:
+    """Resolve dishwash mode: AUTO prioritizes POSEIDON_FAST (>=50m2) or FLOOR_WASH (<50m2)."""
+    raw = site.dishwash_type
+    if raw == "SINK_WASH":
+        return "FLOOR_WASH"
+    if raw == "DISHWASHER_1M8":
+        return "ULTRASONIC_1M8_DRYER"
+    if raw in ("POSEIDON_FAST", "FLOOR_WASH", "ULTRASONIC_1M8_DRYER"):
+        return raw
+    # AUTO priority: PA3 POSEIDON for medium/large shops, PA1 Rửa bệt for small/narrow shops
+    if site.area_m2 >= 50.0 and site.frontage_w_mm >= 4800.0:
+        return "POSEIDON_FAST"
+    return "FLOOR_WASH"
+
+
+def _resolve_counter_facing(
+    site: SiteIR,
+    kitchen_mode: Literal["SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"],
+    combined_pos: CombinedZonePosition,
+) -> Literal["FACING_FRONT", "FACING_SIDE_AISLE"]:
+    """Resolve serving counter & menu facing direction:
+    - Rear kitchen/counter -> FACING_FRONT (Image 2: faces main entrance directly).
+    - Front kitchen/counter -> FACING_SIDE_AISLE (Image 3: faces side walkway with Logo Wall opposite).
+    """
+    if site.counter_facing in ("FACING_FRONT", "FACING_SIDE_AISLE"):
+        return site.counter_facing
+    if kitchen_mode == "COMBINED_KITCHEN_COUNTER" and combined_pos == "REAR":
+        return "FACING_FRONT"
+    return "FACING_SIDE_AISLE"
+
+
 def _get_table_dims(standards: BrandStandards, role: str, default_w: float, default_d: float) -> Tuple[str, float, float]:
     spec = standards.blocks_catalog.get(role)
     if spec and spec.w_mm > 200 and spec.d_mm > 200:
@@ -138,30 +171,12 @@ def _build_single_plan(
                 left_y_end = min(left_y_end, wc_y - wc_d / 2.0 - 200.0)
             break
 
+    resolved_dishwash = _resolve_dishwash_type(site)
+    resolved_facing = _resolve_counter_facing(site, kitchen_mode, combined_pos)
+
     # --- 2. Ground Floor: Kitchen, Counter, Dishwash, Cashier, Thần Tài, Drink Fridge ---
     if site.floor_mode == "GROUND_FULL":
-        # 2A. Dedicated Dishwash Zone (Rửa bát / Máy rửa bát 1m8) at rear wet zone below WC
-        dw_w = min(1350.0, wc_w) if site.dishwash_type == "SINK_WASH" else min(1800.0, max(1350.0, W * 0.26))
-        dw_d = 800.0
-        dw_x = (max_x - wall_pad - dw_w / 2.0) if wc_side == "RIGHT" else (min_x + wall_pad + dw_w / 2.0)
-        dw_y = (wc_y - wc_d / 2.0 - 100.0 - dw_d / 2.0) if wc_placed else (max_y - wall_pad - dw_d / 2.0)
-        if D >= 9500.0 and try_add(
-            PlacedBlock(
-                role="DISHWASH_ZONE",
-                block_name="DISHWASH_ZONE",
-                x=round(dw_x, 1),
-                y=round(dw_y, 1),
-                w_mm=round(dw_w, 1),
-                d_mm=round(dw_d, 1),
-                zone="KITCHEN",
-            )
-        ):
-            if wc_side == "RIGHT":
-                right_y_end = min(right_y_end, dw_y - dw_d / 2.0 - 250.0)
-            else:
-                left_y_end = min(left_y_end, dw_y - dw_d / 2.0 - 250.0)
-
-        # 2B. Counter & Kitchen (SPLIT vs COMBINED)
+        # 2A. Counter & Kitchen (SPLIT vs COMBINED) — ALWAYS placed before Dishwash so Back Kitchen is never evicted!
         if kitchen_mode == "SPLIT_COUNTER_KITCHEN":
             preset = standards.kitchen_counter_presets["SPLIT_COUNTER_KITCHEN"]
             counter_d = min(1150.0, max(950.0, W * 0.19))  # 2-layer Ra Đồ + Chan/Chần counter
@@ -343,6 +358,67 @@ def _build_single_plan(
                     )
                 )
 
+        # 2B. Dedicated Dishwash Zone (PA1 Rửa bệt / PA2 Siêu âm 1m8 + Tủ sấy 1m2 / PA3 POSEIDON) + Kệ úp bát (1200-1800x600)
+        if resolved_dishwash == "POSEIDON_FAST":
+            dw_candidates = [
+                (min(2100.0, max(1850.0, W * 0.34)), 750.0),
+                (min(1350.0, wc_w), 1300.0),
+                (min(1350.0, wc_w), 800.0),
+            ]
+        elif resolved_dishwash == "ULTRASONIC_1M8_DRYER":
+            dw_candidates = [
+                (min(3070.0, max(2400.0, W * 0.44)), 1400.0),
+                (min(2200.0, max(1800.0, W * 0.38)), 1400.0),
+                (min(1350.0, wc_w), 1400.0),
+            ]
+        else:
+            # FLOOR_WASH: Ô rửa bệt (1200-1500x600) + Kệ úp bát (1200-1800x600)
+            dw_candidates = [
+                (min(1900.0, max(1350.0, wc_w + 450.0)), 1250.0),
+                (min(1350.0, wc_w), 1250.0),
+                (min(1350.0, wc_w), 900.0),
+            ]
+
+        if D >= 9000.0:
+            for cand_w, cand_d in dw_candidates:
+                dw_x = (max_x - wall_pad - cand_w / 2.0) if wc_side == "RIGHT" else (min_x + wall_pad + cand_w / 2.0)
+                dw_y = (wc_y - wc_d / 2.0 - 100.0 - cand_d / 2.0) if wc_placed else (max_y - wall_pad - cand_d / 2.0)
+                if try_add(
+                    PlacedBlock(
+                        role="DISHWASH_ZONE",
+                        block_name="DISHWASH_ZONE",
+                        x=round(dw_x, 1),
+                        y=round(dw_y, 1),
+                        w_mm=round(cand_w, 1),
+                        d_mm=round(cand_d, 1),
+                        zone="KITCHEN",
+                    )
+                ):
+                    if wc_side == "RIGHT":
+                        right_y_end = min(right_y_end, dw_y - cand_d / 2.0 - 250.0)
+                    else:
+                        left_y_end = min(left_y_end, dw_y - cand_d / 2.0 - 250.0)
+                    break
+
+        # 2C. Brand Logo Wall (Vách Logo gỗ nan + bảng hộp đèn) on wall opposite side entrance aisle (Image 3)
+        if resolved_facing == "FACING_SIDE_AISLE":
+            front_kitchen_on_left = not mirror_side
+            lw_w = 130.0
+            lw_d = min(2000.0, max(1400.0, D * 0.16))
+            lw_x = (max_x - wall_pad - lw_w / 2.0) if front_kitchen_on_left else (min_x + wall_pad + lw_w / 2.0)
+            lw_y = min_y + 650.0 + lw_d / 2.0
+            try_add(
+                PlacedBlock(
+                    role="LOGO_WALL",
+                    block_name="LOGO_WALL",
+                    x=round(lw_x, 1),
+                    y=round(lw_y, 1),
+                    w_mm=lw_w,
+                    d_mm=round(lw_d, 1),
+                    zone="COUNTER",
+                )
+            )
+
     # --- 3. Reserve main vertical walkway aisle from entrance to rear ---
     if W >= 4800.0:
         aisle_x_center = min_x + W * (0.52 if not mirror_side else 0.48)
@@ -513,8 +589,9 @@ def _build_single_plan(
         label=label,
         kitchen_counter_mode=kitchen_mode,
         combined_zone_position=combined_pos if kitchen_mode == "COMBINED_KITCHEN_COUNTER" else None,
+        counter_facing_used=resolved_facing,
         seating_style_used=seating_style,
-        dishwash_type=site.dishwash_type,
+        dishwash_type=resolved_dishwash,
         floor_mode=site.floor_mode,
         placed_blocks=placed,
         total_seats=total_seats,
@@ -523,6 +600,11 @@ def _build_single_plan(
         collision_free=False,
     )
     report = validate_layout(site, plan, min_aisle_mm=aisle_mm)
+    if not report.passed and aisle_mm > standards.ergonomics.main_aisle_min_mm:
+        fallback_report = validate_layout(site, plan, min_aisle_mm=standards.ergonomics.main_aisle_min_mm)
+        if fallback_report.passed:
+            report = fallback_report
+            plan.min_aisle_mm = standards.ergonomics.main_aisle_min_mm
     plan.collision_free = report.passed
     return plan
 

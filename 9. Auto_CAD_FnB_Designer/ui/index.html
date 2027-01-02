@@ -3,164 +3,541 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Auto CAD FnB Designer — Studio 2D</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230284c7'/><text x='16' y='21' text-anchor='middle' font-family='Arial' font-weight='800' font-size='11' fill='white'>CAD</text></svg>" />
+  <title>Auto CAD FnB Designer — Multi-Brand 2D Studio</title>
   <style>
     :root {
-      --bg:#0b1120; --card:#162033; --panel:#0f172a; --border:#2b3b55;
-      --muted:#94a3b8; --text:#f8fafc; --accent:#38bdf8; --accent-dark:#0284c7;
-      --green:#22c55e; --yellow:#f59e0b; --red:#ef4444; --orange:#f97316;
+      --bg: #070d19;
+      --surface: #0f172a;
+      --card: #131e33;
+      --card-elev: #192640;
+      --border: #263651;
+      --border-strong: #3b5177;
+      --muted: #94a3b8;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --green: #22c55e;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --orange: #f97316;
+      --purple: #a855f7;
     }
-    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); overflow-x: hidden; }
+
+    /* Top Header */
     header {
-      padding: 14px 24px; background: #020617; border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 12px 24px;
+      background: #030712;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 50;
     }
-    header h1 { margin: 0; font-size: 18px; color: var(--accent); display: flex; align-items: center; gap: 10px; }
+    .brand-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand-logo {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 14px; color: #fff; flex-shrink: 0;
+    }
+    header h1 { margin: 0; font-size: 16px; color: var(--text); font-weight: 700; letter-spacing: 0.2px; }
+    header h1 span.sub { color: var(--accent); font-weight: 600; }
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .status-pill {
       font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600;
       display: inline-flex; align-items: center; gap: 6px;
     }
-    .status-ok { background: rgba(34,197,94,.18); color: var(--green); border: 1px solid rgba(34,197,94,.4); }
-    .status-err { background: rgba(239,68,68,.2); color: #fca5a5; border: 1px solid rgba(239,68,68,.5); }
+    .status-ok { background: rgba(34,197,94,.16); color: #4ade80; border: 1px solid rgba(34,197,94,.38); }
+    .status-err { background: rgba(239,68,68,.18); color: #fca5a5; border: 1px solid rgba(239,68,68,.45); }
+    .info-pill {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+      background: rgba(56,189,248,.12); color: #bae6fd; border: 1px solid rgba(56,189,248,.3);
+    }
+    .header-link {
+      color: #38bdf8; font-size: 12px; text-decoration: none; font-weight: 600;
+      padding: 5px 10px; border-radius: 7px; border: 1px solid rgba(56,189,248,.35);
+      background: rgba(56,189,248,.08); transition: background .15s;
+    }
+    .header-link:hover { background: rgba(56,189,248,.2); }
+
     #offlineBanner {
       display: none; background: #451a03; border-bottom: 1px solid #f59e0b; color: #fef3c7;
-      padding: 12px 24px; font-size: 13px; line-height: 1.5;
+      padding: 10px 24px; font-size: 13px; line-height: 1.5;
     }
     #offlineBanner code { background: rgba(0,0,0,.35); padding: 2px 6px; border-radius: 4px; color: #fde68a; }
-    .container {
-      max-width: 1440px; margin: 18px auto; padding: 0 20px;
-      display: grid; grid-template-columns: 390px 1fr; gap: 20px; align-items: start;
+
+    /* Stepper Progress Bar */
+    .stepper-bar {
+      background: #0a1222;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
     }
-    @media (max-width: 980px) { .container { grid-template-columns: 1fr; } }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; font-weight: 500; }
-    input, select, button {
-      width: 100%; padding: 9px 10px; border-radius: 7px; border: 1px solid #475569;
-      background: var(--panel); color: var(--text); font-size: 13px;
+    .stepper-inner {
+      max-width: 1520px; margin: 0 auto;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
     }
-    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    @media (max-width: 780px) { .stepper-inner { grid-template-columns: 1fr; } }
+    .step-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 12px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface);
+      cursor: pointer; transition: all .15s; text-align: left; color: var(--text); width: 100%;
+    }
+    .step-item:hover { border-color: var(--border-strong); background: var(--card); }
+    .step-item.active { border-color: var(--accent); background: rgba(56,189,248,.12); }
+    .step-item.done { border-color: rgba(34,197,94,.45); }
+    .step-num {
+      width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 12px;
+      background: #1e293b; color: #94a3b8; border: 1px solid #475569;
+    }
+    .step-item.active .step-num { background: var(--accent-dark); color: #fff; border-color: var(--accent); }
+    .step-item.done .step-num { background: rgba(34,197,94,.22); color: #4ade80; border-color: #22c55e; }
+    .step-meta { min-width: 0; }
+    .step-title { font-size: 13px; font-weight: 700; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .step-sub { font-size: 11px; color: var(--muted); display: block; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Main 2-Column Studio Grid */
+    .studio-grid {
+      max-width: 1520px; margin: 16px auto 28px; padding: 0 20px;
+      display: grid; grid-template-columns: 405px minmax(0, 1fr); gap: 18px; align-items: start;
+    }
+    @media (max-width: 1020px) { .studio-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 14px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;
+    }
+    .card-header h2 { margin: 0; font-size: 13.5px; color: var(--accent); font-weight: 700; display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .card-header button { white-space: nowrap; flex-shrink: 0; }
+    .step-tag {
+      font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+      background: rgba(56,189,248,.16); color: var(--accent); text-transform: uppercase;
+      letter-spacing: 0.4px; white-space: nowrap; flex-shrink: 0;
+    }
+
+    label { display: block; font-size: 12px; color: var(--muted); margin: 9px 0 4px; font-weight: 600; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #3c4f6e;
+      background: var(--surface); color: var(--text); font-size: 13px;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56,189,248,.18); }
+
     button {
-      background: var(--accent-dark); border: none; font-weight: 600; cursor: pointer;
-      margin-top: 10px; transition: background .15s;
+      border-radius: 8px; border: 1px solid transparent; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all .15s; padding: 9px 12px; color: #fff;
+      background: var(--accent-dark);
     }
     button:hover { background: #0369a1; }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
-    button.secondary { background: #334155; }
-    button.secondary:hover { background: #475569; }
+    button.primary-cta {
+      width: 100%; margin-top: 12px; padding: 11px 14px; font-size: 14px; font-weight: 700;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      box-shadow: 0 4px 16px rgba(14,165,233,.25);
+    }
+    button.primary-cta:hover { background: linear-gradient(135deg, #0369a1, #1d4ed8); }
+    button.secondary { background: #1e293b; border-color: #3c4f6e; color: #e2e8f0; }
+    button.secondary:hover { background: #334155; }
+    button.danger-ghost { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); color: #fca5a5; }
+    button.danger-ghost:hover { background: rgba(239,68,68,.24); }
     button.cad-btn { background: #1d4ed8; }
     button.cad-btn:hover { background: #1e40af; }
+    button.sm { padding: 5px 9px; font-size: 12px; }
+
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .brand-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+
+    /* Segmented Toggle (Upload vs Manual) */
+    .seg-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: var(--surface); padding: 4px; border-radius: 9px; border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .seg-tab {
+      background: transparent; color: var(--muted); padding: 7px 8px; font-size: 12px;
+      font-weight: 700; border-radius: 7px; border: none;
+    }
+    .seg-tab.active { background: #1d3557; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(56,189,248,.45); }
+
+    /* Prominent Drag & Drop Zone */
+    .dropzone {
+      border: 2px dashed #3b82f6;
+      background: rgba(14,165,233,.06);
+      border-radius: 10px;
+      padding: 16px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: all .18s;
+      position: relative;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(56,189,248,.14);
+      transform: translateY(-1px);
+    }
+    .dropzone .dz-icon { font-size: 26px; line-height: 1; margin-bottom: 6px; }
+    .dropzone .dz-title { font-size: 13px; font-weight: 700; color: var(--text); }
+    .dropzone .dz-sub { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .format-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 8px; }
+    .format-chip {
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: #0f172a; border: 1px solid #334155; color: #7dd3fc;
+    }
+
+    /* Loaded File Info Card */
+    .loaded-file-box {
+      margin-top: 10px; padding: 11px; border-radius: 9px;
+      background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.4);
+    }
+    .loaded-file-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .loaded-file-name { font-size: 13px; font-weight: 700; color: #86efac; word-break: break-all; }
+    .source-tag {
+      display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(56,189,248,.18); color: #7dd3fc; margin-top: 4px;
+    }
+    .mini-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px;
+    }
+    .mini-stat {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px; text-align: center;
+    }
+    .mini-stat .k { font-size: 10px; color: var(--muted); display: block; }
+    .mini-stat .v { font-size: 12px; font-weight: 700; color: var(--text); display: block; margin-top: 2px; }
+    .preset-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .preset-chip {
+      padding: 4px 8px; font-size: 11px; background: var(--surface);
+      border: 1px solid var(--border); color: #cbd5e1; border-radius: 6px;
+    }
+    .preset-chip:hover { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,.1); }
+
+    /* Brand Pills & Compact Add */
+    .brand-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
     .brand-pill {
-      padding: 4px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
-      background: #1e293b; border: 1px solid #475569; color: #e2e8f0; width: auto; margin: 0; font-weight: 500;
+      padding: 5px 10px; border-radius: 999px; font-size: 12px;
+      background: var(--surface); border: 1px solid #3c4f6e; color: #e2e8f0; font-weight: 600;
     }
     .brand-pill.active { background: rgba(56,189,248,.22); border-color: var(--accent); color: var(--accent); }
+    .add-brand-drawer {
+      margin-top: 8px; padding: 10px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--border-strong); display: none;
+    }
+    .add-brand-drawer.open { display: block; }
 
-    /* Mode Selector Cards (Gộp vs Tách) */
-    .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+    /* Mode Selector Cards */
     .mode-card {
-      background: var(--panel); border: 1.5px solid #334155; border-radius: 8px;
-      padding: 10px; cursor: pointer; text-align: left; transition: all .15s; margin: 0;
+      background: var(--surface); border: 1.5px solid #334155; border-radius: 8px;
+      padding: 8px; text-align: left; width: 100%;
     }
-    .mode-card:hover { border-color: #64748b; }
-    .mode-card.active { border-color: var(--accent); background: rgba(56,189,248,.12); }
-    .mode-card .title { font-size: 13px; font-weight: 700; color: var(--text); display: block; }
-    .mode-card .desc { font-size: 11px; color: var(--muted); display: block; margin-top: 3px; line-height: 1.35; }
+    .mode-card:hover { border-color: #64748b; background: #162238; }
+    .mode-card.active { border-color: var(--accent); background: rgba(56,189,248,.14); }
+    .mode-card .title { font-size: 12px; font-weight: 700; color: var(--text); display: block; }
+    .mode-card .desc { font-size: 10.5px; color: var(--muted); display: block; margin-top: 3px; line-height: 1.3; }
     .sub-pos-wrap {
-      margin-top: 8px; padding: 8px 10px; border-radius: 7px;
-      background: rgba(249,115,22,.10); border: 1px solid rgba(249,115,22,.35);
+      margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+      background: rgba(249,115,22,.1); border: 1px solid rgba(249,115,22,.35);
     }
-    .pos-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
     .pos-btn {
-      padding: 6px 8px; font-size: 12px; margin: 0; background: var(--panel);
-      border: 1px solid #475569; color: #cbd5e1; font-weight: 600;
+      padding: 6px 8px; font-size: 12px; background: var(--surface);
+      border: 1px solid #475569; color: #cbd5e1; width: 100%;
     }
-    .pos-btn.active { background: rgba(249,115,22,.25); border-color: var(--orange); color: #fdba74; }
+    .pos-btn.active { background: rgba(249,115,22,.24); border-color: var(--orange); color: #fdba74; }
 
-    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    .plan-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; }
+    .chk-line {
+      display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer;
+      color: #e2e8f0; font-size: 12px; font-weight: 500;
+      background: var(--surface); padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+    }
+    .chk-line input { width: auto; margin: 0; }
+
+    /* Right Workspace Tabs */
+    .workspace-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden;
+    }
+    .ws-tabs {
+      display: flex; gap: 4px; padding: 8px 12px 0;
+      background: #0c1426; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .ws-tab {
+      background: transparent; color: var(--muted); border: none; border-bottom: 2px solid transparent;
+      border-radius: 8px 8px 0 0; padding: 9px 14px; font-size: 13px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 7px;
+    }
+    .ws-tab:hover { color: var(--text); background: rgba(255,255,255,.04); }
+    .ws-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--card); }
+    .tab-badge {
+      font-size: 10px; padding: 1px 6px; border-radius: 999px;
+      background: rgba(56,189,248,.18); color: #7dd3fc;
+    }
+    .ws-body { padding: 16px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Site Preview Panel */
+    .preview-toolbar {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px;
+      background: var(--surface); padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border);
+    }
+    .rot-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .rot-btn {
+      padding: 4px 9px; font-size: 12px; background: #1e293b; border: 1px solid #3c4f6e; color: #cbd5e1;
+    }
+    .rot-btn.active { background: rgba(56,189,248,.22); border-color: var(--accent); color: var(--accent); }
+    .site-canvas-wrap {
+      position: relative; background: #040915; border: 1px solid #2b3f60; border-radius: 10px;
+      padding: 8px; cursor: zoom-in;
+    }
+    svg.site-preview { width: 100%; height: 430px; display: block; }
+
+    /* Plans Grid */
+    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    .plan-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; display: flex; flex-direction: column;
+    }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-    .GREEN { background: rgba(34,197,94,.2); color: var(--green); }
-    .YELLOW { background: rgba(245,158,11,.2); color: var(--yellow); }
-    .RED { background: rgba(239,68,68,.2); color: var(--red); }
+    .GREEN { background: rgba(34,197,94,.2); color: #4ade80; }
+    .YELLOW { background: rgba(245,158,11,.2); color: #fbbf24; }
+    .RED { background: rgba(239,68,68,.2); color: #f87171; }
 
     .svg-wrap { position: relative; margin: 8px 0; cursor: zoom-in; }
     svg.preview {
-      width: 100%; height: 290px; background: #040915; border-radius: 8px;
+      width: 100%; height: 295px; background: #040915; border-radius: 8px;
       border: 1px solid #334155; display: block;
     }
     .zoom-hint {
-      position: absolute; right: 8px; bottom: 8px; background: rgba(2,6,23,.82);
+      position: absolute; right: 8px; bottom: 8px; background: rgba(2,6,23,.86);
       border: 1px solid #475569; color: #e2e8f0; font-size: 11px; padding: 3px 8px; border-radius: 5px;
     }
-    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); margin-bottom: 10px; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-    .kpi { font-size: 12px; color: #cbd5e1; line-height: 1.65; }
+    .kpi { font-size: 12px; color: #cbd5e1; line-height: 1.6; }
+    .plan-card .actions { margin-top: auto; padding-top: 10px; }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
     .actions a, .actions button {
-      text-align: center; text-decoration: none; padding: 7px 8px; border-radius: 6px;
-      font-size: 12px; margin-top: 0; font-weight: 600;
+      text-align: center; text-decoration: none; padding: 7px 8px; border-radius: 7px;
+      font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     }
     .actions a { background: #334155; color: #fff; }
     .actions a:hover { background: #475569; }
     .actions .full { grid-column: 1 / -1; }
-    pre.log { background: #020617; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; color: #fde68a; }
-    .error-box { background: rgba(239,68,68,.15); border: 1px solid var(--red); color: #fecaca; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
 
-    /* Zoom Lightbox Modal */
+    .alert-box {
+      padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; line-height: 1.5;
+    }
+    .alert-error { background: rgba(239,68,68,.15); border: 1px solid var(--red); color: #fecaca; }
+    .alert-warn { background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.45); color: #fde68a; font-size: 12px; }
+    .empty-state {
+      text-align: center; padding: 38px 20px; color: var(--muted); font-size: 13px;
+      border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface);
+    }
+    pre.log { background: #020617; padding: 10px; border-radius: 7px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; color: #fde68a; }
+
+    /* Stage 3 Sub-cards */
+    .stage3-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    @media (max-width: 780px) { .stage3-grid { grid-template-columns: 1fr; } }
+    .sub-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .sub-card h3 { margin: 0 0 8px; font-size: 13.5px; color: var(--accent); }
+
+    /* Zoom Lightbox */
     #zoomModal {
-      display: none; position: fixed; inset: 0; background: rgba(2,6,23,.9); z-index: 999;
-      padding: 24px; align-items: center; justify-content: center; flex-direction: column;
+      display: none; position: fixed; inset: 0; background: rgba(2,6,23,.92); z-index: 999;
+      padding: 20px; align-items: center; justify-content: center; flex-direction: column;
     }
     #zoomModal.open { display: flex; }
-    #zoomBox { width: min(92vw, 1100px); height: min(84vh, 760px); background: #040915; border: 1px solid var(--accent); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; }
+    #zoomBox {
+      width: min(94vw, 1180px); height: min(86vh, 800px); background: #040915;
+      border: 1px solid var(--accent); border-radius: 12px; padding: 12px; display: flex; flex-direction: column;
+    }
     #zoomBox svg { width: 100%; height: 100%; }
+
+    /* Toast Notifications */
+    #toastStack {
+      position: fixed; right: 18px; bottom: 18px; z-index: 1200;
+      display: flex; flex-direction: column; gap: 8px; max-width: 390px;
+    }
+    .toast {
+      padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 500;
+      box-shadow: 0 8px 28px rgba(0,0,0,.45); border: 1px solid var(--border-strong);
+      background: #131f36; color: #f8fafc; line-height: 1.45;
+      animation: toastIn .2s ease-out;
+    }
+    .toast.success { border-color: rgba(34,197,94,.6); background: #0a2618; color: #bbf7d0; }
+    .toast.error { border-color: rgba(239,68,68,.65); background: #2c0d12; color: #fecaca; }
+    .toast.warn { border-color: rgba(245,158,11,.6); background: #2a1d06; color: #fde68a; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
 <body>
   <div id="offlineBanner">
-    <strong>⚠ Bạn đang mở file HTML tĩnh (Preview IDE) — chưa kết nối với Backend Server!</strong><br/>
-    Vì vậy danh sách thương hiệu không tải được và các nút sinh bản vẽ sẽ không hoạt động.
-    Hãy nhấp đúp file <code>run_studio.bat</code> trong thư mục <code>9. Auto_CAD_FnB_Designer</code> (hoặc mở trình duyệt vào <code>http://127.0.0.1:8190</code>).
+    <strong>⚠ Bạn đang mở file HTML tĩnh — chưa kết nối với Backend Server!</strong><br/>
+    Hãy nhấp đúp file <code>run_studio.bat</code> trong thư mục <code>9. Auto_CAD_FnB_Designer</code> và mở <code>http://127.0.0.1:8190</code>.
   </div>
 
   <header>
-    <h1>
-      Auto CAD FnB Designer — Multi-Brand 2D Studio
+    <div class="brand-bar">
+      <div class="brand-logo">CAD</div>
+      <h1>Auto CAD FnB Designer <span class="sub">— Studio 2D</span></h1>
       <span id="serverStatus" class="status-pill status-err">● Đang kết nối...</span>
-    </h1>
-    <a href="/api/site-template" style="color:#38bdf8;font-size:13px;text-decoration:none;font-weight:600;">⬇ Tải Template Hiện Trạng (.dxf)</a>
+    </div>
+    <div class="header-right">
+      <span id="refCountPill" class="info-pill">📚 Kho mẫu: --</span>
+      <a href="/api/site-template" class="header-link">⬇ Tải Template Hiện Trạng (.dxf)</a>
+    </div>
   </header>
 
-  <div class="container">
+  <!-- 3-Step Interactive Progress Bar -->
+  <nav class="stepper-bar" aria-label="Tiến trình thiết kế">
+    <div class="stepper-inner">
+      <button type="button" id="stepBtn1" class="step-item active" onclick="switchWorkspaceTab('site')">
+        <span class="step-num">1</span>
+        <span class="step-meta">
+          <span class="step-title">Nạp & Kiểm Tra Hiện Trạng</span>
+          <span id="stepSub1" class="step-sub">Kéo thả file App Đo Hiện Trạng / CAD hoặc nhập W×D</span>
+        </span>
+      </button>
+      <button type="button" id="stepBtn2" class="step-item" onclick="switchWorkspaceTab('plans')">
+        <span class="step-num">2</span>
+        <span class="step-meta">
+          <span class="step-title">So Sánh 3 Phương Án 2D</span>
+          <span id="stepSub2" class="step-sub">PA1 Cân bằng · PA2 Tối ưu ghế · PA3 Đối chứng</span>
+        </span>
+      </button>
+      <button type="button" id="stepBtn3" class="step-item" onclick="switchWorkspaceTab('deploy')">
+        <span class="step-num">3</span>
+        <span class="step-meta">
+          <span class="step-title">Hồ Sơ MB-01..04 & Kho Mẫu</span>
+          <span id="stepSub3" class="step-sub">Xuất bản vẽ kỹ thuật, BOQ.xlsx hoặc nạp layout_chot.dxf</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="studio-grid">
+    <!-- LEFT PANEL: Step 1 (Site Input) + Step 2 (Brand & Layout Options) -->
     <div>
-      <!-- 1. THƯƠNG HIỆU -->
-      <div class="card">
-        <h2>1. Thương Hiệu (Chọn Sẵn Hoặc Gõ Mới)</h2>
-        <label>Tên thương hiệu áp dụng (gõ thẳng tên mới nếu muốn tạo nhanh)</label>
-        <input id="brandInput" list="brandDatalist" placeholder="VD: Phở Lý Quốc Sư, Phở Bát Đàn, Phở Thìn..." autocomplete="off" />
-        <datalist id="brandDatalist"></datalist>
-        <div id="brandPills" class="brand-pills"></div>
-        <div class="row2" style="margin-top:6px;">
-          <div>
-            <label>Tiền tố file (tuỳ chọn)</label>
-            <input id="newBrandPrefix" placeholder="VD: PBD, PLQS..." />
+      <!-- CARD 1: BƯỚC 1 - NẠP MẶT BẰNG HIỆN TRẠNG (NGAY ĐẦU TIÊN) -->
+      <section class="card">
+        <div class="card-header">
+          <h2><span class="step-tag">Bước 1</span> Mặt Bằng Hiện Trạng</h2>
+        </div>
+
+        <div class="seg-tabs">
+          <button type="button" id="tabInputFile" class="seg-tab active" onclick="setSiteInputMode('file')">📁 Nạp file Hiện Trạng / CAD</button>
+          <button type="button" id="tabInputManual" class="seg-tab" onclick="setSiteInputMode('manual')">📏 Nhập nhanh W × D</button>
+        </div>
+
+        <!-- Upload File Mode -->
+        <div id="siteFilePanel">
+          <input type="file" id="siteFile" accept=".dxf,.json,.zip,.dwg" style="display:none;" onchange="onSiteFileSelected(this.files[0])" />
+          <div id="siteDropzone" class="dropzone" onclick="document.getElementById('siteFile').click()">
+            <div class="dz-icon">📥</div>
+            <div class="dz-title">Kéo thả hoặc bấm để nạp bản vẽ hiện trạng</div>
+            <div class="dz-sub">Tự động nhận diện tường, cửa chính, cửa sổ, cột & MEP ngay lập tức</div>
+            <div class="format-chips">
+              <span class="format-chip">.dxf (App Đo Hiện Trạng)</span>
+              <span class="format-chip">.survey.zip</span>
+              <span class="format-chip">.json</span>
+              <span class="format-chip">.dwg / AutoCAD .dxf</span>
+            </div>
           </div>
-          <div style="display:flex;align-items:flex-end;">
-            <button class="secondary" style="margin-top:0;" onclick="saveTypedBrand()">+ Lưu Thương Hiệu</button>
+
+          <div id="siteInspectingMsg" style="display:none;margin-top:8px;font-size:12px;color:#7dd3fc;text-align:center;">
+            ⏳ Đang phân tích hình học & nhận diện cửa, cột...
+          </div>
+          <div id="siteInputError"></div>
+
+          <!-- Parsed File Summary Card -->
+          <div id="loadedFileBox" class="loaded-file-box" style="display:none;">
+            <div class="loaded-file-head">
+              <div style="min-width:0;">
+                <div id="loadedFileName" class="loaded-file-name"></div>
+                <span id="loadedSourceTag" class="source-tag"></span>
+              </div>
+              <button type="button" class="danger-ghost sm" onclick="clearUploadedSite()" title="Bỏ file này">✕ Bỏ file</button>
+            </div>
+
+            <div id="roomSelectorWrap" style="display:none;margin-top:8px;">
+              <label style="margin:0 0 4px;">Chọn phòng / tầng trong file đo</label>
+              <select id="roomSelect" onchange="onRoomSelectionChanged()"></select>
+            </div>
+
+            <div class="mini-stats">
+              <div class="mini-stat"><span class="k">Mặt tiền × Sâu</span><span id="statDim" class="v">--</span></div>
+              <div class="mini-stat"><span class="k">Diện tích</span><span id="statArea" class="v">--</span></div>
+              <div class="mini-stat"><span class="k">Cửa / Cột / MEP</span><span id="statElems" class="v">--</span></div>
+            </div>
+
+            <div class="row2" style="margin-top:8px;">
+              <button type="button" class="secondary sm" onclick="rotateFrontageStep()">↻ Xoay Mặt Tiền 90° (<span id="rotLabelLeft">0°</span>)</button>
+              <button type="button" class="secondary sm" onclick="document.getElementById('siteFile').click()">🔄 Đổi File Khác</button>
+            </div>
+            <div id="loadedWarnings" style="margin-top:7px;"></div>
           </div>
         </div>
-      </div>
 
-      <!-- 2. MẶT BẰNG & CHẾ ĐỘ GỘP/TÁCH -->
-      <div class="card">
-        <h2>2. Mặt Bằng & Chế Độ Bếp – Quầy</h2>
-        <label>Tên công trình</label>
-        <input id="projectName" value="co_so_moi_01" />
+        <!-- Manual W x D Mode -->
+        <div id="siteManualPanel" style="display:none;">
+          <div class="row2">
+            <div>
+              <label style="margin-top:2px;">Mặt tiền W (mm)</label>
+              <input type="number" id="widthMm" value="6000" min="2500" max="50000" step="100" oninput="refreshManualPreview()" />
+            </div>
+            <div>
+              <label style="margin-top:2px;">Chiều sâu D (mm)</label>
+              <input type="number" id="depthMm" value="13000" min="3500" max="80000" step="100" oninput="refreshManualPreview()" />
+            </div>
+          </div>
+          <div class="preset-chips">
+            <button type="button" class="preset-chip" onclick="applyManualPreset(4200, 14000)">Nhà ống 4.2×14m</button>
+            <button type="button" class="preset-chip" onclick="applyManualPreset(5000, 13500)">Phổ biến 5×13.5m</button>
+            <button type="button" class="preset-chip" onclick="applyManualPreset(6000, 13000)">Chuẩn 6×13m</button>
+            <button type="button" class="preset-chip" onclick="applyManualPreset(8000, 12000)">Mặt rộng 8×12m</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- CARD 2: BƯỚC 2 - THƯƠNG HIỆU & CÔNG NĂNG -->
+      <section class="card">
+        <div class="card-header">
+          <h2><span class="step-tag">Bước 2</span> Thương Hiệu & Công Năng</h2>
+          <button type="button" class="secondary sm" onclick="toggleAddBrandDrawer()">+ Thương Hiệu</button>
+        </div>
+
+        <label style="margin-top:0;">Thương hiệu áp dụng</label>
+        <div id="brandPills" class="brand-pills"></div>
+
+        <div id="addBrandDrawer" class="add-brand-drawer">
+          <label style="margin-top:0;">Tên thương hiệu mới (kế thừa chuẩn Phở Lý Quốc Sư)</label>
+          <input type="text" id="newBrandName" placeholder="VD: Phở Thìn, Phở Gia Truyền..." />
+          <div class="row2" style="margin-top:6px;">
+            <div>
+              <label style="margin-top:0;">Tiền tố file (tuỳ chọn)</label>
+              <input type="text" id="newBrandPrefix" placeholder="VD: PT, PGT..." />
+            </div>
+            <div style="display:flex;align-items:flex-end;gap:6px;">
+              <button type="button" style="flex:1;" onclick="saveNewBrand()">Lưu</button>
+              <button type="button" class="secondary" onclick="toggleAddBrandDrawer(false)">Huỷ</button>
+            </div>
+          </div>
+        </div>
+
+        <label>Tên công trình (hiển thị trên bản vẽ & tên file)</label>
+        <input type="text" id="projectName" value="co_so_moi_01" />
 
         <label>Chế độ tầng</label>
         <select id="floorMode" onchange="toggleKitchenVisibility()">
@@ -169,117 +546,287 @@
         </select>
 
         <div id="kitchenModeSection">
-          <label>Chọn bố cục Quầy ra đồ & Bếp nấu</label>
-          <div class="mode-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+          <label>Bố cục Quầy ra đồ & Bếp nấu</label>
+          <div class="row3">
             <button type="button" id="btnModeAuto" class="mode-card" onclick="selectKitchenMode('AUTO')">
               <span class="title">✨ Tự động</span>
-              <span class="desc">Tự chọn Gộp/Tách theo diện tích & chiều sâu</span>
+              <span class="desc">Tự chọn theo S & chiều sâu</span>
             </button>
             <button type="button" id="btnModeCombined" class="mode-card" onclick="selectKitchenMode('COMBINED_KITCHEN_COUNTER')">
               <span class="title">🔗 Gộp 1 Khu</span>
-              <span class="desc">Gộp Quầy ra đồ & Bếp nấu thành 1 cụm</span>
+              <span class="desc">Gộp Quầy & Bếp thành 1 cụm</span>
             </button>
             <button type="button" id="btnModeSplit" class="mode-card active" onclick="selectKitchenMode('SPLIT_COUNTER_KITCHEN')">
               <span class="title">✂️ Tách 2 Khu</span>
-              <span class="desc">Quầy đầu nhà, Bếp nấu tách cuối nhà</span>
+              <span class="desc">Quầy đầu nhà, Bếp cuối nhà</span>
             </button>
           </div>
 
           <div id="combinedPosWrap" class="sub-pos-wrap" style="display:none;">
-            <div style="font-size:11px;color:#fdba74;font-weight:600;">Vị trí đặt Khu Gộp (Quầy + Bếp):</div>
-            <div class="pos-toggle">
+            <div style="font-size:11px;color:#fdba74;font-weight:700;margin-bottom:5px;">Vị trí đặt Khu Gộp (Quầy + Bếp):</div>
+            <div class="row2">
               <button type="button" id="posFront" class="pos-btn active" onclick="selectCombinedPos('FRONT')">📍 Đầu nhà (Mặt tiền)</button>
               <button type="button" id="posRear" class="pos-btn" onclick="selectCombinedPos('REAR')">📍 Cuối nhà</button>
             </div>
           </div>
 
+          <label>Hướng mặt Quầy Ra Đồ & Biển Menu (chuẩn 3D)</label>
+          <div class="row3">
+            <button type="button" id="faceAuto" class="pos-btn active" onclick="selectCounterFacing('AUTO')" title="Đầu nhà quay lối đi hông + Vách Logo; Cuối nhà quay thẳng cửa chính">✨ Tự động</button>
+            <button type="button" id="faceSide" class="pos-btn" onclick="selectCounterFacing('FACING_SIDE_AISLE')" title="Quay vào lối đi bên hông + Vách Logo đối diện">🚶 Lối đi hông</button>
+            <button type="button" id="faceFront" class="pos-btn" onclick="selectCounterFacing('FACING_FRONT')" title="Quay thẳng mặt Quầy Ra Đồ & Menu ra cửa chính">🚪 Cửa chính</button>
+          </div>
+
           <label>Kiểu kê Khu Bàn Ăn (chuẩn 8 mẫu mới project_16..23)</label>
           <select id="seatingStyle">
-            <option value="AUTO">Tự động theo mặt bằng (PA1 rời thoáng · PA2 cặp 2 bàn 8 chỗ)</option>
-            <option value="SPACED_SINGLE">Bàn 4 kê rời cách đều (thoáng, sang như project_20/21)</option>
-            <option value="PAIRED_8_SEATS">Ghép cặp 2 bàn 4 thành cụm 8 chỗ (như project_17/18/21)</option>
+            <option value="AUTO">Tự động (PA1 rời thoáng · PA2 cặp 2 bàn 8 chỗ)</option>
+            <option value="SPACED_SINGLE">Bàn 4 kê rời cách đều (thoáng, sang)</option>
+            <option value="PAIRED_8_SEATS">Ghép cặp 2 bàn 4 thành cụm 8 chỗ</option>
           </select>
 
-          <label>Khu Rửa Bát (góc ướt cuối nhà)</label>
+          <label>Khu Rửa Bát (góc ướt cuối nhà + Kệ úp bát 1200–1800×600)</label>
           <select id="dishwashType">
-            <option value="SINK_WASH">Chậu rửa 2 hố / Rửa bệt + Phơi đồ</option>
-            <option value="DISHWASHER_1M8">Máy rửa bát công nghiệp 1m8 + Chậu tráng</option>
+            <option value="AUTO" selected>✨ Tự động ưu tiên (POSEIDON quán ≥50m² · Rửa bệt quán nhỏ)</option>
+            <option value="POSEIDON_FAST">PA3: Máy rửa bát POSEIDON (650×700, rửa nhanh có sấy) + Kệ bát</option>
+            <option value="FLOOR_WASH">PA1: Rửa bệt (1200–1500×600) + Kệ úp bát</option>
+            <option value="ULTRASONIC_1M8_DRYER">PA2: Máy rửa siêu âm 2 bồn 1m8 + Tủ sấy Newsun 1m2 + Kệ bát</option>
           </select>
 
-          <div class="row2" style="margin-top:8px;">
-            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:#e2e8f0;">
-              <input type="checkbox" id="chkThanTai" checked style="width:auto;" /> 🏮 Bàn Thần Tài góc cửa
+          <div class="row2" style="margin-top:9px;">
+            <label class="chk-line">
+              <input type="checkbox" id="chkThanTai" checked /> 🏮 Bàn Thần Tài góc cửa
             </label>
-            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:#e2e8f0;">
-              <input type="checkbox" id="chkDrinkFridge" checked style="width:auto;" /> 🧊 Tủ mát bán nước
+            <label class="chk-line">
+              <input type="checkbox" id="chkDrinkFridge" checked /> 🧊 Tủ mát bán nước
             </label>
           </div>
         </div>
 
-        <label>Tải file hiện trạng (.dxf, .json, .survey.zip từ App Đo Hiện Trạng) — hoặc nhập nhanh W×D bên dưới</label>
-        <input type="file" id="siteFile" accept=".dxf,.json,.zip" />
-        <div class="row2">
-          <div><label>Mặt tiền W (mm)</label><input type="number" id="widthMm" value="6000" min="2500" step="100" /></div>
-          <div><label>Chiều sâu D (mm)</label><input type="number" id="depthMm" value="13000" min="4000" step="100" /></div>
-        </div>
-        <button id="btnGenerate" onclick="generatePlans()">⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)</button>
-      </div>
-
-      <!-- 3. NẠP LAYOUT ĐÃ CHỈNH TAY -->
-      <div class="card">
-        <h2>3. Nạp <code>layout_chot.dxf</code> Đã Chỉnh Tay</h2>
-        <label>File .dxf đã tinh chỉnh trên AutoCAD</label>
-        <input type="file" id="approvedFile" accept=".dxf" />
-        <button onclick="deployFromUpload()">📐 Xuất Trọn Bộ MB-01..MB-04 + BOQ</button>
-        <button class="secondary" onclick="promoteRef()">⭐ Lưu Công Trình Này Vào Kho Mẫu</button>
-      </div>
+        <button id="btnGenerate" class="primary-cta" onclick="generatePlans()">⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)</button>
+      </section>
     </div>
 
-    <div>
-      <div class="card">
-        <h2>So Sánh Trực Quan 3 Phương Án & Điểm Đối Chiếu Kho Mẫu</h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#38bdf8;"></i>Bàn 4 / Bàn 2 (kèm ghế)</span>
-          <span><i class="dot" style="background:#f59e0b;"></i>Quầy phở & Nồi phở</span>
-          <span><i class="dot" style="background:#f97316;"></i>Bếp nấu / Khu gộp</span>
-          <span><i class="dot" style="background:#eab308;"></i>Thu ngân</span>
-          <span><i class="dot" style="background:#a855f7;"></i>WC (Bồn cầu + Lavabo)</span>
-          <span><i class="dot" style="background:#22c55e;"></i>Cửa ra vào</span>
-        </div>
-        <div id="uiAlert"></div>
-        <div id="plansContainer" class="plans-grid">
-          <div style="color:#94a3b8;font-size:13px;">Chọn Thương hiệu + chế độ <b>Gộp / Tách</b> rồi bấm <b>"⚡ Sinh 3 Phương Án"</b> để xem bản vẽ 2D chi tiết & xuất DXF.</div>
-        </div>
+    <!-- RIGHT WORKSPACE: 3 Synchronized Tabs -->
+    <section class="workspace-card">
+      <div class="ws-tabs" role="tablist">
+        <button type="button" id="wsTabSite" class="ws-tab active" onclick="switchWorkspaceTab('site')">
+          🗺 1. Hiện Trạng 2D <span id="badgeSiteTab" class="tab-badge">6.0×13.0m</span>
+        </button>
+        <button type="button" id="wsTabPlans" class="ws-tab" onclick="switchWorkspaceTab('plans')">
+          ⚡ 2. So Sánh 3 Phương Án <span id="badgePlansTab" class="tab-badge">Chưa sinh</span>
+        </button>
+        <button type="button" id="wsTabDeploy" class="ws-tab" onclick="switchWorkspaceTab('deploy')">
+          📐 3. Hồ Sơ MB-01..04 & Kho Mẫu <span id="badgeDeployTab" class="tab-badge">Sẵn sàng</span>
+        </button>
       </div>
 
-      <div class="card" id="deployCard" style="display:none;">
-        <h2>Kết Quả Hồ Sơ Kỹ Thuật 2D (MB-01..MB-04) & BOQ.xlsx</h2>
-        <div id="deployResult"></div>
+      <div class="ws-body">
+        <div id="globalAlert"></div>
+
+        <!-- TAB 1: LIVE 2D SITE PREVIEW -->
+        <div id="paneSite" class="tab-pane active">
+          <div class="preview-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong id="sitePreviewTitle" style="font-size:13.5px;color:#e2e8f0;">Hiện trạng: Nhập nhanh 6.0m × 13.0m</strong>
+              <span id="siteArchetypeBadge" class="info-pill">Trung bình</span>
+            </div>
+            <div class="rot-group">
+              <span style="font-size:12px;color:#94a3b8;font-weight:600;">Xoay Mặt tiền:</span>
+              <button type="button" id="rot0" class="rot-btn active" onclick="setFrontageRotation(0)">0°</button>
+              <button type="button" id="rot90" class="rot-btn" onclick="setFrontageRotation(90)">90°</button>
+              <button type="button" id="rot180" class="rot-btn" onclick="setFrontageRotation(180)">180°</button>
+              <button type="button" id="rot270" class="rot-btn" onclick="setFrontageRotation(270)">270°</button>
+              <button type="button" class="secondary sm" onclick="openZoomSite()">🔍 Phóng to</button>
+            </div>
+          </div>
+
+          <div class="legend">
+            <span><i class="dot" style="background:#22c55e;"></i>Cửa đi / Lối vào chính</span>
+            <span><i class="dot" style="background:#22d3ee;"></i>Cửa sổ</span>
+            <span><i class="dot" style="background:#64748b;"></i>Cột kết cấu / Hộp KT</span>
+            <span><i class="dot" style="background:#e879f9;"></i>Điểm MEP hiện hữu</span>
+            <span><i class="dot" style="background:#10b981;"></i>Cạnh Mặt tiền (Y = 0)</span>
+          </div>
+
+          <div class="site-canvas-wrap" onclick="openZoomSite()">
+            <div id="sitePreviewSvgWrap"></div>
+            <span class="zoom-hint">🔍 Bấm để phóng to</span>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <span style="font-size:12px;color:#94a3b8;">
+              💡 Kiểm tra mũi tên <b>▲ MẶT TIỀN</b> ở cạnh dưới đã đúng hướng cửa chính chưa; nếu bị xoay sai cạnh, bấm nút <b>90° / 180° / 270°</b> ở trên.
+            </span>
+            <button type="button" onclick="generatePlans()" style="white-space:nowrap;">⚡ Mặt bằng đã chuẩn — Sinh 3 Phương Án →</button>
+          </div>
+        </div>
+
+        <!-- TAB 2: 3 LAYOUT OPTIONS -->
+        <div id="panePlans" class="tab-pane">
+          <div class="legend">
+            <span><i class="dot" style="background:#38bdf8;"></i>Bàn 4 / Bàn 2 (kèm ghế)</span>
+            <span><i class="dot" style="background:#f59e0b;"></i>Quầy phở & Nồi chan/chần</span>
+            <span><i class="dot" style="background:#f97316;"></i>Bếp ga + Nồi xương (Hút mùi)</span>
+            <span><i class="dot" style="background:#eab308;"></i>Thu ngân</span>
+            <span><i class="dot" style="background:#ea580c;"></i>Vách Logo</span>
+            <span><i class="dot" style="background:#a855f7;"></i>WC</span>
+            <span><i class="dot" style="background:#22c55e;"></i>Cửa ra vào thật</span>
+          </div>
+          <div id="plansContainer">
+            <div class="empty-state">
+              <div style="font-size:28px;margin-bottom:8px;">⚡</div>
+              <div>Chưa có phương án nào được sinh. Hãy nạp hiện trạng ở <b>Bước 1</b> rồi bấm <b>"⚡ Sinh 3 Phương Án"</b>.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: TECHNICAL DRAWINGS MB-01..04 & REFERENCE LIBRARY -->
+        <div id="paneDeploy" class="tab-pane">
+          <div id="deployResultWrap">
+            <div class="empty-state">
+              <div style="font-size:28px;margin-bottom:8px;">📐</div>
+              <div>Chọn <b>"Xuất Trọn Bộ MB-01..04 + BOQ"</b> từ một phương án ở Tab 2, hoặc nạp trực tiếp file <code>layout_chot.dxf</code> đã chỉnh tay bên dưới.</div>
+            </div>
+          </div>
+
+          <div class="stage3-grid">
+            <div class="sub-card">
+              <h3>📐 Nạp <code>layout_chot.dxf</code> Đã Chỉnh Tay Trên AutoCAD</h3>
+              <input type="file" id="approvedFile" accept=".dxf" style="display:none;" onchange="onApprovedFileSelected(this.files[0])" />
+              <div id="approvedDropzone" class="dropzone" style="padding:12px;" onclick="document.getElementById('approvedFile').click()">
+                <div class="dz-title" id="approvedFileLabel">📂 Kéo thả hoặc chọn file layout_chot.dxf</div>
+                <div class="dz-sub">Giữ nguyên vị trí bàn ghế / quầy bạn vừa tinh chỉnh trên AutoCAD</div>
+              </div>
+              <button type="button" style="width:100%;margin-top:10px;" onclick="deployFromUpload()">📐 Xuất Trọn Bộ MB-01..MB-04 + BOQ.xlsx</button>
+            </div>
+
+            <div class="sub-card">
+              <h3>⭐ Lưu Công Trình Hoàn Thiện Vào Kho Mẫu</h3>
+              <p style="font-size:12px;color:#94a3b8;margin:0 0 10px;line-height:1.5;">
+                Nạp bản vẽ <code>.dxf</code> đã hoàn thiện thi công vào kho tham chiếu để hệ thống tự cập nhật chỉ số đối chiếu Benchmark cho các dự án sau.
+              </p>
+              <div id="refStatsBox" style="font-size:12px;color:#bae6fd;margin-bottom:10px;padding:8px 10px;border-radius:7px;background:#131e33;border:1px solid var(--border);">
+                Đang tải thống kê kho mẫu...
+              </div>
+              <button type="button" class="secondary" style="width:100%;" onclick="promoteRef()">⭐ Lưu File .dxf Đã Chọn Vào Kho Mẫu</button>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <!-- Zoom Lightbox -->
   <div id="zoomModal" onclick="if(event.target.id==='zoomModal') closeZoom()">
     <div id="zoomBox">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <strong id="zoomTitle" style="color:#38bdf8;font-size:15px;"></strong>
-        <button class="secondary" style="width:auto;margin:0;padding:5px 12px;" onclick="closeZoom()">✕ Đóng</button>
+        <button type="button" class="secondary sm" onclick="closeZoom()">✕ Đóng</button>
       </div>
       <div id="zoomSvgContainer" style="flex:1;min-height:0;"></div>
     </div>
   </div>
 
+  <!-- Toast Stack -->
+  <div id="toastStack"></div>
+
   <script>
     let serverOnline = false;
     let brandsList = [];
+    let referenceCounts = {};
+    let selectedBrandId = 'pho_ly_quoc_su';
     let selectedKitchenMode = 'SPLIT_COUNTER_KITCHEN';
     let selectedCombinedPos = 'FRONT';
-    let lastPlanSvgs = {};
+    let selectedCounterFacing = 'AUTO';
 
-    function showAlert(msg) {
-      const el = document.getElementById('uiAlert');
-      el.innerHTML = msg ? `<div class="error-box">${msg}</div>` : '';
+    // Site input state
+    let siteInputMode = 'file'; // 'file' | 'manual'
+    let uploadedSiteFile = null;
+    let inspectedSite = null;
+    let inspectedSourceFormat = '';
+    let inspectedRooms = [];
+    let selectedRoomId = null;
+    let frontageRotationDeg = 0;
+    let lastSitePreviewSvg = '';
+    let lastPlanSvgs = {};
+    let approvedDxfFile = null;
+
+    const ARCHETYPE_VI = {
+      TUBE_NARROW: 'Nhà ống hẹp (< 4.5m)',
+      MEDIUM_RECT: 'Mặt bằng chuẩn (4.5–6.5m)',
+      WIDE_SHOP: 'Mặt tiền rộng (> 6.5m)',
+      CORNER_2_SIDES: 'Căn góc 2 mặt tiền',
+      IRREGULAR_L: 'Mặt bằng chữ L / dị hình',
+    };
+
+    function showToast(msg, type = 'info') {
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity .25s';
+        setTimeout(() => el.remove(), 260);
+      }, 4200);
+    }
+
+    async function extractErrorMessage(res) {
+      const text = await res.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && parsed.detail) {
+          return typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail);
+        }
+      } catch (_) {}
+      return text || `HTTP ${res.status}`;
+    }
+
+    function showGlobalAlert(msg) {
+      const el = document.getElementById('globalAlert');
+      el.innerHTML = msg ? `<div class="alert-box alert-error">⚠ ${msg}</div>` : '';
+    }
+
+    function setSiteInputError(msg) {
+      const el = document.getElementById('siteInputError');
+      el.innerHTML = msg ? `<div class="alert-box alert-error" style="margin-top:8px;margin-bottom:0;">⚠ ${msg}</div>` : '';
+    }
+
+    function switchWorkspaceTab(tab) {
+      const map = {
+        site: ['wsTabSite', 'paneSite', 'stepBtn1'],
+        plans: ['wsTabPlans', 'panePlans', 'stepBtn2'],
+        deploy: ['wsTabDeploy', 'paneDeploy', 'stepBtn3'],
+      };
+      for (const [k, ids] of Object.entries(map)) {
+        const active = k === tab;
+        document.getElementById(ids[0]).classList.toggle('active', active);
+        document.getElementById(ids[1]).classList.toggle('active', active);
+        document.getElementById(ids[2]).classList.toggle('active', active);
+      }
+    }
+
+    function setSiteInputMode(mode) {
+      siteInputMode = mode;
+      document.getElementById('tabInputFile').classList.toggle('active', mode === 'file');
+      document.getElementById('tabInputManual').classList.toggle('active', mode === 'manual');
+      document.getElementById('siteFilePanel').style.display = mode === 'file' ? 'block' : 'none';
+      document.getElementById('siteManualPanel').style.display = mode === 'manual' ? 'block' : 'none';
+      if (mode === 'manual') {
+        refreshManualPreview();
+      } else if (inspectedSite) {
+        renderSitePreviewPanel(inspectedSite, inspectedSourceFormat);
+      } else {
+        refreshManualPreview();
+      }
+    }
+
+    function applyManualPreset(w, d) {
+      document.getElementById('widthMm').value = w;
+      document.getElementById('depthMm').value = d;
+      refreshManualPreview();
+      showToast(`Đã áp dụng kích thước mẫu ${(w/1000).toFixed(1)}m × ${(d/1000).toFixed(1)}m`, 'info');
     }
 
     function selectKitchenMode(mode) {
@@ -296,18 +843,32 @@
       document.getElementById('posRear').classList.toggle('active', pos === 'REAR');
     }
 
+    function selectCounterFacing(facing) {
+      selectedCounterFacing = facing;
+      document.getElementById('faceAuto').classList.toggle('active', facing === 'AUTO');
+      document.getElementById('faceSide').classList.toggle('active', facing === 'FACING_SIDE_AISLE');
+      document.getElementById('faceFront').classList.toggle('active', facing === 'FACING_FRONT');
+    }
+
     function toggleKitchenVisibility() {
       const fm = document.getElementById('floorMode').value;
       document.getElementById('kitchenModeSection').style.display = (fm === 'GROUND_FULL') ? 'block' : 'none';
     }
 
-    function setOfflineUI(reason) {
+    function toggleAddBrandDrawer(force) {
+      const el = document.getElementById('addBrandDrawer');
+      const next = typeof force === 'boolean' ? force : !el.classList.contains('open');
+      el.classList.toggle('open', next);
+      if (next) document.getElementById('newBrandName').focus();
+    }
+
+    function setOfflineUI() {
       serverOnline = false;
       document.getElementById('offlineBanner').style.display = 'block';
       const st = document.getElementById('serverStatus');
       st.className = 'status-pill status-err';
       st.textContent = '● Chưa kết nối Server';
-      showAlert(reason || 'Chưa kết nối tới Backend Server. Hãy chạy file <b>run_studio.bat</b> và mở <b>http://127.0.0.1:8190</b>.');
+      showGlobalAlert('Chưa kết nối tới Backend Server. Hãy chạy <b>run_studio.bat</b> và mở <b>http://127.0.0.1:8190</b>.');
     }
 
     function setOnlineUI() {
@@ -316,7 +877,7 @@
       const st = document.getElementById('serverStatus');
       st.className = 'status-pill status-ok';
       st.textContent = `● Server sẵn sàng (${window.location.host})`;
-      showAlert('');
+      showGlobalAlert('');
     }
 
     async function loadBrands() {
@@ -329,72 +890,379 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         brandsList = data.brands || [];
+        referenceCounts = data.reference_counts || {};
         setOnlineUI();
-        renderBrandSelector();
-      } catch (err) {
+        if (!brandsList.some(b => b.brand_id === selectedBrandId) && brandsList.length > 0) {
+          selectedBrandId = brandsList[0].brand_id;
+        }
+        renderBrandPills();
+        updateRefCountUI();
+      } catch (_) {
         setOfflineUI();
       }
     }
 
-    function renderBrandSelector() {
-      const dl = document.getElementById('brandDatalist');
-      const pills = document.getElementById('brandPills');
-      const input = document.getElementById('brandInput');
-      dl.innerHTML = '';
-      pills.innerHTML = '';
-
-      if (!input.value.trim() && brandsList.length > 0) {
-        input.value = brandsList[0].brand_name;
-      }
-      const curVal = input.value.trim().toLowerCase();
-
+    function renderBrandPills() {
+      const wrap = document.getElementById('brandPills');
+      wrap.innerHTML = '';
       for (const b of brandsList) {
-        const opt = document.createElement('option');
-        opt.value = b.brand_name;
-        dl.appendChild(opt);
-
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'brand-pill' + (b.brand_name.toLowerCase() === curVal ? ' active' : '');
+        btn.className = 'brand-pill' + (b.brand_id === selectedBrandId ? ' active' : '');
         btn.textContent = `${b.brand_name} (${b.overrides.file_prefix})`;
         btn.onclick = () => {
-          input.value = b.brand_name;
-          renderBrandSelector();
+          selectedBrandId = b.brand_id;
+          renderBrandPills();
+          updateRefCountUI();
         };
-        pills.appendChild(btn);
+        wrap.appendChild(btn);
       }
     }
 
-    function resolveBrandPayload() {
-      const typed = document.getElementById('brandInput').value.trim();
-      const matched = brandsList.find(b => b.brand_name.toLowerCase() === typed.toLowerCase() || b.brand_id === typed);
-      if (matched) return { brand_id: matched.brand_id, custom_brand_name: '' };
-      return { brand_id: 'pho_ly_quoc_su', custom_brand_name: typed || 'Phở Lý Quốc Sư' };
+    function updateRefCountUI() {
+      const cnt = referenceCounts[selectedBrandId] ?? 0;
+      const b = brandsList.find(x => x.brand_id === selectedBrandId);
+      const bName = b ? b.brand_name : selectedBrandId;
+      document.getElementById('refCountPill').textContent = `📚 Kho mẫu: ${cnt} công trình`;
+      document.getElementById('refStatsBox').innerHTML =
+        `Thương hiệu đang chọn: <strong>${bName}</strong> · Đang có <strong>${cnt} công trình mẫu</strong> dùng để đối chiếu Benchmark.`;
     }
 
-    async function saveTypedBrand() {
+    async function saveNewBrand() {
       if (!serverOnline) return setOfflineUI();
-      const name = document.getElementById('brandInput').value.trim();
+      const name = document.getElementById('newBrandName').value.trim();
       const prefix = document.getElementById('newBrandPrefix').value.trim();
-      if (!name) return alert('Vui lòng gõ tên thương hiệu trước khi lưu.');
-      const id = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      if (!name) return showToast('Vui lòng nhập tên thương hiệu mới.', 'warn');
       try {
         const res = await fetch('/api/brands', {
           method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ brand_id: id, brand_name: name, base_brand_id: 'pho_ly_quoc_su', file_prefix: prefix || undefined })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            brand_id: '',
+            brand_name: name,
+            base_brand_id: 'pho_ly_quoc_su',
+            file_prefix: prefix || undefined,
+          }),
         });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+        const data = await res.json();
+        selectedBrandId = data.brand_id;
+        document.getElementById('newBrandName').value = '';
+        document.getElementById('newBrandPrefix').value = '';
+        toggleAddBrandDrawer(false);
         await loadBrands();
-        document.getElementById('brandInput').value = name;
-        renderBrandSelector();
+        showToast(`Đã tạo thương hiệu "${name}" thành công!`, 'success');
       } catch (err) {
-        showAlert('Lỗi tạo thương hiệu: ' + err.message);
+        showToast('Lỗi tạo thương hiệu: ' + err.message, 'error');
       }
     }
 
-    // --- ARCHITECTURAL 2D SVG RENDERER ---
-    function renderSvg(site, plan) {
+    // --- SITE FILE INSPECTION & ROTATION ---
+    async function onSiteFileSelected(file) {
+      if (!file) return;
+      if (!serverOnline) return setOfflineUI();
+      uploadedSiteFile = file;
+      selectedRoomId = null;
+      frontageRotationDeg = 0;
+      setSiteInputError('');
+      await inspectCurrentSiteFile(true);
+    }
+
+    async function onRoomSelectionChanged() {
+      selectedRoomId = document.getElementById('roomSelect').value || null;
+      frontageRotationDeg = 0;
+      await inspectCurrentSiteFile(false);
+    }
+
+    function setFrontageRotation(deg) {
+      frontageRotationDeg = ((deg % 360) + 360) % 360;
+      updateRotationButtons();
+      if (siteInputMode === 'file' && uploadedSiteFile) {
+        inspectCurrentSiteFile(false);
+      } else {
+        refreshManualPreview();
+      }
+    }
+
+    function rotateFrontageStep() {
+      setFrontageRotation((frontageRotationDeg + 90) % 360);
+    }
+
+    function updateRotationButtons() {
+      document.getElementById('rotLabelLeft').textContent = `${frontageRotationDeg}°`;
+      for (const a of [0, 90, 180, 270]) {
+        document.getElementById(`rot${a}`).classList.toggle('active', frontageRotationDeg === a);
+      }
+    }
+
+    async function inspectCurrentSiteFile(autoFillProjectName) {
+      if (!uploadedSiteFile) return;
+      const msgEl = document.getElementById('siteInspectingMsg');
+      msgEl.style.display = 'block';
+      setSiteInputError('');
+      showGlobalAlert('');
+
+      try {
+        const fd = new FormData();
+        fd.append('site_file', uploadedSiteFile);
+        if (selectedRoomId) fd.append('room_id', selectedRoomId);
+        fd.append('frontage_rotation_deg', String(frontageRotationDeg));
+        fd.append('floor_mode', document.getElementById('floorMode').value);
+        fd.append('kitchen_counter_mode', selectedKitchenMode);
+
+        const res = await fetch('/api/inspect-site', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+        const data = await res.json();
+
+        inspectedSite = data.site;
+        inspectedSourceFormat = data.source_format;
+        inspectedRooms = data.rooms || [];
+        selectedRoomId = data.selected_room_id;
+
+        // Populate Loaded File Box
+        document.getElementById('loadedFileBox').style.display = 'block';
+        document.getElementById('loadedFileName').textContent = `✅ ${data.filename}`;
+        document.getElementById('loadedSourceTag').textContent = data.source_format;
+        document.getElementById('statDim').textContent = `${(data.site.frontage_w_mm/1000).toFixed(2)}×${(data.site.depth_mm/1000).toFixed(2)}m`;
+        document.getElementById('statArea').textContent = `${data.site.area_m2} m²`;
+        const sm = data.summary || {};
+        document.getElementById('statElems').textContent = `${sm.doors || 0} cửa · ${sm.obstacles || 0} cột · ${sm.mep_points || 0} MEP`;
+
+        // Sync manual W/D inputs as reference
+        document.getElementById('widthMm').value = Math.round(data.site.frontage_w_mm);
+        document.getElementById('depthMm').value = Math.round(data.site.depth_mm);
+
+        // Room selector (when multi-room)
+        const roomWrap = document.getElementById('roomSelectorWrap');
+        const roomSel = document.getElementById('roomSelect');
+        if (inspectedRooms.length > 1) {
+          roomWrap.style.display = 'block';
+          roomSel.innerHTML = inspectedRooms.map(r =>
+            `<option value="${r.room_id}" ${r.room_id === selectedRoomId ? 'selected' : ''}>${r.name} (${r.area_m2} m²)</option>`
+          ).join('');
+        } else {
+          roomWrap.style.display = 'none';
+        }
+
+        // Warnings
+        const warnEl = document.getElementById('loadedWarnings');
+        if (data.warnings && data.warnings.length) {
+          warnEl.innerHTML = data.warnings.map(w => `<div class="alert-box alert-warn" style="margin:4px 0 0;padding:6px 8px;">ℹ ${w}</div>`).join('');
+        } else {
+          warnEl.innerHTML = '';
+        }
+
+        // Auto-fill project name cleanly on fresh file load
+        if (autoFillProjectName) {
+          const baseName = (data.filename || '').replace(/\.(survey\.zip|dxf|dwg|json|zip)$/i, '').trim();
+          if (baseName) document.getElementById('projectName').value = baseName;
+        }
+
+        updateRotationButtons();
+        renderSitePreviewPanel(data.site, `${data.filename} (${data.source_format})`);
+        document.getElementById('stepBtn1').classList.add('done');
+        document.getElementById('stepSub1').textContent = `${data.filename} · ${(data.site.frontage_w_mm/1000).toFixed(1)}×${(data.site.depth_mm/1000).toFixed(1)}m (${data.site.area_m2}m²)`;
+        switchWorkspaceTab('site');
+        showToast(`Đã nạp sạch "${data.filename}" (${(data.site.frontage_w_mm/1000).toFixed(1)}m × ${(data.site.depth_mm/1000).toFixed(1)}m)!`, 'success');
+      } catch (err) {
+        inspectedSite = null;
+        document.getElementById('loadedFileBox').style.display = 'none';
+        setSiteInputError(err.message);
+        showToast('Không nạp được file: ' + err.message, 'error');
+      } finally {
+        msgEl.style.display = 'none';
+      }
+    }
+
+    function clearUploadedSite() {
+      uploadedSiteFile = null;
+      inspectedSite = null;
+      inspectedRooms = [];
+      selectedRoomId = null;
+      frontageRotationDeg = 0;
+      document.getElementById('siteFile').value = '';
+      document.getElementById('loadedFileBox').style.display = 'none';
+      document.getElementById('stepBtn1').classList.remove('done');
+      document.getElementById('stepSub1').textContent = 'Kéo thả file App Đo Hiện Trạng / CAD hoặc nhập W×D';
+      setSiteInputError('');
+      updateRotationButtons();
+      refreshManualPreview();
+      showToast('Đã bỏ file hiện trạng — quay về chế độ nhập kích thước.', 'info');
+    }
+
+    function buildManualSitePreviewObj() {
+      let w = Math.max(2000, Number(document.getElementById('widthMm').value) || 6000);
+      let d = Math.max(3000, Number(document.getElementById('depthMm').value) || 13000);
+      if (frontageRotationDeg === 90 || frontageRotationDeg === 270) {
+        [w, d] = [d, w];
+      }
+      const area = Number(((w * d) / 1_000_000).toFixed(2));
+      const arch = w < 4500 ? 'TUBE_NARROW' : (w > 6500 ? 'WIDE_SHOP' : 'MEDIUM_RECT');
+      const doorW = Math.min(1600, Math.max(1000, Math.round(w * 0.3)));
+      return {
+        site_id: document.getElementById('projectName').value.trim() || 'nhap_nhanh',
+        boundary_polygon: [[0, 0], [w, 0], [w, d], [0, d]],
+        frontage_edge: [[0, 0], [w, 0]],
+        frontage_w_mm: w,
+        depth_mm: d,
+        area_m2: area,
+        openings: [{ kind: 'MAIN_DOOR', start: [w/2 - doorW/2, 0], end: [w/2 + doorW/2, 0], width_mm: doorW }],
+        obstacles: [],
+        existing_mep: [],
+        site_archetype: arch,
+      };
+    }
+
+    function refreshManualPreview() {
+      if (siteInputMode === 'file' && inspectedSite) return;
+      const site = buildManualSitePreviewObj();
+      renderSitePreviewPanel(site, `Nhập nhanh ${(site.frontage_w_mm/1000).toFixed(1)}m × ${(site.depth_mm/1000).toFixed(1)}m`);
+    }
+
+    // --- SHARED OPENING RENDERER FOR REAL SITE OPENINGS ---
+    function renderOpeningsSvg(site, minX, maxX, minY, maxY, wt, toY, fallbackEntX) {
+      const W = maxX - minX;
+      const frontY = toY(minY);
+      let parts = [];
+      const openings = site.openings || [];
+      const frontDoors = openings.filter(op =>
+        op.kind === 'MAIN_DOOR' && Math.abs(op.start[1] - minY) <= 200 && Math.abs(op.end[1] - minY) <= 200
+      );
+
+      if (frontDoors.length > 0) {
+        for (const op of frontDoors) {
+          const sx = Math.min(op.start[0], op.end[0]);
+          const ex = Math.max(op.start[0], op.end[0]);
+          const span = Math.max(700, ex - sx);
+          const cx = 0.5 * (sx + ex);
+          // Clear exterior wall thickness + draw storefront frame
+          parts.push(`<rect x="${sx}" y="${frontY - 20}" width="${span}" height="${wt + 40}" fill="#071a14" stroke="#22c55e" stroke-width="28" />`);
+          parts.push(`<line x1="${sx}" y1="${frontY + wt*0.5}" x2="${ex}" y2="${frontY + wt*0.5}" stroke="#4ade80" stroke-width="24" />`);
+          // Swing leaves (for wide storefronts > 2000mm, put 1.4m double leaves at open entrance side)
+          if (span > 2000) {
+            const dw = Math.min(1500, span * 0.48);
+            const lw = dw / 2;
+            let exMid = fallbackEntX !== null ? fallbackEntX : cx;
+            exMid = Math.max(sx + lw + 60, Math.min(ex - lw - 60, exMid));
+            const dL = exMid - lw, dR = exMid + lw;
+            parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+            parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+            parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+            parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+          } else {
+            const lw = span / 2;
+            parts.push(`<line x1="${sx}" y1="${frontY}" x2="${sx}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+            parts.push(`<path d="M ${sx + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${sx} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+            parts.push(`<line x1="${ex}" y1="${frontY}" x2="${ex}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+            parts.push(`<path d="M ${ex - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${ex} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+          }
+          parts.push(`<text x="${cx}" y="${frontY + wt + 310}" fill="#4ade80" font-size="210" font-weight="700" text-anchor="middle">▲ LỐI VÀO (${Math.round(span)}mm)</text>`);
+        }
+      } else {
+        const doorW = Math.min(1500, Math.max(1100, W * 0.24));
+        const lw = doorW / 2;
+        let entX = fallbackEntX !== null ? fallbackEntX : 0.5 * (minX + maxX);
+        entX = Math.max(minX + lw + 150, Math.min(maxX - lw - 150, entX));
+        const dL = entX - lw, dR = entX + lw;
+        parts.push(`<rect x="${dL}" y="${frontY - 20}" width="${doorW}" height="${wt + 40}" fill="#0f172a" />`);
+        parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
+        parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
+        parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
+        parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
+        parts.push(`<text x="${entX}" y="${frontY + wt + 310}" fill="#4ade80" font-size="210" font-weight="700" text-anchor="middle">▲ LỐI VÀO</text>`);
+      }
+
+      // Render secondary openings (WINDOW / BACK_DOOR)
+      for (const op of openings) {
+        if (frontDoors.includes(op)) continue;
+        const x1 = op.start[0], y1 = toY(op.start[1]);
+        const x2 = op.end[0], y2 = toY(op.end[1]);
+        const stroke = op.kind === 'WINDOW' ? '#22d3ee' : '#4ade80';
+        const sw = op.kind === 'WINDOW' ? 110 : 120;
+        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="butt" />`);
+        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#040915" stroke-width="32" />`);
+      }
+      return parts.join('');
+    }
+
+    // --- TAB 1: ARCHITECTURAL 2D SITE PREVIEW SVG ---
+    function renderSiteOnlySvg(site) {
+      const xs = site.boundary_polygon.map(p => p[0]);
+      const ys = site.boundary_polygon.map(p => p[1]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const W = maxX - minX, D = maxY - minY;
+      const pad = 1050;
+      const vb = `${minX - pad} ${-pad} ${W + pad * 2} ${D + pad * 2}`;
+      const toY = (y) => (maxY - y);
+      const wt = 220;
+      const polyPts = site.boundary_polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
+
+      let parts = [];
+      // Outer shell & interior polygon
+      parts.push(`<rect x="${minX - wt}" y="${-wt}" width="${W + wt*2}" height="${D + wt*2}" fill="#26354d" stroke="#64748b" stroke-width="35" />`);
+      parts.push(`<polygon points="${polyPts}" fill="#0c1527" stroke="#e2e8f0" stroke-width="52" />`);
+
+      // Subtle architectural grid (1m)
+      for (let gx = Math.ceil(minX / 1000) * 1000; gx < maxX; gx += 1000) {
+        parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${D}" stroke="rgba(148,163,184,0.10)" stroke-width="16" />`);
+      }
+      for (let gy = Math.ceil(minY / 1000) * 1000; gy < maxY; gy += 1000) {
+        parts.push(`<line x1="${minX}" y1="${toY(gy)}" x2="${maxX}" y2="${toY(gy)}" stroke="rgba(148,163,184,0.10)" stroke-width="16" />`);
+      }
+
+      // Frontage edge glow bar
+      const fe = site.frontage_edge || [[minX, minY], [maxX, minY]];
+      parts.push(`<line x1="${fe[0][0]}" y1="${toY(fe[0][1])}" x2="${fe[1][0]}" y2="${toY(fe[1][1])}" stroke="#10b981" stroke-width="75" />`);
+
+      // Obstacles (columns / shafts)
+      for (const o of (site.obstacles || [])) {
+        const opts = o.polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
+        const oxs = o.polygon.map(p => p[0]);
+        const oys = o.polygon.map(p => toY(p[1]));
+        const ocx = oxs.reduce((a, b) => a + b, 0) / oxs.length;
+        const ocy = oys.reduce((a, b) => a + b, 0) / oys.length;
+        parts.push(`<polygon points="${opts}" fill="#475569" stroke="#cbd5e1" stroke-width="38" />`);
+        parts.push(`<text x="${ocx}" y="${ocy + 50}" fill="#f8fafc" font-size="140" font-weight="700" text-anchor="middle">${o.kind === 'MEP_SHAFT' ? 'KT' : 'CỘT'}</text>`);
+      }
+
+      // Existing MEP points
+      for (const mp of (site.existing_mep || [])) {
+        const mx = mp[0], my = toY(mp[1]);
+        parts.push(`<circle cx="${mx}" cy="${my}" r="145" fill="rgba(232,121,249,0.22)" stroke="#e879f9" stroke-width="35" />`);
+        parts.push(`<circle cx="${mx}" cy="${my}" r="45" fill="#f0abfc" />`);
+      }
+
+      // Real openings
+      parts.push(renderOpeningsSvg(site, minX, maxX, minY, maxY, wt, toY, null));
+
+      // Center area watermark
+      parts.push(`<text x="${minX + W/2}" y="${D/2 - 90}" fill="rgba(148,163,184,0.45)" font-size="320" font-weight="800" text-anchor="middle">${site.area_m2} m²</text>`);
+      parts.push(`<text x="${minX + W/2}" y="${D/2 + 230}" fill="rgba(148,163,184,0.38)" font-size="210" font-weight="600" text-anchor="middle">${Math.round(W)} × ${Math.round(D)} mm</text>`);
+
+      // Dimension callouts
+      parts.push(`<text x="${minX + W/2}" y="${-wt - 240}" fill="#94a3b8" font-size="230" font-weight="600" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
+      parts.push(`<text x="${minX - wt - 250}" y="${D/2}" fill="#94a3b8" font-size="230" font-weight="600" text-anchor="middle" transform="rotate(-90 ${minX - wt - 250} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
+
+      return `<svg class="site-preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
+    }
+
+    function renderSitePreviewPanel(site, label) {
+      lastSitePreviewSvg = renderSiteOnlySvg(site);
+      document.getElementById('sitePreviewSvgWrap').innerHTML = lastSitePreviewSvg;
+      document.getElementById('sitePreviewTitle').textContent = `Hiện trạng: ${label}`;
+      document.getElementById('siteArchetypeBadge').textContent = ARCHETYPE_VI[site.site_archetype] || site.site_archetype;
+      document.getElementById('badgeSiteTab').textContent = `${(site.frontage_w_mm/1000).toFixed(1)}×${(site.depth_mm/1000).toFixed(1)}m`;
+    }
+
+    function openZoomSite() {
+      document.getElementById('zoomTitle').textContent = document.getElementById('sitePreviewTitle').textContent;
+      document.getElementById('zoomSvgContainer').innerHTML = lastSitePreviewSvg;
+      document.getElementById('zoomModal').classList.add('open');
+    }
+
+    // --- TAB 2: ARCHITECTURAL 2D LAYOUT PLAN SVG RENDERER ---
+    function renderPlanSvg(site, plan) {
       const xs = site.boundary_polygon.map(p => p[0]);
       const ys = site.boundary_polygon.map(p => p[1]);
       const minX = Math.min(...xs), maxX = Math.max(...xs);
@@ -407,7 +1275,7 @@
       const polyPts = site.boundary_polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
       const wt = 220;
 
-      // Entrance X centered in the open frontage gap (clear of front counter/cashier)
+      // Compute clear entrance center X (used for wide storefronts or synthetic doors)
       let entX = 0.5 * (minX + maxX);
       const frontBlocks = plan.placed_blocks.filter(b =>
         (b.role === 'PHO_COUNTER' || b.role === 'CASHIER' || b.role === 'COMBINED_KITCHEN_COUNTER') &&
@@ -419,31 +1287,18 @@
         const leftGap = fbMin - minX, rightGap = maxX - fbMax;
         entX = rightGap >= leftGap ? (fbMax + rightGap / 2) : (minX + leftGap / 2);
       }
-      const doorW = Math.min(1500, Math.max(1100, W * 0.24));
-      const leafW = doorW / 2;
-      entX = Math.max(minX + leafW + 150, Math.min(maxX - leafW - 150, entX));
-      const dL = entX - leafW, dR = entX + leafW;
-      const frontY = toY(minY);
 
       let parts = [];
-
-      // Thick exterior wall shell
       parts.push(`<rect x="${minX - wt}" y="${-wt}" width="${W + wt*2}" height="${D + wt*2}" fill="#334155" stroke="#94a3b8" stroke-width="35" />`);
       parts.push(`<polygon points="${polyPts}" fill="#0f172a" stroke="#e2e8f0" stroke-width="50" />`);
 
-      // Obstacles
       for (const o of (site.obstacles || [])) {
         const opts = o.polygon.map(p => `${p[0]},${toY(p[1])}`).join(' ');
         parts.push(`<polygon points="${opts}" fill="#475569" stroke="#cbd5e1" stroke-width="40" />`);
       }
 
-      // Double entrance door with swing arcs
-      parts.push(`<rect x="${dL}" y="${frontY - 20}" width="${doorW}" height="${wt + 40}" fill="#0f172a" />`);
-      parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - leafW}" stroke="#22c55e" stroke-width="45" />`);
-      parts.push(`<path d="M ${dL + leafW} ${frontY} A ${leafW} ${leafW} 0 0 0 ${dL} ${frontY - leafW}" fill="none" stroke="#22c55e" stroke-width="25" stroke-dasharray="80,60" />`);
-      parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - leafW}" stroke="#22c55e" stroke-width="45" />`);
-      parts.push(`<path d="M ${dR - leafW} ${frontY} A ${leafW} ${leafW} 0 0 1 ${dR} ${frontY - leafW}" fill="none" stroke="#22c55e" stroke-width="25" stroke-dasharray="80,60" />`);
-      parts.push(`<text x="${entX}" y="${frontY + wt + 320}" fill="#4ade80" font-size="220" font-weight="700" text-anchor="middle">▲ LỐI VÀO</text>`);
+      // Render REAL site openings (doors + windows)
+      parts.push(renderOpeningsSvg(site, minX, maxX, minY, maxY, wt, toY, entX));
 
       // Render each placed block with architectural detail
       for (const b of plan.placed_blocks) {
@@ -456,7 +1311,6 @@
 
         if (b.role === 'TABLE_4' || b.role === 'TABLE_2') {
           const isT4 = b.role === 'TABLE_4';
-          // Chairs sit along the 1487mm axis (horizontal when w > h, vertical when h > w)
           const chairsHoriz = w >= h;
           const tw = chairsHoriz ? w * 0.50 : w * 0.94;
           const th = chairsHoriz ? h * 0.94 : h * 0.50;
@@ -481,17 +1335,23 @@
         }
         else if (b.role === 'PHO_COUNTER') {
           parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="45" />`);
+          const face = plan.counter_facing_used || 'FACING_SIDE_AISLE';
+          const aisleRight = b.x < 0.5 * (minX + maxX);
           if (w >= h) {
             const r1 = Math.min(185, h * 0.27), r2 = Math.min(160, h * 0.23);
-            parts.push(`<circle cx="${x + w * 0.14}" cy="${cy}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<circle cx="${x + w * 0.34}" cy="${cy}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<circle cx="${x + w * 0.16}" cy="${cy}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<circle cx="${x + w * 0.36}" cy="${cy}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
             parts.push(`<rect x="${x + w * 0.78}" y="${y + 45}" width="${w * 0.19}" height="${h - 90}" fill="#1e293b" stroke="#fbbf24" stroke-width="22" />`);
-            parts.push(`<text x="${x + w * 0.62}" y="${cy + 55}" fill="#fde68a" font-size="145" font-weight="700" text-anchor="middle">RA ĐỒ</text>`);
+            const menuY = face === 'FACING_FRONT' ? (y + h - 45) : (y + 45);
+            parts.push(`<line x1="${x + 40}" y1="${menuY}" x2="${x + w - 40}" y2="${menuY}" stroke="#fb923c" stroke-width="55" />`);
+            parts.push(`<text x="${x + w * 0.60}" y="${cy + 55}" fill="#fde68a" font-size="135" font-weight="700" text-anchor="middle">${face === 'FACING_FRONT' ? '▼ RA ĐỒ & MENU' : 'RA ĐỒ & MENU'}</text>`);
           } else {
             const r1 = Math.min(180, w * 0.27), r2 = Math.min(155, w * 0.23);
-            parts.push(`<circle cx="${cx}" cy="${y + h * 0.16}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<circle cx="${cx}" cy="${y + h * 0.36}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
-            parts.push(`<text x="${cx}" y="${y + h * 0.75}" fill="#fde68a" font-size="140" font-weight="700" text-anchor="middle">RA ĐỒ</text>`);
+            const menuX = aisleRight ? (x + w - 40) : (x + 40);
+            parts.push(`<line x1="${menuX}" y1="${y + 40}" x2="${menuX}" y2="${y + h - 40}" stroke="#fb923c" stroke-width="55" />`);
+            parts.push(`<circle cx="${cx}" cy="${y + h * 0.20}" r="${r1}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<circle cx="${cx}" cy="${y + h * 0.42}" r="${r2}" fill="#78350f" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<text x="${cx}" y="${y + h * 0.76}" fill="#fde68a" font-size="130" font-weight="700" text-anchor="middle">${aisleRight ? '▶ MENU' : '◀ MENU'}</text>`);
           }
         }
         else if (b.role === 'CASHIER') {
@@ -501,47 +1361,69 @@
         else if (b.role === 'BACK_KITCHEN') {
           parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="45" />`);
           const sd = Math.min(680, h * 0.34);
-          // Gas stove (left 30%) + Bone pot (next 20%) under shared dashed Exhaust Hood
           parts.push(`<rect x="${x + 35}" y="${y + 35}" width="${w * 0.30}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
           parts.push(`<circle cx="${x + w * 0.11}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
           parts.push(`<circle cx="${x + w * 0.24}" cy="${y + 35 + sd/2}" r="${sd*0.24}" fill="none" stroke="#fdba74" stroke-width="24" />`);
           parts.push(`<rect x="${x + w * 0.32}" y="${y + 35}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
           parts.push(`<circle cx="${x + w * 0.415}" cy="${y + 35 + sd/2}" r="${Math.min(200, sd*0.33)}" fill="none" stroke="#fde047" stroke-width="26" />`);
-          // Shared exhaust hood dashed outline
           parts.push(`<rect x="${x + 20}" y="${y + 20}" width="${w * 0.51}" height="${sd + 35}" fill="none" stroke="#e879f9" stroke-width="28" stroke-dasharray="90,60" />`);
-          // Double sink + Fridge
           parts.push(`<rect x="${x + w * 0.53}" y="${y + 35}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
           parts.push(`<rect x="${x + w * 0.81}" y="${y + 35}" width="${w * 0.17}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
-          // Floor drain trench 250mm
           parts.push(`<rect x="${x + 35}" y="${y + 35 + sd + 30}" width="${w * 0.76}" height="180" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="18" />`);
-          // Bottom prep: Bàn chặt + Tủ đông
           const pd = Math.min(520, h * 0.24);
           parts.push(`<rect x="${x + 40}" y="${y + h - pd - 120}" width="${w * 0.36}" height="${pd}" fill="#1e293b" stroke="#fb923c" stroke-width="20" />`);
           parts.push(`<rect x="${x + w * 0.42}" y="${y + h - pd - 120}" width="${w * 0.26}" height="${pd}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
           parts.push(`<text x="${cx}" y="${cy + 90}" fill="#fdba74" font-size="155" font-weight="700" text-anchor="middle">BẾP GA + XƯƠNG (HÚT MÙI) · RỬA</text>`);
         }
         else if (b.role === 'COMBINED_KITCHEN_COUNTER') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.18)" stroke="#f97316" stroke-width="50" />`);
-          const isFront = (plan.combined_zone_position !== 'REAR') && (b.y < 0.5 * (minY + maxY));
-          const sd = Math.min(640, h * 0.30);
-          const serveY = isFront ? (y + 35) : (y + h - sd - 35);
-          const cookY = isFront ? (y + h - sd - 35) : (y + 35);
-          // Serving strip: Nồi Chan + Nồi Chần + Ra đồ + Kệ bát
-          parts.push(`<rect x="${x + 35}" y="${serveY}" width="${w - 70}" height="${sd}" fill="rgba(245,158,11,0.32)" stroke="#fbbf24" stroke-width="28" />`);
-          parts.push(`<circle cx="${x + w * 0.14}" cy="${serveY + sd/2}" r="${Math.min(165, sd * 0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-          parts.push(`<circle cx="${x + w * 0.32}" cy="${serveY + sd/2}" r="${Math.min(145, sd * 0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
-          parts.push(`<rect x="${x + w * 0.78}" y="${serveY + 25}" width="${w * 0.19}" height="${sd - 50}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
-          // Cooking strip: [Gas stove + Bone pot under shared dashed hood] + Sink + Fridge/Freezer
-          parts.push(`<rect x="${x + 35}" y="${cookY}" width="${w * 0.27}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
-          parts.push(`<rect x="${x + w * 0.31}" y="${cookY}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
-          parts.push(`<rect x="${x + 20}" y="${cookY - 18}" width="${w * 0.50}" height="${sd + 36}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
-          parts.push(`<rect x="${x + w * 0.52}" y="${cookY}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
-          parts.push(`<rect x="${x + w * 0.80}" y="${cookY}" width="${w * 0.18}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
-          parts.push(`<text x="${cx}" y="${cy + 55}" fill="#ffedd5" font-size="150" font-weight="700" text-anchor="middle">GỘP: CHAN/CHẦN · GA+XƯƠNG (HÚT MÙI)</text>`);
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(249,115,22,0.16)" stroke="#f97316" stroke-width="50" />`);
+          const face = plan.counter_facing_used || 'FACING_SIDE_AISLE';
+          const aisleRight = b.x < 0.5 * (minX + maxX);
+          if (face === 'FACING_SIDE_AISLE') {
+            // Image 3: Street glass/orange-alu on bottom edge (y+h), Serving Counter + Menu facing side walkway!
+            parts.push(`<rect x="${x}" y="${y + h - 110}" width="${w}" height="110" fill="#ea580c" stroke="#fed7aa" stroke-width="22" />`);
+            const sw = Math.min(700, w * 0.30);
+            const cw = Math.min(680, w * 0.30);
+            const sx = aisleRight ? (x + w - sw - 25) : (x + 25);
+            const cxCook = aisleRight ? (x + 25) : (x + w - cw - 25);
+            const yTop = y + 30, hSpan = h - 165;
+            // Vertical serving strip (Chan + Chần + Kệ bát + Menu highlight bar)
+            parts.push(`<rect x="${sx}" y="${yTop}" width="${sw}" height="${hSpan}" fill="rgba(245,158,11,0.32)" stroke="#fbbf24" stroke-width="28" />`);
+            const barX = aisleRight ? (sx + sw) : sx;
+            parts.push(`<line x1="${barX}" y1="${yTop}" x2="${barX}" y2="${yTop + hSpan}" stroke="#f97316" stroke-width="65" />`);
+            parts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.25}" r="${Math.min(155, sw*0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            parts.push(`<circle cx="${sx + sw/2}" cy="${yTop + hSpan*0.52}" r="${Math.min(138, sw*0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            parts.push(`<rect x="${sx + 25}" y="${yTop + hSpan*0.70}" width="${sw - 50}" height="${hSpan*0.26}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
+            // Vertical cooking strip (Gas + Bone Pot under Hood + Fridge)
+            parts.push(`<rect x="${cxCook}" y="${yTop}" width="${cw}" height="${hSpan*0.36}" fill="#431407" stroke="#fb923c" stroke-width="22" />`);
+            parts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.38}" width="${cw}" height="${hSpan*0.26}" fill="#7c2d12" stroke="#fdba74" stroke-width="22" />`);
+            parts.push(`<rect x="${cxCook - 15}" y="${yTop - 15}" width="${cw + 30}" height="${hSpan*0.66}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
+            parts.push(`<rect x="${cxCook}" y="${yTop + hSpan*0.68}" width="${cw}" height="${hSpan*0.30}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+            parts.push(`<text x="${cx}" y="${cy + 30}" fill="#ffedd5" font-size="135" font-weight="700" text-anchor="middle">${aisleRight ? 'BẾP ▶ MENU LỐI ĐI' : 'MENU LỐI ĐI ◀ BẾP'}</text>`);
+          } else {
+            // Image 2: Serving Counter + Menu faces front door (bottom edge y+h); Cooking against rear (y)
+            const sd = Math.min(640, h * 0.30);
+            const serveY = y + h - sd - 35;
+            const cookY = y + 35;
+            parts.push(`<rect x="${x + 35}" y="${serveY}" width="${w - 70}" height="${sd}" fill="rgba(245,158,11,0.34)" stroke="#fbbf24" stroke-width="28" />`);
+            parts.push(`<line x1="${x + 35}" y1="${serveY + sd}" x2="${x + w - 35}" y2="${serveY + sd}" stroke="#f97316" stroke-width="65" />`);
+            parts.push(`<circle cx="${x + w * 0.14}" cy="${serveY + sd/2}" r="${Math.min(165, sd * 0.28)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            parts.push(`<circle cx="${x + w * 0.32}" cy="${serveY + sd/2}" r="${Math.min(145, sd * 0.25)}" fill="#78350f" stroke="#fde047" stroke-width="24" />`);
+            parts.push(`<rect x="${x + w * 0.78}" y="${serveY + 25}" width="${w * 0.19}" height="${sd - 50}" fill="#1e293b" stroke="#fbbf24" stroke-width="20" />`);
+            parts.push(`<rect x="${x + 35}" y="${cookY}" width="${w * 0.27}" height="${sd}" fill="#431407" stroke="#fb923c" stroke-width="24" />`);
+            parts.push(`<rect x="${x + w * 0.31}" y="${cookY}" width="${w * 0.19}" height="${sd}" fill="#7c2d12" stroke="#fdba74" stroke-width="24" />`);
+            parts.push(`<rect x="${x + 20}" y="${cookY - 18}" width="${w * 0.50}" height="${sd + 36}" fill="none" stroke="#e879f9" stroke-width="26" stroke-dasharray="90,60" />`);
+            parts.push(`<rect x="${x + w * 0.52}" y="${cookY}" width="${w * 0.26}" height="${sd}" fill="#1e293b" stroke="#38bdf8" stroke-width="24" />`);
+            parts.push(`<rect x="${x + w * 0.80}" y="${cookY}" width="${w * 0.18}" height="${sd}" fill="#1e293b" stroke="#94a3b8" stroke-width="24" />`);
+            parts.push(`<text x="${cx}" y="${cy + 55}" fill="#ffedd5" font-size="140" font-weight="700" text-anchor="middle">▼ MẶT RA ĐỒ & MENU (QUAY CỬA CHÍNH)</text>`);
+          }
+        }
+        else if (b.role === 'LOGO_WALL') {
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#9a3412" stroke="#fb923c" stroke-width="35" />`);
+          parts.push(`<text x="${cx}" y="${cy + 45}" fill="#ffedd5" font-size="125" font-weight="800" text-anchor="middle" transform="rotate(-90 ${cx} ${cy})">VÁCH LOGO</text>`);
         }
         else if (b.role === 'WC_ZONE') {
           parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(168,85,247,0.20)" stroke="#a855f7" stroke-width="50" />`);
-          // Toilet + Lavabo symbols
           parts.push(`<rect x="${x + w - 420}" y="${y + 140}" width="300" height="440" rx="90" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
           parts.push(`<circle cx="${x + 300}" cy="${y + 280}" r="160" fill="#3b0764" stroke="#d8b4fe" stroke-width="25" />`);
           parts.push(`<text x="${cx}" y="${cy + 180}" fill="#e9d5ff" font-size="210" font-weight="700" text-anchor="middle">WC</text>`);
@@ -557,13 +1439,42 @@
           parts.push(`<text x="${cx}" y="${cy + 45}" fill="#cffafe" font-size="120" font-weight="700" text-anchor="middle">TỦ NƯỚC</text>`);
         }
         else if (b.role === 'DISHWASH_ZONE') {
-          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(59,130,246,0.24)" stroke="#60a5fa" stroke-width="40" />`);
-          const lbl = plan.dishwash_type === 'DISHWASHER_1M8' ? 'MÁY RỬA 1M8' : 'RỬA BÁT';
-          parts.push(`<text x="${cx}" y="${cy + 55}" fill="#bfdbfe" font-size="145" font-weight="700" text-anchor="middle">${lbl}</text>`);
+          parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(59,130,246,0.18)" stroke="#60a5fa" stroke-width="40" />`);
+          const dt = plan.dishwash_type || 'POSEIDON_FAST';
+          if (dt === 'POSEIDON_FAST') {
+            const pw = Math.min(650, w * 0.42);
+            const pd = Math.min(700, h - 80);
+            parts.push(`<rect x="${x + 30}" y="${y + 30}" width="${pw}" height="${pd}" fill="#172554" stroke="#38bdf8" stroke-width="26" />`);
+            parts.push(`<circle cx="${x + 30 + pw/2}" cy="${y + 30 + pd/2}" r="${Math.min(130, pw*0.25)}" fill="none" stroke="#93c5fd" stroke-width="22" />`);
+            if (w - pw - 80 >= 380) {
+              parts.push(`<rect x="${x + pw + 55}" y="${y + 30}" width="${w - pw - 85}" height="${Math.min(600, pd)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+            }
+            parts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">POSEIDON + KỆ BÁT</text>`);
+          } else if (dt === 'ULTRASONIC_1M8_DRYER' || dt === 'DISHWASHER_1M8') {
+            const topH = Math.min(760, h * 0.54);
+            const mW = Math.min(1800, w * 0.58);
+            parts.push(`<rect x="${x + 28}" y="${y + 28}" width="${mW}" height="${topH}" fill="#172554" stroke="#38bdf8" stroke-width="24" />`);
+            if (w - mW - 70 >= 420) {
+              parts.push(`<rect x="${x + mW + 50}" y="${y + 28}" width="${w - mW - 78}" height="${Math.min(600, topH)}" fill="#312e81" stroke="#a5b4fc" stroke-width="24" />`);
+            }
+            parts.push(`<rect x="${x + 28}" y="${y + topH + 50}" width="${w - 56}" height="${Math.max(220, h - topH - 110)}" fill="#1e293b" stroke="#94a3b8" stroke-width="20" />`);
+            parts.push(`<text x="${cx}" y="${cy + 45}" fill="#bfdbfe" font-size="120" font-weight="700" text-anchor="middle">MÁY 1M8 + SẤY 1M2 + KỆ</text>`);
+          } else {
+            const wH = Math.min(600, h * 0.50);
+            const wW = w >= 1650 ? Math.min(1350, w * 0.65) : (w - 60);
+            parts.push(`<rect x="${x + 30}" y="${y + 30}" width="${wW}" height="${wH}" fill="#0f2942" stroke="#38bdf8" stroke-width="24" />`);
+            parts.push(`<circle cx="${x + 30 + wW*0.36}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
+            parts.push(`<circle cx="${x + 30 + wW*0.72}" cy="${y + 95}" r="38" fill="#38bdf8" />`);
+            if (w - wW - 75 >= 420) {
+              parts.push(`<rect x="${x + wW + 50}" y="${y + 30}" width="${w - wW - 80}" height="${h - 60}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+            } else {
+              parts.push(`<rect x="${x + 30}" y="${y + wH + 55}" width="${w - 60}" height="${Math.max(220, h - wH - 95)}" fill="#1e293b" stroke="#94a3b8" stroke-width="22" />`);
+            }
+            parts.push(`<text x="${cx}" y="${cy + 50}" fill="#bfdbfe" font-size="125" font-weight="700" text-anchor="middle">RỬA BỆT + KỆ BÁT</text>`);
+          }
         }
       }
 
-      // Dimension callouts
       parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
       parts.push(`<text x="${minX - wt - 240}" y="${D/2}" fill="#94a3b8" font-size="230" text-anchor="middle" transform="rotate(-90 ${minX - wt - 240} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
 
@@ -587,46 +1498,51 @@
       document.getElementById('zoomModal').classList.remove('open');
     }
 
+    // --- GENERATE 3 PLANS ---
     async function generatePlans() {
       if (!serverOnline) return setOfflineUI();
-      showAlert('');
+      showGlobalAlert('');
       const btn = document.getElementById('btnGenerate');
       btn.disabled = true;
       btn.textContent = '⏳ Đang tính toán 3 phương án...';
 
       try {
-        const bp = resolveBrandPayload();
         const fd = new FormData();
-        fd.append('brand_id', bp.brand_id);
-        if (bp.custom_brand_name) fd.append('custom_brand_name', bp.custom_brand_name);
+        fd.append('brand_id', selectedBrandId);
         fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
         fd.append('floor_mode', document.getElementById('floorMode').value);
         fd.append('kitchen_counter_mode', selectedKitchenMode);
         fd.append('combined_zone_position', selectedCombinedPos);
+        fd.append('counter_facing', selectedCounterFacing);
         fd.append('seating_style', document.getElementById('seatingStyle').value);
         fd.append('dishwash_type', document.getElementById('dishwashType').value);
         fd.append('include_than_tai', document.getElementById('chkThanTai').checked ? 'true' : 'false');
         fd.append('include_drink_fridge', document.getElementById('chkDrinkFridge').checked ? 'true' : 'false');
-        fd.append('width_mm', document.getElementById('widthMm').value);
-        fd.append('depth_mm', document.getElementById('depthMm').value);
-        const f = document.getElementById('siteFile').files[0];
-        if (f) fd.append('site_file', f);
+        fd.append('frontage_rotation_deg', String(frontageRotationDeg));
+
+        if (siteInputMode === 'file' && uploadedSiteFile) {
+          fd.append('site_file', uploadedSiteFile);
+          if (selectedRoomId) fd.append('room_id', selectedRoomId);
+        } else {
+          fd.append('width_mm', document.getElementById('widthMm').value);
+          fd.append('depth_mm', document.getElementById('depthMm').value);
+        }
 
         const res = await fetch('/api/plan', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
         const data = await res.json();
 
-        // Refresh brand pills in case a new typed brand was auto-created
-        if (bp.custom_brand_name) await loadBrands();
-
         const wrap = document.getElementById('plansContainer');
-        wrap.innerHTML = '';
+        wrap.innerHTML = '<div class="plans-grid" id="plansGrid"></div>';
+        const grid = document.getElementById('plansGrid');
         lastPlanSvgs = {};
 
+        let maxSeats = 0;
         for (const item of data.plans) {
           const p = item.plan, sc = item.scorecard;
+          maxSeats = Math.max(maxSeats, p.total_seats || 0);
           const refs = (sc.nearest_references || []).map(r => r.project_file).join(', ');
-          const svgHtml = renderSvg(data.site, p);
+          const svgHtml = renderPlanSvg(data.site, p);
           lastPlanSvgs[p.plan_id] = svgHtml;
           const cardTitle = `${p.plan_id} — ${p.label}`;
 
@@ -649,19 +1565,26 @@
             </div>
             <div class="kpi">
               🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
-              📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Có lỗi ❌'}<br/>
+              📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Cần kiểm tra ⚠'}<br/>
               📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
             </div>
             ${scNotes}
             <div class="actions">
-              <a href="${item.download_url}">⬇ Tải .dxf</a>
-              <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
-              <button class="full" onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất Trọn Bộ MB-01..04 + BOQ</button>
+              <a href="${item.download_url}" download>⬇ Tải .dxf</a>
+              <button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
+              <button type="button" class="full" onclick="deployFromSession('${data.session_id}','${item.dxf_filename}')">📐 Xuất Trọn Bộ MB-01..04 + BOQ</button>
             </div>`;
-          wrap.appendChild(div);
+          grid.appendChild(div);
         }
+
+        document.getElementById('badgePlansTab').textContent = `${data.plans.length} PA · tối đa ${maxSeats} ghế`;
+        document.getElementById('stepBtn2').classList.add('done');
+        document.getElementById('stepSub2').textContent = `Đã sinh ${data.plans.length} phương án · tối đa ${maxSeats} ghế`;
+        switchWorkspaceTab('plans');
+        showToast(`Đã sinh thành công ${data.plans.length} phương án 2D (${data.source_format})!`, 'success');
       } catch (err) {
-        showAlert('Lỗi sinh phương án: ' + err.message);
+        showGlobalAlert('Lỗi sinh phương án: ' + err.message);
+        showToast('Lỗi sinh phương án: ' + err.message, 'error');
       } finally {
         btn.disabled = false;
         btn.textContent = '⚡ Sinh 3 Phương Án (PA1 / PA2 / PA3)';
@@ -675,105 +1598,156 @@
         fd.append('session_id', sid);
         fd.append('filename', fname);
         const res = await fetch('/api/open-autocad', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Không mở được AutoCAD');
-        alert('Đã gửi lệnh mở file trên AutoCAD:\n' + data.opened);
+        const modeTxt = data.mode === 'autocad_com' ? 'trực tiếp trong AutoCAD đang mở' : 'bằng ứng dụng AutoCAD/CAD mặc định';
+        showToast(`Đã mở file ${modeTxt}: ${data.opened}`, 'success');
       } catch (err) {
-        alert('Không thể mở AutoCAD trực tiếp: ' + err.message + '\nBạn vẫn có thể bấm "⬇ Tải .dxf" để mở thủ công.');
+        showToast(err.message, 'warn');
       }
     }
 
     async function deployFromSession(sid, fname) {
       if (!serverOnline) return setOfflineUI();
-      const bp = resolveBrandPayload();
+      showGlobalAlert('');
+      showToast('⏳ Đang triển khai hồ sơ MB-01..MB-04 & BOQ.xlsx...', 'info');
       const fd = new FormData();
-      fd.append('brand_id', bp.brand_id);
+      fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('session_id', sid);
       fd.append('dxf_filename', fname);
       try {
         const res = await fetch('/api/deploy', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
         showDeployResult(await res.json());
       } catch (err) {
-        showAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+        showGlobalAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+        showToast('Lỗi xuất hồ sơ: ' + err.message, 'error');
       }
+    }
+
+    function onApprovedFileSelected(file) {
+      if (!file) return;
+      approvedDxfFile = file;
+      document.getElementById('approvedFileLabel').textContent = `✅ Đã chọn: ${file.name}`;
+      showToast(`Đã chọn file "${file.name}" cho Bước 3.`, 'info');
     }
 
     async function deployFromUpload() {
       if (!serverOnline) return setOfflineUI();
-      const f = document.getElementById('approvedFile').files[0];
-      if (!f) return alert('Vui lòng chọn file layout_chot.dxf');
-      const bp = resolveBrandPayload();
+      const f = approvedDxfFile || document.getElementById('approvedFile').files[0];
+      if (!f) return showToast('Vui lòng kéo thả hoặc chọn file layout_chot.dxf trước.', 'warn');
+      showGlobalAlert('');
+      showToast('⏳ Đang triển khai MB-01..MB-04 từ file đã chỉnh tay...', 'info');
       const fd = new FormData();
-      fd.append('brand_id', bp.brand_id);
+      fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('approved_file', f);
       try {
         const res = await fetch('/api/deploy', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
         showDeployResult(await res.json());
       } catch (err) {
-        showAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+        showGlobalAlert('Lỗi xuất hồ sơ MB-01..04: ' + err.message);
+        showToast('Lỗi xuất hồ sơ: ' + err.message, 'error');
       }
     }
 
     function showDeployResult(data) {
-      document.getElementById('deployCard').style.display = 'block';
       const sc = data.scorecard;
       const dxfName = (data.dxf_download_url || '').split('/').pop();
-      const checksHtml = (sc.checks || []).map(c => `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`).join('');
-      const warns = (data.result.warnings || []).length ? `<pre class="log">⚠ Cảnh báo:\n${data.result.warnings.join('\n')}</pre>` : '';
+      const checksHtml = (sc.checks || []).map(c =>
+        `<li><span class="badge ${c.flag}">${c.flag}</span> <strong>${c.metric}:</strong> ${c.actual} (mẫu: ${c.reference_range}) — ${c.message}</li>`
+      ).join('');
+      const warns = (data.result.warnings || []).length
+        ? `<pre class="log">⚠ Cảnh báo:\n${data.result.warnings.join('\n')}</pre>`
+        : '';
       const previewUrl = data.preview_png_url || null;
       const safePreviewUrl = previewUrl ? previewUrl.replace(/'/g, '%27') : '';
       const previewHtml = previewUrl ? `
         <div style="margin:12px 0;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span style="font-size:12px;color:#94a3b8;font-weight:600;">Xem trước 4 bản vẽ kỹ thuật (MB-01 → MB-04)</span>
-            <button type="button" class="secondary" style="width:auto;margin:0;padding:4px 10px;font-size:12px;" onclick="openZoomImage('${safePreviewUrl}', 'Bản vẽ kỹ thuật MB-01..MB-04')">🔍 Phóng to ảnh</button>
+            <button type="button" class="secondary sm" onclick="openZoomImage('${safePreviewUrl}', 'Bản vẽ kỹ thuật MB-01..MB-04')">🔍 Phóng to ảnh</button>
           </div>
           <div class="svg-wrap" style="margin:0;" onclick="openZoomImage('${safePreviewUrl}', 'Bản vẽ kỹ thuật MB-01..MB-04')">
             <img src="${previewUrl}" alt="Preview MB-01..MB-04" style="width:100%;max-height:420px;object-fit:contain;cursor:zoom-in;background:#040915;border:1px solid #334155;border-radius:8px;display:block;" />
             <span class="zoom-hint">🔍 Bấm để phóng to</span>
           </div>
         </div>` : '';
-      const previewDownloadBtn = previewUrl ? `<a href="${previewUrl}" download>⬇ Tải Ảnh Preview (.png)</a>` : '';
-      const actionCols = previewUrl ? 'repeat(4, minmax(120px, 1fr))' : '1fr 1fr 1fr';
-      document.getElementById('deployResult').innerHTML = `
-        <p><span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span></p>
-        <div class="actions" style="max-width:760px;grid-template-columns:${actionCols};">
-          <a href="${data.dxf_download_url}">⬇ Tải MB-01..04 (.dxf)</a>
-          <a href="${data.boq_download_url}">⬇ Tải BOQ (.xlsx)</a>
-          ${previewDownloadBtn}
-          <button class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>
-        </div>
-        ${previewHtml}
-        <ul style="font-size:12px;line-height:1.7;padding-left:18px;margin-top:12px;">${checksHtml}</ul>
-        ${warns}`;
-      document.getElementById('deployCard').scrollIntoView({ behavior: 'smooth' });
+      const pdfUrl = data.pdf_download_url || null;
+      const pdfDownloadBtn = pdfUrl ? `<a href="${pdfUrl}" target="_blank" rel="noopener">⬇ Tải PDF A3 (.pdf)</a>` : '';
+      const previewDownloadBtn = previewUrl ? `<a href="${previewUrl}" download>⬇ Ảnh Preview (.png)</a>` : '';
+      const actionCount = 3 + (pdfUrl ? 1 : 0) + (previewUrl ? 1 : 0);
+      const actionCols = `repeat(${actionCount}, minmax(115px, 1fr))`;
+
+      document.getElementById('deployResultWrap').innerHTML = `
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <strong style="font-size:14px;color:var(--accent);">Kết Quả Hồ Sơ Kỹ Thuật 2D (MB-01..MB-04) & BOQ.xlsx</strong>
+            <span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span>
+          </div>
+          <div class="actions" style="grid-template-columns:${actionCols};">
+            <a href="${data.dxf_download_url}" download>⬇ Tải MB-01..04 (.dxf)</a>
+            ${pdfDownloadBtn}
+            <a href="${data.boq_download_url}" download>⬇ Tải BOQ (.xlsx)</a>
+            ${previewDownloadBtn}
+            <button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>
+          </div>
+          ${previewHtml}
+          <ul style="font-size:12px;line-height:1.7;padding-left:18px;margin-top:12px;">${checksHtml}</ul>
+          ${warns}
+        </div>`;
+
+      document.getElementById('badgeDeployTab').textContent = `${sc.score}/100 (${sc.overall_flag})`;
+      document.getElementById('stepBtn3').classList.add('done');
+      document.getElementById('stepSub3').textContent = `Đã xuất MB-01..04 + BOQ (${sc.score}/100)`;
+      switchWorkspaceTab('deploy');
+      showToast(`Đã xuất xong trọn bộ MB-01..04 + BOQ.xlsx (${sc.score}/100)!`, 'success');
     }
 
     async function promoteRef() {
       if (!serverOnline) return setOfflineUI();
-      const f = document.getElementById('approvedFile').files[0];
-      if (!f) return alert('Chọn file .dxf hoàn thiện ở mục 3 trước khi lưu vào kho mẫu');
-      const bp = resolveBrandPayload();
+      const f = approvedDxfFile || document.getElementById('approvedFile').files[0];
+      if (!f) return showToast('Hãy chọn file .dxf hoàn thiện ở ô bên trái trước khi lưu vào kho mẫu.', 'warn');
       const fd = new FormData();
-      fd.append('brand_id', bp.brand_id);
+      fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('finalized_file', f);
       try {
         const res = await fetch('/api/promote-reference', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error(await res.text());
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
         const data = await res.json();
-        alert('Đã lưu vào kho công trình mẫu: ' + data.archived_path);
+        await loadBrands();
+        showToast(`Đã lưu vào kho mẫu (${data.reference_count} công trình): ${data.archived_path}`, 'success');
       } catch (err) {
-        showAlert('Lỗi lưu vào kho mẫu: ' + err.message);
+        showToast('Lỗi lưu kho mẫu: ' + err.message, 'error');
       }
     }
 
-    document.getElementById('brandInput').addEventListener('input', renderBrandSelector);
+    // --- DRAG & DROP WIRING ---
+    function wireDropzone(zoneId, onFile) {
+      const dz = document.getElementById(zoneId);
+      if (!dz) return;
+      ['dragenter', 'dragover'].forEach(ev => {
+        dz.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); });
+      });
+      ['dragleave', 'drop'].forEach(ev => {
+        dz.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover'); });
+      });
+      dz.addEventListener('drop', e => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) onFile(f);
+      });
+    }
+
+    wireDropzone('siteDropzone', onSiteFileSelected);
+    wireDropzone('approvedDropzone', onApprovedFileSelected);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeZoom(); });
+
+    // Init
     loadBrands();
+    refreshManualPreview();
   </script>
 </body>
 </html>

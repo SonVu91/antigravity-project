@@ -95,7 +95,8 @@ def test_irregular_l_shape_site_and_full_mep_boq(tmp_path: Path) -> None:
     assert boq.get("Tủ điện tổng khu Bếp", 0) == 1
     assert boq.get("Điểm nguồn 3 pha Nồi Chan / Nồi Chần", 0) == 2
     assert boq.get("Điểm nguồn 3 pha Nồi Xương", 0) == 1
-    assert boq.get("Khu Rửa Bát (Máy rửa 1m8 / Chậu 2 hố)", 0) == 1
+    assert boq.get("Máy rửa bát siêu âm 2 bồn 1m8 + Tủ sấy bát Newsun 1m2", 0) == 1
+    assert boq.get("Kệ úp bát inox (gần khu rửa bát)", 0) == 1
     assert boq.get("Tủ Mát Bán Nước (khu khách)", 0) == 1
     assert boq.get("Bàn Thần Tài góc cửa", 0) == 1
 

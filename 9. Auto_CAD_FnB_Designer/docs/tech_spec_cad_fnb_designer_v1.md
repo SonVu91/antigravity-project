@@ -127,8 +127,9 @@ E:\Antigravity\9. Auto_CAD_FnB_Designer\
 **Mục tiêu:** Đọc mặt bằng hiện trạng và chuyển về định dạng trung gian sạch `SiteIR`.
 
 - **Đầu vào hỗ trợ:**
-  1. **Template `.dxf` hiện trạng chuẩn** có sẵn 4–5 Layer quy ước (`SITE_WALL`, `SITE_OBSTACLE`, `SITE_FRONTAGE`, `SITE_MEP_SHAFT`, `SITE_BOUNDARY`) để KTS vẽ/copy mặt bằng vào là chạy chính xác 100%.
-  2. *(GĐ 4)* File JSON mặt bằng xuất trực tiếp từ dự án `8. Web app do hien trang` (tận dụng công cụ đo hiện trạng sẵn có).
+  1. **Template `.dxf` hiện trạng chuẩn** có sẵn 5 Layer quy ước (`SITE_BOUNDARY`, `SITE_WALL`, `SITE_OBSTACLE`, `SITE_FRONTAGE`, `SITE_MEP_SHAFT`).
+  2. **File xuất trực tiếp từ dự án `8. Web app do hien trang`:** hỗ trợ cả `.dxf` (tự chuẩn hóa thiếu `AcDbPolyline`/UTF-8, đọc đúng `01_TUONG` / `00_KHUNG_VUONG_90` / `02_COT_HOPKT` / `03_CUA_DI` / `04_CUA_SO` / `06_MEP_DIEN_NUOC` và lọc bỏ mặt đứng `09_MAT_DUNG`), `.survey.zip`, và `.json` (hỗ trợ chọn phòng khi nhiều phòng).
+  3. **File AutoCAD tự do (`.dxf` hoặc `.dwg`):** hỗ trợ tự ghép nét `LINE` thành đa giác khép kín, tự quy đổi đơn vị `m/cm → mm`, và tự chuyển `.dwg → .dxf` qua `accoreconsole.exe`; hỗ trợ xoay hướng Mặt tiền (`0°/90°/180°/270°`) và xem trước 2D hiện trạng qua `POST /api/inspect-site` trước khi sinh phương án.
 - **Chế độ số tầng (`floor_mode`):**
   - `GROUND_FULL` (mặc định): Tầng trệt đầy đủ (Quầy phở + Khu khách + Bếp + WC).
   - `UPPER_DINING_ONLY`: Tầng bổ sung / gác lửng (chỉ bố trí Khu khách + WC + ô thang, không đặt quầy phở/bếp).

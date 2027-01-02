@@ -89,6 +89,17 @@ def test_full_api_workflow_plan_and_deploy_json_and_download(tmp_path: Path) -> 
     assert "image/png" in dl_png.headers.get("content-type", "").lower()
     assert dl_png.content.startswith(b"\x89PNG")
 
+    # 6. Verify 4-page A3 PDF generated & downloadable for MB-01..MB-04
+    from pypdf import PdfReader
+
+    assert ddata.get("pdf_download_url") is not None
+    dl_pdf = client.get(ddata["pdf_download_url"])
+    assert dl_pdf.status_code == 200
+    assert "application/pdf" in dl_pdf.headers.get("content-type", "").lower()
+    assert dl_pdf.content.startswith(b"%PDF-")
+    reader = PdfReader(io.BytesIO(dl_pdf.content))
+    assert len(reader.pages) == 4
+
 
 def test_api_plan_accepts_survey_zip() -> None:
     payload = {
@@ -139,3 +150,68 @@ def test_api_plan_accepts_survey_zip() -> None:
     assert len(data["plans"]) >= 1
     assert abs(data["site"]["frontage_w_mm"] - 6000.0) < 1.0
     assert abs(data["site"]["depth_mm"] - 13000.0) < 1.0
+
+
+def test_api_inspect_site_and_plan_with_app8_dxf_and_error_handling() -> None:
+    from tests.test_site_parser import _sample_app8_minimal_dxf_bytes
+
+    dxf_bytes = _sample_app8_minimal_dxf_bytes()
+    # 1. Inspect App 8 DXF immediately (0 deg & 90 deg rotation)
+    ins_res = client.post(
+        "/api/inspect-site",
+        data={"frontage_rotation_deg": "0"},
+        files={"site_file": ("Cong_trinh_29_12_2026.dxf", dxf_bytes, "application/octet-stream")},
+    )
+    assert ins_res.status_code == 200
+    ins_data = ins_res.json()
+    assert ins_data["source_format"] == "DXF từ App Đo Hiện Trạng"
+    assert abs(ins_data["site"]["frontage_w_mm"] - 5000.0) < 1.0
+    assert abs(ins_data["site"]["depth_mm"] - 13500.0) < 1.0
+    assert ins_data["summary"]["doors"] == 1
+    assert ins_data["summary"]["obstacles"] == 1
+
+    ins_rot = client.post(
+        "/api/inspect-site",
+        data={"frontage_rotation_deg": "90"},
+        files={"site_file": ("Cong_trinh_29_12_2026.dxf", dxf_bytes, "application/octet-stream")},
+    )
+    assert ins_rot.status_code == 200
+    assert abs(ins_rot.json()["site"]["frontage_w_mm"] - 13500.0) < 1.0
+
+    # 2. Generate 3 plans from App 8 DXF -> all 3 collision-free!
+    plan_res = client.post(
+        "/api/plan",
+        data={
+            "brand_id": "pho_ly_quoc_su",
+            "project_name": "Cong_trinh_29_12_2026",
+            "floor_mode": "GROUND_FULL",
+            "kitchen_counter_mode": "SPLIT_COUNTER_KITCHEN",
+        },
+        files={"site_file": ("Cong_trinh_29_12_2026.dxf", dxf_bytes, "application/octet-stream")},
+    )
+    assert plan_res.status_code == 200
+    pdata = plan_res.json()
+    assert len(pdata["plans"]) == 3
+    assert all(p["plan"]["collision_free"] is True for p in pdata["plans"])
+
+    # 3. Corrupted / unsupported file returns clean 400 (NEVER 500 Internal Server Error!)
+    bad_dxf = client.post(
+        "/api/inspect-site",
+        files={"site_file": ("broken.dxf", b"NOT A REAL DXF CONTENT", "application/octet-stream")},
+    )
+    assert bad_dxf.status_code == 400
+    assert "detail" in bad_dxf.json()
+
+    bad_ext = client.post(
+        "/api/plan",
+        files={"site_file": ("notes.txt", b"hello", "text/plain")},
+    )
+    assert bad_ext.status_code == 400
+    assert "detail" in bad_ext.json()
+
+    bad_deploy = client.post(
+        "/api/deploy",
+        files={"approved_file": ("bad.txt", b"hello", "text/plain")},
+    )
+    assert bad_deploy.status_code == 400
+    assert "detail" in bad_deploy.json()

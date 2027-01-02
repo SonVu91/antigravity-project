@@ -79,3 +79,102 @@ def test_narrow_tube_shop_and_upper_floor_mode(tmp_path: Path) -> None:
         assert "COMBINED_KITCHEN_COUNTER" not in roles
         assert validate_layout(upper_site, plan, min_aisle_mm=plan.min_aisle_mm).passed
         assert plan.total_seats >= 12
+
+
+def test_three_dishwash_modes_priority_dxf_and_boq(tmp_path: Path) -> None:
+    """Verify AUTO priority (POSEIDON >=50m2 vs FLOOR_WASH <50m2) and all 3 explicit dishwash modes + BOQ/MEP."""
+    from core.brand_manager import load_brand_standards
+    from core.dxf_exporter import export_layout_plan_dxf
+    from core.site_parser import parse_site_json
+    from core.space_planner import generate_layout_options
+    from core.tech_drawing_generator import generate_technical_drawings
+    import openpyxl
+
+    std, master, ref_dir = load_brand_standards(Path("brands"), "pho_ly_quoc_su")
+
+    # 1. AUTO on >=50m2 shop -> prioritizes POSEIDON_FAST
+    big_site = parse_site_json({"site_id": "big_5x135", "width_mm": 5000, "depth_mm": 13500})
+    big_plans = generate_layout_options(big_site, std)
+    assert big_plans[0].dishwash_type == "POSEIDON_FAST"
+    assert big_plans[0].collision_free is True
+
+    # 2. AUTO on <50m2 shop -> prioritizes FLOOR_WASH
+    small_site = parse_site_json({"site_id": "small_4x11", "width_mm": 4000, "depth_mm": 11000})
+    small_plans = generate_layout_options(small_site, std)
+    assert small_plans[0].dishwash_type == "FLOOR_WASH"
+    assert small_plans[0].collision_free is True
+
+    # 3. Verify all 3 explicit modes produce collision-free DXF + accurate BOQ rows
+    expected_boq_keywords = {
+        "POSEIDON_FAST": "POSEIDON",
+        "FLOOR_WASH": "Rửa bệt",
+        "ULTRASONIC_1M8_DRYER": "Tủ sấy bát Newsun 1m2",
+    }
+    for mode, kw in expected_boq_keywords.items():
+        site = parse_site_json({"site_id": f"test_{mode}", "width_mm": 6000, "depth_mm": 13000})
+        site = site.model_copy(update={"dishwash_type": mode})
+        plans = generate_layout_options(site, std)
+        assert plans[0].dishwash_type == mode
+        assert plans[0].collision_free is True
+
+        dxf_out = tmp_path / f"layout_{mode}.dxf"
+        export_layout_plan_dxf(site, plans[0], std, dxf_out, master if master.is_file() else None)
+        res, _ = generate_technical_drawings(
+            approved_layout_dxf=dxf_out,
+            standards=std,
+            output_dir=tmp_path / f"deploy_{mode}",
+            project_name=f"test_{mode}",
+            master_blocks_dxf=master if master.is_file() else None,
+            reference_brand_dir=ref_dir,
+        )
+        wb = openpyxl.load_workbook(res.boq_xlsx_path)
+        ws = wb.active
+        all_text = " ".join(str(cell.value or "") for row in ws.iter_rows() for cell in row)
+        assert kw in all_text, f"Expected {kw!r} in BOQ for mode={mode}"
+        assert "Kệ úp bát inox" in all_text
+
+
+def test_counter_facing_side_aisle_and_front_with_logo_wall_and_boq(tmp_path: Path) -> None:
+    """Verify Image 3 (FACING_SIDE_AISLE + LOGO_WALL) & Image 2 (FACING_FRONT) + BOQ sync."""
+    from core.brand_manager import load_brand_standards
+    from core.dxf_exporter import export_layout_plan_dxf
+    from core.site_parser import parse_site_json
+    from core.space_planner import generate_layout_options
+    from core.tech_drawing_generator import generate_technical_drawings
+    import openpyxl
+
+    std, master, ref_dir = load_brand_standards(Path("brands"), "pho_ly_quoc_su")
+
+    # 1. Front combined kitchen + AUTO facing -> FACING_SIDE_AISLE + LOGO_WALL on opposite wall (Image 3)
+    site_front = parse_site_json(
+        {"site_id": "side_aisle_test", "width_mm": 5000, "depth_mm": 13500},
+        kitchen_counter_mode="COMBINED_KITCHEN_COUNTER",
+    ).model_copy(update={"combined_zone_position": "FRONT", "counter_facing": "AUTO"})
+    pl_side = generate_layout_options(site_front, std)[0]
+    assert pl_side.counter_facing_used == "FACING_SIDE_AISLE"
+    assert pl_side.collision_free is True
+    assert any(b.role == "LOGO_WALL" for b in pl_side.placed_blocks)
+
+    dxf_side = tmp_path / "side_aisle.dxf"
+    export_layout_plan_dxf(site_front, pl_side, std, dxf_side, master if master.is_file() else None)
+    res_side, _ = generate_technical_drawings(
+        approved_layout_dxf=dxf_side,
+        standards=std,
+        output_dir=tmp_path / "deploy_side",
+        project_name="side_aisle_test",
+        master_blocks_dxf=master if master.is_file() else None,
+        reference_brand_dir=ref_dir,
+    )
+    wb = openpyxl.load_workbook(res_side.boq_xlsx_path)
+    all_text = " ".join(str(cell.value or "") for row in wb.active.iter_rows() for cell in row)
+    assert "Vách Logo thương hiệu" in all_text
+    assert "Vách kính & Biển Menu" in all_text
+
+    # 2. Rear combined kitchen + AUTO facing -> FACING_FRONT (Image 2)
+    site_rear = parse_site_json(
+        {"site_id": "rear_front_test", "width_mm": 5000, "depth_mm": 13500},
+        kitchen_counter_mode="COMBINED_KITCHEN_COUNTER",
+    ).model_copy(update={"combined_zone_position": "REAR", "counter_facing": "AUTO"})
+    pl_front = generate_layout_options(site_rear, std)[0]
+    assert pl_front.counter_facing_used == "FACING_FRONT"
+    assert pl_front.collision_free is True

@@ -12,9 +12,11 @@ from shapely.geometry import Polygon
 
 from core.site_parser import (
     create_site_template_dxf,
+    inspect_site_upload,
     parse_site_dxf,
     parse_site_json,
     parse_site_survey_zip,
+    rotate_site_frontage,
 )
 
 
@@ -190,3 +192,100 @@ def test_parse_site_survey_zip_roundtrip() -> None:
     assert abs(site.depth_mm - 12000.0) < 1.0
     assert len(site.obstacles) == 3
     assert len(site.existing_mep) == 3
+
+
+def _sample_app8_minimal_dxf_bytes() -> bytes:
+    """Exact minimal R2000 DXF emitted by App 8 SimpleDxfBuilder (missing AcDbPolyline, UTF-8 text, 09_MAT_DUNG)."""
+    lines = [
+        "0", "SECTION", "2", "HEADER",
+        "9", "$ACADVER", "1", "AC1015",
+        "9", "$DWGCODEPAGE", "3", "UTF-8",
+        "9", "$INSUNITS", "70", "4",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "TABLES",
+        "0", "TABLE", "2", "LAYER", "70", "6",
+        "0", "LAYER", "2", "00_KHUNG_VUONG_90", "70", "0", "62", "3", "6", "DASHED",
+        "0", "LAYER", "2", "01_TUONG", "70", "0", "62", "7", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "02_COT_HOPKT", "70", "0", "62", "8", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "03_CUA_DI", "70", "0", "62", "5", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "08_TEXT", "70", "0", "62", "2", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "09_MAT_DUNG", "70", "0", "62", "7", "6", "CONTINUOUS",
+        "0", "ENDTAB",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+        # Safe 90° box
+        "0", "LWPOLYLINE", "8", "00_KHUNG_VUONG_90", "90", "4", "70", "1",
+        "10", "0.00", "20", "0.00", "10", "5000.00", "20", "0.00",
+        "10", "5000.00", "20", "-13500.00", "10", "0.00", "20", "-13500.00",
+        # Vietnamese title
+        "0", "TEXT", "8", "08_TEXT", "10", "0.00", "20", "600.00", "30", "0.0", "40", "180.00",
+        "1", "Mặt bằng Tầng 1 — S=67.50 m2 — Tran: 3500 mm",
+        # 4 exterior wall quads forming inner hole (0,0)-(5000,-13500)
+        "0", "LWPOLYLINE", "8", "01_TUONG", "90", "4", "70", "1",
+        "10", "0.00", "20", "0.00", "10", "5000.00", "20", "0.00",
+        "10", "5110.00", "20", "110.00", "10", "-110.00", "20", "110.00",
+        "0", "LWPOLYLINE", "8", "01_TUONG", "90", "4", "70", "1",
+        "10", "5000.00", "20", "0.00", "10", "5000.00", "20", "-13500.00",
+        "10", "5110.00", "20", "-13610.00", "10", "5110.00", "20", "110.00",
+        "0", "LWPOLYLINE", "8", "01_TUONG", "90", "4", "70", "1",
+        "10", "5000.00", "20", "-13500.00", "10", "0.00", "20", "-13500.00",
+        "10", "-110.00", "20", "-13610.00", "10", "5110.00", "20", "-13610.00",
+        "0", "LWPOLYLINE", "8", "01_TUONG", "90", "4", "70", "1",
+        "10", "0.00", "20", "-13500.00", "10", "0.00", "20", "0.00",
+        "10", "-110.00", "20", "110.00", "10", "-110.00", "20", "-13610.00",
+        # Real main door on wall C (y = -13500, x = 700..4200, width 3500)
+        "0", "LWPOLYLINE", "8", "03_CUA_DI", "90", "4", "70", "1",
+        "10", "4200.00", "20", "-13500.00", "10", "700.00", "20", "-13500.00",
+        "10", "700.00", "20", "-13610.00", "10", "4200.00", "20", "-13610.00",
+        # Column inside floor plan
+        "0", "LWPOLYLINE", "8", "02_COT_HOPKT", "90", "4", "70", "1",
+        "10", "0.00", "20", "-6000.00", "10", "300.00", "20", "-6000.00",
+        "10", "300.00", "20", "-6300.00", "10", "0.00", "20", "-6300.00",
+        # Unfolded elevation on the right (MUST be ignored!)
+        "0", "LWPOLYLINE", "8", "09_MAT_DUNG", "90", "4", "70", "1",
+        "10", "27900.00", "20", "-13500.00", "10", "32900.00", "20", "-13500.00",
+        "10", "32900.00", "20", "-10000.00", "10", "27900.00", "20", "-10000.00",
+        "0", "LWPOLYLINE", "8", "03_CUA_DI", "90", "4", "70", "1",
+        "10", "28700.00", "20", "-13500.00", "10", "32200.00", "20", "-13500.00",
+        "10", "32200.00", "20", "-10600.00", "10", "28700.00", "20", "-10600.00",
+        "0", "ENDSEC",
+        "0", "EOF",
+    ]
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+
+def test_parse_app8_minimal_dxf_missing_acdbpolyline_and_utf8() -> None:
+    res = inspect_site_upload("Cong_trinh_29_12_2026.dxf", _sample_app8_minimal_dxf_bytes())
+    assert res.source_format == "DXF từ App Đo Hiện Trạng"
+    assert res.site.site_id == "Mặt bằng Tầng 1"
+    assert abs(res.site.frontage_w_mm - 5000.0) < 1.0
+    assert abs(res.site.depth_mm - 13500.0) < 1.0
+    assert abs(res.site.area_m2 - 67.5) < 0.1
+    # Only the floor-plan door is extracted (elevation door is excluded)
+    assert len(res.site.openings) == 1
+    assert res.site.openings[0].kind == "MAIN_DOOR"
+    assert abs(res.site.openings[0].width_mm - 3500.0) < 1.0
+    assert len(res.site.obstacles) == 1
+
+    # Rotating frontage 90 degrees swaps W and D cleanly
+    rot90 = rotate_site_frontage(res.site, 90)
+    assert abs(rot90.frontage_w_mm - 13500.0) < 1.0
+    assert abs(rot90.depth_mm - 5000.0) < 1.0
+
+
+def test_parse_freeform_line_dxf_in_meters_autoscales(tmp_path: Path) -> None:
+    """Freeform CAD DXF drawn with LINE walls in meters (5.5m x 12.0m) auto-polygonizes and scales to mm."""
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 6  # meters
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (5.5, 0), dxfattribs={"layer": "0"})
+    msp.add_line((5.5, 0), (5.5, 12.0), dxfattribs={"layer": "0"})
+    msp.add_line((5.5, 12.0), (0, 12.0), dxfattribs={"layer": "0"})
+    msp.add_line((0, 12.0), (0, 0), dxfattribs={"layer": "0"})
+    p = tmp_path / "freeform_meters.dxf"
+    doc.saveas(str(p))
+
+    res = inspect_site_upload(p.name, p.read_bytes())
+    assert abs(res.site.frontage_w_mm - 5500.0) < 1.0
+    assert abs(res.site.depth_mm - 12000.0) < 1.0
+    assert any("mét" in w for w in res.warnings)

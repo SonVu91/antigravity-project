@@ -8,8 +8,16 @@ from pydantic import BaseModel, Field
 FloorMode = Literal["GROUND_FULL", "UPPER_DINING_ONLY"]
 KitchenCounterMode = Literal["AUTO", "SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"]
 CombinedZonePosition = Literal["FRONT", "REAR"]
+CounterFacing = Literal["AUTO", "FACING_FRONT", "FACING_SIDE_AISLE"]
 SeatingStyle = Literal["AUTO", "SPACED_SINGLE", "PAIRED_8_SEATS"]
-DishwashType = Literal["SINK_WASH", "DISHWASHER_1M8"]
+DishwashType = Literal[
+    "AUTO",
+    "POSEIDON_FAST",
+    "FLOOR_WASH",
+    "ULTRASONIC_1M8_DRYER",
+    "SINK_WASH",
+    "DISHWASHER_1M8",
+]
 SiteArchetype = Literal[
     "TUBE_NARROW",
     "MEDIUM_RECT",
@@ -165,10 +173,11 @@ class SiteIR(BaseModel):
     floor_mode: FloorMode = "GROUND_FULL"
     kitchen_counter_mode: KitchenCounterMode = "AUTO"
     combined_zone_position: CombinedZonePosition = "FRONT"
+    counter_facing: CounterFacing = "AUTO"
     seating_style: SeatingStyle = "AUTO"
     include_than_tai: bool = True
     include_drink_fridge: bool = True
-    dishwash_type: DishwashType = "SINK_WASH"
+    dishwash_type: DishwashType = "AUTO"
 
 
 class PlacedBlock(BaseModel):
@@ -188,8 +197,9 @@ class LayoutPlan(BaseModel):
     label: str
     kitchen_counter_mode: Literal["SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"]
     combined_zone_position: Optional[CombinedZonePosition] = None
+    counter_facing_used: Literal["FACING_FRONT", "FACING_SIDE_AISLE"] = "FACING_SIDE_AISLE"
     seating_style_used: str = "SPACED_SINGLE"
-    dishwash_type: DishwashType = "SINK_WASH"
+    dishwash_type: DishwashType = "POSEIDON_FAST"
     floor_mode: FloorMode = "GROUND_FULL"
     placed_blocks: List[PlacedBlock] = Field(default_factory=list)
     total_seats: int = 0

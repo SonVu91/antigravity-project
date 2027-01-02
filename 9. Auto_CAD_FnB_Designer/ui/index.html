@@ -447,6 +447,7 @@
       <div class="brand-logo">CAD</div>
       <h1>Auto CAD FnB Designer <span class="sub">— Studio 2D</span></h1>
       <span id="serverStatus" class="status-pill status-err">● Đang kết nối...</span>
+      <span id="cloudModePill" class="info-pill" style="display:none;">☁ Cloud Mode (PDF/DXF/BOQ)</span>
     </div>
     <div class="header-right">
       <span id="refCountPill" class="info-pill">📚 Kho mẫu: --</span>
@@ -1014,6 +1015,35 @@
       if (next) document.getElementById('newBrandName').focus();
     }
 
+    let canOpenAutoCAD = true;
+
+    function applyCloudModeUI() {
+      const pill = document.getElementById('cloudModePill');
+      if (pill) {
+        pill.style.display = canOpenAutoCAD ? 'none' : 'inline-flex';
+      }
+      if (!canOpenAutoCAD) {
+        document.querySelectorAll('.cad-btn').forEach(btn => {
+          btn.style.display = 'none';
+        });
+      }
+    }
+
+    async function loadHealth() {
+      if (window.location.protocol === 'file:') return;
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data.cad_open_available === 'boolean') {
+          canOpenAutoCAD = data.cad_open_available;
+        }
+        applyCloudModeUI();
+      } catch (_) {
+        // Keep default canOpenAutoCAD = true
+      }
+    }
+
     function setOfflineUI() {
       serverOnline = false;
       document.getElementById('offlineBanner').style.display = 'block';
@@ -1282,6 +1312,7 @@
       );
 
       if (frontDoors.length > 0) {
+        const isSwing = (site.front_door_type || 'SLIDING') === 'SWING_2';
         for (const op of frontDoors) {
           const sx = Math.min(op.start[0], op.end[0]);
           const ex = Math.max(op.start[0], op.end[0]);
@@ -1290,37 +1321,52 @@
           // Clear exterior wall thickness + draw storefront frame
           parts.push(`<rect x="${sx}" y="${frontY - 20}" width="${span}" height="${wt + 40}" fill="#071a14" stroke="#22c55e" stroke-width="28" />`);
           parts.push(`<line x1="${sx}" y1="${frontY + wt*0.5}" x2="${ex}" y2="${frontY + wt*0.5}" stroke="#4ade80" stroke-width="24" />`);
-          // Swing leaves (for wide storefronts > 2000mm, put 1.4m double leaves at open entrance side)
-          if (span > 2000) {
-            const dw = Math.min(1500, span * 0.48);
-            const lw = dw / 2;
-            let exMid = fallbackEntX !== null ? fallbackEntX : cx;
-            exMid = Math.max(sx + lw + 60, Math.min(ex - lw - 60, exMid));
-            const dL = exMid - lw, dR = exMid + lw;
-            parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
-            parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
-            parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
-            parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+          if (isSwing) {
+            // Swing leaves (for wide storefronts > 2000mm, put 1.4m double leaves at open entrance side)
+            if (span > 2000) {
+              const dw = Math.min(1500, span * 0.48);
+              const lw = dw / 2;
+              let exMid = fallbackEntX !== null ? fallbackEntX : cx;
+              exMid = Math.max(sx + lw + 60, Math.min(ex - lw - 60, exMid));
+              const dL = exMid - lw, dR = exMid + lw;
+              parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+              parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+              parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+              parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+            } else {
+              const lw = span / 2;
+              parts.push(`<line x1="${sx}" y1="${frontY}" x2="${sx}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+              parts.push(`<path d="M ${sx + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${sx} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+              parts.push(`<line x1="${ex}" y1="${frontY}" x2="${ex}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
+              parts.push(`<path d="M ${ex - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${ex} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+            }
           } else {
-            const lw = span / 2;
-            parts.push(`<line x1="${sx}" y1="${frontY}" x2="${sx}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
-            parts.push(`<path d="M ${sx + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${sx} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
-            parts.push(`<line x1="${ex}" y1="${frontY}" x2="${ex}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="40" />`);
-            parts.push(`<path d="M ${ex - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${ex} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="22" stroke-dasharray="70,55" />`);
+            // Sliding glass door: 2 parallel overlapping track panels (0 interior swing conflict)
+            const panelW = span * 0.54;
+            parts.push(`<rect x="${sx + 25}" y="${frontY + wt*0.18}" width="${panelW}" height="${wt*0.26}" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="22" />`);
+            parts.push(`<rect x="${ex - panelW - 25}" y="${frontY + wt*0.56}" width="${panelW}" height="${wt*0.26}" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="22" />`);
           }
-          parts.push(`<text x="${cx}" y="${frontY + wt + 310}" fill="#4ade80" font-size="210" font-weight="700" text-anchor="middle">▲ LỐI VÀO (${Math.round(span)}mm)</text>`);
+          const doorTag = isSwing ? 'CỬA MỞ' : 'CỬA LÙA';
+          parts.push(`<text x="${cx}" y="${frontY + wt + 310}" fill="#4ade80" font-size="210" font-weight="700" text-anchor="middle">▲ LỐI VÀO · ${doorTag} (${Math.round(span)}mm)</text>`);
         }
       } else {
+        const isSwing = (site.front_door_type || 'SLIDING') === 'SWING_2';
         const doorW = Math.min(1500, Math.max(1100, W * 0.24));
         const lw = doorW / 2;
         let entX = fallbackEntX !== null ? fallbackEntX : 0.5 * (minX + maxX);
         entX = Math.max(minX + lw + 150, Math.min(maxX - lw - 150, entX));
         const dL = entX - lw, dR = entX + lw;
-        parts.push(`<rect x="${dL}" y="${frontY - 20}" width="${doorW}" height="${wt + 40}" fill="#0f172a" />`);
-        parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
-        parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
-        parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
-        parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
+        parts.push(`<rect x="${dL}" y="${frontY - 20}" width="${doorW}" height="${wt + 40}" fill="#0f172a" stroke="#22c55e" stroke-width="24" />`);
+        if (isSwing) {
+          parts.push(`<line x1="${dL}" y1="${frontY}" x2="${dL}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
+          parts.push(`<path d="M ${dL + lw} ${frontY} A ${lw} ${lw} 0 0 0 ${dL} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
+          parts.push(`<line x1="${dR}" y1="${frontY}" x2="${dR}" y2="${frontY - lw}" stroke="#22c55e" stroke-width="42" />`);
+          parts.push(`<path d="M ${dR - lw} ${frontY} A ${lw} ${lw} 0 0 1 ${dR} ${frontY - lw}" fill="none" stroke="#22c55e" stroke-width="24" stroke-dasharray="80,60" />`);
+        } else {
+          const panelW = doorW * 0.54;
+          parts.push(`<rect x="${dL + 20}" y="${frontY + wt*0.18}" width="${panelW}" height="${wt*0.26}" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="22" />`);
+          parts.push(`<rect x="${dR - panelW - 20}" y="${frontY + wt*0.56}" width="${panelW}" height="${wt*0.26}" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="22" />`);
+        }
         parts.push(`<text x="${entX}" y="${frontY + wt + 310}" fill="#4ade80" font-size="210" font-weight="700" text-anchor="middle">▲ LỐI VÀO</text>`);
       }
 
@@ -1393,7 +1439,7 @@
       parts.push(`<text x="${minX + W/2}" y="${D/2 + 230}" fill="rgba(148,163,184,0.38)" font-size="210" font-weight="600" text-anchor="middle">${Math.round(W)} × ${Math.round(D)} mm</text>`);
 
       // Dimension callouts
-      parts.push(`<text x="${minX + W/2}" y="${-wt - 240}" fill="#94a3b8" font-size="230" font-weight="600" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
+      parts.push(`<text x="${minX + W/2}" y="${-wt - 240}" fill="#94a3b8" font-size="230" font-weight="600" text-anchor="middle">Chiều rộng W = ${Math.round(W)} mm</text>`);
       parts.push(`<text x="${minX - wt - 250}" y="${D/2}" fill="#94a3b8" font-size="230" font-weight="600" text-anchor="middle" transform="rotate(-90 ${minX - wt - 250} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
 
       return `<svg class="site-preview" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
@@ -1684,7 +1730,7 @@
         parts.push(`<g class="${gClass}" data-block-idx="${idx}">${blockParts.join('')}</g>`);
       }
 
-      parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Mặt tiền W = ${Math.round(W)} mm</text>`);
+      parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Chiều rộng W = ${Math.round(W)} mm</text>`);
       parts.push(`<text x="${minX - wt - 240}" y="${D/2}" fill="#94a3b8" font-size="230" text-anchor="middle" transform="rotate(-90 ${minX - wt - 240} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
 
       return `<svg class="${svgClass}" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
@@ -1805,7 +1851,7 @@
         <div class="actions">
           <button type="button" class="secondary full" onclick="openEditModal('${p.plan_id}')">✏️ Chỉnh nhanh mặt bằng</button>
           <a href="${item.download_url}" download>⬇ Tải .dxf</a>
-          <button type="button" class="cad-btn" onclick="openInAutoCAD('${sessionId}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>
+          ${canOpenAutoCAD ? `<button type="button" class="cad-btn" onclick="openInAutoCAD('${sessionId}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>` : ''}
           <button type="button" class="full" onclick="deployFromSession('${sessionId}','${item.dxf_filename}')">📐 Xuất Trọn Bộ 10 Tờ KT-01..10 + BOQ</button>
         </div>`;
     }
@@ -2261,9 +2307,10 @@
           </div>
         </div>` : '';
       const pdfUrl = data.pdf_download_url || null;
-      const pdfDownloadBtn = pdfUrl ? `<a href="${pdfUrl}" target="_blank" rel="noopener">⬇ Tải PDF 10 Trang A3 (.pdf)</a>` : '';
+      const pdfDownloadBtn = pdfUrl ? `<a href="${pdfUrl}" download target="_blank" rel="noopener">⬇ Tải PDF 10 Trang A3 (.pdf)</a>` : '';
       const previewDownloadBtn = previewUrl ? `<a href="${previewUrl}" download>⬇ Ảnh Preview (.png)</a>` : '';
-      const actionCount = 3 + (pdfUrl ? 1 : 0) + (previewUrl ? 1 : 0);
+      const cadOpenBtn = canOpenAutoCAD ? `<button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>` : '';
+      const actionCount = 2 + (canOpenAutoCAD ? 1 : 0) + (pdfUrl ? 1 : 0) + (previewUrl ? 1 : 0);
       const actionCols = `repeat(${actionCount}, minmax(115px, 1fr))`;
 
       document.getElementById('deployResultWrap').innerHTML = `
@@ -2277,7 +2324,7 @@
             ${pdfDownloadBtn}
             <a href="${data.boq_download_url}" download>⬇ Tải BOQ (.xlsx)</a>
             ${previewDownloadBtn}
-            <button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>
+            ${cadOpenBtn}
           </div>
           ${previewHtml}
           <ul style="font-size:12px;line-height:1.7;padding-left:18px;margin-top:12px;">${checksHtml}</ul>
@@ -2365,6 +2412,7 @@
     });
 
     // Init
+    loadHealth();
     loadBrands();
     refreshManualPreview();
   </script>

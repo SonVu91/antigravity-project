@@ -124,7 +124,7 @@ def run_deploy(
     transport: Optional[httpx.BaseTransport] = None,
     opener: Callable[[Path], str] = open_in_autocad,
 ) -> int:
-    """Upload an architect-edited layout DXF to POST /api/deploy and download MB01..MB04 + PDF + BOQ."""
+    """Upload an architect-edited layout DXF to POST /api/deploy and download KT-01..KT-10 (10 A3 sheets) + PDF + BOQ."""
     dxf_path = Path(dxf_path).resolve()
     if not dxf_path.is_file():
         print(f"[FNB_DEPLOY] Khong tim thay file DXF: {dxf_path}", file=sys.stderr)
@@ -171,7 +171,7 @@ def run_deploy(
             boq_local = _download_file(client, server, data["boq_download_url"], dest_dir)
 
         print(
-            f"[FNB_DEPLOY] Hoan tat ho so MB-01..MB-04 (session: {sid}) "
+            f"[FNB_DEPLOY] Hoan tat ho so 10 to KT-01..KT-10 (session: {sid}) "
             f"| Scorecard: {sc.get('score', 0)}/100 ({sc.get('overall_flag', '-')})"
         )
         if dxf_local:
@@ -184,7 +184,7 @@ def run_deploy(
     if open_cad and dxf_local is not None:
         try:
             mode = opener(dxf_local)
-            print(f"[FNB_DEPLOY] Da mo MB-01..MB-04 trong AutoCAD ({mode}): {dxf_local}")
+            print(f"[FNB_DEPLOY] Da mo ho so 10 to KT-01..KT-10 trong AutoCAD ({mode}): {dxf_local}")
         except Exception as exc:
             print(f"[FNB_DEPLOY] Khong mo tu dong duoc trong AutoCAD: {exc}", file=sys.stderr)
     return 0
@@ -212,7 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.add_argument("--brand", default="pho_ly_quoc_su", help="Ma thuong hieu.")
     p_dep.add_argument("--project", default="du_an_cad", help="Ten du an.")
     p_dep.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_ROOT, help="Thu muc luu ket qua.")
-    p_dep.add_argument("--open-cad", action="store_true", help="Tu dong mo MB01_MB04.dxf trong AutoCAD.")
+    p_dep.add_argument("--open-cad", action="store_true", help="Tu dong mo file KT-01..KT-10 (.dxf) trong AutoCAD.")
 
     return parser
 

@@ -86,6 +86,7 @@ def convert_dwg_to_dxf(
         ]
         result = subprocess.run(
             cmd,
+            cwd=str(tmp_dir_path),
             capture_output=True,
             text=True,
             timeout=timeout_sec,
@@ -210,6 +211,7 @@ def _plot_dxf_sheets_via_accoreconsole(
         ]
         subprocess.run(
             cmd,
+            cwd=str(tmp_dir_path),
             capture_output=True,
             text=True,
             timeout=timeout_sec,

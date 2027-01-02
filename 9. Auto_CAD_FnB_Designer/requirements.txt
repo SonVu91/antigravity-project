@@ -7,5 +7,6 @@ python-multipart>=0.0.9
 httpx>=0.27.0
 openpyxl>=3.1.0
 matplotlib>=3.8.0
-pywin32>=306
+pypdf>=4.0.0
+pywin32>=306; sys_platform == "win32"
 pytest>=8.0.0

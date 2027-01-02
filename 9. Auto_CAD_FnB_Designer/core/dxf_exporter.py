@@ -404,6 +404,65 @@ def _ensure_than_tai_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float
     return unique_name
 
 
+def _ensure_table_6_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    """Architectural fallback block for TABLE_6: central rectangular tabletop + 6 chairs (3 per side) with backrests."""
+    unique_name = f"TABLE_6_FALLBACK_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+
+    if w_mm >= d_mm:
+        table_d = min(800.0, d_mm * 0.54)
+        thd = table_d / 2.0
+        _add_rect(blk, -hw + 20.0, -thd, hw - 20.0, thd, layer)
+        chair_gap = 40.0
+        chair_d = max(180.0, hd - thd - chair_gap)
+        back_t = max(45.0, chair_d * 0.2)
+        slot_w = (w_mm - 80.0) / 3.0
+        chair_w = min(440.0, slot_w * 0.72)
+        for i in range(3):
+            cx = -hw + 40.0 + slot_w * (i + 0.5)
+            # Top chair (+y)
+            y_in = thd + chair_gap
+            y_out = thd + chair_gap + chair_d
+            _add_rect(blk, cx - chair_w / 2.0, y_in, cx + chair_w / 2.0, y_out, layer)
+            _add_rect(blk, cx - chair_w / 2.0, y_out - back_t, cx + chair_w / 2.0, y_out, layer)
+            # Bottom chair (-y)
+            _add_rect(blk, cx - chair_w / 2.0, -y_out, cx + chair_w / 2.0, -y_in, layer)
+            _add_rect(blk, cx - chair_w / 2.0, -y_out, cx + chair_w / 2.0, -y_out + back_t, layer)
+    else:
+        table_w = min(800.0, w_mm * 0.54)
+        thw = table_w / 2.0
+        _add_rect(blk, -thw, -hd + 20.0, thw, hd - 20.0, layer)
+        chair_gap = 40.0
+        chair_d = max(180.0, hw - thw - chair_gap)
+        back_t = max(45.0, chair_d * 0.2)
+        slot_d = (d_mm - 80.0) / 3.0
+        chair_w = min(440.0, slot_d * 0.72)
+        for i in range(3):
+            cy = -hd + 40.0 + slot_d * (i + 0.5)
+            # Right chair (+x)
+            x_in = thw + chair_gap
+            x_out = thw + chair_gap + chair_d
+            _add_rect(blk, x_in, cy - chair_w / 2.0, x_out, cy + chair_w / 2.0, layer)
+            _add_rect(blk, x_out - back_t, cy - chair_w / 2.0, x_out, cy + chair_w / 2.0, layer)
+            # Left chair (-x)
+            _add_rect(blk, -x_out, cy - chair_w / 2.0, -x_in, cy + chair_w / 2.0, layer)
+            _add_rect(blk, -x_out, cy - chair_w / 2.0, -x_out + back_t, cy + chair_w / 2.0, layer)
+
+    blk.add_mtext(
+        "Bàn 6",
+        dxfattribs={
+            "layer": "TEXT",
+            "char_height": _fit_char_height("Bàn 6", min(w_mm, d_mm) * 0.7, 220.0, max_h=85.0),
+            "attachment_point": 5,
+            "insert": (0.0, 0.0),
+        },
+    )
+    return unique_name
+
+
 def _ensure_cashier_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
     unique_name = f"CASHIER_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
@@ -912,6 +971,9 @@ def export_layout_plan_dxf(
                 (round(b.x - rx, 2), round(b.y - ry, 2)),
                 dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg},
             )
+        elif b.role == "TABLE_6":
+            blk_name = _ensure_table_6_block(doc, b.w_mm, b.d_mm, furn_layer)
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role in ("SERVE_COUNTER", "PHO_COUNTER"):
             aisle_side = "RIGHT" if b.x < 0.5 * (min_x + max_x) else "LEFT"
             blk_name = _ensure_serve_counter_block(

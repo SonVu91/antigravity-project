@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import sys
+import time
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
@@ -46,9 +50,107 @@ from core.tech_drawing_generator import generate_technical_drawings
 
 ROOT = Path(__file__).resolve().parent
 BRANDS_ROOT = ROOT / "brands"
-SESSIONS_ROOT = (ROOT / "output" / "sessions").resolve()
+IS_VERCEL = os.environ.get("VERCEL") == "1"
+IS_CLOUD_ENV = IS_VERCEL or os.environ.get("CLOUD_MODE") == "1"
+
+if IS_VERCEL:
+    os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
+    SESSIONS_ROOT = Path("/tmp/auto_cad_fnb_sessions").resolve()
+else:
+    _default_sessions = (ROOT / "output" / "sessions").resolve()
+    try:
+        _default_sessions.mkdir(parents=True, exist_ok=True)
+        SESSIONS_ROOT = _default_sessions
+    except OSError:
+        os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
+        SESSIONS_ROOT = Path("/tmp/auto_cad_fnb_sessions").resolve()
+
 SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
+CUSTOM_BRANDS_ROOT = (SESSIONS_ROOT / "_custom_brands").resolve()
 _SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _list_all_brands():
+    merged = {b.brand_id: b for b in list_brands(BRANDS_ROOT)}
+    if CUSTOM_BRANDS_ROOT.is_dir():
+        for b in list_brands(CUSTOM_BRANDS_ROOT):
+            merged.setdefault(b.brand_id, b)
+    return sorted(merged.values(), key=lambda b: b.brand_id)
+
+
+def _load_brand_any(brand_id: str):
+    try:
+        return load_brand_standards(BRANDS_ROOT, brand_id)
+    except FileNotFoundError:
+        p_file = CUSTOM_BRANDS_ROOT / brand_id / "brand_profile.json"
+        if p_file.is_file():
+            from core.schemas import BrandProfile
+
+            profile = BrandProfile.model_validate_json(p_file.read_text(encoding="utf-8"))
+            base_id = profile.base_brand_id or "pho_ly_quoc_su"
+            base_std, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, base_id)
+            return base_std.apply_profile(profile), master_blocks, ref_dir
+        raise
+
+
+def _create_brand_safe(
+    brand_id: str,
+    brand_name: str,
+    base_brand_id: str = "pho_ly_quoc_su",
+    file_prefix: Optional[str] = None,
+    project_subtitle: str = "THIẾT KẾ NỘI THẤT NHÀ HÀNG PHỞ",
+) -> Path:
+    target_root = CUSTOM_BRANDS_ROOT if IS_VERCEL else BRANDS_ROOT
+    try:
+        return create_derived_brand_profile(
+            brands_root=target_root,
+            brand_id=brand_id,
+            brand_name=brand_name,
+            base_brand_id=base_brand_id,
+            file_prefix=file_prefix,
+            project_subtitle=project_subtitle,
+        )
+    except OSError:
+        CUSTOM_BRANDS_ROOT.mkdir(parents=True, exist_ok=True)
+        return create_derived_brand_profile(
+            brands_root=CUSTOM_BRANDS_ROOT,
+            brand_id=brand_id,
+            brand_name=brand_name,
+            base_brand_id=base_brand_id,
+            file_prefix=file_prefix,
+            project_subtitle=project_subtitle,
+        )
+
+
+def _cleanup_old_sessions(max_age_hours: float = 24.0, keep_latest: int = 20) -> int:
+    """Delete session directories older than max_age_hours while keeping keep_latest newest."""
+    if not SESSIONS_ROOT.is_dir():
+        return 0
+    cutoff = time.time() - max_age_hours * 3600.0
+    entries: List[Tuple[float, Path]] = []
+    try:
+        for child in SESSIONS_ROOT.iterdir():
+            if child.is_dir():
+                try:
+                    entries.append((child.stat().st_mtime, child))
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+
+    entries.sort(key=lambda item: item[0], reverse=True)
+    removed = 0
+    for mtime, path in entries[max(0, keep_latest):]:
+        if mtime < cutoff:
+            try:
+                shutil.rmtree(path, ignore_errors=False)
+                removed += 1
+            except OSError:
+                continue
+    return removed
+
+
+_cleanup_old_sessions()
 
 
 def _slugify_brand_id(raw_name: str) -> str:
@@ -60,9 +162,17 @@ def _slugify_brand_id(raw_name: str) -> str:
 
 def _count_brand_references(brand_dir: Path) -> int:
     raw_dir = brand_dir / "raw_dxf"
-    if not raw_dir.is_dir():
-        return 0
-    return sum(1 for p in raw_dir.glob("*.dxf") if p.is_file())
+    if raw_dir.is_dir():
+        cnt = sum(1 for p in raw_dir.glob("*.dxf") if p.is_file())
+        if cnt > 0:
+            return cnt
+    ext_dir = brand_dir / "extracted"
+    if ext_dir.is_dir():
+        return sum(
+            1 for p in ext_dir.glob("*.json")
+            if p.is_file() and not p.name.startswith("stage0_")
+        )
+    return 0
 
 
 def _safe_session_file(session_id: str, filename: str) -> Path:
@@ -168,13 +278,15 @@ def api_health():
     return {
         "status": "ok",
         "version": "2.0.0",
+        "cloud_mode": IS_CLOUD_ENV or (sys.platform != "win32"),
         "autocad_console_available": find_accoreconsole() is not None,
+        "cad_open_available": (sys.platform == "win32" and not IS_CLOUD_ENV),
     }
 
 
 @app.get("/api/brands")
 def api_list_brands():
-    brands = list_brands(BRANDS_ROOT)
+    brands = _list_all_brands()
     ref_counts: Dict[str, int] = {}
     for b in brands:
         base_id = b.base_brand_id or b.brand_id
@@ -194,8 +306,7 @@ def api_create_brand(req: CreateBrandRequest):
     if not slug:
         raise HTTPException(status_code=400, detail="Mã thương hiệu không hợp lệ.")
     prefix = (req.file_prefix or "").strip().upper() or None
-    path = create_derived_brand_profile(
-        brands_root=BRANDS_ROOT,
+    path = _create_brand_safe(
         brand_id=slug,
         brand_name=name,
         base_brand_id=req.base_brand_id,
@@ -206,7 +317,7 @@ def api_create_brand(req: CreateBrandRequest):
         "status": "ok",
         "brand_id": slug,
         "profile_path": str(path),
-        "brands": [b.model_dump() for b in list_brands(BRANDS_ROOT)],
+        "brands": [b.model_dump() for b in _list_all_brands()],
     }
 
 
@@ -214,7 +325,12 @@ def api_create_brand(req: CreateBrandRequest):
 def api_download_site_template():
     tpl = BRANDS_ROOT / "shared" / "site_template.dxf"
     if not tpl.is_file():
-        create_site_template_dxf(tpl)
+        try:
+            create_site_template_dxf(tpl)
+        except OSError:
+            tpl = SESSIONS_ROOT / "site_template.dxf"
+            if not tpl.is_file():
+                create_site_template_dxf(tpl)
     return FileResponse(path=str(tpl), filename="site_template.dxf")
 
 
@@ -283,14 +399,13 @@ async def api_generate_plans(
     resolved_brand_id = (brand_id or "").strip() or "pho_ly_quoc_su"
     if custom_brand_name and custom_brand_name.strip():
         raw_name = custom_brand_name.strip()
-        existing = {b.brand_name.lower(): b.brand_id for b in list_brands(BRANDS_ROOT)}
+        existing = {b.brand_name.lower(): b.brand_id for b in _list_all_brands()}
         if raw_name.lower() in existing:
             resolved_brand_id = existing[raw_name.lower()]
         else:
             slug = _slugify_brand_id(raw_name) or "thuong_hieu_moi"
             if not (BRANDS_ROOT / slug / "brand_profile.json").is_file() and not (BRANDS_ROOT / slug / "brand_standards.json").is_file():
-                create_derived_brand_profile(
-                    brands_root=BRANDS_ROOT,
+                _create_brand_safe(
                     brand_id=slug,
                     brand_name=raw_name,
                     base_brand_id="pho_ly_quoc_su",
@@ -298,10 +413,11 @@ async def api_generate_plans(
             resolved_brand_id = slug
 
     try:
-        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, resolved_brand_id)
+        standards, master_blocks, ref_dir = _load_brand_any(resolved_brand_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
+    _cleanup_old_sessions()
     session_id = uuid.uuid4().hex[:10]
     session_dir = SESSIONS_ROOT / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
@@ -443,7 +559,7 @@ def api_update_plan(req: UpdatePlanRequest):
     site = SiteIR.model_validate(meta["site"])
     brand_id = meta.get("brand_id") or "pho_ly_quoc_su"
     try:
-        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, brand_id)
+        standards, master_blocks, ref_dir = _load_brand_any(brand_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -514,12 +630,21 @@ async def api_deploy_technical_drawings(
     approved_file: Optional[UploadFile] = File(None),
 ):
     try:
-        standards, master_blocks, ref_dir = load_brand_standards(BRANDS_ROOT, brand_id)
+        standards, master_blocks, ref_dir = _load_brand_any(brand_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
-    sid = session_id or uuid.uuid4().hex[:10]
-    session_dir = SESSIONS_ROOT / sid
+    if session_id is not None and session_id != "":
+        if not _SAFE_SESSION_RE.match(session_id):
+            raise HTTPException(status_code=400, detail="Invalid session_id")
+        sid = session_id
+    else:
+        sid = uuid.uuid4().hex[:10]
+    session_dir = (SESSIONS_ROOT / sid).resolve()
+    try:
+        session_dir.relative_to(SESSIONS_ROOT)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid session_id")
     session_dir.mkdir(parents=True, exist_ok=True)
 
     if approved_file is not None and approved_file.filename:
@@ -576,13 +701,18 @@ async def api_promote_reference(
     project_name: str = Form("du_an_chot"),
     finalized_file: UploadFile = File(...),
 ):
+    if IS_VERCEL:
+        raise HTTPException(
+            status_code=400,
+            detail="Tính năng lưu công trình vào kho mẫu vĩnh viễn chỉ khả dụng khi chạy bản Local trên máy tính (Cloud Web App chạy ở chế độ chỉ đọc).",
+        )
     if not finalized_file.filename or not finalized_file.filename.lower().endswith(".dxf"):
         raise HTTPException(status_code=400, detail="File lưu vào kho mẫu phải có định dạng .dxf.")
     raw_bytes = await finalized_file.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="File tải lên bị rỗng.")
     try:
-        _, _, ref_dir = load_brand_standards(BRANDS_ROOT, brand_id)
+        _, _, ref_dir = _load_brand_any(brand_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

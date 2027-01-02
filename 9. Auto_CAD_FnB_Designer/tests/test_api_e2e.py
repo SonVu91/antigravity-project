@@ -16,6 +16,12 @@ client = TestClient(app)
 
 
 def test_ui_and_site_template_endpoints() -> None:
+    health_res = client.get("/api/health")
+    assert health_res.status_code == 200
+    hdata = health_res.json()
+    assert hdata.get("version") == "2.0.0"
+    assert isinstance(hdata.get("cad_open_available"), bool)
+
     res = client.get("/")
     assert res.status_code == 200
     assert "Auto CAD FnB Designer" in res.text

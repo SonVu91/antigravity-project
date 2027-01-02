@@ -107,3 +107,24 @@ def test_api_blocks_invalid_session_id_traversal() -> None:
     assert res.status_code in (400, 404)
     res2 = client.post("/api/open-autocad", data={"session_id": "../..", "filename": "AGENTS.md"})
     assert res2.status_code == 400
+
+
+def test_api_deploy_blocks_invalid_session_id_traversal() -> None:
+    from main import SESSIONS_ROOT
+
+    client = TestClient(app)
+    evil_dir = (SESSIONS_ROOT.parent / "evil").resolve()
+    existed_before = evil_dir.exists()
+    res = client.post(
+        "/api/deploy",
+        data={
+            "brand_id": "pho_ly_quoc_su",
+            "project_name": "evil_test",
+            "session_id": "../evil",
+        },
+        files={"approved_file": ("layout_chot.dxf", b"0\nEOF\n", "application/octet-stream")},
+    )
+    assert res.status_code == 400
+    assert res.json().get("detail") == "Invalid session_id"
+    if not existed_before:
+        assert not evil_dir.exists()

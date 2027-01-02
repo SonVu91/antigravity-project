@@ -25,3 +25,4 @@
 - **Cấm vẽ khối hộp rỗng:** Mọi khu chức năng trên `.dxf` và Web UI 2D phải thể hiện đầy đủ hình học kiến trúc (tường dày, cửa mở có cung, thiết bị bếp/WC/bàn ghế).
 - **Cổng riêng & 1-click:** Server cục bộ dùng cổng riêng **`http://127.0.0.1:8190`** (tránh xung đột MOC Studio trên cổng `8000`), khởi động qua `run_studio.bat`; giao diện Web phải cảnh báo rõ nếu mở nhầm Preview HTML tĩnh.
 - **Nghiệm thu thực tế:** Sau mọi thay đổi liên quan đến bố cục/DXF/UI, ngoài `pytest`, bắt buộc **render ảnh kiểm chứng từ `.dxf`** và **kiểm tra trực tiếp trên trình duyệt `http://127.0.0.1:8190`** trước khi báo xong.
+- **Đầu ra kỹ thuật v2.0:** Bộ hồ sơ T.K.B.V.T.C xuất chuẩn **10 tờ A3 (`KT-01..KT-10`)** dạng `.dxf` + `.pdf` 10 trang + `BOQ.xlsx` (chạy đồng bộ cả Local AutoCAD 2022 lẫn Cloud Linux Render Free).

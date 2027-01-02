@@ -1,0 +1,15 @@
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+output/
+thu vien cad/
+brands/*/raw_dxf/
+tests/
+docs/
+cad_bridge/
+scripts/
+*.bat
+*.dwg
+*.bak
+render.yaml

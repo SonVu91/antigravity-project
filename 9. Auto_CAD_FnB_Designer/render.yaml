@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: auto-cad-fnb-designer
+    runtime: python
+    plan: free
+    rootDir: "9. Auto_CAD_FnB_Designer"
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT"
+    healthCheckPath: "/api/health"
+    envVars:
+      - key: CLOUD_MODE
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.11.9"

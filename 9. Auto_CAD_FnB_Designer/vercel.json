@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
+  "functions": {
+    "main.py": {
+      "maxDuration": 120,
+      "excludeFiles": "{tests/**,docs/**,output/**,thu vien cad/**,cad_bridge/**,brands/*/raw_dxf/**,.venv/**,.pytest_cache/**,scripts/**}"
+    }
+  }
+}

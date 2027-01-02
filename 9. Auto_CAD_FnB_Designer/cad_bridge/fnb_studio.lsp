@@ -2,7 +2,7 @@
 ;;; fnb_studio.lsp — Cau noi 1-Click Round-Trip AutoCAD 2022 <-> FnB Designer
 ;;; Lenh ho tro:
 ;;;   FNB_PLAN   : Xuat ban ve hien trang ra %TEMP% (R2018) -> Sinh PA & mo PA #1
-;;;   FNB_DEPLOY : Xuat mat bang da chinh tay ra %TEMP% -> Sinh MB01..04 + PDF + BOQ
+;;;   FNB_DEPLOY : Xuat mat bang da chinh tay ra %TEMP% -> Sinh 10 to KT-01..KT-10 + PDF + BOQ
 ;;; ============================================================================
 
 (vl-load-com)
@@ -79,5 +79,5 @@
   (princ)
 )
 
-(princ "\n[FnB Studio] Da nap thanh cong! Go FNB_PLAN (sinh phuong an) hoac FNB_DEPLOY (xuat MB01..04 + PDF + BOQ).")
+(princ "\n[FnB Studio] Da nap thanh cong! Go FNB_PLAN (sinh phuong an) hoac FNB_DEPLOY (xuat 10 to KT-01..KT-10 + PDF + BOQ).")
 (princ)

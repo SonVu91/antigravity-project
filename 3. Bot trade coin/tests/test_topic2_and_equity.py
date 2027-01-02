@@ -708,3 +708,76 @@ def test_help_and_radar_text_paper_mode():
     assert "PAPER" in rt
     assert "2.5" in rt
     assert "SCANNER_ONLY" not in rt
+
+
+@pytest.mark.asyncio
+async def test_arm_callback_prompts_project_picker_when_multiple_active(topic2_env):
+    handlers, factory, armed_mgr, *_ = topic2_env
+
+    # Tạo 2 dự án ACTIVE: PRJ_A và PRJ_B
+    upd_a, ctx_a, _, _ = _make_update_and_ctx(["PRJ_A", "1000"])
+    await handlers.cmd_new_project(upd_a, ctx_a)
+    upd_b, ctx_b, _, _ = _make_update_and_ctx(["PRJ_B", "2000"])
+    await handlers.cmd_new_project(upd_b, ctx_b)
+
+    async with session_scope(factory) as session:
+        sig = SignalRecord(
+            project_id=None,
+            symbol="SOL/USDT",
+            timeframe="4h",
+            engine="SD",
+            side="long",
+            mode="SD",
+            tp_mode="SINGLE_TP",
+            grade="S",
+            score=90,
+            entry=150.0,
+            sl=140.0,
+            tp2=180.0,
+            net_rr=3.0,
+            blended_rr=3.0,
+            status="NEW",
+        )
+        session.add(sig)
+        await session.flush()
+        sig_id = sig.id
+
+    # Bấm arm:<id>:s -> giữ nguyên trạng thái NEW và trả keyboard chọn dự án
+    upd, ctx, msg, cq = _make_update_and_ctx(cb_data=f"arm:{sig_id}:s")
+    msg.text_html = f"<b>🎯 THẺ KÈO #{sig_id} — SOL/USDT (4h)</b>"
+    await handlers.on_arm_callback(upd, ctx)
+    cq.answer.assert_awaited_once()
+    msg.edit_text.assert_awaited_once()
+
+    edit_args = msg.edit_text.call_args
+    assert f"THẺ KÈO #{sig_id}" in edit_args.args[0]
+    kb = edit_args.kwargs["reply_markup"]
+    cb_datas = [btn.callback_data for row in kb.inline_keyboard for btn in row]
+    assert f"armp:{sig_id}:PRJ_A" in cb_datas
+    assert f"armp:{sig_id}:PRJ_B" in cb_datas
+    assert f"arm:{sig_id}:c" in cb_datas
+    assert all(len(c.encode("utf-8")) <= 64 for c in cb_datas)
+
+    async with session_scope(factory) as session:
+        rec = await session.get(SignalRecord, sig_id)
+        assert rec is not None
+        assert rec.status == "NEW"
+        assert rec.project_id is None
+
+    # Bấm armp:<id>:PRJ_B -> kèo chuyển sang ARMED đúng vào PRJ_B
+    upd_pick, ctx_pick, msg_pick, cq_pick = _make_update_and_ctx(
+        cb_data=f"armp:{sig_id}:PRJ_B"
+    )
+    await handlers.on_arm_pick_callback(upd_pick, ctx_pick)
+    cq_pick.answer.assert_awaited_once()
+    msg_pick.edit_text.assert_awaited_once()
+    assert "PRJ_B" in msg_pick.edit_text.call_args.args[0]
+
+    async with session_scope(factory) as session:
+        rec = await session.get(SignalRecord, sig_id)
+        assert rec is not None
+        assert rec.status == "ARMED"
+        assert rec.project_id == "PRJ_B"
+        armed_b = await armed_mgr.list_armed(session, project_id="PRJ_B")
+        assert len(armed_b) == 1 and armed_b[0].id == sig_id
+        assert await armed_mgr.list_armed(session, project_id="PRJ_A") == []

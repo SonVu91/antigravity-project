@@ -110,6 +110,7 @@ def build_application() -> Application:
 
         # 2. Mở session ngắn hạn lấy danh sách (project_id, symbol) cần tick giá
         targets: Set[Tuple[str, str]] = set()
+        short_armed_symbols: Set[str] = set()
         async with session_scope(session_factory) as session:
             active_projects = await list_projects(session, status="ACTIVE")
             active_ids = [p.id for p in active_projects]
@@ -121,31 +122,58 @@ def build_application() -> Application:
                 for pid, sym in (await session.execute(trade_stmt)).all():
                     targets.add((str(pid), str(sym).upper()))
 
-                armed_stmt = select(SignalRecord.project_id, SignalRecord.symbol).where(
+                armed_stmt = select(
+                    SignalRecord.project_id,
+                    SignalRecord.symbol,
+                    SignalRecord.side,
+                ).where(
                     SignalRecord.project_id.in_(active_ids),
                     SignalRecord.status == "ARMED",
                 )
-                for pid, sym in (await session.execute(armed_stmt)).all():
+                for pid, sym, side in (await session.execute(armed_stmt)).all():
                     if pid:
-                        targets.add((str(pid), str(sym).upper()))
+                        sym_u = str(sym).upper()
+                        targets.add((str(pid), sym_u))
+                        if str(side or "").lower() == "short":
+                            short_armed_symbols.add(sym_u)
 
         if not targets:
             return
 
-        # 3. Lấy giá mới qua feed ngoài DB session
+        # 3. Lấy giá ticker realtime và funding rate 24h ngoài DB session
         unique_symbols = sorted({sym for _, sym in targets})
         prices: Dict[str, Tuple[float, float, float]] = {}
+        funding_rates: Dict[str, float] = {}
         for sym in unique_symbols:
             if "/" not in sym:
                 continue
             base, quote = sym.split("/", 1)
             try:
-                res = await feed.fetch(base, quote, "15m")
-                if not res.df.empty:
-                    last = res.df.iloc[-1]
-                    prices[sym] = (float(last["close"]), float(last["high"]), float(last["low"]))
-            except Exception as exc:  # noqa: BLE001
-                log.warning("paper_tick_job bỏ qua %s: %s", sym, exc)
+                p = await feed.fetch_ticker_price(base, quote)
+                prices[sym] = (p, p, p)
+            except Exception as exc:  # noqa: BLE001 - fallback nến 15m
+                log.warning(
+                    "paper_tick_job ticker %s lỗi (%s), fallback nến 15m",
+                    sym,
+                    exc,
+                )
+                try:
+                    res = await feed.fetch(base, quote, "15m")
+                    if not res.df.empty:
+                        last = res.df.iloc[-1]
+                        prices[sym] = (float(last["close"]), float(last["high"]), float(last["low"]))
+                except Exception as fb_exc:  # noqa: BLE001
+                    log.warning("paper_tick_job bỏ qua %s: %s", sym, fb_exc)
+
+        for sym in sorted(short_armed_symbols):
+            if "/" not in sym:
+                continue
+            base, quote = sym.split("/", 1)
+            try:
+                funding_rates[sym] = await feed.fetch_funding_rate_24h_pct(base, quote)
+            except Exception as exc:  # noqa: BLE001 - fail-open
+                log.debug("paper_tick_job funding %s lỗi: %s", sym, exc)
+                funding_rates[sym] = 0.0
 
         if not prices:
             return
@@ -165,6 +193,7 @@ def build_application() -> Application:
                         price=close_p,
                         high=high_p,
                         low=low_p,
+                        funding_rate_24h_pct=funding_rates.get(sym, 0.0),
                         news_result=news_res,
                     )
                     notifications.extend(

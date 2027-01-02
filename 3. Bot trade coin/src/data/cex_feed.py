@@ -182,6 +182,60 @@ class CexFeed:
             raise FeedError(f"Cặp chéo {base}/{quote}: không có timestamp chung")
         return FeedResult(cross, eb if eb == eq else f"{eb}+{eq}", f"{base}/{quote}", tf, synthetic=True)
 
+    async def fetch_ticker_price(
+        self,
+        base: str,
+        quote: str = "USDT",
+        exchange: Optional[str] = None,
+    ) -> float:
+        """Lấy giá ticker realtime (ưu tiên last -> close -> trung bình bid/ask).
+        Tuyệt đối không dùng ticker high/low 24h để tránh quét nhầm SL/TP."""
+        base, quote = base.upper(), (quote or "USDT").upper()
+        cands = await self.resolver.candidates(base, quote, exchange)
+        last_err: Optional[Exception] = None
+        for exch, symbol in cands:
+            try:
+                ex = self.resolver.get_exchange(exch)
+                ticker = await ex.fetch_ticker(symbol)
+                if isinstance(ticker, dict):
+                    price = ticker.get("last")
+                    if price is None or float(price) <= 0:
+                        price = ticker.get("close")
+                    if price is None or float(price) <= 0:
+                        bid = ticker.get("bid")
+                        ask = ticker.get("ask")
+                        if bid is not None and ask is not None and float(bid) > 0 and float(ask) > 0:
+                            price = (float(bid) + float(ask)) / 2.0
+                    if price is not None and float(price) > 0:
+                        return float(price)
+                last_err = FeedError(f"{exch} {symbol}: ticker không có giá hợp lệ")
+            except Exception as e:  # noqa: BLE001 - thử sàn kế tiếp
+                log.warning("fetch_ticker %s %s lỗi: %s", exch, symbol, e)
+                last_err = e
+        raise FeedError(f"Không lấy được giá ticker {base}/{quote}: {last_err}")
+
+    async def fetch_funding_rate_24h_pct(
+        self,
+        base: str,
+        quote: str = "USDT",
+        exchange: Optional[str] = None,
+    ) -> float:
+        """Lấy funding rate perpetual swap (kỳ 8h) và quy đổi sang %/24h. Fail-open về 0.0."""
+        base, quote = base.upper(), (quote or "USDT").upper()
+        swap_sym = f"{base}/{quote}:{quote}"
+        exchanges = [exchange.lower()] if exchange else ("binance", "okx", "bybit")
+        for exch in exchanges:
+            try:
+                ex = self.resolver.get_exchange(exch)
+                if not hasattr(ex, "fetch_funding_rate"):
+                    continue
+                res = await ex.fetch_funding_rate(swap_sym)
+                if isinstance(res, dict) and res.get("fundingRate") is not None:
+                    return float(res["fundingRate"]) * 3.0 * 100.0
+            except Exception as e:  # noqa: BLE001 - fail-open
+                log.debug("fetch_funding_rate %s %s lỗi: %s", exch, swap_sym, e)
+        return 0.0
+
     async def close(self) -> None:
         """Đóng sạch toàn bộ session CCXT."""
         self._cache.clear()

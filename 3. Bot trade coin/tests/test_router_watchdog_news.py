@@ -412,3 +412,65 @@ def test_router_circuit_breaker_after_three_consecutive_losses(tmp_path: Path) -
             await engine.dispose()
 
     asyncio.run(_run())
+
+
+def test_cex_feed_fetch_ticker_price_and_funding_rate() -> None:
+    import pytest
+    from src.data.cex_feed import CexFeed, FeedError
+    from src.data.symbol_resolver import SymbolResolver
+
+    class FakeTickerEx:
+        def __init__(self, ticker=None, funding=None, fail_ticker=False, fail_funding=False):
+            self.markets = {
+                "BTC/USDT": {"base": "BTC", "quote": "USDT", "spot": True, "active": True},
+            }
+            self._ticker = ticker
+            self._funding = funding
+            self._fail_ticker = fail_ticker
+            self._fail_funding = fail_funding
+
+        async def load_markets(self, reload=False):
+            return self.markets
+
+        async def fetch_ticker(self, symbol):
+            if self._fail_ticker:
+                raise RuntimeError("network error")
+            return self._ticker
+
+        async def fetch_funding_rate(self, symbol):
+            if self._fail_funding:
+                raise RuntimeError("no swap market")
+            return self._funding
+
+        async def close(self):
+            pass
+
+    async def _run() -> None:
+        # 1. Ưu tiên `last` (bỏ qua high/low 24h) và quy đổi funding 8h -> %/24h
+        ex_last = FakeTickerEx(
+            ticker={"last": 65123.5, "close": 65000.0, "high": 70000.0, "low": 60000.0},
+            funding={"fundingRate": -0.0004},
+        )
+        resolver1 = SymbolResolver(exchange_factory=lambda _n: ex_last, order=("binance",))
+        feed1 = CexFeed(resolver1)
+        assert await feed1.fetch_ticker_price("BTC", "USDT") == pytest.approx(65123.5)
+        assert await feed1.fetch_funding_rate_24h_pct("BTC", "USDT") == pytest.approx(-0.12)
+
+        # 2. Fallback (bid + ask)/2 khi last & close rỗng/0; fail-open funding về 0.0 khi lỗi
+        ex_bidask = FakeTickerEx(
+            ticker={"last": None, "close": 0, "bid": 100.0, "ask": 102.0, "high": 150.0, "low": 50.0},
+            fail_funding=True,
+        )
+        resolver2 = SymbolResolver(exchange_factory=lambda _n: ex_bidask, order=("binance",))
+        feed2 = CexFeed(resolver2)
+        assert await feed2.fetch_ticker_price("BTC", "USDT") == pytest.approx(101.0)
+        assert await feed2.fetch_funding_rate_24h_pct("BTC", "USDT") == pytest.approx(0.0)
+
+        # 3. Tất cả sàn lỗi -> raise FeedError
+        ex_fail = FakeTickerEx(fail_ticker=True)
+        resolver3 = SymbolResolver(exchange_factory=lambda _n: ex_fail, order=("binance",))
+        feed3 = CexFeed(resolver3)
+        with pytest.raises(FeedError):
+            await feed3.fetch_ticker_price("BTC", "USDT")
+
+    asyncio.run(_run())

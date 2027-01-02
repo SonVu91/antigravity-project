@@ -38,6 +38,7 @@ from src.visualizer import chart_renderer as cr
 log = logging.getLogger(__name__)
 
 _ARM_CB_RE = re.compile(r"^arm:(\d+):(s|c)$")
+_ARM_PICK_CB_RE = re.compile(r"^armp:(\d+):(.+)$")
 _STOPALL_CB_RE = re.compile(r"^stopall:(confirm|cancel)$")
 
 
@@ -174,6 +175,12 @@ class Topic2Handlers:
             CallbackQueryHandler(
                 self.on_arm_callback,
                 pattern=r"^arm:(\d+):(s|c)$",
+            )
+        )
+        app.add_handler(
+            CallbackQueryHandler(
+                self.on_arm_pick_callback,
+                pattern=r"^armp:",
             )
         )
 
@@ -645,13 +652,14 @@ class Topic2Handlers:
         action = match.group(2)
 
         result_text: str
+        picker_markup: Optional[InlineKeyboardMarkup] = None
         async with session_scope(self.session_factory) as session:
             try:
                 if action == "s":
                     active_projects = await list_projects(session, status="ACTIVE")
                     if not active_projects:
                         result_text = "❌ Không có dự án nào đang <code>ACTIVE</code> để gài kèo."
-                    else:
+                    elif len(active_projects) == 1:
                         target_pid = active_projects[0].id
                         sig = await self.armed_manager.arm_signal(
                             session=session,
@@ -663,6 +671,41 @@ class Topic2Handlers:
                             f"(<b>{html.escape(sig.symbol)}</b> {sig.side.upper()}) "
                             f"vào dự án <b>{html.escape(target_pid)}</b>."
                         )
+                    else:
+                        rows = []
+                        for p in active_projects:
+                            cb = f"armp:{signal_id}:{p.id}"
+                            if len(cb.encode("utf-8")) > 64:
+                                continue
+                            rows.append(
+                                [
+                                    InlineKeyboardButton(
+                                        f"📁 {p.id} ({p.name})",
+                                        callback_data=cb,
+                                    )
+                                ]
+                            )
+                        rows.append(
+                            [
+                                InlineKeyboardButton(
+                                    "✖ Bỏ qua",
+                                    callback_data=f"arm:{signal_id}:c",
+                                )
+                            ]
+                        )
+                        picker_markup = InlineKeyboardMarkup(rows)
+                        existing_html = getattr(q.message, "text_html", None)
+                        if not isinstance(existing_html, str) or not existing_html.strip():
+                            raw_txt = getattr(q.message, "text", None)
+                            existing_html = html.escape(raw_txt) if isinstance(raw_txt, str) and raw_txt.strip() else ""
+                        prompt_line = f"👇 <b>Chọn dự án đích để gài kèo #{signal_id}:</b>"
+                        if existing_html:
+                            if prompt_line in existing_html:
+                                result_text = existing_html
+                            else:
+                                result_text = f"{existing_html}\n\n{prompt_line}"
+                        else:
+                            result_text = prompt_line
                 else:
                     rec = await session.get(SignalRecord, signal_id)
                     if rec is None:
@@ -688,6 +731,47 @@ class Topic2Handlers:
                             f"ℹ️ Kèo #{rec.id} (<b>{html.escape(rec.symbol)}</b> {rec.side.upper()}) "
                             f"đang ở trạng thái <code>{html.escape(rec.status)}</code>."
                         )
+            except ValueError as exc:
+                result_text = f"❌ {html.escape(str(exc))}"
+
+        if picker_markup is not None:
+            await _safe_edit_text(
+                q.message,
+                result_text,
+                parse_mode=ParseMode.HTML,
+                reply_markup=picker_markup,
+            )
+        else:
+            await _safe_edit_text(q.message, result_text, parse_mode=ParseMode.HTML)
+
+    async def on_arm_pick_callback(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        q = update.callback_query
+        if q is None:
+            return
+        if not await self._gate(update, "admin"):
+            await q.answer()
+            return
+
+        match = _ARM_PICK_CB_RE.match(q.data or "")
+        await q.answer()
+        if not match:
+            return
+
+        signal_id = int(match.group(1))
+        project_id = match.group(2)
+
+        async with session_scope(self.session_factory) as session:
+            try:
+                sig = await self.armed_manager.arm_signal(
+                    session=session,
+                    project_id=project_id,
+                    signal_id=signal_id,
+                )
+                result_text = (
+                    f"✅ Đã gài <code>ARMED</code> kèo #{sig.id} "
+                    f"(<b>{html.escape(sig.symbol)}</b> {sig.side.upper()}) "
+                    f"vào dự án <b>{html.escape(project_id)}</b>."
+                )
             except ValueError as exc:
                 result_text = f"❌ {html.escape(str(exc))}"
 

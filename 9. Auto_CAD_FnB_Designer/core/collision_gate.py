@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
 from shapely.affinity import rotate, translate
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
-from core.schemas import LayoutPlan, PlacedBlock, SiteIR
+from core.schemas import EnclosureSegment, LayoutPlan, PlacedBlock, SiteIR
 
 
 @dataclass
@@ -31,6 +32,13 @@ def block_footprint_polygon(block: PlacedBlock) -> Polygon:
     if block.rotation_deg % 360 != 0:
         rect = rotate(rect, block.rotation_deg, origin=(0, 0), use_radians=False)
     return translate(rect, xoff=block.x, yoff=block.y)
+
+
+def enclosure_segment_polygon(seg: EnclosureSegment) -> Polygon:
+    """Return the 2D footprint polygon of a 50x50 steel kitchen enclosure segment."""
+    line = LineString([(seg.x1, seg.y1), (seg.x2, seg.y2)])
+    half_t = max(seg.thickness_mm, 20.0) / 2.0
+    return line.buffer(half_t, cap_style=2)
 
 
 def _check_aisle_connectivity(
@@ -117,6 +125,7 @@ def validate_layout(
     site_poly_tol = site_poly.buffer(5.0)
     obstacle_polys = [Polygon(o.polygon) for o in site.obstacles if len(o.polygon) >= 3]
     block_polys = [block_footprint_polygon(b) for b in plan.placed_blocks]
+    enclosure_polys = [enclosure_segment_polygon(seg) for seg in plan.kitchen_enclosure]
 
     oob: List[int] = []
     obs_hits: List[int] = []
@@ -129,6 +138,11 @@ def validate_layout(
             if bp.intersection(op).area > 100.0:
                 obs_hits.append(i)
                 break
+        if i not in obs_hits:
+            for ep in enclosure_polys:
+                if bp.intersection(ep).area > 100.0:
+                    obs_hits.append(i)
+                    break
 
     for i in range(len(block_polys)):
         for j in range(i + 1, len(block_polys)):

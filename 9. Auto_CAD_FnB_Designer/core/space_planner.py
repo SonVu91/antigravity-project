@@ -10,14 +10,20 @@ Upgraded to v2.0 per T.K.B.V.T.C reference PDF & 8 newest Pho Ly Quoc Su project
 
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Literal, Optional, Tuple
 
 from shapely.geometry import Polygon, box
 
-from core.collision_gate import block_footprint_polygon, validate_layout
+from core.collision_gate import (
+    block_footprint_polygon,
+    enclosure_segment_polygon,
+    validate_layout,
+)
 from core.schemas import (
     BrandStandards,
     CombinedZonePosition,
+    EnclosureSegment,
     LayoutPlan,
     PlacedBlock,
     SiteIR,
@@ -759,6 +765,154 @@ def _build_single_plan(
                 )
             )
 
+    # --- 2D. Build 50x50 Steel + Glass Kitchen Enclosure Frame (L-shape / U-shape) ---
+    enclosure_segments: List[EnclosureSegment] = []
+    if site.floor_mode == "GROUND_FULL":
+        frame_t = 50.0
+        half_t = frame_t / 2.0
+        pad_out = half_t + 10.0  # 35mm centerline offset -> 10mm clear of equipment footprint
+
+        def _clamp_x(val: float) -> float:
+            return round(max(min_x + half_t + 5.0, min(max_x - half_t - 5.0, val)), 1)
+
+        def _clamp_y(val: float) -> float:
+            return round(max(min_y + half_t + 5.0, min(max_y - half_t - 5.0, val)), 1)
+
+        def _door_width_for_span(span_mm: float) -> float:
+            if span_mm >= 2200.0:
+                return 1200.0
+            if span_mm >= 1400.0:
+                return 900.0
+            return round(max(750.0, span_mm * 0.55), 0)
+
+        def _add_enclosure_seg(
+            kind: Literal["MAIN_FACE", "SIDE_FACE", "BACK_PARTITION"],
+            x1: float,
+            y1: float,
+            x2: float,
+            y2: float,
+            has_door: bool = False,
+        ) -> None:
+            cx1, cy1, cx2, cy2 = _clamp_x(x1), _clamp_y(y1), _clamp_x(x2), _clamp_y(y2)
+            seg_len = math.hypot(cx2 - cx1, cy2 - cy1)
+            if seg_len < 400.0:
+                return
+            dw = _door_width_for_span(seg_len) if has_door else 0.0
+            doff = round(seg_len * 0.5, 1) if has_door else 0.0
+            seg = EnclosureSegment(
+                kind=kind,
+                x1=cx1,
+                y1=cy1,
+                x2=cx2,
+                y2=cy2,
+                thickness_mm=frame_t,
+                has_door=has_door,
+                door_width_mm=dw,
+                door_offset_mm=doff,
+            )
+            seg_poly = enclosure_segment_polygon(seg)
+            # Check against placed equipment blocks only (allow L-corner join between MAIN_FACE and SIDE_FACE)
+            for pp in equip_polys_snapshot:
+                if seg_poly.intersection(pp).area > 100.0:
+                    return
+            enclosure_segments.append(seg)
+            placed_polys.append(seg_poly)
+
+        equip_polys_snapshot = list(placed_polys)
+
+        serve_blocks = [b for b in placed if b.role in ("SERVE_COUNTER", "PHO_COUNTER")]
+        if kitchen_mode == "COMBINED_KITCHEN_COUNTER":
+            kc_blocks = [b for b in placed if b.zone in ("KITCHEN_COUNTER", "KITCHEN") and b.role not in ("DISHWASHER_POSEIDON", "DISHWASHER_ULTRA18", "DRYER_CABINET", "FLOOR_WASH_AREA", "DISH_RACK")]
+            if serve_blocks and kc_blocks:
+                sc = serve_blocks[0]
+                bx1 = min(b.x - b.w_mm / 2.0 for b in kc_blocks)
+                bx2 = max(b.x + b.w_mm / 2.0 for b in kc_blocks)
+                by1 = min(b.y - b.d_mm / 2.0 for b in kc_blocks)
+                by2 = max(b.y + b.d_mm / 2.0 for b in kc_blocks)
+                if combined_pos == "FRONT":
+                    if resolved_facing == "FACING_SIDE_AISLE":
+                        # Main face vertical along aisle-side of serving counter
+                        if not mirror_side:
+                            mx = bx2 + pad_out
+                            _add_enclosure_seg("MAIN_FACE", mx, by1, mx, by2 + pad_out, has_door=False)
+                            _add_enclosure_seg("SIDE_FACE", min_x + half_t + 5.0, by2 + pad_out, mx, by2 + pad_out, has_door=True)
+                        else:
+                            mx = bx1 - pad_out
+                            _add_enclosure_seg("MAIN_FACE", mx, by1, mx, by2 + pad_out, has_door=False)
+                            _add_enclosure_seg("SIDE_FACE", mx, by2 + pad_out, max_x - half_t - 5.0, by2 + pad_out, has_door=True)
+                        dining_y_start = max(dining_y_start, by2 + pad_out + half_t + 120.0)
+                    else:
+                        # FACING_FRONT: Main face horizontal at front of serving counter + Side face along aisle with door
+                        my_front = by1 - pad_out
+                        if not mirror_side:
+                            sx = bx2 + pad_out
+                            _add_enclosure_seg("MAIN_FACE", min_x + half_t + 5.0, my_front, sx, my_front, has_door=False)
+                            _add_enclosure_seg("SIDE_FACE", sx, my_front, sx, by2 + pad_out, has_door=True)
+                            _add_enclosure_seg("BACK_PARTITION", min_x + half_t + 5.0, by2 + pad_out, sx, by2 + pad_out, has_door=False)
+                        else:
+                            sx = bx1 - pad_out
+                            _add_enclosure_seg("MAIN_FACE", sx, my_front, max_x - half_t - 5.0, my_front, has_door=False)
+                            _add_enclosure_seg("SIDE_FACE", sx, my_front, sx, by2 + pad_out, has_door=True)
+                            _add_enclosure_seg("BACK_PARTITION", sx, by2 + pad_out, max_x - half_t - 5.0, by2 + pad_out, has_door=False)
+                        dining_y_start = max(dining_y_start, by2 + pad_out + half_t + 120.0)
+                else:
+                    # REAR combined: Main face horizontal along front of serving counter + Side face vertical to rear wall with door
+                    my_front = sc.y - sc.d_mm / 2.0 - pad_out
+                    if wc_side == "RIGHT":
+                        sx = max(bx2, sc.x + sc.w_mm / 2.0) + pad_out
+                        _add_enclosure_seg("MAIN_FACE", min_x + half_t + 5.0, my_front, sx, my_front, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", sx, my_front, sx, max_y - half_t - 5.0, has_door=True)
+                        left_y_end = min(left_y_end, my_front - half_t - 180.0)
+                    else:
+                        sx = min(bx1, sc.x - sc.w_mm / 2.0) - pad_out
+                        _add_enclosure_seg("MAIN_FACE", sx, my_front, max_x - half_t - 5.0, my_front, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", sx, my_front, sx, max_y - half_t - 5.0, has_door=True)
+                        right_y_end = min(right_y_end, my_front - half_t - 180.0)
+        else:
+            # SPLIT_COUNTER_KITCHEN: Front Counter L-frame + Rear Kitchen partition with door
+            if serve_blocks:
+                sc = serve_blocks[0]
+                sc_x1, sc_x2 = sc.x - sc.w_mm / 2.0, sc.x + sc.w_mm / 2.0
+                sc_y1, sc_y2 = sc.y - sc.d_mm / 2.0, sc.y + sc.d_mm / 2.0
+                if sc.w_mm >= sc.d_mm:
+                    # Horizontal front counter
+                    my_top = sc_y2 + pad_out
+                    if not mirror_side:
+                        _add_enclosure_seg("MAIN_FACE", min_x + half_t + 5.0, my_top, sc_x2 + pad_out, my_top, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", sc_x2 + pad_out, sc_y1, sc_x2 + pad_out, my_top, has_door=False)
+                    else:
+                        _add_enclosure_seg("MAIN_FACE", sc_x1 - pad_out, my_top, max_x - half_t - 5.0, my_top, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", sc_x1 - pad_out, sc_y1, sc_x1 - pad_out, my_top, has_door=False)
+                    dining_y_start = max(dining_y_start, my_top + half_t + 120.0)
+                else:
+                    # Vertical front counter along side wall
+                    if not mirror_side:
+                        mx = sc_x2 + pad_out
+                        _add_enclosure_seg("MAIN_FACE", mx, sc_y1, mx, sc_y2 + pad_out, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", min_x + half_t + 5.0, sc_y2 + pad_out, mx, sc_y2 + pad_out, has_door=False)
+                    else:
+                        mx = sc_x1 - pad_out
+                        _add_enclosure_seg("MAIN_FACE", mx, sc_y1, mx, sc_y2 + pad_out, has_door=False)
+                        _add_enclosure_seg("SIDE_FACE", mx, sc_y2 + pad_out, max_x - half_t - 5.0, sc_y2 + pad_out, has_door=False)
+
+            rear_kit = [
+                b for b in placed
+                if b.zone == "KITCHEN" and b.role in (
+                    "GAS_STOVE", "BONE_POT", "SPICE_RACK", "RICE_COOKER",
+                    "CHOPPING_TABLE", "PREP_TABLE", "FREEZER", "FRIDGE_KITCHEN",
+                )
+            ]
+            if rear_kit:
+                rk_x1 = min(b.x - b.w_mm / 2.0 for b in rear_kit)
+                rk_x2 = max(b.x + b.w_mm / 2.0 for b in rear_kit)
+                rk_ybot = min(b.y - b.d_mm / 2.0 for b in rear_kit) - 160.0
+                if wc_side == "RIGHT":
+                    _add_enclosure_seg("BACK_PARTITION", min_x + half_t + 5.0, rk_ybot, rk_x2 + pad_out, rk_ybot, has_door=True)
+                    left_y_end = min(left_y_end, rk_ybot - half_t - 150.0)
+                else:
+                    _add_enclosure_seg("BACK_PARTITION", rk_x1 - pad_out, rk_ybot, max_x - half_t - 5.0, rk_ybot, has_door=True)
+                    right_y_end = min(right_y_end, rk_ybot - half_t - 150.0)
+
     # --- 3. Reserve main vertical walkway aisle from entrance to rear ---
     if W >= 4800.0:
         aisle_x_center = min_x + W * (0.52 if not mirror_side else 0.48)
@@ -795,7 +949,24 @@ def _build_single_plan(
 
         if site.include_drink_fridge:
             df_w, df_d = 700.0, 650.0
-            candidates = [
+            # Priority 1: Tucked against the side wall immediately outside the kitchen/counter enclosure
+            # (never blocking the front entrance corridor!)
+            front_entry_corridor = box(
+                entrance_cx - max(ent_door_w * 0.5, 550.0),
+                min_y,
+                entrance_cx + max(ent_door_w * 0.5, 550.0),
+                dining_y_start + 200.0,
+            )
+            priority_candidates: List[Tuple[float, float]] = []
+            sc_list = [b for b in placed if b.role in ("SERVE_COUNTER", "PHO_COUNTER")]
+            if sc_list:
+                sc0 = sc_list[0]
+                wall_side_x = (min_x + wall_pad + df_w / 2.0) if sc0.x < 0.5 * (min_x + max_x) else (max_x - wall_pad - df_w / 2.0)
+                if combined_pos == "REAR" and kitchen_mode == "COMBINED_KITCHEN_COUNTER":
+                    priority_candidates.append((wall_side_x, sc0.y - sc0.d_mm / 2.0 - df_d / 2.0 - 120.0))
+                else:
+                    priority_candidates.append((wall_side_x, dining_y_start + df_d / 2.0 + 60.0))
+            candidates = priority_candidates + [
                 (min_x + wall_pad + df_w / 2.0, left_y_end - df_d / 2.0 - 60.0),
                 (max_x - wall_pad - df_w / 2.0, dining_y_start + df_d / 2.0 + 60.0),
                 (min_x + wall_pad + df_w / 2.0, dining_y_start + df_d / 2.0 + 60.0),
@@ -811,7 +982,12 @@ def _build_single_plan(
                     d_mm=df_d,
                     zone="DINING_SERVICE",
                 )
-                if block_footprint_polygon(cand_df).intersection(aisle_corridor).area <= 10.0 and try_add(cand_df):
+                fp_df = block_footprint_polygon(cand_df)
+                if (
+                    fp_df.intersection(aisle_corridor).area <= 10.0
+                    and fp_df.intersection(front_entry_corridor).area <= 10.0
+                    and try_add(cand_df)
+                ):
                     break
 
     # --- 4. Pack Dining Zone per NEWEST 8 PROJECTS (project_16..23) ---
@@ -950,7 +1126,9 @@ def _build_single_plan(
         front_door_type=site.front_door_type,
         entrance_center_x=round(entrance_cx, 1),
         floor_mode=site.floor_mode,
+        ceiling_height_mm=site.ceiling_height_mm,
         placed_blocks=placed,
+        kitchen_enclosure=enclosure_segments,
         total_seats=total_seats,
         table_counts=table_counts,
         min_aisle_mm=aisle_mm,

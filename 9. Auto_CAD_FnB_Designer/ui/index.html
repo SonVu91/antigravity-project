@@ -475,7 +475,7 @@
       <button type="button" id="stepBtn3" class="step-item" onclick="switchWorkspaceTab('deploy')">
         <span class="step-num">3</span>
         <span class="step-meta">
-          <span class="step-title">Hồ Sơ KT-01..10 & Kho Mẫu</span>
+          <span class="step-title">Hồ Sơ KT-01..12 & Kho Mẫu</span>
           <span id="stepSub3" class="step-sub">Xuất bản vẽ kỹ thuật, BOQ.xlsx hoặc nạp layout_chot.dxf</span>
         </span>
       </button>
@@ -684,9 +684,14 @@
               </select>
             </div>
             <div>
-              <label style="margin-top:2px;">Chủ trì thiết kế (Khung tên)</label>
-              <input type="text" id="designerName" value="KTS. NGUYỄN VŨ SƠN" />
+              <label style="margin-top:2px;">Chiều cao trần / Khung quầy (mm)</label>
+              <input type="number" id="ceilingHeightMm" value="3100" min="2600" max="4500" step="50" />
             </div>
+          </div>
+
+          <div style="margin-top:6px;">
+            <label style="margin-top:2px;">Chủ trì thiết kế (Khung tên)</label>
+            <input type="text" id="designerName" value="KTS. NGUYỄN VŨ SƠN" />
           </div>
         </div>
 
@@ -704,7 +709,7 @@
           ⚡ 2. So Sánh 3 Phương Án <span id="badgePlansTab" class="tab-badge">Chưa sinh</span>
         </button>
         <button type="button" id="wsTabDeploy" class="ws-tab" onclick="switchWorkspaceTab('deploy')">
-          📐 3. Hồ Sơ KT-01..10 & Kho Mẫu <span id="badgeDeployTab" class="tab-badge">Sẵn sàng</span>
+          📐 3. Hồ Sơ KT-01..12 & Kho Mẫu <span id="badgeDeployTab" class="tab-badge">Sẵn sàng</span>
         </button>
       </div>
 
@@ -754,6 +759,7 @@
           <div class="legend">
             <span><i class="dot" style="background:#38bdf8;"></i>Bàn 4 / Bàn 2 (kèm ghế)</span>
             <span><i class="dot" style="background:#f59e0b;"></i>Quầy phở & Nồi chan/chần</span>
+            <span><i class="dot" style="background:#fb923c;border:1px solid #fef3c7;"></i>Khung vách quây bếp 50×50</span>
             <span><i class="dot" style="background:#f97316;"></i>Bếp ga + Nồi xương (Hút mùi)</span>
             <span><i class="dot" style="background:#eab308;"></i>Thu ngân</span>
             <span><i class="dot" style="background:#ea580c;"></i>Vách Logo</span>
@@ -773,7 +779,7 @@
           <div id="deployResultWrap">
             <div class="empty-state">
               <div style="font-size:28px;margin-bottom:8px;">📐</div>
-              <div>Chọn <b>"Xuất Trọn Bộ 10 Tờ KT-01..10 + BOQ"</b> từ một phương án ở Tab 2, hoặc nạp trực tiếp file <code>layout_chot.dxf</code> đã chỉnh tay bên dưới.</div>
+              <div>Chọn <b>"Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ"</b> từ một phương án ở Tab 2, hoặc nạp trực tiếp file <code>layout_chot.dxf</code> đã chỉnh tay bên dưới.</div>
             </div>
           </div>
 
@@ -785,7 +791,7 @@
                 <div class="dz-title" id="approvedFileLabel">📂 Kéo thả hoặc chọn file layout_chot.dxf</div>
                 <div class="dz-sub">Giữ nguyên vị trí bàn ghế / quầy bạn vừa tinh chỉnh trên AutoCAD</div>
               </div>
-              <button type="button" style="width:100%;margin-top:10px;" onclick="deployFromUpload()">📐 Xuất Trọn Bộ 10 Tờ KT-01..10 + BOQ.xlsx</button>
+              <button type="button" style="width:100%;margin-top:10px;" onclick="deployFromUpload()">📐 Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ.xlsx</button>
             </div>
 
             <div class="sub-card">
@@ -1022,11 +1028,7 @@
       if (pill) {
         pill.style.display = canOpenAutoCAD ? 'none' : 'inline-flex';
       }
-      if (!canOpenAutoCAD) {
-        document.querySelectorAll('.cad-btn').forEach(btn => {
-          btn.style.display = 'none';
-        });
-      }
+      // Always keep 'Mở AutoCAD' button visible on both Local and Cloud; on Cloud clicking it downloads .dxf + guides user.
     }
 
     async function loadHealth() {
@@ -1730,6 +1732,45 @@
         parts.push(`<g class="${gClass}" data-block-idx="${idx}">${blockParts.join('')}</g>`);
       }
 
+      // Render 50x50 Steel + Glass Kitchen Enclosure Frame & compact in-frame kitchen door
+      for (const seg of (plan.kitchen_enclosure || [])) {
+        const sx1 = seg.x1, sy1 = toY(seg.y1), sx2 = seg.x2, sy2 = toY(seg.y2);
+        const dx = sx2 - sx1, dy = sy2 - sy1;
+        const len = Math.hypot(dx, dy);
+        if (len < 100) continue;
+        const ux = dx / len, uy = dy / len;
+        const nx = -uy * 35, ny = ux * 35;
+
+        const drawPost = (px, py) =>
+          `<rect x="${px - 42}" y="${py - 42}" width="84" height="84" fill="#ea580c" stroke="#fef3c7" stroke-width="18" />`;
+
+        if (seg.has_door && seg.door_width_mm >= 600 && len > seg.door_width_mm + 160) {
+          const dCenter = seg.door_offset_mm > 0 ? seg.door_offset_mm : len * 0.5;
+          const dStart = Math.max(60, dCenter - seg.door_width_mm * 0.5);
+          const dEnd = Math.min(len - 60, dCenter + seg.door_width_mm * 0.5);
+          const dsx = sx1 + ux * dStart, dsy = sy1 + uy * dStart;
+          const dex = sx1 + ux * dEnd, dey = sy1 + uy * dEnd;
+          const dmx = 0.5 * (dsx + dex), dmy = 0.5 * (dsy + dey);
+
+          // Frame spans
+          parts.push(`<line x1="${sx1}" y1="${sy1}" x2="${dsx}" y2="${dsy}" stroke="#fb923c" stroke-width="75" stroke-linecap="butt" />`);
+          parts.push(`<line x1="${sx1}" y1="${sy1}" x2="${dsx}" y2="${dsy}" stroke="#38bdf8" stroke-width="22" />`);
+          parts.push(`<line x1="${dex}" y1="${dey}" x2="${sx2}" y2="${sy2}" stroke="#fb923c" stroke-width="75" stroke-linecap="butt" />`);
+          parts.push(`<line x1="${dex}" y1="${dey}" x2="${sx2}" y2="${sy2}" stroke="#38bdf8" stroke-width="22" />`);
+          // Compact double-leaf in-frame kitchen door
+          parts.push(`<line x1="${dsx + nx * 0.5}" y1="${dsy + ny * 0.5}" x2="${dmx + nx * 0.5}" y2="${dmy + ny * 0.5}" stroke="#22c55e" stroke-width="32" />`);
+          parts.push(`<line x1="${dmx - nx * 0.5}" y1="${dmy - ny * 0.5}" x2="${dex - nx * 0.5}" y2="${dey - ny * 0.5}" stroke="#22c55e" stroke-width="32" />`);
+          parts.push(`<text x="${dmx + nx * 3.8}" y="${dmy + ny * 3.8}" fill="#86efac" font-size="115" font-weight="700" text-anchor="middle">CỬA BẾP ${Math.round(seg.door_width_mm)}</text>`);
+          parts.push(drawPost(dsx, dsy));
+          parts.push(drawPost(dex, dey));
+        } else {
+          parts.push(`<line x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}" stroke="#fb923c" stroke-width="75" stroke-linecap="butt" />`);
+          parts.push(`<line x1="${sx1}" y1="${sy1}" x2="${sx2}" y2="${sy2}" stroke="#38bdf8" stroke-width="22" />`);
+        }
+        parts.push(drawPost(sx1, sy1));
+        parts.push(drawPost(sx2, sy2));
+      }
+
       parts.push(`<text x="${minX + W/2}" y="${-wt - 220}" fill="#94a3b8" font-size="230" text-anchor="middle">Chiều rộng W = ${Math.round(W)} mm</text>`);
       parts.push(`<text x="${minX - wt - 240}" y="${D/2}" fill="#94a3b8" font-size="230" text-anchor="middle" transform="rotate(-90 ${minX - wt - 240} ${D/2})">Chiều sâu D = ${Math.round(D)} mm</text>`);
 
@@ -1785,6 +1826,7 @@
           fd.append('width_mm', document.getElementById('widthMm').value);
           fd.append('depth_mm', document.getElementById('depthMm').value);
         }
+        fd.append('ceiling_height_mm', document.getElementById('ceilingHeightMm')?.value || '3100');
 
         const res = await fetch('/api/plan', { method: 'POST', body: fd });
         if (!res.ok) throw new Error(await extractErrorMessage(res));
@@ -1851,8 +1893,8 @@
         <div class="actions">
           <button type="button" class="secondary full" onclick="openEditModal('${p.plan_id}')">✏️ Chỉnh nhanh mặt bằng</button>
           <a href="${item.download_url}" download>⬇ Tải .dxf</a>
-          ${canOpenAutoCAD ? `<button type="button" class="cad-btn" onclick="openInAutoCAD('${sessionId}','${item.dxf_filename}')">🖥 Mở AutoCAD</button>` : ''}
-          <button type="button" class="full" onclick="deployFromSession('${sessionId}','${item.dxf_filename}')">📐 Xuất Trọn Bộ 10 Tờ KT-01..10 + BOQ</button>
+          <button type="button" class="cad-btn" onclick="openInAutoCAD('${sessionId}','${item.dxf_filename}','${item.download_url}')">🖥 Mở AutoCAD</button>
+          <button type="button" class="full" onclick="deployFromSession('${sessionId}','${item.dxf_filename}')">📐 Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ</button>
         </div>`;
     }
 
@@ -2220,8 +2262,20 @@
       }
     }
 
-    async function openInAutoCAD(sid, fname) {
+    async function openInAutoCAD(sid, fname, downloadUrl) {
       if (!serverOnline) return setOfflineUI();
+      if (!canOpenAutoCAD) {
+        if (downloadUrl) {
+          const a = document.createElement('a');
+          a.href = downloadUrl;
+          a.download = fname || '';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        showToast('Bản Web Cloud không gọi trực tiếp AutoCAD trên máy — đã tải file .dxf về máy để bạn mở ngay (hoặc chạy run_studio.bat trên Windows để mở thẳng 1-click).', 'info');
+        return;
+      }
       try {
         const fd = new FormData();
         fd.append('session_id', sid);
@@ -2239,11 +2293,12 @@
     async function deployFromSession(sid, fname) {
       if (!serverOnline) return setOfflineUI();
       showGlobalAlert('');
-      showToast('⏳ Đang triển khai trọn bộ 10 tờ KT-01..KT-10 & BOQ.xlsx...', 'info');
+      showToast('⏳ Đang triển khai trọn bộ 12 tờ KT-01..KT-12 & BOQ.xlsx...', 'info');
       const fd = new FormData();
       fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('designer_name', (document.getElementById('designerName')?.value || 'KTS. NGUYỄN VŨ SƠN').trim());
+      fd.append('ceiling_height_mm', document.getElementById('ceilingHeightMm')?.value || '3100');
       fd.append('session_id', sid);
       fd.append('dxf_filename', fname);
       try {
@@ -2251,7 +2306,7 @@
         if (!res.ok) throw new Error(await extractErrorMessage(res));
         showDeployResult(await res.json());
       } catch (err) {
-        showGlobalAlert('Lỗi xuất hồ sơ KT-01..10: ' + err.message);
+        showGlobalAlert('Lỗi xuất hồ sơ KT-01..12: ' + err.message);
         showToast('Lỗi xuất hồ sơ: ' + err.message, 'error');
       }
     }
@@ -2268,18 +2323,19 @@
       const f = approvedDxfFile || document.getElementById('approvedFile').files[0];
       if (!f) return showToast('Vui lòng kéo thả hoặc chọn file layout_chot.dxf trước.', 'warn');
       showGlobalAlert('');
-      showToast('⏳ Đang triển khai 10 tờ KT-01..KT-10 từ file đã chỉnh tay...', 'info');
+      showToast('⏳ Đang triển khai 12 tờ KT-01..KT-12 từ file đã chỉnh tay...', 'info');
       const fd = new FormData();
       fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('designer_name', (document.getElementById('designerName')?.value || 'KTS. NGUYỄN VŨ SƠN').trim());
+      fd.append('ceiling_height_mm', document.getElementById('ceilingHeightMm')?.value || '3100');
       fd.append('approved_file', f);
       try {
         const res = await fetch('/api/deploy', { method: 'POST', body: fd });
         if (!res.ok) throw new Error(await extractErrorMessage(res));
         showDeployResult(await res.json());
       } catch (err) {
-        showGlobalAlert('Lỗi xuất hồ sơ KT-01..10: ' + err.message);
+        showGlobalAlert('Lỗi xuất hồ sơ KT-01..12: ' + err.message);
         showToast('Lỗi xuất hồ sơ: ' + err.message, 'error');
       }
     }
@@ -2298,29 +2354,29 @@
       const previewHtml = previewUrl ? `
         <div style="margin:12px 0;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <span style="font-size:12px;color:#94a3b8;font-weight:600;">Xem trước trọn bộ 10 tờ kỹ thuật (KT-01 → KT-10)</span>
-            <button type="button" class="secondary sm" onclick="openZoomImage('${safePreviewUrl}', 'Bộ 10 tờ kỹ thuật KT-01..KT-10')">🔍 Phóng to ảnh</button>
+            <span style="font-size:12px;color:#94a3b8;font-weight:600;">Xem trước trọn bộ 12 tờ kỹ thuật (KT-01 → KT-12)</span>
+            <button type="button" class="secondary sm" onclick="openZoomImage('${safePreviewUrl}', 'Bộ 12 tờ kỹ thuật KT-01..KT-12')">🔍 Phóng to ảnh</button>
           </div>
-          <div class="svg-wrap" style="margin:0;" onclick="openZoomImage('${safePreviewUrl}', 'Bộ 10 tờ kỹ thuật KT-01..KT-10')">
-            <img src="${previewUrl}" alt="Preview KT-01..KT-10" style="width:100%;max-height:420px;object-fit:contain;cursor:zoom-in;background:#040915;border:1px solid #334155;border-radius:8px;display:block;" />
+          <div class="svg-wrap" style="margin:0;" onclick="openZoomImage('${safePreviewUrl}', 'Bộ 12 tờ kỹ thuật KT-01..KT-12')">
+            <img src="${previewUrl}" alt="Preview KT-01..KT-12" style="width:100%;max-height:420px;object-fit:contain;cursor:zoom-in;background:#040915;border:1px solid #334155;border-radius:8px;display:block;" />
             <span class="zoom-hint">🔍 Bấm để phóng to</span>
           </div>
         </div>` : '';
       const pdfUrl = data.pdf_download_url || null;
-      const pdfDownloadBtn = pdfUrl ? `<a href="${pdfUrl}" download target="_blank" rel="noopener">⬇ Tải PDF 10 Trang A3 (.pdf)</a>` : '';
+      const pdfDownloadBtn = pdfUrl ? `<a href="${pdfUrl}" download target="_blank" rel="noopener">⬇ Tải PDF 12 Trang A3 (.pdf)</a>` : '';
       const previewDownloadBtn = previewUrl ? `<a href="${previewUrl}" download>⬇ Ảnh Preview (.png)</a>` : '';
-      const cadOpenBtn = canOpenAutoCAD ? `<button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}')">🖥 Mở AutoCAD</button>` : '';
-      const actionCount = 2 + (canOpenAutoCAD ? 1 : 0) + (pdfUrl ? 1 : 0) + (previewUrl ? 1 : 0);
+      const cadOpenBtn = `<button type="button" class="cad-btn" onclick="openInAutoCAD('${data.session_id}','${dxfName}','${data.dxf_download_url}')">🖥 Mở AutoCAD</button>`;
+      const actionCount = 3 + (pdfUrl ? 1 : 0) + (previewUrl ? 1 : 0);
       const actionCols = `repeat(${actionCount}, minmax(115px, 1fr))`;
 
       document.getElementById('deployResultWrap').innerHTML = `
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <strong style="font-size:14px;color:var(--accent);">Kết Quả Hồ Sơ T.K.B.V.T.C 10 Tờ (KT-01..KT-10) & BOQ.xlsx</strong>
+            <strong style="font-size:14px;color:var(--accent);">Kết Quả Hồ Sơ T.K.B.V.T.C 12 Tờ (KT-01..KT-12) & BOQ.xlsx</strong>
             <span class="badge ${sc.overall_flag}">Scorecard Pha 3: ${sc.score}/100 (${sc.overall_flag})</span>
           </div>
           <div class="actions" style="grid-template-columns:${actionCols};">
-            <a href="${data.dxf_download_url}" download>⬇ Tải KT-01..10 (.dxf)</a>
+            <a href="${data.dxf_download_url}" download>⬇ Tải KT-01..12 (.dxf)</a>
             ${pdfDownloadBtn}
             <a href="${data.boq_download_url}" download>⬇ Tải BOQ (.xlsx)</a>
             ${previewDownloadBtn}
@@ -2333,9 +2389,9 @@
 
       document.getElementById('badgeDeployTab').textContent = `${sc.score}/100 (${sc.overall_flag})`;
       document.getElementById('stepBtn3').classList.add('done');
-      document.getElementById('stepSub3').textContent = `Đã xuất 10 tờ KT-01..10 + BOQ (${sc.score}/100)`;
+      document.getElementById('stepSub3').textContent = `Đã xuất 12 tờ KT-01..12 + BOQ (${sc.score}/100)`;
       switchWorkspaceTab('deploy');
-      showToast(`Đã xuất xong trọn bộ 10 tờ KT-01..10 + BOQ.xlsx (${sc.score}/100)!`, 'success');
+      showToast(`Đã xuất xong trọn bộ 12 tờ KT-01..12 + BOQ.xlsx (${sc.score}/100)!`, 'success');
     }
 
     async function promoteRef() {

@@ -803,6 +803,41 @@ def _add_equipment_dimension_chains(
         d.render()
 
 
+def _draw_enclosure_span_rect(
+    msp,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    half_t: float,
+    layer: str,
+    draw_glass_center: bool = True,
+) -> None:
+    """Draw a 50mm-thick frame segment between (x1,y1) and (x2,y2) + optional glass centerline."""
+    dx = x2 - x1
+    dy = y2 - y1
+    length = math.hypot(dx, dy)
+    if length < 10.0:
+        return
+    nx = -dy / length * half_t
+    ny = dx / length * half_t
+    pts = [
+        (round(x1 + nx, 2), round(y1 + ny, 2)),
+        (round(x2 + nx, 2), round(y2 + ny, 2)),
+        (round(x2 - nx, 2), round(y2 - ny, 2)),
+        (round(x1 - nx, 2), round(y1 - ny, 2)),
+    ]
+    msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": layer})
+    if draw_glass_center:
+        msp.add_line((round(x1, 2), round(y1, 2)), (round(x2, 2), round(y2, 2)), dxfattribs={"layer": layer})
+
+
+def _draw_steel_post_50(msp, cx: float, cy: float, half_t: float, layer: str) -> None:
+    """Draw a 50x50 steel box post square with diagonal cross mark."""
+    _add_rect(msp, cx - half_t, cy - half_t, cx + half_t, cy + half_t, layer)
+    msp.add_line((cx - half_t, cy - half_t), (cx + half_t, cy + half_t), dxfattribs={"layer": layer})
+
+
 def _draw_kitchen_partition_and_sliding_door(
     msp,
     doc: ezdxf.document.Drawing,
@@ -811,7 +846,65 @@ def _draw_kitchen_partition_and_sliding_door(
     max_x: float,
     door_layer: str,
 ) -> None:
-    """For SPLIT_COUNTER_KITCHEN, draw a clean glass/drywall partition below the rear kitchen with an S1_plan sliding door."""
+    """Draw the 50x50 steel + glass + orange-decal kitchen enclosure frame & compact in-frame kitchen door."""
+    if plan.kitchen_enclosure:
+        for seg in plan.kitchen_enclosure:
+            half_t = max(seg.thickness_mm, 40.0) / 2.0
+            dx = seg.x2 - seg.x1
+            dy = seg.y2 - seg.y1
+            seg_len = math.hypot(dx, dy)
+            if seg_len < 100.0:
+                continue
+            ux, uy = dx / seg_len, dy / seg_len
+            layer = "PARTITION_NEW"
+
+            # End 50x50 steel posts
+            _draw_steel_post_50(msp, seg.x1, seg.y1, half_t, layer)
+            _draw_steel_post_50(msp, seg.x2, seg.y2, half_t, layer)
+
+            if seg.has_door and seg.door_width_mm >= 600.0 and seg_len > seg.door_width_mm + 160.0:
+                d_center = seg.door_offset_mm if seg.door_offset_mm > 0 else seg_len * 0.5
+                d_start = max(half_t + 50.0, d_center - seg.door_width_mm * 0.5)
+                d_end = min(seg_len - half_t - 50.0, d_center + seg.door_width_mm * 0.5)
+
+                p_ds = (seg.x1 + ux * d_start, seg.y1 + uy * d_start)
+                p_de = (seg.x1 + ux * d_end, seg.y1 + uy * d_end)
+
+                # Left/start frame span + right/end frame span
+                _draw_enclosure_span_rect(msp, seg.x1, seg.y1, p_ds[0], p_ds[1], half_t, layer, draw_glass_center=True)
+                _draw_enclosure_span_rect(msp, p_de[0], p_de[1], seg.x2, seg.y2, half_t, layer, draw_glass_center=True)
+                # Door jamb 50x50 posts
+                _draw_steel_post_50(msp, p_ds[0], p_ds[1], half_t, layer)
+                _draw_steel_post_50(msp, p_de[0], p_de[1], half_t, layer)
+
+                # Compact in-frame double-leaf sliding/push door (does NOT swing into dining aisle!)
+                nx, ny = -uy * (half_t * 0.45), ux * (half_t * 0.45)
+                p_mid = (0.5 * (p_ds[0] + p_de[0]), 0.5 * (p_ds[1] + p_de[1]))
+                msp.add_line(
+                    (p_ds[0] + nx, p_ds[1] + ny),
+                    (p_mid[0] + nx, p_mid[1] + ny),
+                    dxfattribs={"layer": door_layer},
+                )
+                msp.add_line(
+                    (p_mid[0] - nx, p_mid[1] - ny),
+                    (p_de[0] - nx, p_de[1] - ny),
+                    dxfattribs={"layer": door_layer},
+                )
+                # Door opening label
+                msp.add_mtext(
+                    f"CỬA BẾP {int(round(seg.door_width_mm))}",
+                    dxfattribs={
+                        "layer": "TEXT",
+                        "char_height": 75.0,
+                        "attachment_point": 5,
+                        "insert": (p_mid[0] + nx * 5.0, p_mid[1] + ny * 5.0),
+                    },
+                )
+            else:
+                _draw_enclosure_span_rect(msp, seg.x1, seg.y1, seg.x2, seg.y2, half_t, layer, draw_glass_center=True)
+        return
+
+    # Legacy fallback if plan.kitchen_enclosure is empty on SPLIT_COUNTER_KITCHEN
     if plan.kitchen_counter_mode != "SPLIT_COUNTER_KITCHEN":
         return
     kit_items = [
@@ -832,9 +925,7 @@ def _draw_kitchen_partition_and_sliding_door(
 
     door_w = 900.0
     wall_end = kx2 - door_w
-    # Solid/glass partition segment
     _add_rect(msp, kx1, ky_bot - 100.0, wall_end, ky_bot, "PARTITION_NEW")
-    # Sliding door S1_plan at right end of kitchen partition
     if "S1_plan" in doc.blocks:
         _place_scaled_horizontal_block(
             msp, doc, "S1_plan", wall_end, ky_bot - 100.0, door_w, door_layer, 600.0, yscale=1.0

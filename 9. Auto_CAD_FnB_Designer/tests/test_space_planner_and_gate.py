@@ -172,7 +172,11 @@ def test_counter_facing_side_aisle_and_front_with_logo_wall_and_boq(tmp_path: Pa
     wb = openpyxl.load_workbook(res_side.boq_xlsx_path)
     all_text = " ".join(str(cell.value or "") for row in wb.active.iter_rows() for cell in row)
     assert "Vách Logo thương hiệu" in all_text
-    assert "Vách kính & Biển Menu" in all_text
+    assert "Hệ khung thép hộp 50x50 vách quây Quầy bếp" in all_text
+    assert "Kính cường lực vách quây Quầy bếp" in all_text
+    assert "Biển Menu tranh ảnh" in all_text
+    assert any(seg.kind == "MAIN_FACE" for seg in pl_side.kitchen_enclosure)
+    assert any(seg.kind == "SIDE_FACE" and seg.has_door for seg in pl_side.kitchen_enclosure)
 
     # 2. Rear combined kitchen + AUTO facing -> FACING_FRONT (Image 2)
     site_rear = parse_site_json(

@@ -1,11 +1,13 @@
-"""Parametric Detail Sheet Generators (KT-04, KT-07, KT-08, KT-09, KT-10) for T.K.B.V.T.C v2.0.
+"""Parametric Detail Sheet Generators (KT-04, KT-07, KT-08, KT-09, KT-10, KT-11, KT-12) for T.K.B.V.T.C v2.1.
 
-Replicates the exact 5 technical fabrication detail sheets from the reference 9-page PDF:
+Replicates all fabrication detail sheets from the reference 10-page PDF:
 - KT-04: CHI TIẾT MÁNG THOÁT NƯỚC (MB vị trí ống thoát, MB vỉ lót sàn 250, Mặt cắt ốp gạch 20-210-20 x S200)
-- KT-07: MẶT CHÍNH QUẦY RA ĐỒ (Parametric width from approved plan, H=3500, thép hộp 50x50, Logo, Menu, Kính, Ra đồ)
-- KT-08: BÀN RA ĐỒ (Parametric width x 900 x H800, mặt đá 40, sắt hộp 40x40 + 20x20, khoét đá 2 nồi phở)
-- KT-09: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ (Parametric width x 600 x H800, mặt đá 40, sắt hộp 40x40)
-- KT-10: KỆ BÁT (Parametric width x 600 x H1700, 4 tầng, hộp 30 & nan 20 bước 100)
+- KT-07: MẶT CHÍNH QUẦY BẾP (Parametric width from approved plan, H=3100 default / ceiling_height_mm, 3 tiers: Menu 900 + Kính 1400 w/ Ra đồ + Chân quầy 800)
+- KT-08: MẶT BÊN QUẦY BẾP (Parametric side width x H=3100 / ceiling_height_mm, thép hộp 50x50, Decal cam 900 + Kính 1400 + Decal cam 800 + Cửa bếp 1200x2200)
+- KT-09: BÀN RA ĐỒ (Parametric width x 900 x H800, mặt đá 40, sắt hộp 40x40 + 20x20, khoét đá 2 nồi phở)
+- KT-10: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ (Parametric width x 600 x H800, mặt đá 40, sắt hộp 40x40)
+- KT-11: KỆ BÁT (Parametric width x 600 x H1700, 4 tầng, hộp 30 & nan 20 bước 100)
+- KT-12: BÀN THU NGÂN (1000x600xH1000, Mặt trong + Mặt cắt + Mặt bằng, ván 17, 2 hộc kéo, gờ che 233)
 """
 
 from __future__ import annotations
@@ -218,7 +220,7 @@ def draw_detail_drain_trench(
 
 
 # =============================================================================
-# KT-07: MẶT CHÍNH QUẦY RA ĐỒ — Parametric (PDF Page 6)
+# KT-07: MẶT CHÍNH QUẦY BẾP — Parametric 3-Tier Standard (PDF Page 5)
 # =============================================================================
 
 
@@ -228,55 +230,66 @@ def draw_detail_counter_front(
     zone_y0: float,
     zone_w: float,
     zone_h: float,
-    counter_len_mm: float = 3600.0,
-    total_h_mm: float = 3500.0,
+    counter_len_mm: float = 3820.0,
+    total_h_mm: float = 3100.0,
     layer_main: str = "NOITHAT",
     dim_layer: str = "DIM",
     text_layer: str = "TEXT",
 ) -> None:
-    """Draw KT-07: Parametric Front Elevation of Serving Counter (PDF Page 6)."""
+    """Draw KT-07: Parametric Front Elevation of Kitchen Counter (PDF Page 5: 3 tiers, default H=3100)."""
     W = max(2000.0, round(counter_len_mm, 0))
-    H = total_h_mm
-    k = min((zone_w * 0.46) / W, (zone_h * 0.62) / H)
+    H = max(2600.0, min(4500.0, round(total_h_mm, 0)))
+    k = min((zone_w * 0.48) / W, (zone_h * 0.60) / H)
 
-    x0 = zone_x0 + (zone_w - W * k) * 0.5
-    y0 = zone_y0 + zone_h * 0.17
+    x0 = zone_x0 + (zone_w - W * k) * 0.46
+    y0 = zone_y0 + zone_h * 0.20
     x1 = x0 + W * k
     y1 = y0 + H * k
 
-    post = 50.0 * k
-    base_h = 800.0 * k
-    stone_t = 40.0 * k
-    logo_h = 850.0 * k
-    menu_h = 620.0 * k
-    serve_open_h = 340.0 * k
+    post_mm = 50.0
+    base_h_mm = 800.0
+    stone_t_mm = 40.0
+    glass_h_mm = 1400.0
+    top_band_mm = max(400.0, H - base_h_mm - glass_h_mm)
+    menu_clear_mm = max(300.0, top_band_mm - 2.0 * post_mm)
+    serve_open_h_mm = 360.0
+
+    post = post_mm * k
+    base_h = base_h_mm * k
+    stone_t = stone_t_mm * k
+    glass_h = glass_h_mm * k
+    serve_open_h = serve_open_h_mm * k
 
     # Outer 50x50 steel frame
     _rect(msp, x0, y0, x1, y1, layer_main)
-    _rect(msp, x0 + post, y0 + base_h, x1 - post, y1 - post, layer_main)
+    # Inner vertical posts (50mm)
+    _rect(msp, x0, y0, x0 + post, y1, layer_main)
+    _rect(msp, x1 - post, y0, x1, y1, layer_main)
+    # Top rail (50mm)
+    _rect(msp, x0 + post, y1 - post, x1 - post, y1, layer_main)
 
-    # Top Logo Signboard band (H=850)
-    y_logo_bot = y1 - post - logo_h
-    _rect(msp, x0 + post, y_logo_bot - post, x1 - post, y_logo_bot, layer_main)
+    # Bottom rail of Menu band (50mm) at y0 + base_h + glass_h
+    y_glass_top = y0 + base_h + glass_h
+    _rect(msp, x0 + post, y_glass_top, x1 - post, y_glass_top + post, layer_main)
 
-    # Menu photo band below Logo
-    y_menu_bot = y_logo_bot - post - menu_h
-    msp.add_line((x0 + post, y_menu_bot), (x1 - post, y_menu_bot), dxfattribs={"layer": layer_main})
-
-    # Base counter (H=800, stone top 40mm, vertical alu panel joints)
+    # Base counter (H=800: 40mm stone top + 760mm body split 29% / 42% / 29%)
     _rect(msp, x0, y0 + base_h - stone_t, x1, y0 + base_h, layer_main)
-    inner_w = (W - 80.0) * k
-    wing_w = inner_w * 0.25
-    mid_w = inner_w * 0.50
+    inner_w_mm = W - 80.0
+    wing_mm = round(inner_w_mm * 0.29)
+    mid_mm = int(round(inner_w_mm - 2.0 * wing_mm))
+    wing_w = wing_mm * k
+    mid_w = mid_mm * k
     _rect(msp, x0 + 40.0 * k, y0, x1 - 40.0 * k, y0 + base_h - stone_t, layer_main)
     msp.add_line((x0 + 40.0 * k + wing_w, y0), (x0 + 40.0 * k + wing_w, y0 + base_h - stone_t), dxfattribs={"layer": layer_main})
     msp.add_line((x0 + 40.0 * k + wing_w + mid_w, y0), (x0 + 40.0 * k + wing_w + mid_w, y0 + base_h - stone_t), dxfattribs={"layer": layer_main})
 
-    # Serving window opening (center 50% width, height 340mm above stone counter)
+    # Serving window opening (center panel, height 360mm above stone counter)
     sx1 = x0 + 40.0 * k + wing_w
     sx2 = sx1 + mid_w
     sy_top = y0 + base_h + serve_open_h
     _rect(msp, sx1, y0 + base_h, sx2, sy_top, layer_main)
+    # Horizontal glass divider line across top of serving opening
+    msp.add_line((x0 + post, sy_top), (x1 - post, sy_top), dxfattribs={"layer": layer_main})
 
     # Glass hatch in glass area above base & around serving opening
     try:
@@ -287,8 +300,8 @@ def draw_detail_counter_front(
             (sx2, sy_top),
             (sx2, y0 + base_h),
             (x1 - post, y0 + base_h),
-            (x1 - post, y_menu_bot),
-            (x0 + post, y_menu_bot),
+            (x1 - post, y_glass_top),
+            (x0 + post, y_glass_top),
         ]
         h = msp.add_hatch(color=252, dxfattribs={"layer": "TH-Hatch 1"})
         h.set_pattern_fill("ANSI31", scale=max(8.0, 22.0 * k))
@@ -296,35 +309,156 @@ def draw_detail_counter_front(
     except Exception:
         pass
 
-    dim_txt = max(85.0, 105.0 * k)
-    ch_lbl = max(95.0, 115.0 * k)
-    ch_title = max(130.0, 160.0 * k)
+    dim_txt = max(85.0, 100.0 * k)
+    ch_lbl = max(92.0, 110.0 * k)
+    ch_title = max(130.0, 155.0 * k)
 
-    # Top horizontal dimensions
-    _dim_h(msp, x0, x0 + post, y1, y1 + 180.0 * k, dim_layer, dim_txt * 0.85, "50")
-    _dim_h(msp, x0 + post, x1 - post, y1, y1 + 180.0 * k, dim_layer, dim_txt, f"{int(W - 100)}")
-    _dim_h(msp, x1 - post, x1, y1, y1 + 180.0 * k, dim_layer, dim_txt * 0.85, "50")
-    _dim_h(msp, x0, x1, y1, y1 + 420.0 * k, dim_layer, dim_txt, f"{int(W)}")
+    # Top horizontal dimensions (50 | W-100 | 50 and total W)
+    _dim_h(msp, x0, x0 + post, y1, y1 + 170.0 * k, dim_layer, dim_txt * 0.85, "50")
+    _dim_h(msp, x0 + post, x1 - post, y1, y1 + 170.0 * k, dim_layer, dim_txt, f"{int(W - 100)}")
+    _dim_h(msp, x1 - post, x1, y1, y1 + 170.0 * k, dim_layer, dim_txt * 0.85, "50")
+    _dim_h(msp, x0, x1, y1, y1 + 400.0 * k, dim_layer, dim_txt, f"{int(W)}")
 
-    # Bottom horizontal dimensions
-    _dim_h(msp, x0 + 40.0 * k, sx1, y0, y0 - 200.0 * k, dim_layer, dim_txt * 0.9, f"{int(round((W - 80) * 0.25))}")
-    _dim_h(msp, sx1, sx2, y0, y0 - 200.0 * k, dim_layer, dim_txt * 0.9, f"{int(round((W - 80) * 0.50))}")
-    _dim_h(msp, sx2, x1 - 40.0 * k, y0, y0 - 200.0 * k, dim_layer, dim_txt * 0.9, f"{int(round((W - 80) * 0.25))}")
+    # Bottom horizontal dimensions (40 | wing | mid | wing | 40)
+    _dim_h(msp, x0 + 40.0 * k, sx1, y0, y0 - 190.0 * k, dim_layer, dim_txt * 0.9, f"{int(wing_mm)}")
+    _dim_h(msp, sx1, sx2, y0, y0 - 190.0 * k, dim_layer, dim_txt * 0.9, f"{int(mid_mm)}")
+    _dim_h(msp, sx2, x1 - 40.0 * k, y0, y0 - 190.0 * k, dim_layer, dim_txt * 0.9, f"{int(wing_mm)}")
+    _dim_h(msp, x0 + 40.0 * k, x1 - 40.0 * k, y0, y0 - 400.0 * k, dim_layer, dim_txt, f"{int(W - 80)}")
 
-    # Right vertical dimensions
-    _dim_v(msp, y0, y0 + base_h, x1, x1 + 220.0 * k, dim_layer, dim_txt, "800")
-    _dim_v(msp, y0 + base_h, y_logo_bot - post, x1, x1 + 220.0 * k, dim_layer, dim_txt, f"{int(H - 800 - 950)}")
-    _dim_v(msp, y_logo_bot - post, y1, x1, x1 + 220.0 * k, dim_layer, dim_txt, "950")
+    # Right vertical dimensions (800 | 1400 | top_band and total H)
+    _dim_v(msp, y0, y0 + base_h - stone_t, x1, x1 + 190.0 * k, dim_layer, dim_txt * 0.85, "760")
+    _dim_v(msp, y0, y0 + base_h, x1, x1 + 360.0 * k, dim_layer, dim_txt, "800")
+    _dim_v(msp, y0 + base_h, y_glass_top, x1, x1 + 360.0 * k, dim_layer, dim_txt, f"{int(glass_h_mm)}")
+    _dim_v(msp, y_glass_top + post, y1 - post, x1, x1 + 190.0 * k, dim_layer, dim_txt * 0.85, f"{int(menu_clear_mm)}")
+    _dim_v(msp, y_glass_top, y1, x1, x1 + 360.0 * k, dim_layer, dim_txt, f"{int(top_band_mm)}")
+    _dim_v(msp, y0, y1, x1, x1 + 580.0 * k, dim_layer, dim_txt, f"{int(H)}")
+
+    # Right callout leaders matching PDF Page 5
+    y_menu_mid = 0.5 * (y_glass_top + post + y1 - post)
+    _leader_note(msp, (x1 - 240 * k, y_menu_mid), (x1 + 650 * k, y_menu_mid), (x1 + 900 * k, y_menu_mid), "Menu tranh ảnh", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (x1 - post * 0.5, y_glass_top + post * 0.5), (x1 + 650 * k, y_glass_top + post * 0.5), (x1 + 900 * k, y_glass_top + post * 0.5), "Thép hộp 50x50", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (x1 - 240 * k, y0 + base_h + glass_h * 0.65), (x1 + 650 * k, y0 + base_h + glass_h * 0.65), (x1 + 900 * k, y0 + base_h + glass_h * 0.65), "Kính", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (0.5 * (sx1 + sx2), y0 + base_h + serve_open_h * 0.5), (x1 + 650 * k, y0 + base_h + serve_open_h * 0.5), (x1 + 900 * k, y0 + base_h + serve_open_h * 0.5), "Ra đồ", ch_lbl, text_layer, dim_layer)
+
+    _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, zone_y0 + zone_h * 0.06, f"MẶT CHÍNH QUẦY BẾP (L={int(W)} x H={int(H)}mm)", ch_title, text_layer)
+
+
+# =============================================================================
+# KT-08: MẶT BÊN QUẦY BẾP — Parametric 3-Tier + Kitchen Door (PDF Page 6)
+# =============================================================================
+
+
+def draw_detail_counter_side(
+    msp,
+    zone_x0: float,
+    zone_y0: float,
+    zone_w: float,
+    zone_h: float,
+    side_len_mm: float = 3600.0,
+    total_h_mm: float = 3100.0,
+    door_w_mm: float = 1200.0,
+    layer_main: str = "NOITHAT",
+    dim_layer: str = "DIM",
+    text_layer: str = "TEXT",
+) -> None:
+    """Draw KT-08: Parametric Side Elevation of Kitchen Enclosure Frame (PDF Page 6)."""
+    W = max(1800.0, round(side_len_mm, 0))
+    H = max(2600.0, min(4500.0, round(total_h_mm, 0)))
+    dw_mm = min(door_w_mm, 1200.0) if W >= 2200.0 else min(900.0, max(750.0, round(W * 0.45)))
+    door_h_mm = min(2200.0, H - 500.0)
+
+    k = min((zone_w * 0.46) / W, (zone_h * 0.60) / H)
+    x0 = zone_x0 + (zone_w - W * k) * 0.50
+    y0 = zone_y0 + zone_h * 0.19
+    x1 = x0 + W * k
+    y1 = y0 + H * k
+
+    post_mm = 50.0
+    bot_band_mm = 800.0   # 50 + 700 + 50
+    glass_h_mm = max(1000.0, door_h_mm - bot_band_mm)  # 1400mm at door_h=2200
+    top_band_mm = max(400.0, H - bot_band_mm - glass_h_mm)  # 900mm at H=3100
+
+    post = post_mm * k
+    bot_h = bot_band_mm * k
+    glass_h = glass_h_mm * k
+    y_bot_rail = y0 + bot_h
+    y_top_rail = y0 + bot_h + glass_h
+
+    # Split horizontal bays: Left bay | Door | Right bay (60/40 split if wide, else symmetric)
+    rem_w_mm = max(200.0, W - dw_mm - 4.0 * post_mm)
+    left_bay_mm = round(rem_w_mm * 0.62) if rem_w_mm >= 1200.0 else round(rem_w_mm * 0.5)
+    right_bay_mm = max(100.0, int(round(rem_w_mm - left_bay_mm)))
+
+    dx1 = x0 + post + left_bay_mm * k
+    dx2 = dx1 + post + dw_mm * k
+
+    # Outer frame & 4 vertical 50x50 steel posts
+    _rect(msp, x0, y0, x1, y1, layer_main)
+    _rect(msp, x0, y0, x0 + post, y1, layer_main)
+    _rect(msp, dx1, y0, dx1 + post, y1, layer_main)
+    _rect(msp, dx2, y0, dx2 + post, y1, layer_main)
+    _rect(msp, x1 - post, y0, x1, y1, layer_main)
+
+    # Top horizontal rail (50mm) & Transom rail at door head (y_top_rail)
+    _rect(msp, x0 + post, y1 - post, x1 - post, y1, layer_main)
+    _rect(msp, x0 + post, y_top_rail, x1 - post, y_top_rail + post, layer_main)
+
+    # Bottom horizontal rails (50mm at floor + 50mm at y_bot_rail) on Left & Right wings (NOT across door!)
+    _rect(msp, x0 + post, y0, dx1, y0 + post, layer_main)
+    _rect(msp, x0 + post, y_bot_rail - post, dx1, y_bot_rail, layer_main)
+    _rect(msp, dx2 + post, y0, x1 - post, y0 + post, layer_main)
+    _rect(msp, dx2 + post, y_bot_rail - post, x1 - post, y_bot_rail, layer_main)
+
+    # Door leaf frame inside opening (dx1+post .. dx2, y0 .. y_top_rail)
+    d_in_x1 = dx1 + post + 15.0 * k
+    d_in_x2 = dx2 - 15.0 * k
+    _rect(msp, d_in_x1, y0, d_in_x2, y_top_rail - 15.0 * k, layer_main)
+    # Center vertical split for compact double-leaf push door
+    d_mid_x = 0.5 * (d_in_x1 + d_in_x2)
+    msp.add_line((d_mid_x, y0), (d_mid_x, y_top_rail - 15.0 * k), dxfattribs={"layer": dim_layer})
+
+    # Glass hatch in Left & Right glass bays
+    for gx1, gx2 in [(x0 + post, dx1), (dx2 + post, x1 - post)]:
+        if gx2 - gx1 > 20.0 * k:
+            try:
+                h = msp.add_hatch(color=252, dxfattribs={"layer": "TH-Hatch 1"})
+                h.set_pattern_fill("ANSI31", scale=max(8.0, 22.0 * k))
+                h.paths.add_polyline_path(
+                    [(gx1, y_bot_rail), (gx2, y_bot_rail), (gx2, y_top_rail), (gx1, y_top_rail)],
+                    is_closed=True,
+                )
+            except Exception:
+                pass
+
+    dim_txt = max(85.0, 100.0 * k)
+    ch_lbl = max(92.0, 110.0 * k)
+    ch_title = max(130.0, 155.0 * k)
+
+    # Top horizontal dimensions (50 | left_bay | 50 | door_w | 50 | right_bay | 50 and total W)
+    _dim_h(msp, x0 + post, dx1, y1, y1 + 170.0 * k, dim_layer, dim_txt * 0.9, f"{int(left_bay_mm)}")
+    _dim_h(msp, dx1 + post, dx2, y1, y1 + 170.0 * k, dim_layer, dim_txt * 0.9, f"{int(dw_mm)}")
+    _dim_h(msp, dx2 + post, x1 - post, y1, y1 + 170.0 * k, dim_layer, dim_txt * 0.9, f"{int(right_bay_mm)}")
+    _dim_h(msp, x0, x1, y1, y1 + 400.0 * k, dim_layer, dim_txt, f"{int(W)}")
+
+    # Door height dimension inside door opening
+    _dim_v(msp, y0, y_top_rail, d_mid_x, d_mid_x - 80.0 * k, dim_layer, dim_txt * 0.9, f"{int(door_h_mm)}")
+
+    # Right vertical dimensions (700 | 1400 | 800 and total H)
+    _dim_v(msp, y0 + post, y_bot_rail - post, x1, x1 + 220.0 * k, dim_layer, dim_txt * 0.9, f"{int(bot_band_mm - 2 * post_mm)}")
+    _dim_v(msp, y_bot_rail, y_top_rail, x1, x1 + 220.0 * k, dim_layer, dim_txt * 0.9, f"{int(glass_h_mm)}")
+    _dim_v(msp, y_top_rail + post, y1 - post, x1, x1 + 220.0 * k, dim_layer, dim_txt * 0.9, f"{int(top_band_mm - 2 * post_mm)}")
     _dim_v(msp, y0, y1, x1, x1 + 480.0 * k, dim_layer, dim_txt, f"{int(H)}")
 
-    # Left & right Leaders matching PDF Page 6
-    _leader_note(msp, (x0 + 400 * k, y_logo_bot + logo_h * 0.5), (x0 - 160 * k, y_logo_bot + logo_h * 0.5), (x0 - 460 * k, y_logo_bot + logo_h * 0.5), "LOGO BIỂN HIỆU", ch_lbl, text_layer, dim_layer, align_right=True)
-    _leader_note(msp, (x0 + 400 * k, y_menu_bot + menu_h * 0.5), (x0 - 160 * k, y_menu_bot + menu_h * 0.5), (x0 - 460 * k, y_menu_bot + menu_h * 0.5), "Menu tranh ảnh", ch_lbl, text_layer, dim_layer, align_right=True)
-    _leader_note(msp, (x1 - post * 0.5, y_logo_bot - post * 0.5), (x1 + 560 * k, y_logo_bot - post * 0.5), (x1 + 800 * k, y_logo_bot - post * 0.5), "Thép hộp 50x50", ch_lbl, text_layer, dim_layer, align_right=False)
-    _leader_note(msp, (x1 - 240 * k, y0 + base_h + 600 * k), (x1 + 560 * k, y0 + base_h + 600 * k), (x1 + 800 * k, y0 + base_h + 600 * k), "Kính", ch_lbl, text_layer, dim_layer, align_right=False)
-    _leader_note(msp, (0.5 * (sx1 + sx2), y0 + base_h + serve_open_h * 0.5), (x1 + 560 * k, y0 + base_h + serve_open_h * 0.5), (x1 + 800 * k, y0 + base_h + serve_open_h * 0.5), "Ra đồ", ch_lbl, text_layer, dim_layer, align_right=False)
+    # Right callout leaders matching PDF Page 6
+    y_top_mid = 0.5 * (y_top_rail + post + y1 - post)
+    y_glass_mid = 0.5 * (y_bot_rail + y_top_rail)
+    y_bot_mid = 0.5 * (y0 + post + y_bot_rail - post)
+    _leader_note(msp, (x1 - 220 * k, y_top_mid), (x1 + 560 * k, y_top_mid), (x1 + 820 * k, y_top_mid), "Dán decal cam", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (x1 - 220 * k, y_glass_mid), (x1 + 560 * k, y_glass_mid), (x1 + 820 * k, y_glass_mid), "Kính cường lực", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (x1 - 220 * k, y_bot_mid), (x1 + 560 * k, y_bot_mid), (x1 + 820 * k, y_bot_mid), "Dán decal cam", ch_lbl, text_layer, dim_layer)
+    _leader_note(msp, (d_mid_x, y0 + 1100 * k), (x0 - 110 * k, y0 + 1100 * k), (x0 - 240 * k, y0 + 1100 * k), f"Cửa bếp {int(dw_mm)}x{int(door_h_mm)}\n(Dán decal cam)", ch_lbl * 0.92, text_layer, dim_layer, align_right=True)
 
-    _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, zone_y0 + zone_h * 0.06, f"MẶT CHÍNH QUẦY RA ĐỒ (L={int(W)}mm)", ch_title, text_layer)
+    _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, zone_y0 + zone_h * 0.06, f"MẶT BÊN QUẦY BẾP (L={int(W)} x H={int(H)}mm)", ch_title, text_layer)
 
 
 # =============================================================================
@@ -550,3 +684,114 @@ def draw_detail_dish_rack(
     _dim_v(msp, py0, py1, x0, x0 - 160.0 * k, dim_layer, dim_txt, f"{int(D)}")
     _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, py0 - 140.0 * k, "MẶT BẰNG", ch_lbl * 1.1, text_layer)
     _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, zone_y0 + zone_h * 0.05, f"KỆ BÁT ({int(W)}x{int(D)}xH{int(H)})", ch_title, text_layer)
+
+
+# =============================================================================
+# KT-12: BÀN THU NGÂN — 3 Orthographic Views (PDF Page 10)
+# =============================================================================
+
+
+def draw_detail_cashier_desk(
+    msp,
+    zone_x0: float,
+    zone_y0: float,
+    zone_w: float,
+    zone_h: float,
+    desk_w_mm: float = 1000.0,
+    desk_d_mm: float = 600.0,
+    desk_h_mm: float = 1000.0,
+    layer_main: str = "NOITHAT",
+    dim_layer: str = "DIM",
+    text_layer: str = "TEXT",
+) -> None:
+    """Draw KT-12: Cashier Desk (MẶT TRONG, MẶT CẮT, MẶT BẰNG — 1000x600xH1000, PDF Page 10)."""
+    W = max(800.0, round(desk_w_mm, 0))
+    D = max(500.0, round(desk_d_mm, 0))
+    H = max(900.0, round(desk_h_mm, 0))
+    t_mm = 17.0
+    desk_top_mm = 750.0
+    lip_h_mm = H - desk_top_mm - t_mm  # 233mm at H=1000
+    drawer_h_mm = 150.0  # 133 clear + 17 bottom
+    knee_h_mm = desk_top_mm - drawer_h_mm  # 600mm
+    ledge_d_mm = 200.0
+    work_d_mm = D - ledge_d_mm  # 400mm
+
+    k = min((zone_w * 0.34) / W, (zone_h * 0.36) / H)
+    t = t_mm * k
+    dim_txt = max(52.0, 48.0 * k)
+    ch_lbl = max(65.0, 62.0 * k)
+    ch_title = max(110.0, 100.0 * k)
+
+    # 1. Top-Left: MẶT TRONG (Inner Elevation: W x H)
+    ix0 = zone_x0 + zone_w * 0.22
+    iy0 = zone_y0 + zone_h * 0.50
+    ix1 = ix0 + W * k
+    iy1 = iy0 + H * k
+    _rect(msp, ix0, iy0, ix1, iy1, layer_main)
+    # Left & Right 17mm vertical panels
+    _rect(msp, ix0, iy0, ix0 + t, iy1, layer_main)
+    _rect(msp, ix1 - t, iy0, ix1, iy1, layer_main)
+    # Top cap (17mm) & Desk surface (17mm at 750)
+    _rect(msp, ix0 + t, iy1 - t, ix1 - t, iy1, layer_main)
+    y_desk = iy0 + desk_top_mm * k
+    _rect(msp, ix0 + t, y_desk - t, ix1 - t, y_desk, layer_main)
+    # 2 drawers below desk top (height 150mm)
+    y_drw_bot = y_desk - drawer_h_mm * k
+    mid_ix = 0.5 * (ix0 + ix1)
+    _rect(msp, ix0 + t, y_drw_bot, mid_ix, y_desk - t, layer_main)
+    _rect(msp, mid_ix, y_drw_bot, ix1 - t, y_desk - t, layer_main)
+    # Drawer V-pull symbols matching PDF Page 10
+    msp.add_line((ix0 + t, y_desk - t), (0.5 * (ix0 + t + mid_ix), y_drw_bot), dxfattribs={"layer": dim_layer})
+    msp.add_line((mid_ix, y_desk - t), (0.5 * (ix0 + t + mid_ix), y_drw_bot), dxfattribs={"layer": dim_layer})
+    msp.add_line((mid_ix, y_desk - t), (0.5 * (mid_ix + ix1 - t), y_drw_bot), dxfattribs={"layer": dim_layer})
+    msp.add_line((ix1 - t, y_desk - t), (0.5 * (mid_ix + ix1 - t), y_drw_bot), dxfattribs={"layer": dim_layer})
+
+    bay_mm = int(round((W - 2.0 * t_mm) / 2.0))
+    _dim_h(msp, ix0 + t, mid_ix, iy1, iy1 + 95.0 * k, dim_layer, dim_txt * 0.85, f"{bay_mm}")
+    _dim_h(msp, mid_ix, ix1 - t, iy1, iy1 + 95.0 * k, dim_layer, dim_txt * 0.85, f"{bay_mm}")
+    _dim_h(msp, ix0, ix1, iy1, iy1 + 210.0 * k, dim_layer, dim_txt, f"{int(W)}")
+    _dim_v(msp, iy0, y_desk, ix0, ix0 - 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(desk_top_mm)}")
+    _dim_v(msp, y_desk, iy1 - t, ix0, ix0 - 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(lip_h_mm)}")
+    _dim_v(msp, iy0, iy1, ix0, ix0 - 240.0 * k, dim_layer, dim_txt, f"{int(H)}")
+    _sheet_subtitle(msp, 0.5 * (ix0 + ix1), iy0 - 115.0 * k, "MẶT TRONG", ch_lbl * 1.05, text_layer)
+
+    # 2. Top-Right: MẶT CẮT (Cross Section: D x H)
+    sx0 = ix1 + zone_w * 0.16
+    sy0 = iy0
+    sx1 = sx0 + D * k
+    sy1 = iy1
+    x_ledge = sx0 + ledge_d_mm * k
+    # Front vertical wall (17mm)
+    _rect(msp, sx0, sy0, sx0 + t, sy1, layer_main)
+    # Upper privacy ledge box (200mm deep x 250mm tall)
+    _rect(msp, sx0 + t, sy1 - t, x_ledge, sy1, layer_main)
+    _rect(msp, x_ledge - t, y_desk, x_ledge, sy1, layer_main)
+    # Work surface & drawer box (full 600mm deep)
+    _rect(msp, sx0 + t, y_desk - t, sx1, y_desk, layer_main)
+    _rect(msp, sx0 + t, y_drw_bot, sx1 - t, y_desk - t, layer_main)
+    # Back/side vertical leg profile (17mm at sx1)
+    _rect(msp, sx1 - t, sy0, sx1, y_desk, layer_main)
+
+    _dim_h(msp, sx0, x_ledge, sy1, sy1 + 110.0 * k, dim_layer, dim_txt * 0.9, f"{int(ledge_d_mm)}")
+    _dim_h(msp, x_ledge, sx1, sy1, sy1 + 110.0 * k, dim_layer, dim_txt * 0.9, f"{int(work_d_mm)}")
+    _dim_h(msp, sx0, sx1, sy0, sy0 - 95.0 * k, dim_layer, dim_txt, f"{int(D)}")
+    _dim_v(msp, sy0, y_drw_bot, sx1, sx1 + 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(knee_h_mm)}")
+    _dim_v(msp, y_drw_bot, y_desk, sx1, sx1 + 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(drawer_h_mm)}")
+    _dim_v(msp, y_desk, sy1 - t, sx1, sx1 + 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(lip_h_mm)}")
+    _dim_v(msp, sy0, sy1, sx1, sx1 + 240.0 * k, dim_layer, dim_txt, f"{int(H)}")
+    _sheet_subtitle(msp, 0.5 * (sx0 + sx1), sy0 - 185.0 * k, "MẶT CẮT", ch_lbl * 1.05, text_layer)
+
+    # 3. Bottom-Left: MẶT BẰNG (Plan: W x D)
+    px0 = ix0
+    py0 = zone_y0 + zone_h * 0.16
+    px1 = px0 + W * k
+    py1 = py0 + D * k
+    _rect(msp, px0, py0, px1, py1, layer_main)
+    msp.add_line((px0, py1 - ledge_d_mm * k), (px1, py1 - ledge_d_mm * k), dxfattribs={"layer": layer_main})
+    _dim_h(msp, px0, px1, py1, py1 + 100.0 * k, dim_layer, dim_txt, f"{int(W)}")
+    _dim_v(msp, py0, py1 - ledge_d_mm * k, px0, px0 - 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(work_d_mm)}")
+    _dim_v(msp, py1 - ledge_d_mm * k, py1, px0, px0 - 110.0 * k, dim_layer, dim_txt * 0.85, f"{int(ledge_d_mm)}")
+    _dim_v(msp, py0, py1, px0, px0 - 240.0 * k, dim_layer, dim_txt, f"{int(D)}")
+    _sheet_subtitle(msp, 0.5 * (px0 + px1), py0 - 115.0 * k, "MẶT BẰNG", ch_lbl * 1.05, text_layer)
+
+    _sheet_subtitle(msp, zone_x0 + zone_w * 0.5, zone_y0 + zone_h * 0.05, f"BÀN THU NGÂN ({int(W)}x{int(D)}xH{int(H)} — VÁN DÀY 17)", ch_title, text_layer)

@@ -32,8 +32,10 @@ from ezdxf.addons import Importer
 from core.autocad_bridge import plot_dxf_sheets_to_pdf
 from core.boq_exporter import export_boq_xlsx
 from core.detail_sheets_generator import (
+    draw_detail_cashier_desk,
     draw_detail_chopping_prep_table,
     draw_detail_counter_front,
+    draw_detail_counter_side,
     draw_detail_dish_rack,
     draw_detail_drain_trench,
     draw_detail_serve_table,
@@ -56,6 +58,8 @@ SHEET_CODES_V2 = [
     "KT-08",
     "KT-09",
     "KT-10",
+    "KT-11",
+    "KT-12",
 ]
 
 
@@ -446,8 +450,9 @@ def generate_technical_drawings(
     reference_brand_dir: Optional[Path] = None,
     designer_name: str = "KTS. NGUYỄN VŨ SƠN",
     issue_date: Optional[str] = None,
+    ceiling_height_mm: float = 3100.0,
 ) -> Tuple[TechDrawingSet, BenchmarkScorecard]:
-    """Generate 1 combined Model Space DXF (KT-01..KT-10) + 10-page A3 PDF + BOQ.xlsx + Scorecard."""
+    """Generate 1 combined Model Space DXF (KT-01..KT-12) + 12-page A3 PDF + BOQ.xlsx + Scorecard."""
     approved_layout_dxf = Path(approved_layout_dxf).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -716,12 +721,16 @@ def generate_technical_drawings(
         f"MẶT BẰNG CÔNG NĂNG\\PTỔNG SỐ CHỖ NGỒI: {total_seats} GHẾ\\PKIỂU BẾP–QUẦY: {data.kitchen_mode}",
         dxfattribs={"layer": text_layer, "char_height": 180.0, "insert": (site_max_x + dx + 550.0, site_max_y + dy)},
     )
+    # Also carry over 50x50 kitchen enclosure frame polylines onto KT-01
+    for pts in data.new_partitions:
+        shifted = [(x + dx, y + dy) for x, y in pts]
+        msp.add_lwpolyline(shifted, close=(len(shifted) >= 3), dxfattribs={"layer": "PARTITION_NEW"})
 
     # =========================================================================
-    # SHEET 2: KT-02 — MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY
+    # SHEET 2: KT-02 — MẶT BẰNG XÂY TƯỜNG, KHUNG VÁCH QUÂY QUẦY BẾP & ĐỊNH VỊ
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(1)
-    draw_frame(1, "KT-02", "MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY")
+    draw_frame(1, "KT-02", "MẶT BẰNG XÂY TƯỜNG, KHUNG VÁCH QUÂY QUẦY BẾP & ĐỊNH VỊ")
     draw_shell(dx, dy)
     wall_len_m = 0.0
     for pts in data.new_walls:
@@ -1129,8 +1138,9 @@ def generate_technical_drawings(
         cur_y += y_step
 
     # =========================================================================
-    # SHEETS 7..10: KT-07..KT-10 — 4 PARAMETRIC FABRICATION DETAIL SHEETS
+    # SHEETS 7..12: KT-07..KT-12 — 6 PARAMETRIC FABRICATION DETAIL SHEETS
     # =========================================================================
+    ceil_h = max(2600.0, min(4500.0, float(ceiling_height_mm or 3100.0)))
     det_counter_len = max((max(c.w_mm, c.d_mm) for c in counters), default=3600.0)
     det_counter_d = min((min(c.w_mm, c.d_mm) for c in counters), default=900.0)
     det_counter_d = max(800.0, min(1000.0, det_counter_d))
@@ -1138,26 +1148,66 @@ def generate_technical_drawings(
     det_chop_d = min((min(c.w_mm, c.d_mm) for c in chopping_tables), default=600.0)
     det_rack_w = max((max(r.w_mm, r.d_mm) for r in dish_racks), default=1500.0)
     det_rack_d = min((min(r.w_mm, r.d_mm) for r in dish_racks), default=600.0)
+    det_cash_w = max((max(c.w_mm, c.d_mm) for c in cashiers), default=1000.0)
+    det_cash_d = min((min(c.w_mm, c.d_mm) for c in cashiers), default=600.0)
 
-    # KT-07: MẶT CHÍNH QUẦY RA ĐỒ
+    # Derive actual side-face enclosure length from PARTITION_NEW bbox or kitchen/counter depth
+    kit_enc_items = counters + gas_stoves + bone_pots
+    if kit_enc_items:
+        enc_x1 = min(it.cx - it.w_mm / 2.0 for it in kit_enc_items)
+        enc_x2 = max(it.cx + it.w_mm / 2.0 for it in kit_enc_items)
+        enc_y1 = min(it.cy - it.d_mm / 2.0 for it in kit_enc_items)
+        enc_y2 = max(it.cy + it.d_mm / 2.0 for it in kit_enc_items)
+        # Side face is the perpendicular dimension to det_counter_len
+        span_x = enc_x2 - enc_x1 + 100.0
+        span_y = enc_y2 - enc_y1 + 100.0
+        det_side_len = span_x if abs(span_y - det_counter_len) < abs(span_x - det_counter_len) else span_y
+        det_side_len = max(1800.0, min(5000.0, round(det_side_len, 0)))
+    else:
+        det_side_len = 3200.0
+    det_door_w = 1200.0 if det_side_len >= 2200.0 else 900.0
+
+    # KT-07: MẶT CHÍNH QUẦY BẾP (3 tiers, default H=3100 / ceiling_height_mm)
     _, _, zx0, zy0, zw, zh = sheet_zone(6)
-    draw_frame(6, "KT-07", "MẶT CHÍNH QUẦY RA ĐỒ")
-    draw_detail_counter_front(msp, zx0, zy0, zw, zh, counter_len_mm=det_counter_len, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
+    draw_frame(6, "KT-07", "MẶT CHÍNH QUẦY BẾP")
+    draw_detail_counter_front(
+        msp, zx0, zy0, zw, zh,
+        counter_len_mm=det_counter_len, total_h_mm=ceil_h,
+        layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer,
+    )
 
-    # KT-08: BÀN RA ĐỒ
+    # KT-08: MẶT BÊN QUẦY BẾP (NEW — PDF Page 6)
     _, _, zx0, zy0, zw, zh = sheet_zone(7)
-    draw_frame(7, "KT-08", "BÀN RA ĐỒ")
+    draw_frame(7, "KT-08", "MẶT BÊN QUẦY BẾP")
+    draw_detail_counter_side(
+        msp, zx0, zy0, zw, zh,
+        side_len_mm=det_side_len, total_h_mm=ceil_h, door_w_mm=det_door_w,
+        layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer,
+    )
+
+    # KT-09: BÀN RA ĐỒ
+    _, _, zx0, zy0, zw, zh = sheet_zone(8)
+    draw_frame(8, "KT-09", "BÀN RA ĐỒ")
     draw_detail_serve_table(msp, zx0, zy0, zw, zh, counter_len_mm=det_counter_len, counter_d_mm=det_counter_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
 
-    # KT-09: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ
-    _, _, zx0, zy0, zw, zh = sheet_zone(8)
-    draw_frame(8, "KT-09", "BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ")
+    # KT-10: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ
+    _, _, zx0, zy0, zw, zh = sheet_zone(9)
+    draw_frame(9, "KT-10", "BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ")
     draw_detail_chopping_prep_table(msp, zx0, zy0, zw, zh, table_w_mm=det_chop_w, table_d_mm=det_chop_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
 
-    # KT-10: KỆ BÁT
-    _, _, zx0, zy0, zw, zh = sheet_zone(9)
-    draw_frame(9, "KT-10", "KỆ BÁT")
+    # KT-11: KỆ BÁT
+    _, _, zx0, zy0, zw, zh = sheet_zone(10)
+    draw_frame(10, "KT-11", "KỆ BÁT")
     draw_detail_dish_rack(msp, zx0, zy0, zw, zh, rack_w_mm=det_rack_w, rack_d_mm=det_rack_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
+
+    # KT-12: BÀN THU NGÂN (NEW — PDF Page 10)
+    _, _, zx0, zy0, zw, zh = sheet_zone(11)
+    draw_frame(11, "KT-12", "BÀN THU NGÂN")
+    draw_detail_cashier_desk(
+        msp, zx0, zy0, zw, zh,
+        desk_w_mm=det_cash_w, desk_d_mm=max(550.0, min(700.0, det_cash_d)), desk_h_mm=1000.0,
+        layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer,
+    )
 
     # =========================================================================
     # AUTO-PATCH (REAL DXF + BOQ INSERTION) BEFORE SAVING DXF & AUDITING
@@ -1188,22 +1238,22 @@ def generate_technical_drawings(
             f"Auto-Patch KT-03: Đã chèn bổ sung 1 Hố ga tách mỡ ({sym_grease}) tại góc thoát nước cuối nhà."
         )
 
-    # Save combined 10-sheet DXF
+    # Save combined 12-sheet DXF
     safe_proj = re.sub(r"[^A-Za-z0-9_\-]+", "_", project_name).strip("_") or "project"
     prefix = standards.brand_overrides.file_prefix
-    out_dxf = output_dir / f"{prefix}_{safe_proj}_KT01_KT10.dxf"
+    out_dxf = output_dir / f"{prefix}_{safe_proj}_KT01_KT12.dxf"
     doc.saveas(str(out_dxf))
 
-    # Render PNG overview of KT-01..KT-10
-    out_preview_png = output_dir / f"{prefix}_{safe_proj}_KT01_KT10_preview.png"
+    # Render PNG overview of KT-01..KT-12
+    out_preview_png = output_dir / f"{prefix}_{safe_proj}_KT01_KT12_preview.png"
     _render_dxf_preview_png(out_dxf, out_preview_png, dpi=130)
 
-    # Export 10-page A3 PDF (KT-01..KT-10)
+    # Export 12-page A3 PDF (KT-01..KT-12)
     sheet_windows = [
         (idx * sheet_pitch_x, 0.0, idx * sheet_pitch_x + frame_w, frame_h)
-        for idx in range(10)
+        for idx in range(12)
     ]
-    out_pdf = output_dir / f"{prefix}_{safe_proj}_KT01_KT10.pdf"
+    out_pdf = output_dir / f"{prefix}_{safe_proj}_KT01_KT12.pdf"
     plot_dxf_sheets_to_pdf(out_dxf, out_pdf, sheet_windows)
 
     # Phase 3 Reference Benchmark Audit
@@ -1240,27 +1290,43 @@ def generate_technical_drawings(
         dw_boq_name = "Khu Rửa bệt (2 vòi cấp nước + thoát sàn)"
         dw_boq_spec = "1200x600 mm (0 điện, nối bể tách mỡ)"
 
+    # Compute exact kitchen enclosure frame BOQ quantities matching KT-07 & KT-08
+    has_enclosure = len(counters) > 0
+    front_m = det_counter_len / 1000.0 if has_enclosure else 0.0
+    side_m = det_side_len / 1000.0 if has_enclosure else 0.0
+    ceil_m = ceil_h / 1000.0
+    top_band_m = max(0.4, (ceil_h - 2200.0) / 1000.0)
+    door_w_m = det_door_w / 1000.0
+    steel_50x50_md = round((front_m * 3.0 + side_m * 3.5 + ceil_m * 6.0), 2) if has_enclosure else 0.0
+    glass_m2 = round(((front_m * 1.4 - 1.2 * 0.36) + max(0.4, side_m - door_w_m) * 1.4), 2) if has_enclosure else 0.0
+    decal_cam_m2 = round((side_m * top_band_m + max(0.4, side_m - door_w_m) * 0.8 + door_w_m * 2.2), 2) if has_enclosure else 0.0
+    menu_board_m2 = round(front_m * top_band_m, 2) if has_enclosure else 0.0
+
     boq_items: List[Dict[str, Any]] = [
         {"category": "Nội thất", "name": "Bàn ăn 4 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_4").block_name if "TABLE_4" in standards.blocks_catalog else "TABLE_4", "unit": "Bộ", "qty": role_counts.get("TABLE_4", 0), "note": "Khớp 100% KT-01"},
         {"category": "Nội thất", "name": "Bàn ăn 2 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_2").block_name if "TABLE_2" in standards.blocks_catalog else "TABLE_2", "unit": "Bộ", "qty": role_counts.get("TABLE_2", 0), "note": "Khớp 100% KT-01"},
         {"category": "Nội thất", "name": "Tổng số chỗ ngồi", "spec": "KPI mặt bằng", "unit": "Ghế", "qty": total_seats, "note": data.kitchen_mode},
-        {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": "900-1000x700 mm (gần lối vào)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "KT-01"},
-        {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (tách tủ bếp)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "KT-01"},
+        {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": f"{int(det_cash_w)}x{int(max(550.0, min(700.0, det_cash_d)))}xH1000 mm (Ván 17, 2 hộc kéo)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "KT-01 / KT-12"},
+        {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (áp sát đầu Quầy ra đồ)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "KT-01"},
         {"category": "Nội thất", "name": "Bàn Thần Tài góc cửa", "spec": "500x500 mm", "unit": "Bộ", "qty": role_counts.get("THAN_TAI", 0), "note": "KT-01"},
         {"category": "Thiết bị Bếp & Rửa", "name": "Bếp ga công nghiệp 2 họng", "spec": "1200/1800x700 mm", "unit": "Bộ", "qty": role_counts.get("GAS_STOVE", 0), "note": "KT-01 / KT-03"},
         {"category": "Thiết bị Bếp & Rửa", "name": "Nồi Xương hầm điện", "spec": "750x750 mm (AT 3P-40A dây 4x10)", "unit": "Bộ", "qty": role_counts.get("BONE_POT", 0), "note": "KT-01 / KT-06"},
         {"category": "Thiết bị Bếp & Rửa", "name": "Tủ cơm công nghiệp", "spec": "1400x700 mm (AT 3P-50A dây 4x10)", "unit": "Chiếc", "qty": role_counts.get("RICE_COOKER", 0), "note": "KT-01 / KT-06"},
-        {"category": "Thiết bị Bếp & Rửa", "name": "Bàn chặt xương / Bàn sơ chế", "spec": f"{int(det_chop_w)}x{int(det_chop_d)}xH800 mm (Mặt đá 40)", "unit": "Chiếc", "qty": len(chopping_tables), "note": "KT-09"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Bàn chặt xương / Bàn sơ chế", "spec": f"{int(det_chop_w)}x{int(det_chop_d)}xH800 mm (Mặt đá 40)", "unit": "Chiếc", "qty": len(chopping_tables), "note": "KT-10"},
         {"category": "Thiết bị Bếp & Rửa", "name": "Tủ đông bếp", "spec": "1200x650 mm (OC H400)", "unit": "Chiếc", "qty": len(freezers), "note": "KT-01 / KT-06"},
         {"category": "Thiết bị Bếp & Rửa", "name": "Tủ mát bếp", "spec": "650x650 mm (OC H400)", "unit": "Chiếc", "qty": len(kitchen_fridges), "note": "KT-01 / KT-06"},
         {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": dw_qty, "note": "KT-01 / KT-03 / KT-06"},
-        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": f"{int(det_rack_w)}x{int(det_rack_d)}xH1700 mm (4 tầng)", "unit": "Chiếc", "qty": dish_rack_qty, "note": "KT-10"},
-        {"category": "Xây dựng & Quầy", "name": "Chiều dài hệ Quầy / Bếp", "spec": f"L={int(det_counter_len)}mm ({data.kitchen_mode})", "unit": "md", "qty": round(counter_linear_m, 2), "note": "KT-02 / KT-07 / KT-08"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": f"{int(det_rack_w)}x{int(det_rack_d)}xH1700 mm (4 tầng)", "unit": "Chiếc", "qty": dish_rack_qty, "note": "KT-11"},
+        {"category": "Xây dựng & Quầy", "name": "Bàn Ra Đồ mặt đá (khoét 2 nồi phở)", "spec": f"L={int(det_counter_len)}x{int(det_counter_d)}xH800 (Sắt hộp 40x40 + 20x20)", "unit": "md", "qty": round(counter_linear_m, 2), "note": "KT-02 / KT-09"},
+        {"category": "Xây dựng & Quầy", "name": "Hệ khung thép hộp 50x50 vách quây Quầy bếp", "spec": f"Mặt chính {int(det_counter_len)} + Mặt bên {int(det_side_len)} x H{int(ceil_h)}", "unit": "md", "qty": steel_50x50_md, "note": "KT-02 / KT-07 / KT-08"},
+        {"category": "Xây dựng & Quầy", "name": "Kính cường lực vách quây Quầy bếp", "spec": "Kính trắng 8-10mm (Mặt chính + Mặt bên)", "unit": "m2", "qty": glass_m2, "note": "KT-07 / KT-08"},
+        {"category": "Xây dựng & Quầy", "name": "Tấm Alu / Dán decal cam vách & cửa Quầy bếp", "spec": "Decal cam chuẩn nhận diện (tầng trên + dưới + cửa bếp)", "unit": "m2", "qty": decal_cam_m2, "note": "KT-08"},
+        {"category": "Xây dựng & Quầy", "name": "Biển Menu tranh ảnh Mặt chính Quầy bếp", "spec": f"L={int(det_counter_len)} x H{int(ceil_h - 2200)}mm", "unit": "m2", "qty": menu_board_m2, "note": "KT-07"},
+        {"category": "Xây dựng & Quầy", "name": "Cửa ra vào khu Bếp (gọn trong khung 50x50)", "spec": f"{int(det_door_w)}x2200 mm (dán decal cam + logo)", "unit": "Bộ", "qty": 1 if has_enclosure else 0, "note": "KT-02 / KT-08"},
         {"category": "Xây dựng & Quầy", "name": "Vách Logo thương hiệu (gỗ nan + bảng hộp đèn)", "spec": standards.brand_overrides.logo_wall_text, "unit": "Bộ", "qty": role_counts.get("LOGO_WALL", 0), "note": "KT-02"},
-        {"category": "Xây dựng & Quầy", "name": "Vách kính & Biển Menu mặt Quầy Bếp", "spec": f"L={int(det_counter_len)}xH3500 (Thép 50x50 + Kính)", "unit": "Hệ", "qty": len(counters), "note": "KT-07"},
         {"category": "Xây dựng & Quầy", "name": "Khu WC (Bồn cầu + Lavabo + Cửa D1)", "spec": "Tường 110 + cửa mở 700 + TBVS", "unit": "Phòng", "qty": role_counts.get("WC_ZONE", 0), "note": "KT-01 / KT-02"},
         {"category": "Xây dựng & Quầy", "name": "Tường xây mới (WALL_NEW)", "spec": "Gạch / vách xây", "unit": "md", "qty": round(wall_len_m, 2), "note": "KT-02"},
-        {"category": "Xây dựng & Quầy", "name": "Vách ngăn (PARTITION_NEW)", "spec": "Vách kính / thạch cao + cửa lùa", "unit": "md", "qty": round(partition_len_m, 2), "note": "KT-02"},
+        {"category": "Xây dựng & Quầy", "name": "Vách ngăn (PARTITION_NEW)", "spec": "Hệ khung thép 50x50 + vách kính", "unit": "md", "qty": round(partition_len_m, 2), "note": "KT-02"},
         {"category": "Điện (MEP)", "name": "Tủ điện tổng khu Bếp", "spec": f"MCCB 3P {elec_summary.mccb_rating_a}A - CÁP {elec_summary.feeder_cable_spec}", "unit": "Tủ", "qty": mep_counts.get("MEP_PANEL_MAIN", 0), "note": f"Tự tính: Pđặt={elec_summary.total_installed_kw:.1f}kW, Itt={elec_summary.design_current_a:.1f}A (KT-06)"},
         {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Chan / Nồi Chần", "spec": "AT 3P-32A riêng/nồi, dây 4x6 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_32A", 0), "note": "KT-06"},
         {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Xương", "spec": "AT 3P-40A, dây 4x10 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_40A", 0), "note": "KT-06"},

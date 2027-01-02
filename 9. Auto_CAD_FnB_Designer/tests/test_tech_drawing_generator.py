@@ -89,16 +89,18 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
     assert out_xlsx.is_file()
     assert any("UNKNOWN_DECOR_XYZ" in w for w in result.warnings)
 
-    # 4. Reverse-verify DXF contains all 10 sheets (KT-01..KT-10), standard TitleBlock + ATTDEFs & rebranded "PHỞ BÁT ĐÀN"
+    # 4. Reverse-verify DXF contains all 12 sheets (KT-01..KT-12), standard TitleBlock + ATTDEFs & rebranded "PHỞ BÁT ĐÀN"
     reloaded = ezdxf.readfile(str(out_dxf))
     all_mtext = "\n".join(e.text for e in reloaded.modelspace().query("MTEXT"))
-    expected_codes = [f"KT-{i:02d}" for i in range(1, 11)]
+    expected_codes = [f"KT-{i:02d}" for i in range(1, 13)]
     for code in expected_codes:
         assert code in all_mtext, f"Missing sheet code {code} in combined Model Space DXF"
     assert "PHỞ BÁT ĐÀN" in all_mtext
     assert "VÁCH LOGO THƯƠNG HIỆU: PHỞ BÁT ĐÀN" in all_mtext
     assert "CHI TIẾT MÁNG THOÁT NƯỚC" in all_mtext
-    assert "MẶT CHÍNH QUẦY RA ĐỒ" in all_mtext
+    assert "MẶT CHÍNH QUẦY BẾP" in all_mtext
+    assert "MẶT BÊN QUẦY BẾP" in all_mtext
+    assert "BÀN THU NGÂN" in all_mtext
     assert "BÀN RA ĐỒ" in all_mtext
     assert "BÀN CHẶT XƯƠNG" in all_mtext
     assert "KỆ BÁT" in all_mtext
@@ -107,7 +109,7 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
     tb_inserts = [
         ins for ins in reloaded.modelspace().query("INSERT") if ins.dxf.name == "Khung bản vẽ"
     ]
-    assert len(tb_inserts) == 10, f"Expected 10 'Khung bản vẽ' INSERTs, got {len(tb_inserts)}"
+    assert len(tb_inserts) == 12, f"Expected 12 'Khung bản vẽ' INSERTs, got {len(tb_inserts)}"
     kihieu_vals = []
     for tb in tb_inserts:
         attribs = {a.dxf.tag: a.dxf.text for a in tb.attribs}

@@ -183,6 +183,20 @@ class SiteIR(BaseModel):
     include_prep_island: TriStateOption = "AUTO"
     front_door_type: FrontDoorType = "SLIDING"
     dishwash_type: DishwashType = "AUTO"
+    ceiling_height_mm: float = 3100.0
+
+
+class EnclosureSegment(BaseModel):
+    """50x50 steel + glass + orange decal kitchen enclosure segment on floorplan."""
+    kind: Literal["MAIN_FACE", "SIDE_FACE", "BACK_PARTITION"] = "MAIN_FACE"
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    thickness_mm: float = 50.0
+    has_door: bool = False
+    door_width_mm: float = 0.0
+    door_offset_mm: float = 0.0
 
 
 class PlacedBlock(BaseModel):
@@ -208,7 +222,9 @@ class LayoutPlan(BaseModel):
     front_door_type: FrontDoorType = "SLIDING"
     entrance_center_x: Optional[float] = None
     floor_mode: FloorMode = "GROUND_FULL"
+    ceiling_height_mm: float = 3100.0
     placed_blocks: List[PlacedBlock] = Field(default_factory=list)
+    kitchen_enclosure: List[EnclosureSegment] = Field(default_factory=list)
     total_seats: int = 0
     table_counts: Dict[str, int] = Field(default_factory=dict)
     min_aisle_mm: float = 0.0
@@ -221,6 +237,6 @@ class TechDrawingSet(BaseModel):
     output_dxf_path: str
     boq_xlsx_path: str
     sheets: List[str] = Field(
-        default_factory=lambda: [f"KT-{i:02d}" for i in range(1, 11)]
+        default_factory=lambda: [f"KT-{i:02d}" for i in range(1, 13)]
     )
     warnings: List[str] = Field(default_factory=list)

@@ -390,6 +390,7 @@ async def api_generate_plans(
     include_prep_island: TriStateOption = Form("AUTO"),
     front_door_type: FrontDoorType = Form("SLIDING"),
     dishwash_type: DishwashType = Form("AUTO"),
+    ceiling_height_mm: float = Form(3100.0),
     width_mm: Optional[float] = Form(None),
     depth_mm: Optional[float] = Form(None),
     room_id: Optional[str] = Form(None),
@@ -482,6 +483,7 @@ async def api_generate_plans(
             "include_prep_island": include_prep_island,
             "front_door_type": front_door_type,
             "dishwash_type": dishwash_type,
+            "ceiling_height_mm": max(2600.0, min(4500.0, float(ceiling_height_mm or 3100.0))),
         }
     )
 
@@ -625,6 +627,7 @@ async def api_deploy_technical_drawings(
     project_name: str = Form("du_an_moi"),
     designer_name: str = Form("KTS. NGUYỄN VŨ SƠN"),
     issue_date: Optional[str] = Form(None),
+    ceiling_height_mm: float = Form(3100.0),
     session_id: Optional[str] = Form(None),
     dxf_filename: Optional[str] = Form(None),
     approved_file: Optional[UploadFile] = File(None),
@@ -672,6 +675,7 @@ async def api_deploy_technical_drawings(
             reference_brand_dir=ref_dir,
             designer_name=(designer_name or "KTS. NGUYỄN VŨ SƠN").strip(),
             issue_date=(issue_date or "").strip() or None,
+            ceiling_height_mm=max(2600.0, min(4500.0, float(ceiling_height_mm or 3100.0))),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

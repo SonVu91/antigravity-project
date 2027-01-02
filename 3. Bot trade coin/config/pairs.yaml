@@ -2,24 +2,66 @@
 sd:
   sl_buffer_atr: 0.35   # Đệm SL ngoài distal của vùng S&D (x ATR) — đã chốt qua WF 4h
   min_net_rr: 2.5       # Ngưỡng Net R:R tối thiểu cho Engine S&D
-  tier2_enabled: true   # Tier 2 Tactical: vùng tươi (touch=0) + BOS hạng B (>=58đ), rủi ro 0.35x (WF OOS PF=1.62)
+  tier2_enabled: true   # Tier 2 Tactical: vùng tươi (touch=0) + BOS hạng B (>=58đ), rủi ro 0.50x (10-coin WF OOS PF=1.13)
   tier2_min_score: 58
-  tier2_quality_multiplier: 0.35
+  tier2_quality_multiplier: 0.50
 auto_trading:
   enabled_engines: [SD] # Tắt RANGE ở chế độ tự động & Radar; chỉ giữ vẽ tham khảo khi tra cứu tay
   timeframes: [4h]      # Khung giao dịch tự động (1h chỉ làm LTF & tra cứu tay)
 watchlist:
   BTC/USDT:
-    risk_pct: 1.0
+    risk_pct: 1.5
     max_alloc_pct: 25
     box_min_width_pct: {4h: 4.5, 1d: 9.0}
     proximal_max_pct: {4h: 6.0, 1d: 6.0}
     working_type: CONTRACT_PRICE
-  ADA/USDT:
-    risk_pct: 1.0
+  ETH/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 25
+    box_min_width_pct: {4h: 5.5, 1d: 11.0}
+    proximal_max_pct: {4h: 8.0, 1d: 8.0}
+    working_type: CONTRACT_PRICE
+  SOL/USDT:
+    risk_pct: 1.5
     max_alloc_pct: 20
     box_min_width_pct: {4h: 7.0, 1d: 14.0}
     proximal_max_pct: {4h: 10.0, 1d: 10.0}
+    working_type: CONTRACT_PRICE
+  BNB/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 5.5, 1d: 11.0}
+    proximal_max_pct: {4h: 8.0, 1d: 8.0}
+    working_type: CONTRACT_PRICE
+  XRP/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 7.0, 1d: 14.0}
+    proximal_max_pct: {4h: 10.0, 1d: 10.0}
+    working_type: CONTRACT_PRICE
+  ADA/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 7.0, 1d: 14.0}
+    proximal_max_pct: {4h: 10.0, 1d: 10.0}
+    working_type: CONTRACT_PRICE
+  AVAX/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 7.0, 1d: 14.0}
+    proximal_max_pct: {4h: 10.0, 1d: 10.0}
+    working_type: CONTRACT_PRICE
+  SUI/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 8.0, 1d: 16.0}
+    proximal_max_pct: {4h: 12.0, 1d: 12.0}
+    working_type: CONTRACT_PRICE
+  DOGE/USDT:
+    risk_pct: 1.5
+    max_alloc_pct: 20
+    box_min_width_pct: {4h: 8.0, 1d: 16.0}
+    proximal_max_pct: {4h: 12.0, 1d: 12.0}
     working_type: CONTRACT_PRICE
   NIGHT/USDT:
     risk_pct: 0.5

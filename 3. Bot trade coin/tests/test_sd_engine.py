@@ -199,9 +199,11 @@ def test_pairs_yaml_locked_sd_config():
     assert cfg["sd"]["min_net_rr"] == pytest.approx(2.5)
     assert cfg["sd"]["tier2_enabled"] is True
     assert cfg["sd"]["tier2_min_score"] == 58
-    assert cfg["sd"]["tier2_quality_multiplier"] == pytest.approx(0.35)
+    assert cfg["sd"]["tier2_quality_multiplier"] == pytest.approx(0.50)
     assert cfg["auto_trading"]["enabled_engines"] == ["SD"]
     assert cfg["auto_trading"]["timeframes"] == ["4h"]
+    for sym in ("BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT", "ADA/USDT", "AVAX/USDT", "SUI/USDT", "DOGE/USDT", "NIGHT/USDT", "NIGHT/ADA"):
+        assert sym in cfg["watchlist"]
 
 
 def test_radar_signals_filters_range_and_min_rr():

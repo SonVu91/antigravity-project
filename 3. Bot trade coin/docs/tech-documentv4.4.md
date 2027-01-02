@@ -75,9 +75,9 @@ Bản đặc tả v4.4 hợp nhất toàn bộ nền tảng v4.0–v4.3 và khó
 ## 2. PHẠM VI TÀI SẢN, RADAR ĐÓN ĐẦU & CẶP TỔNG HỢP
 
 ### 2.1. Hai lớp quản lý cặp giao dịch
-1. **Core Watchlist (Giám sát ngầm 24/7):** `BTC/USDT`, `ADA/USDT`, `NIGHT/USDT` (`1w`, `1d`, `4h`, `1h`, `15m`) và `NIGHT/ADA`.
+1. **Core Watchlist (Giám sát ngầm 24/7):** Rổ Top thanh khoản đã qua kiểm định Walk-Forward 10 coin (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`, `BNB/USDT`, `XRP/USDT`, `ADA/USDT`, `AVAX/USDT`, `SUI/USDT`, `DOGE/USDT`), `NIGHT/USDT` (`1w`, `1d`, `4h`, `1h`, `15m`) và `NIGHT/ADA`.
    * **Radar Đón đầu:** Quét song song 2 Engine vào `07:30` / `20:00` giờ VN, tức thì khi đóng nến `4h`/`1d` có vùng mới, hoặc khi gõ `/plan`.
-   * **Bộ lọc:** S&D cách `Proximal` trong `1.5%–10%` (`4h/1d`: BTC `6%`, ADA `10%`, NIGHT `15%`) hoặc `1%–4%` (`1h`), **Tier 1 Core** hạng **S/A** (`>= 65đ`), **Tier 2 Tactical** (`4h` vùng tươi `touch=0` + `BOS` hạng **B+ `>= 58đ`**, `Quality Multiplier = 0.35x`, đã qua Walk-Forward OOS `PF = 1.62`), $\text{Net R:R} \ge 2.5$ (`SINGLE_TP`, `sl_buffer = 0.35 ATR`); Radar Topic 1 hiển thị thêm mục **"👀 Vùng tiềm năng sát nút"** (chỉ quan sát, không gửi thẻ Topic 2). Range Box tắt ở chế độ tự động/Radar, giữ vẽ tham khảo khi tra cứu tay.
+   * **Bộ lọc:** S&D cách `Proximal` trong `1.5%–10%` (`4h/1d`: BTC `6%`, ETH/BNB `8%`, ADA/SOL/XRP/AVAX `10%`, SUI/DOGE `12%`, NIGHT `15%`) hoặc `1%–4%` (`1h`), **Tier 1 Core** hạng **S/A** (`>= 65đ`), **Tier 2 Tactical** (`4h` vùng tươi `touch=0` + `BOS` hạng **B+ `>= 58đ`**, `Quality Multiplier = 0.50x`, `risk_pct = 1.5%` cho nhóm Top coin — đã qua kiểm định 3 năm 290 lệnh, `PF = 1.36`, `MaxDD = 11.29%`, Walk-Forward OOS `133 lệnh, PF = 1.13`), $\text{Net R:R} \ge 2.5$ (`SINGLE_TP`, `sl_buffer = 0.35 ATR`); Radar Topic 1 hiển thị thêm mục **"👀 Vùng tiềm năng sát nút"** (chỉ quan sát, không gửi thẻ Topic 2). Range Box tắt ở chế độ tự động/Radar, giữ vẽ tham khảo khi tra cứu tay.
 2. **Universal On-Demand:** Mọi cặp trên **Binance → OKX → Bybit → MEXC**; `symbol_resolver.py` cache `load_markets()` 6 giờ, tự ghép `USDT` và gợi ý mã gần đúng.
 
 ### 2.2. Cặp Chéo Tổng hợp (`Synthetic Cross Pair`)

@@ -220,5 +220,7 @@ class TechDrawingSet(BaseModel):
     brand_name: str
     output_dxf_path: str
     boq_xlsx_path: str
-    sheets: List[str] = Field(default_factory=lambda: ["MB-01", "MB-02", "MB-03", "MB-04"])
+    sheets: List[str] = Field(
+        default_factory=lambda: [f"KT-{i:02d}" for i in range(1, 11)]
+    )
     warnings: List[str] = Field(default_factory=list)

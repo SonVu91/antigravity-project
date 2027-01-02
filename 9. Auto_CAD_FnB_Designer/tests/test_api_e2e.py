@@ -89,7 +89,7 @@ def test_full_api_workflow_plan_and_deploy_json_and_download(tmp_path: Path) -> 
     assert "image/png" in dl_png.headers.get("content-type", "").lower()
     assert dl_png.content.startswith(b"\x89PNG")
 
-    # 6. Verify 4-page A3 PDF generated & downloadable for MB-01..MB-04
+    # 6. Verify 10-page A3 PDF generated & downloadable for KT-01..KT-10
     from pypdf import PdfReader
 
     assert ddata.get("pdf_download_url") is not None
@@ -98,7 +98,7 @@ def test_full_api_workflow_plan_and_deploy_json_and_download(tmp_path: Path) -> 
     assert "application/pdf" in dl_pdf.headers.get("content-type", "").lower()
     assert dl_pdf.content.startswith(b"%PDF-")
     reader = PdfReader(io.BytesIO(dl_pdf.content))
-    assert len(reader.pages) == 4
+    assert len(reader.pages) == 10
 
 
 def test_api_plan_accepts_survey_zip() -> None:

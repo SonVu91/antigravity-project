@@ -89,18 +89,25 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
     assert out_xlsx.is_file()
     assert any("UNKNOWN_DECOR_XYZ" in w for w in result.warnings)
 
-    # 4. Reverse-verify DXF contains all 4 sheets (MB-01..MB-04), standard TitleBlock + ATTDEFs & rebranded "PHỞ BÁT ĐÀN"
+    # 4. Reverse-verify DXF contains all 10 sheets (KT-01..KT-10), standard TitleBlock + ATTDEFs & rebranded "PHỞ BÁT ĐÀN"
     reloaded = ezdxf.readfile(str(out_dxf))
     all_mtext = "\n".join(e.text for e in reloaded.modelspace().query("MTEXT"))
-    for code in ("MB-01", "MB-02", "MB-03", "MB-04"):
+    expected_codes = [f"KT-{i:02d}" for i in range(1, 11)]
+    for code in expected_codes:
         assert code in all_mtext, f"Missing sheet code {code} in combined Model Space DXF"
     assert "PHỞ BÁT ĐÀN" in all_mtext
     assert "VÁCH LOGO THƯƠNG HIỆU: PHỞ BÁT ĐÀN" in all_mtext
+    assert "CHI TIẾT MÁNG THOÁT NƯỚC" in all_mtext
+    assert "MẶT CHÍNH QUẦY RA ĐỒ" in all_mtext
+    assert "BÀN RA ĐỒ" in all_mtext
+    assert "BÀN CHẶT XƯƠNG" in all_mtext
+    assert "KỆ BÁT" in all_mtext
+    assert "MCCB 3P" in all_mtext
 
     tb_inserts = [
         ins for ins in reloaded.modelspace().query("INSERT") if ins.dxf.name == "Khung bản vẽ"
     ]
-    assert len(tb_inserts) == 4, f"Expected 4 'Khung bản vẽ' INSERTs, got {len(tb_inserts)}"
+    assert len(tb_inserts) == 10, f"Expected 10 'Khung bản vẽ' INSERTs, got {len(tb_inserts)}"
     kihieu_vals = []
     for tb in tb_inserts:
         attribs = {a.dxf.tag: a.dxf.text for a in tb.attribs}
@@ -108,7 +115,7 @@ def test_end_to_end_rebrand_pho_bat_dan_mb01_mb04_and_boq(tmp_path: Path) -> Non
         assert attribs.get("HOSO") == "T.K.B.V.T.C"
         tile1 = attribs.get("TILE1", "")
         assert tile1.startswith("1:") and tile1[2:].isdigit() and int(tile1[2:]) >= 50, f"Invalid TILE1: {tile1}"
-    assert kihieu_vals == ["MB-01", "MB-02", "MB-03", "MB-04"]
+    assert kihieu_vals == expected_codes
 
     # 5. Reverse-verify Phase 3 Scorecard against real 23 projects
     assert scorecard.stage == "PHASE_3_TECH_DRAWING"
@@ -186,8 +193,8 @@ def test_autopatch_real_dxf_and_boq_fans_and_grease_trap(tmp_path: Path) -> None
     assert len(grease_inserts) == 1, f"Expected 1 patched grease trap INSERT, got {len(grease_inserts)}"
 
     # Scorecard preserves applied Auto-Patch history
-    assert any("Auto-Patch MB-04" in p for p in scorecard.auto_patch_suggestions)
-    assert any("Auto-Patch MB-03" in p for p in scorecard.auto_patch_suggestions)
+    assert any("Auto-Patch KT-05" in p for p in scorecard.auto_patch_suggestions)
+    assert any("Auto-Patch KT-03" in p for p in scorecard.auto_patch_suggestions)
 
     # BOQ.xlsx matches 100% with patched DXF blockref counts
     wb = load_workbook(result.boq_xlsx_path)
@@ -202,5 +209,29 @@ def test_autopatch_real_dxf_and_boq_fans_and_grease_trap(tmp_path: Path) -> None
     # QA sheet displays Auto-Patch history
     ws_qa = wb["DOI_CHIEU_VA_CANH_BAO"]
     qa_text = "\n".join(str(cell.value or "") for row in ws_qa.iter_rows() for cell in row)
-    assert "Auto-Patch MB-04" in qa_text
-    assert "Auto-Patch MB-03" in qa_text
+    assert "Auto-Patch KT-05" in qa_text
+    assert "Auto-Patch KT-03" in qa_text
+
+
+def test_dynamic_electrical_load_calculator_scales_mccb_by_equipment() -> None:
+    """Verify main kitchen MCCB auto-scales from small shop (no rice cooker) to full PDF shop (125A)."""
+    from core.electrical_calc import calculate_kitchen_electrical_load
+
+    small_res = calculate_kitchen_electrical_load(
+        {"NOI_CHAN": 1, "NOI_CHAN_NOI": 1, "BONE_POT": 1, "EXHAUST_FAN": 1, "FREEZER": 1}
+    )
+    full_pdf_res = calculate_kitchen_electrical_load(
+        {
+            "NOI_CHAN": 1,
+            "NOI_CHAN_NOI": 1,
+            "BONE_POT": 1,
+            "RICE_COOKER": 1,
+            "DISHWASHER_POSEIDON": 1,
+            "EXHAUST_FAN": 2,
+            "FREEZER": 1,
+            "FRIDGE_KITCHEN": 1,
+        }
+    )
+    assert small_res.mccb_rating_a < full_pdf_res.mccb_rating_a
+    assert full_pdf_res.mccb_rating_a == 125
+    assert "3x35+1x25" in full_pdf_res.feeder_cable_spec

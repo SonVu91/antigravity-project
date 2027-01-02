@@ -1,13 +1,23 @@
-"""Stage 3: Technical Drawing Auto-Deployer (MB-01..MB-04 in 1 Model Space DXF + BOQ.xlsx).
+"""Stage 3 (v2.0): Technical Drawing Auto-Deployer — Full 10-Sheet T.K.B.V.T.C (KT-01..KT-10) + BOQ.xlsx.
 
-Reads back the architect-approved `layout_chot.dxf` (respecting unexploded standard blocks),
+Reads back the architect-approved `layout_chot.dxf` (respecting unexploded Atomic Equipment Blocks),
 applies active BrandStandards/BrandOverrides (e.g., Phở Lý Quốc Sư or Phở Bát Đàn),
-generates MB-01..MB-04 side-by-side in Model Space with standard TitleBlocks,
-audits against Top 3 real reference projects, and exports BOQ.xlsx.
+generates 10 sheets side-by-side in Model Space + 10-page A3 PDF:
+  KT-01: MẶT BẰNG CÔNG NĂNG
+  KT-02: MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY
+  KT-03: MẶT BẰNG CẤP THOÁT NƯỚC (tách riêng, rãnh 250x200 có dim, Leader kéo ra ngoài)
+  KT-04: CHI TIẾT MÁNG THOÁT NƯỚC (3 hình chiếu)
+  KT-05: MẶT BẰNG THIẾT BỊ (Trần – Đèn – Quạt – Hút mùi, Leader kéo ra ngoài)
+  KT-06: MẶT BẰNG ĐIỆN Ổ CẮM (tách riêng, Tủ điện tổng tự tính theo phụ tải thực, Leader kéo ra ngoài)
+  KT-07: MẶT CHÍNH QUẦY RA ĐỒ (Parametric theo chiều dài quầy trên MB)
+  KT-08: BÀN RA ĐỒ (Parametric + khoét đá 2 nồi phở)
+  KT-09: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ (Parametric)
+  KT-10: KỆ BÁT (Parametric)
 """
 
 from __future__ import annotations
 
+import datetime as _dt
 import math
 import re
 from collections import Counter
@@ -21,11 +31,32 @@ from ezdxf.addons import Importer
 
 from core.autocad_bridge import plot_dxf_sheets_to_pdf
 from core.boq_exporter import export_boq_xlsx
-from core.dxf_exporter import draw_architectural_shell
+from core.detail_sheets_generator import (
+    draw_detail_chopping_prep_table,
+    draw_detail_counter_front,
+    draw_detail_dish_rack,
+    draw_detail_drain_trench,
+    draw_detail_serve_table,
+)
+from core.dxf_exporter import DOOR_LIBRARY_BLOCK_NAMES, draw_architectural_shell
 from core.dxf_ingestor import classify_block_role
+from core.electrical_calc import calculate_kitchen_electrical_load
 from core.reference_auditor import BenchmarkScorecard, audit_tech_drawing_against_references
 from core.schemas import BrandStandards, TechDrawingSet
 from core.site_parser import read_dxf_lenient
+
+SHEET_CODES_V2 = [
+    "KT-01",
+    "KT-02",
+    "KT-03",
+    "KT-04",
+    "KT-05",
+    "KT-06",
+    "KT-07",
+    "KT-08",
+    "KT-09",
+    "KT-10",
+]
 
 
 @dataclass
@@ -55,9 +86,11 @@ class ApprovedLayoutData:
 
 
 def _classify_approved_block(block_name: str, standards: BrandStandards) -> Optional[str]:
-    """Match block name against standards.blocks_catalog or dynamic zone block prefixes."""
+    """Match block name against standards.blocks_catalog or Atomic Equipment Block prefixes."""
     for role, bspec in standards.blocks_catalog.items():
         if bspec.block_name == block_name:
+            if role.startswith(("DOOR_", "GLASS_WALL")):
+                return "ARCH_DOOR_GLASS"
             return role
 
     upper = block_name.upper()
@@ -89,7 +122,6 @@ def _classify_approved_block(block_name: str, standards: BrandStandards) -> Opti
         if upper.startswith(prefix):
             return prefix
 
-    # Architectural door / sliding door / glass partition library blocks (AP_CUA)
     if (
         upper.startswith(("D1", "D2", "S1_", "S2_", "S3_", "S4_", "VK"))
         and ("_PLAN" in upper or "SLIDE" in upper)
@@ -144,6 +176,9 @@ def read_approved_layout_dxf(
             ins_pt = ent.dxf.insert
             rot = float(ent.dxf.get("rotation", 0.0) or 0.0)
 
+            if role == "ARCH_DOOR_GLASS":
+                continue
+
             w_mm, d_mm = 0.0, 0.0
             cx, cy = float(ins_pt.x), float(ins_pt.y)
             try:
@@ -180,7 +215,6 @@ def read_approved_layout_dxf(
             )
 
     if not boundary_candidates:
-        # Fallback bounding box from items
         xs = [it.cx for it in items] or [0.0, 6000.0]
         ys = [it.cy for it in items] or [0.0, 12000.0]
         boundary_pts = [
@@ -190,7 +224,6 @@ def read_approved_layout_dxf(
             (min(xs) - 1000, max(ys) + 1000),
         ]
     else:
-        # Largest closed polygon by bbox area
         def _area_est(pts: List[Tuple[float, float]]) -> float:
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]
@@ -223,15 +256,44 @@ def _ensure_symbol_block(doc: ezdxf.document.Drawing, name: str, radius: float, 
     blk.add_circle((0, 0), radius=radius, dxfattribs={"layer": layer})
     blk.add_line((-radius, 0), (radius, 0), dxfattribs={"layer": layer})
     blk.add_line((0, -radius), (0, radius), dxfattribs={"layer": layer})
-    blk.add_mtext(
-        label,
+    if label:
+        blk.add_mtext(
+            label,
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": max(65.0, radius * 0.62),
+                "attachment_point": 4,
+                "insert": (radius + 50.0, 0),
+            },
+        )
+    return name
+
+
+def _add_external_leader(
+    msp,
+    target_pt: Tuple[float, float],
+    outside_pt: Tuple[float, float],
+    shelf_end_pt: Tuple[float, float],
+    text: str,
+    char_h: float = 135.0,
+    layer: str = "DIM",
+    text_layer: str = "TEXT",
+    align_right: bool = False,
+) -> None:
+    """Pull a technical MEP callout cleanly OUTSIDE the exterior wall via a 2-segment Leader."""
+    msp.add_lwpolyline([target_pt, outside_pt, shelf_end_pt], dxfattribs={"layer": layer})
+    msp.add_circle(target_pt, radius=55.0, dxfattribs={"layer": layer})
+    att = 6 if align_right else 4
+    tx = shelf_end_pt[0] - 80.0 if align_right else shelf_end_pt[0] + 80.0
+    msp.add_mtext(
+        text.replace("\n", "\\P"),
         dxfattribs={
-            "layer": "TEXT",
-            "char_height": max(70.0, radius * 0.7),
-            "insert": (radius + 60.0, 0),
+            "layer": text_layer,
+            "char_height": char_h,
+            "attachment_point": att,
+            "insert": (tx, shelf_end_pt[1]),
         },
     )
-    return name
 
 
 STANDARD_PRINT_SCALES = (50, 75, 100, 125, 150, 200)
@@ -240,11 +302,11 @@ TITLEBLOCK_PAPER_H = 297.19
 
 
 def _compute_titleblock_scale(site_w: float, site_h: float) -> float:
-    """Choose standard architectural print scale so site + notes fit inside A3 clean zone."""
+    """Choose standard architectural print scale so site + external MEP leaders fit inside A3 clean zone."""
     for s in STANDARD_PRINT_SCALES:
-        if (site_w + 3200.0) <= 340.0 * s and (site_h + 2600.0) <= 270.0 * s:
+        if (site_w + 5200.0) <= 340.0 * s and (site_h + 3600.0) <= 270.0 * s:
             return float(s)
-    req = max((site_w + 3200.0) / 340.0, (site_h + 2600.0) / 270.0)
+    req = max((site_w + 5200.0) / 340.0, (site_h + 3600.0) / 270.0)
     return float(max(50, math.ceil(req)))
 
 
@@ -259,10 +321,11 @@ def _place_standard_titleblock(
     brand_title: str,
     project_name: str,
     subtitle: str,
+    designer_name: str = "KTS. NGUYỄN VŨ SƠN",
+    issue_date: str = "",
     layer_frame: str = "KHUNG_TEN",
     text_layer: str = "TEXT",
 ) -> None:
-    """Insert standard A3 TitleBlock block with 3 ATTDEFs + clean Unicode MTEXT overlay."""
     blk_ref = msp.add_blockref(
         tb_block_name,
         (x_off, y_off),
@@ -275,15 +338,17 @@ def _place_standard_titleblock(
             "HOSO": "T.K.B.V.T.C",
         }
     )
-    # Unicode MTEXT inside the right-hand Drawing Title box (x in [365..416], y in [31..55])
-    # Ensures 100% readable Unicode text on rebranding (e.g., PHỞ BÁT ĐÀN) without overlapping plan
+    date_str = issue_date or _dt.date.today().strftime("%d/%m/%Y")
     msp.add_mtext(
-        f"{sheet_title}\\P{brand_title}\\P{subtitle}\\PCÔNG TRÌNH: {project_name.upper()}\\PKÝ HIỆU: {sheet_code} | TỶ LỆ: 1:{int(scale)}",
+        f"{sheet_title}\\P{brand_title}\\P{subtitle}\\P"
+        f"CÔNG TRÌNH: {project_name.upper()}\\P"
+        f"CHỦ TRÌ: {designer_name} | NGÀY: {date_str}\\P"
+        f"KÝ HIỆU: {sheet_code} | TỶ LỆ: 1:{int(scale)}",
         dxfattribs={
             "layer": text_layer,
-            "char_height": round(1.85 * scale, 1),
+            "char_height": round(1.65 * scale, 1),
             "width": round(51.0 * scale, 1),
-            "insert": (round(x_off + 365.0 * scale, 1), round(y_off + 55.0 * scale, 1)),
+            "insert": (round(x_off + 365.0 * scale, 1), round(y_off + 58.0 * scale, 1)),
         },
     )
 
@@ -299,10 +364,10 @@ def _draw_sheet_frame(
     brand_title: str,
     project_name: str,
     subtitle: str,
+    designer_name: str = "KTS. NGUYỄN VŨ SƠN",
+    issue_date: str = "",
     layer_frame: str = "KHUNG_TEN",
 ) -> None:
-    """Draw uniform Model Space sheet border + branded TitleBlock strip at bottom."""
-    # Outer border
     msp.add_lwpolyline(
         [
             (x_off, y_off),
@@ -313,50 +378,29 @@ def _draw_sheet_frame(
         close=True,
         dxfattribs={"layer": layer_frame},
     )
-    # TitleBlock strip at bottom (height 1800 mm)
     tb_h = 1800.0
-    msp.add_line(
-        (x_off, y_off + tb_h),
-        (x_off + frame_w, y_off + tb_h),
-        dxfattribs={"layer": layer_frame},
-    )
-    # Vertical dividers inside TitleBlock
+    msp.add_line((x_off, y_off + tb_h), (x_off + frame_w, y_off + tb_h), dxfattribs={"layer": layer_frame})
     d1 = x_off + frame_w * 0.35
     d2 = x_off + frame_w * 0.80
     msp.add_line((d1, y_off), (d1, y_off + tb_h), dxfattribs={"layer": layer_frame})
     msp.add_line((d2, y_off), (d2, y_off + tb_h), dxfattribs={"layer": layer_frame})
 
-    # Brand block (left cell)
+    date_str = issue_date or _dt.date.today().strftime("%d/%m/%Y")
     msp.add_mtext(
         f"{brand_title}\\P{subtitle}",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": 260.0,
-            "insert": (x_off + 250.0, y_off + tb_h - 300.0),
-        },
+        dxfattribs={"layer": "TEXT", "char_height": 250.0, "insert": (x_off + 250.0, y_off + tb_h - 300.0)},
     )
-    # Sheet title (middle cell)
     msp.add_mtext(
-        f"{sheet_title}\\PCÔNG TRÌNH: {project_name.upper()}",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": 260.0,
-            "insert": (d1 + 250.0, y_off + tb_h - 300.0),
-        },
+        f"{sheet_title}\\PCÔNG TRÌNH: {project_name.upper()} | {designer_name} ({date_str})",
+        dxfattribs={"layer": "TEXT", "char_height": 230.0, "insert": (d1 + 250.0, y_off + tb_h - 300.0)},
     )
-    # Sheet code & scale (right cell)
     msp.add_mtext(
         f"KÝ HIỆU: {sheet_code}\\PTỶ LỆ: 1:50",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": 280.0,
-            "insert": (d2 + 250.0, y_off + tb_h - 300.0),
-        },
+        dxfattribs={"layer": "TEXT", "char_height": 270.0, "insert": (d2 + 250.0, y_off + tb_h - 300.0)},
     )
 
 
 def _compute_entrance_center_x(data: ApprovedLayoutData) -> float:
-    """Compute entrance center X clear of front counter/cashier/combined kitchen blocks."""
     bxs = [p[0] for p in data.boundary_pts]
     bys = [p[1] for p in data.boundary_pts]
     min_x, max_x = min(bxs), max(bxs)
@@ -364,7 +408,7 @@ def _compute_entrance_center_x(data: ApprovedLayoutData) -> float:
     entrance_cx = 0.5 * (min_x + max_x)
     front_blocks = [
         it for it in data.items
-        if it.role in ("PHO_COUNTER", "CASHIER", "COMBINED_KITCHEN_COUNTER")
+        if it.role in ("SERVE_COUNTER", "PHO_COUNTER", "CASHIER", "COMBINED_KITCHEN_COUNTER")
         and (it.cy - it.d_mm / 2.0) < (min_y + 1500.0)
     ]
     if front_blocks:
@@ -379,28 +423,7 @@ def _compute_entrance_center_x(data: ApprovedLayoutData) -> float:
     return entrance_cx
 
 
-def _draw_base_architecture(
-    msp,
-    data: ApprovedLayoutData,
-    dx: float,
-    dy: float,
-    wall_layer: str,
-    entrance_center_x: Optional[float] = None,
-) -> None:
-    draw_architectural_shell(
-        msp=msp,
-        boundary_polygon=data.boundary_pts,
-        obstacles=data.obstacles,
-        wall_layer=wall_layer,
-        door_layer="A-Cua",
-        dx=dx,
-        dy=dy,
-        entrance_center_x=entrance_center_x,
-    )
-
-
 def _render_dxf_preview_png(dxf_path: Path, png_path: Path, dpi: int = 160) -> Optional[Path]:
-    """Render a DXF file to a PNG preview image using headless matplotlib (Agg)."""
     try:
         import matplotlib
 
@@ -421,8 +444,10 @@ def generate_technical_drawings(
     project_name: str = "du_an_moi",
     master_blocks_dxf: Optional[Path] = None,
     reference_brand_dir: Optional[Path] = None,
+    designer_name: str = "KTS. NGUYỄN VŨ SƠN",
+    issue_date: Optional[str] = None,
 ) -> Tuple[TechDrawingSet, BenchmarkScorecard]:
-    """Generate 1 combined Model Space DXF (MB-01..MB-04) + BOQ.xlsx + Phase 3 Scorecard."""
+    """Generate 1 combined Model Space DXF (KT-01..KT-10) + 10-page A3 PDF + BOQ.xlsx + Scorecard."""
     approved_layout_dxf = Path(approved_layout_dxf).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -432,48 +457,52 @@ def generate_technical_drawings(
 
     doc = ezdxf.new("R2018")
     doc.header["$INSUNITS"] = 4  # mm
+    if "Standard" in doc.styles:
+        doc.styles.get("Standard").dxf.font = "arial.ttf"
 
-    # Setup standard layers
     wall_layer = standards.layers.get("wall_existing", "Tuong")
     furn_layer = standards.layers.get("furniture", "NOITHAT")
     dim_layer = standards.layers.get("dim", "DIM")
     text_layer = standards.layers.get("text_note", "TEXT")
+    door_layer = standards.layers.get("door", "AP_CUA")
     mep_elec_layer = standards.layers.get("mep_electric", "MEP_ELECTRIC")
     mep_plumb_layer = standards.layers.get("mep_plumbing", "MEP_PLUMBING")
     ceil_layer = standards.layers.get("ceiling_lighting", "CEILING_LIGHTING")
 
     for lname, aci in [
-        (wall_layer, 31),
-        ("WALL_OUTER", 31),
+        (wall_layer, 7),
+        ("WALL_OUTER", 7),
+        ("TH-Hatch 1", 252),
         ("WALL_NEW", 1),
         ("PARTITION_NEW", 4),
-        (furn_layer, 21),
-        ("A-Cua", 3),
+        (furn_layer, 30),
+        ("BG_EQUIP", 9),
+        (door_layer, 3),
         (dim_layer, 8),
         (text_layer, 7),
         (mep_elec_layer, 1),
         (mep_plumb_layer, 5),
         (ceil_layer, 2),
         ("HVAC_EXHAUST", 6),
-        ("SITE_OBSTACLE", 8),
         ("KHUNG_TEN", 7),
         ("HATCH", 252),
+        ("SITE_OBSTACLE", 5),
     ]:
         if lname not in doc.layers:
             doc.layers.add(lname, color=aci)
 
-    # Import blocks from approved layout DXF (so all furniture/zone blocks match 100%)
-    needed_layout_blocks = {it.block_name for it in data.items if it.block_name in src_layout_doc.blocks}
-    if needed_layout_blocks:
+    # Import all blocks used in approved layout DXF
+    used_layout_blocks = {it.block_name for it in data.items if it.block_name in src_layout_doc.blocks}
+    if used_layout_blocks:
         imp_layout = Importer(src_layout_doc, doc)
-        for bn in needed_layout_blocks:
+        for bn in used_layout_blocks:
             try:
                 imp_layout.import_block(bn)
             except Exception:
                 pass
         imp_layout.finalize()
 
-    # Import MEP / Lighting / Fan / TitleBlock blocks from master_blocks.dxf
+    # Import MEP / Lighting / Fan / Door / TitleBlock blocks from master_blocks.dxf
     mep_block_map: Dict[str, str] = {}
     tb_block_name: Optional[str] = None
     if master_blocks_dxf and Path(master_blocks_dxf).is_file():
@@ -486,6 +515,9 @@ def generate_technical_drawings(
                 mep_block_map[r] = bspec.block_name
                 if bspec.block_name not in doc.blocks:
                     to_import.append(bspec.block_name)
+        for dname in DOOR_LIBRARY_BLOCK_NAMES:
+            if dname in mb_doc.blocks and dname not in doc.blocks:
+                to_import.append(dname)
         tb_spec = standards.blocks_catalog.get("TITLE_BLOCK")
         if tb_spec and tb_spec.block_name in mb_doc.blocks:
             tb_block_name = tb_spec.block_name
@@ -499,7 +531,6 @@ def generate_technical_drawings(
                 except Exception:
                     pass
             imp_mb.finalize()
-            # Normalize any imported MEP symbol block whose geometry is far from (0, 0) (e.g. 'Thoát sàn')
             for r, bn in mep_block_map.items():
                 if bn in doc.blocks:
                     blk_def = doc.blocks.get(bn)
@@ -515,19 +546,21 @@ def generate_technical_drawings(
 
     use_std_titleblock = bool(tb_block_name and tb_block_name in doc.blocks)
 
-    # Fallback clean symbol blocks for any MEP/lighting symbols not in master_blocks.dxf
-    sym_outlet = mep_block_map.get("OUTLET") or _ensure_symbol_block(doc, "SYM_OUTLET", 120.0, "OC", mep_elec_layer)
-    sym_3phase_32a = _ensure_symbol_block(doc, "SYM_MEP_3P_32A", 160.0, "3P-32A", mep_elec_layer)
-    sym_3phase_40a = _ensure_symbol_block(doc, "SYM_MEP_3P_40A", 180.0, "3P-40A", mep_elec_layer)
-    sym_panel_60a = _ensure_symbol_block(doc, "SYM_TD_BEP_60A", 200.0, "TD-BEP 3P-60A", mep_elec_layer)
-    sym_drain = mep_block_map.get("FLOOR_DRAIN") or _ensure_symbol_block(doc, "SYM_FLOOR_DRAIN", 110.0, "TS", mep_plumb_layer)
-    sym_faucet = mep_block_map.get("FAUCET_SINK") or _ensure_symbol_block(doc, "SYM_WATER_SUPPLY", 110.0, "CN", mep_plumb_layer)
-    sym_grease = _ensure_symbol_block(doc, "SYM_GREASE_TRAP", 220.0, "BAY MO", mep_plumb_layer)
-    sym_pendant = _ensure_symbol_block(doc, "SYM_LIGHT_PENDANT", 140.0, "DT", ceil_layer)
-    sym_downlight = mep_block_map.get("LIGHT_DOWNLIGHT") or _ensure_symbol_block(doc, "SYM_DOWNLIGHT", 100.0, "DL", ceil_layer)
-    sym_fan = mep_block_map.get("FAN_WALL") or _ensure_symbol_block(doc, "SYM_FAN_WALL", 180.0, "Q", ceil_layer)
+    # Clean compact symbol blocks (labels are pulled outside via Leaders -> zero clutter!)
+    sym_outlet = mep_block_map.get("OUTLET") or _ensure_symbol_block(doc, "SYM_OUTLET", 110.0, "", mep_elec_layer)
+    sym_3phase_32a = _ensure_symbol_block(doc, "SYM_MEP_3P_32A", 140.0, "", mep_elec_layer)
+    sym_3phase_40a = _ensure_symbol_block(doc, "SYM_MEP_3P_40A", 150.0, "", mep_elec_layer)
+    sym_3phase_50a = _ensure_symbol_block(doc, "SYM_MEP_3P_50A", 160.0, "", mep_elec_layer)
+    sym_2phase_40a = _ensure_symbol_block(doc, "SYM_MEP_2P_40A", 140.0, "", mep_elec_layer)
+    sym_panel_main = _ensure_symbol_block(doc, "SYM_TD_BEP_MAIN", 190.0, "", mep_elec_layer)
+    sym_drain = mep_block_map.get("FLOOR_DRAIN") or _ensure_symbol_block(doc, "SYM_FLOOR_DRAIN", 100.0, "", mep_plumb_layer)
+    sym_faucet = mep_block_map.get("FAUCET_SINK") or _ensure_symbol_block(doc, "SYM_WATER_SUPPLY", 100.0, "", mep_plumb_layer)
+    sym_grease = _ensure_symbol_block(doc, "SYM_GREASE_TRAP", 200.0, "BỂ TÁCH MỠ", mep_plumb_layer)
+    sym_pendant = _ensure_symbol_block(doc, "SYM_LIGHT_PENDANT", 130.0, "", ceil_layer)
+    sym_downlight = mep_block_map.get("LIGHT_DOWNLIGHT") or _ensure_symbol_block(doc, "SYM_DOWNLIGHT", 90.0, "", ceil_layer)
+    sym_fan = mep_block_map.get("FAN_WALL") or _ensure_symbol_block(doc, "SYM_FAN_WALL", 160.0, "", ceil_layer)
+    sym_fan_ceil = mep_block_map.get("FAN_CEILING") or _ensure_symbol_block(doc, "SYM_FAN_CEIL", 170.0, "", ceil_layer)
 
-    # Compute uniform sheet frame dimensions in Model Space
     bxs = [p[0] for p in data.boundary_pts]
     bys = [p[1] for p in data.boundary_pts]
     site_min_x, site_max_x = min(bxs), max(bxs)
@@ -542,71 +575,70 @@ def generate_technical_drawings(
         sheet_pitch_x = frame_w + 2500.0
     else:
         tb_scale = 50.0
-        frame_w = max(15000.0, site_w + 6500.0)
-        frame_h = max(11000.0, site_h + 5200.0)
+        frame_w = max(16500.0, site_w + 8000.0)
+        frame_h = max(12000.0, site_h + 5600.0)
         sheet_pitch_x = frame_w + 2500.0
 
     brand_title = standards.brand_overrides.title_block_brand_text
     logo_wall_text = standards.brand_overrides.logo_wall_text
     subtitle = standards.brand_overrides.project_subtitle
+    date_str = issue_date or _dt.date.today().strftime("%d/%m/%Y")
 
     msp = doc.modelspace()
     mep_counts: Counter[str] = Counter()
 
-    def sheet_origin(idx: int) -> Tuple[float, float, float, float]:
+    def sheet_zone(idx: int) -> Tuple[float, float, float, float, float, float]:
+        """Return (fx, fy, zone_x0, zone_y0, zone_w, zone_h) strictly inside clean drawing area above CHÚ THÍCH."""
         fx = idx * sheet_pitch_x
         fy = 0.0
         if use_std_titleblock:
-            # Center site + right-side notes inside clean drawing zone [10*s..350*s] x [12*s..285*s]
-            zone_x0 = fx + 10.0 * tb_scale
-            zone_y0 = fy + 12.0 * tb_scale
-            zone_w = 340.0 * tb_scale
-            zone_h = 273.0 * tb_scale
-            left_dim_pad = 900.0
-            right_note_w = 2200.0
-            bottom_dim_pad = 900.0
-            content_w = left_dim_pad + site_w + right_note_w
-            content_h = bottom_dim_pad + site_h
-            x_margin = max(0.0, (zone_w - content_w) / 2.0)
-            y_margin = max(0.0, (zone_h - content_h) / 2.0)
-            dx = zone_x0 + x_margin + left_dim_pad - site_min_x
-            dy = zone_y0 + y_margin + bottom_dim_pad - site_min_y
-        else:
-            # Fallback: place site inside upper-left area of the manual frame (above TitleBlock)
-            dx = fx + 2200.0 - site_min_x
-            dy = fy + 2800.0 - site_min_y
+            # CHÚ THÍCH horizontal line is at ~30*scale; right TitleBlock starts at ~356*scale
+            return fx, fy, fx + 12.0 * tb_scale, fy + 34.0 * tb_scale, 340.0 * tb_scale, 250.0 * tb_scale
+        return fx, fy, fx + 400.0, fy + 2100.0, frame_w - 800.0, frame_h - 2500.0
+
+    def sheet_origin(idx: int) -> Tuple[float, float, float, float]:
+        fx, fy, zx0, zy0, zw, zh = sheet_zone(idx)
+        left_pad = 1200.0
+        right_pad = 3600.0
+        bot_pad = 1300.0
+        content_w = left_pad + site_w + right_pad
+        content_h = bot_pad + site_h + 1500.0
+        xm = max(0.0, (zw - content_w) / 2.0)
+        ym = max(0.0, (zh - content_h) / 2.0)
+        dx = zx0 + xm + left_pad - site_min_x
+        dy = zy0 + ym + bot_pad - site_min_y
         return fx, fy, dx, dy
 
-    def draw_frame_for_sheet(fx: float, fy: float, sheet_code: str, sheet_title: str) -> None:
+    def draw_frame(idx: int, code: str, title: str) -> Tuple[float, float]:
+        fx, fy, _, _, _, _ = sheet_zone(idx)
         if use_std_titleblock and tb_block_name:
             _place_standard_titleblock(
-                msp=msp,
-                tb_block_name=tb_block_name,
-                x_off=fx,
-                y_off=fy,
-                scale=tb_scale,
-                sheet_code=sheet_code,
-                sheet_title=sheet_title,
-                brand_title=brand_title,
-                project_name=project_name,
-                subtitle=subtitle,
-                layer_frame="KHUNG_TEN",
-                text_layer=text_layer,
+                msp, tb_block_name, fx, fy, tb_scale, code, title,
+                brand_title, project_name, subtitle,
+                designer_name=designer_name, issue_date=date_str,
+                layer_frame="KHUNG_TEN", text_layer=text_layer,
             )
         else:
             _draw_sheet_frame(
-                msp, fx, fy, frame_w, frame_h, sheet_code, sheet_title, brand_title, project_name, subtitle
+                msp, fx, fy, frame_w, frame_h, code, title,
+                brand_title, project_name, subtitle,
+                designer_name=designer_name, issue_date=date_str,
+                layer_frame="KHUNG_TEN",
             )
+        return fx, fy
 
-    def note_box_width(fx: float, note_x: float) -> float:
-        if use_std_titleblock:
-            return max(1600.0, (fx + 348.0 * tb_scale) - note_x)
-        return max(2200.0, (fx + frame_w - 400.0) - note_x)
-
+    # Categorize all approved items
     tables = [it for it in data.items if it.role in ("TABLE_4", "TABLE_2", "TABLE_6")]
     counters = [it for it in data.items if it.role in ("SERVE_COUNTER", "PHO_COUNTER", "COMBINED_KITCHEN_COUNTER")]
-    kitchens = [it for it in data.items if it.role in ("BACK_KITCHEN", "COMBINED_KITCHEN_COUNTER", "GAS_STOVE", "BONE_POT")]
+    gas_stoves = [it for it in data.items if it.role == "GAS_STOVE"]
+    bone_pots = [it for it in data.items if it.role in ("BONE_POT", "BACK_KITCHEN")]
+    rice_cookers = [it for it in data.items if it.role == "RICE_COOKER"]
+    chopping_tables = [it for it in data.items if it.role in ("CHOPPING_TABLE", "PREP_TABLE")]
+    dish_racks = [it for it in data.items if it.role == "DISH_RACK"]
+    freezers = [it for it in data.items if it.role == "FREEZER"]
+    kitchen_fridges = [it for it in data.items if it.role == "FRIDGE_KITCHEN"]
     dishwashes = [it for it in data.items if it.role in ("DISHWASH_ZONE", "DISHWASHER_POSEIDON", "DISHWASHER_ULTRA18", "FLOOR_WASH_AREA")]
+    dryers = [it for it in data.items if it.role == "DRYER_CABINET"]
     logo_walls = [it for it in data.items if it.role == "LOGO_WALL"]
     drink_fridges = [it for it in data.items if it.role == "DRINK_FRIDGE"]
     than_tais = [it for it in data.items if it.role == "THAN_TAI"]
@@ -614,55 +646,83 @@ def generate_technical_drawings(
     wcs = [it for it in data.items if it.role == "WC_ZONE"]
     total_seats = sum(it.seats for it in tables)
     entrance_cx = _compute_entrance_center_x(data)
-    dim_override = {"dimtxt": 160.0, "dimasz": 100.0, "dimexe": 80.0, "dimexo": 60.0}
+    dim_override = {"dimtxt": 145.0, "dimasz": 95.0, "dimexe": 75.0, "dimexo": 55.0}
+
+    def draw_shell(dx: float, dy: float) -> None:
+        draw_architectural_shell(
+            msp=msp,
+            boundary_polygon=data.boundary_pts,
+            obstacles=data.obstacles,
+            wall_layer=wall_layer,
+            door_layer=door_layer,
+            dx=dx,
+            dy=dy,
+            entrance_center_x=entrance_cx,
+            doc=doc,
+            hatch_walls=True,
+        )
+
+    def draw_bg_equipment(dx: float, dy: float, layer_override: str = "BG_EQUIP") -> None:
+        for it in data.items:
+            if it.block_name in doc.blocks:
+                msp.add_blockref(
+                    it.block_name,
+                    (round(it.x + dx, 1), round(it.y + dy, 1)),
+                    dxfattribs={"layer": layer_override, "rotation": it.rotation_deg},
+                )
 
     # =========================================================================
-    # SHEET 1: MB-01 — MẶT BẰNG BỐ TRÍ NỘI THẤT & KÍCH THƯỚC
+    # SHEET 1: KT-01 — MẶT BẰNG CÔNG NĂNG
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(0)
-    draw_frame_for_sheet(fx, fy, "MB-01", "MẶT BẰNG BỐ TRÍ NỘI THẤT & KÍCH THƯỚC")
-    _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
-    for it in data.items:
-        if it.block_name in doc.blocks:
-            msp.add_blockref(
-                it.block_name,
-                (round(it.x + dx, 1), round(it.y + dy, 1)),
-                dxfattribs={"layer": furn_layer, "rotation": it.rotation_deg},
-            )
-    # Overall Dimensions on MB-01
+    draw_frame(0, "KT-01", "MẶT BẰNG CÔNG NĂNG")
+    draw_shell(dx, dy)
+    draw_bg_equipment(dx, dy, layer_override=furn_layer)
+    # Overall dims + top-row equipment dim chain
     dw = msp.add_linear_dim(
-        base=(site_min_x + dx, site_min_y + dy - 700.0),
+        base=(site_min_x + dx, site_min_y + dy - 950.0),
         p1=(site_min_x + dx, site_min_y + dy),
         p2=(site_max_x + dx, site_min_y + dy),
+        override=dim_override,
         dxfattribs={"layer": dim_layer},
     )
     dw.render()
     dh = msp.add_linear_dim(
-        base=(site_min_x + dx - 700.0, site_min_y + dy),
+        base=(site_min_x + dx - 850.0, site_min_y + dy),
         p1=(site_min_x + dx, site_min_y + dy),
         p2=(site_min_x + dx, site_max_y + dy),
         angle=90,
+        override=dim_override,
         dxfattribs={"layer": dim_layer},
     )
     dh.render()
-    note_x_mb01 = site_max_x + dx + 450.0
+    # Equipment dim chain along top wall
+    top_eq = sorted(
+        [it for it in data.items if (it.cy + it.d_mm / 2.0) >= (site_max_y - 450.0) and it.w_mm >= 400.0 and it.role != "WC_ZONE"],
+        key=lambda i: i.cx,
+    )
+    for it in top_eq:
+        ex1 = it.cx - it.w_mm / 2.0 + dx
+        ex2 = it.cx + it.w_mm / 2.0 + dx
+        ed = msp.add_linear_dim(
+            base=(ex1, site_max_y + dy + 480.0),
+            p1=(ex1, site_max_y + dy + 220.0),
+            p2=(ex2, site_max_y + dy + 220.0),
+            override={"dimtxt": 115.0, "dimasz": 75.0, "dimexe": 60.0, "dimexo": 45.0},
+            dxfattribs={"layer": dim_layer},
+        )
+        ed.render()
     msp.add_mtext(
-        f"TỔNG SỐ CHỖ NGỒI: {total_seats} GHẾ\\PKIỂU BẾP–QUẦY: {data.kitchen_mode}",
-        dxfattribs={
-            "layer": text_layer,
-            "char_height": 200.0,
-            "width": note_box_width(fx, note_x_mb01),
-            "insert": (note_x_mb01, site_max_y + dy),
-        },
+        f"MẶT BẰNG CÔNG NĂNG\\PTỔNG SỐ CHỖ NGỒI: {total_seats} GHẾ\\PKIỂU BẾP–QUẦY: {data.kitchen_mode}",
+        dxfattribs={"layer": text_layer, "char_height": 180.0, "insert": (site_max_x + dx + 550.0, site_max_y + dy)},
     )
 
     # =========================================================================
-    # SHEET 2: MB-02 — MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY
+    # SHEET 2: KT-02 — MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(1)
-    draw_frame_for_sheet(fx, fy, "MB-02", "MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY")
-    _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
-    # New walls & partitions with Hatch
+    draw_frame(1, "KT-02", "MẶT BẰNG XÂY TƯỜNG, VÁCH NGĂN & ĐỊNH VỊ QUẦY")
+    draw_shell(dx, dy)
     wall_len_m = 0.0
     for pts in data.new_walls:
         shifted = [(x + dx, y + dy) for x, y in pts]
@@ -671,7 +731,7 @@ def generate_technical_drawings(
             wall_len_m += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) / 1000.0
         if len(shifted) >= 3:
             hatch = msp.add_hatch(color=252, dxfattribs={"layer": "HATCH"})
-            hatch.set_pattern_fill("ANSI31", scale=10.0)
+            hatch.set_pattern_fill("ANSI31", scale=12.0)
             hatch.paths.add_polyline_path(shifted, is_closed=True)
 
     partition_len_m = 0.0
@@ -681,19 +741,18 @@ def generate_technical_drawings(
         for i in range(len(pts) - 1):
             partition_len_m += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) / 1000.0
 
-    # Counter / Kitchen / WC / Dishwash positioning frames + positioning Dimensions + Brand Logo Wall
     counter_linear_m = 0.0
-    for it in counters + [k for k in kitchens if k not in counters] + dishwashes + cashiers + wcs + logo_walls:
+    arch_items = [it for it in data.items if it.role not in ("TABLE_4", "TABLE_2", "TABLE_6")]
+    for it in arch_items:
         if it.block_name in doc.blocks:
             msp.add_blockref(
                 it.block_name,
                 (round(it.x + dx, 1), round(it.y + dy, 1)),
                 dxfattribs={"layer": "WALL_NEW", "rotation": it.rotation_deg},
             )
-        if it.role in ("PHO_COUNTER", "COMBINED_KITCHEN_COUNTER", "CASHIER"):
+        if it.role in ("SERVE_COUNTER", "PHO_COUNTER", "COMBINED_KITCHEN_COUNTER", "CASHIER"):
             counter_linear_m += max(it.w_mm, it.d_mm) / 1000.0
-        # Add positioning dimension (width) for key architectural zones on MB-02
-        if it.role in ("PHO_COUNTER", "COMBINED_KITCHEN_COUNTER", "BACK_KITCHEN", "WC_ZONE", "DISHWASH_ZONE") and it.w_mm > 300:
+        if it.role in ("SERVE_COUNTER", "PHO_COUNTER", "COMBINED_KITCHEN_COUNTER", "WC_ZONE") and it.w_mm > 400:
             x1 = it.cx - it.w_mm / 2.0 + dx
             x2 = it.cx + it.w_mm / 2.0 + dx
             y_ref = it.cy - it.d_mm / 2.0 + dy
@@ -705,176 +764,142 @@ def generate_technical_drawings(
                 dxfattribs={"layer": dim_layer},
             )
             d_pos.render()
-
-    # Brand Logo Wall callout on MB-02
-    note_x_mb02 = site_max_x + dx + 450.0
     msp.add_mtext(
-        f"VÁCH LOGO THƯƠNG HIỆU: {logo_wall_text}\\P(Ốp gỗ/decal chuẩn nhận diện)",
-        dxfattribs={
-            "layer": text_layer,
-            "char_height": 190.0,
-            "width": note_box_width(fx, note_x_mb02),
-            "insert": (note_x_mb02, site_max_y + dy),
-        },
+        f"VÁCH LOGO THƯƠNG HIỆU: {logo_wall_text}\\P(Ốp gỗ nan + hộp đèn chuẩn nhận diện)",
+        dxfattribs={"layer": text_layer, "char_height": 175.0, "insert": (site_max_x + dx + 550.0, site_max_y + dy)},
     )
 
     # =========================================================================
-    # SHEET 3: MB-03 — MẶT BẰNG ĐIỆN – NƯỚC (MEP)
+    # SHEET 3: KT-03 — MẶT BẰNG CẤP THOÁT NƯỚC (Tách riêng, Leader kéo ra ngoài!)
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(2)
-    mb03_dx, mb03_dy = dx, dy
-    draw_frame_for_sheet(fx, fy, "MB-03", "MẶT BẰNG ĐIỆN – NƯỚC (MEP)")
-    _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
+    kt03_dx, kt03_dy = dx, dy
+    draw_frame(2, "KT-03", "MẶT BẰNG CẤP THOÁT NƯỚC")
+    draw_shell(dx, dy)
+    draw_bg_equipment(dx, dy, layer_override="BG_EQUIP")
 
-    # 3-phase power (Chan/Chần 3P-32A, Xương 3P-40A, Tủ tổng bếp 3P-60A) + plumbing + grease trap
     has_grease_trap = False
-    if counters or kitchens:
-        panel_anchor = (kitchens or counters)[0]
-        msp.add_blockref(
-            sym_panel_60a,
-            (panel_anchor.cx + dx - panel_anchor.w_mm * 0.35, panel_anchor.cy + dy - panel_anchor.d_mm * 0.35),
-            dxfattribs={"layer": mep_elec_layer},
+    # 1. Draw 250mm hatched floor drainage trench along hot cooking strip (Gas Stove + Bone Pot)
+    hot_items = gas_stoves + bone_pots
+    if hot_items:
+        tx1 = min(it.cx - it.w_mm / 2.0 for it in hot_items) + dx
+        tx2 = max(it.cx + it.w_mm / 2.0 for it in hot_items) + dx
+        ty_top = min(it.cy - it.d_mm / 2.0 for it in hot_items) + dy - 40.0
+        ty_bot = ty_top - 250.0
+        trench_pts = [(tx1, ty_bot), (tx2, ty_bot), (tx2, ty_top), (tx1, ty_top)]
+        msp.add_lwpolyline(trench_pts, close=True, dxfattribs={"layer": mep_plumb_layer})
+        try:
+            th = msp.add_hatch(color=5, dxfattribs={"layer": mep_plumb_layer})
+            th.set_pattern_fill("ANSI31", scale=12.0)
+            th.paths.add_polyline_path(trench_pts, is_closed=True)
+        except Exception:
+            pass
+        # Dimension trench length
+        tdim = msp.add_linear_dim(
+            base=(tx1, ty_bot - 220.0),
+            p1=(tx1, ty_bot),
+            p2=(tx2, ty_bot),
+            override={"dimtxt": 110.0, "dimasz": 70.0, "dimexe": 55.0, "dimexo": 45.0},
+            dxfattribs={"layer": dim_layer},
         )
-        mep_counts["MEP_PANEL_60A"] += 1
+        tdim.render()
+        # External leader to left for trench spec
+        _add_external_leader(
+            msp,
+            (tx1 + 150.0, 0.5 * (ty_bot + ty_top)),
+            (site_min_x + dx - 420.0, 0.5 * (ty_bot + ty_top)),
+            (site_min_x + dx - 750.0, 0.5 * (ty_bot + ty_top)),
+            "Rãnh thoát sàn 250, sâu 200\n(xem chi tiết KT-04)\nĐấu nối ống thoát nước phi 200",
+            char_h=120.0,
+            layer=mep_plumb_layer,
+            text_layer=text_layer,
+            align_right=True,
+        )
+
+    # 2. Water supply (2 faucets: equipment + 8m spray hose) via External Leaders
+    if gas_stoves:
+        gs = gas_stoves[0]
+        msp.add_blockref(sym_faucet, (gs.cx + dx, gs.cy + dy + gs.d_mm * 0.4), dxfattribs={"layer": mep_plumb_layer})
+        mep_counts["FAUCET_SINK"] += 1
+        _add_external_leader(
+            msp,
+            (gs.cx + dx, gs.cy + dy + gs.d_mm * 0.4),
+            (gs.cx + dx, site_max_y + dy + 650.0),
+            (gs.cx + dx - 450.0, site_max_y + dy + 650.0),
+            "Cấp nước bếp ga: Đầu 2 vòi\n(1 cho bếp ga + 1 vòi dài 8m xịt rửa)",
+            char_h=120.0,
+            layer=mep_plumb_layer,
+            text_layer=text_layer,
+            align_right=True,
+        )
+
+    for bp in bone_pots:
+        msp.add_blockref(sym_faucet, (bp.cx + dx, bp.cy + dy + bp.d_mm * 0.4), dxfattribs={"layer": mep_plumb_layer})
+        msp.add_blockref(sym_drain, (bp.cx + dx, bp.cy + dy - bp.d_mm * 0.4), dxfattribs={"layer": mep_plumb_layer})
+        mep_counts["FAUCET_SINK"] += 1
+        mep_counts["FLOOR_DRAIN"] += 1
+        _add_external_leader(
+            msp,
+            (bp.cx + dx, bp.cy + dy + bp.d_mm * 0.4),
+            (bp.cx + dx + 250.0, site_max_y + dy + 750.0),
+            (bp.cx + dx + 700.0, site_max_y + dy + 750.0),
+            "Cấp nước Nồi xương: Đầu 2 vòi\n(1 rửa tay + 1 vòi dài 8m bơm rửa nồi xương)",
+            char_h=120.0,
+            layer=mep_plumb_layer,
+            text_layer=text_layer,
+        )
 
     for cnt in counters:
-        # 2x 3P-32A for Nồi Chan & Nồi Chần at serving counter
-        msp.add_blockref(sym_3phase_32a, (cnt.cx + dx - 220, cnt.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        msp.add_blockref(sym_3phase_32a, (cnt.cx + dx + 220, cnt.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["MEP_3PHASE_32A"] += 2
-        if cnt.role == "COMBINED_KITCHEN_COUNTER":
-            # Additional 3P-40A for Nồi Xương inside combined kitchen-counter
-            msp.add_blockref(sym_3phase_40a, (cnt.cx + dx, cnt.cy + dy - 260), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["MEP_3PHASE_40A"] += 1
-        # Water supply + floor drain + grease trap
-        msp.add_blockref(sym_faucet, (cnt.cx + dx - 300, cnt.cy + dy + 220), dxfattribs={"layer": mep_plumb_layer})
+        msp.add_blockref(sym_faucet, (cnt.cx + dx - 250, cnt.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+        msp.add_blockref(sym_drain, (cnt.cx + dx + 250, cnt.cy + dy), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["FAUCET_SINK"] += 1
-        msp.add_blockref(sym_drain, (cnt.cx + dx + 300, cnt.cy + dy + 220), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["FLOOR_DRAIN"] += 1
-        msp.add_blockref(sym_grease, (cnt.cx + dx + 500, cnt.cy + dy - 300), dxfattribs={"layer": mep_plumb_layer})
-        mep_counts["GREASE_TRAP"] += 1
-        has_grease_trap = True
-        # Suggested drainage line toward rear corner
-        msp.add_lwpolyline(
-            [(cnt.cx + dx + 500, cnt.cy + dy - 300), (site_min_x + dx + 400, site_max_y + dy - 400)],
-            dxfattribs={"layer": mep_plumb_layer},
-        )
-
-    for kit in kitchens:
-        if kit not in counters and kit.role in ("BONE_POT", "BACK_KITCHEN"):
-            # Dedicated 3P-40A for Nồi Xương + water supply (H=+1500mm) + floor drain
-            msp.add_blockref(sym_3phase_40a, (kit.cx + dx, kit.cy + dy), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["MEP_3PHASE_40A"] += 1
-            msp.add_blockref(sym_faucet, (kit.cx + dx - 300, kit.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FAUCET_SINK"] += 1
-            msp.add_blockref(sym_drain, (kit.cx + dx + 300, kit.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FLOOR_DRAIN"] += 1
-        elif kit.role == "BACK_KITCHEN":
-            # Dedicated outlets for legacy BACK_KITCHEN
-            msp.add_blockref(sym_outlet, (kit.cx + dx - 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
-            msp.add_blockref(sym_outlet, (kit.cx + dx + 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["OUTLET"] += 2
-
-    # Dedicated MEP for Khu Rửa Bát (DISHWASH_ZONE: PA1 FLOOR_WASH / PA2 ULTRA18 + Tủ sấy 1m2 / PA3 POSEIDON)
-    for dw in dishwashes:
-        bn_up = dw.block_name.upper()
-        is_poseidon = "POSEIDON" in bn_up
-        is_ultra18 = ("ULTRA18" in bn_up) or ("M18" in bn_up)
-        if is_poseidon:
-            # PA3 POSEIDON (650x700xH1800): 1 cấp nước + 1 thoát sàn + 1 nguồn CB riêng (AT 3P-32A / 1P-32A)
-            msp.add_blockref(sym_faucet, (dw.cx + dx - 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FAUCET_SINK"] += 1
-            msp.add_blockref(sym_drain, (dw.cx + dx + 220, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FLOOR_DRAIN"] += 1
-            msp.add_blockref(sym_3phase_32a, (dw.cx + dx, dw.cy + dy + 180), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["MEP_POSEIDON_CB"] += 1
-            msp.add_mtext(
-                "NGUỒN MÁY POSEIDON\n(AT 3P-32A / 1P-32A riêng)",
-                dxfattribs={"layer": mep_elec_layer, "char_height": 75.0, "insert": (dw.cx + dx + 140, dw.cy + dy + 240)},
-            )
-        elif is_ultra18:
-            # PA2 Siêu âm 1m8 + Tủ sấy Newsun 1m2: 1 cấp nước + 1 thoát sàn + 2 nguồn riêng (1P-20A/32A)
-            msp.add_blockref(sym_faucet, (dw.cx + dx - 260, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FAUCET_SINK"] += 1
-            msp.add_blockref(sym_drain, (dw.cx + dx + 260, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FLOOR_DRAIN"] += 1
-            msp.add_blockref(sym_outlet, (dw.cx + dx - 180, dw.cy + dy + 200), dxfattribs={"layer": mep_elec_layer})
-            msp.add_blockref(sym_outlet, (dw.cx + dx + 240, dw.cy + dy + 200), dxfattribs={"layer": mep_elec_layer})
-            mep_counts["OUTLET"] += 2
-            msp.add_mtext(
-                "2 NGUỒN RIÊNG: MÁY SIÊU ÂM 1M8 + TỦ SẤY 1M2\n(1P-20A/32A)",
-                dxfattribs={"layer": mep_elec_layer, "char_height": 72.0, "insert": (dw.cx + dx - 200, dw.cy + dy + 310)},
-            )
-        else:
-            # PA1 Rửa bệt (1200-1500x600): 2 vòi cấp nước gắn tường + 1 thoát sàn (0 điện)
-            msp.add_blockref(sym_faucet, (dw.cx + dx - 220, dw.cy + dy + 120), dxfattribs={"layer": mep_plumb_layer})
-            msp.add_blockref(sym_faucet, (dw.cx + dx + 140, dw.cy + dy + 120), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FAUCET_SINK"] += 2
-            msp.add_blockref(sym_drain, (dw.cx + dx - 260, dw.cy + dy - 120), dxfattribs={"layer": mep_plumb_layer})
-            mep_counts["FLOOR_DRAIN"] += 1
         if not has_grease_trap:
-            msp.add_blockref(sym_grease, (dw.cx + dx, dw.cy + dy - 220), dxfattribs={"layer": mep_plumb_layer})
+            msp.add_blockref(sym_grease, (cnt.cx + dx + 450, cnt.cy + dy - 260), dxfattribs={"layer": mep_plumb_layer})
             mep_counts["GREASE_TRAP"] += 1
             has_grease_trap = True
 
-    # Ensure drains & water supply for WC
+    for dw in dishwashes:
+        msp.add_blockref(sym_faucet, (dw.cx + dx - 150, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+        msp.add_blockref(sym_drain, (dw.cx + dx + 150, dw.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+        mep_counts["FAUCET_SINK"] += 1
+        mep_counts["FLOOR_DRAIN"] += 1
+        _add_external_leader(
+            msp,
+            (dw.cx + dx, dw.cy + dy),
+            (site_max_x + dx + 420.0, dw.cy + dy),
+            (site_max_x + dx + 750.0, dw.cy + dy),
+            "Cấp nước khu rửa bát: Đầu 2 vòi\n(1 cho máy rửa bát + 1 vòi dài 8m xịt rửa)",
+            char_h=120.0,
+            layer=mep_plumb_layer,
+            text_layer=text_layer,
+        )
+        if not has_grease_trap:
+            msp.add_blockref(sym_grease, (dw.cx + dx, dw.cy + dy - 240), dxfattribs={"layer": mep_plumb_layer})
+            mep_counts["GREASE_TRAP"] += 1
+            has_grease_trap = True
+
     for wc in wcs:
         msp.add_blockref(sym_drain, (wc.cx + dx, wc.cy + dy), dxfattribs={"layer": mep_plumb_layer})
+        msp.add_blockref(sym_faucet, (wc.cx + dx - 220, wc.cy + dy), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["FLOOR_DRAIN"] += 1
-        msp.add_blockref(sym_faucet, (wc.cx + dx - 250, wc.cy + dy), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["FAUCET_SINK"] += 1
 
-    # Dedicated outlets at Cashier, Drink Fridge, and Bàn Thần Tài
-    for cash in cashiers:
-        msp.add_blockref(sym_outlet, (cash.cx + dx, cash.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 1
-    for df in drink_fridges:
-        msp.add_blockref(sym_outlet, (df.cx + dx, df.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 1
-    for tt in than_tais:
-        msp.add_blockref(sym_outlet, (tt.cx + dx, tt.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 1
-    for lw in logo_walls:
-        msp.add_blockref(sym_outlet, (lw.cx + dx, lw.cy + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 1
-
-    target_wall_outlets = max(4, round(total_seats / 5))
-    y_step = max(2200.0, site_h / (target_wall_outlets / 2 + 1))
-    cur_y = site_min_y + 1500.0
-    while cur_y < site_max_y - 1000.0 and mep_counts["OUTLET"] < target_wall_outlets + 2:
-        msp.add_blockref(sym_outlet, (site_min_x + dx + 120.0, cur_y + dy), dxfattribs={"layer": mep_elec_layer})
-        msp.add_blockref(sym_outlet, (site_max_x + dx - 120.0, cur_y + dy), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 2
-        cur_y += y_step
-
-    # Mandatory MEP construction notes panel on MB-03
-    mep_rules = standards.mep_rules
-    notes_lines = [
-        f"GHI CHÚ KỸ THUẬT ĐIỆN – NƯỚC CHUẨN ({brand_title}):",
-        "1. Nồi Chan & Nồi Chần (Quầy ra đồ): mỗi nồi 1 AT 3P-32A riêng, dây 4x6 mm2, khoét mặt đá theo nồi thực tế.",
-        "2. Cụm Bếp ga CN 2 họng + Nồi Xương đặt sát nhau dưới 1 Chụp hút mùi công nghiệp chung (cao độ >= 2000mm).",
-        "3. Vòi cấp nước cao 1500mm riêng cho Nồi Xương; vòi xịt rửa sàn dài 8m tại khu bếp.",
-        "4. Rãnh thoát sàn rộng 250 sâu 200 chạy dọc bếp ga – nồi xương – rửa bát, nối ống thoát chính qua Hệ thống bể tách mỡ.",
-        f"5. Ổ cắm đôi khu khách, thu ngân, tủ đông, tủ mát: H=+{mep_rules.outlet_elevation_z_mm:.0f}mm.",
-    ]
-    note_x_mb03 = site_max_x + dx + 450.0
-    msp.add_mtext(
-        "\\P".join(notes_lines),
-        dxfattribs={
-            "layer": text_layer,
-            "char_height": 150.0,
-            "width": note_box_width(fx, note_x_mb03),
-            "insert": (note_x_mb03, site_max_y + dy),
-        },
-    )
+    # =========================================================================
+    # SHEET 4: KT-04 — CHI TIẾT MÁNG THOÁT NƯỚC (PDF Page 3)
+    # =========================================================================
+    _, _, zx0, zy0, zw, zh = sheet_zone(3)
+    draw_frame(3, "KT-04", "CHI TIẾT MÁNG THOÁT NƯỚC")
+    draw_detail_drain_trench(msp, zx0, zy0, zw, zh, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
 
     # =========================================================================
-    # SHEET 4: MB-04 — MẶT BẰNG TRẦN – ĐÈN – QUẠT & HÚT MÙI
+    # SHEET 5: KT-05 — MẶT BẰNG THIẾT BỊ (TRẦN – ĐÈN – QUẠT & HÚT MÙI)
     # =========================================================================
-    fx, fy, dx, dy = sheet_origin(3)
-    mb04_dx, mb04_dy = dx, dy
-    draw_frame_for_sheet(fx, fy, "MB-04", "MẶT BẰNG TRẦN – ĐÈN – QUẠT & HÚT MÙI")
-    _draw_base_architecture(msp, data, dx, dy, wall_layer, entrance_center_x=entrance_cx)
+    fx, fy, dx, dy = sheet_origin(4)
+    kt05_dx, kt05_dy = dx, dy
+    draw_frame(4, "KT-05", "MẶT BẰNG THIẾT BỊ (TRẦN – ĐÈN – QUẠT & HÚT MÙI)")
+    draw_shell(dx, dy)
+    draw_bg_equipment(dx, dy, layer_override="BG_EQUIP")
 
     # 1. Pendant light centered over EVERY dining table
     for tb in tables:
@@ -892,7 +917,7 @@ def generate_technical_drawings(
             gy += grid_step
         gx += grid_step
 
-    # 3. Wall fans evenly along dining walls (scaled to seat count)
+    # 3. Wall fans evenly along dining walls
     min_fans = max(2, round(total_seats / 10))
     fan_y_step = max(2400.0, site_h / (min_fans / 2 + 1))
     fy_pos = site_min_y + 1800.0
@@ -902,33 +927,243 @@ def generate_technical_drawings(
         mep_counts["FAN_WALL"] += 2
         fy_pos += fan_y_step
 
-    # 4. Exhaust hood & suggested duct route (1 unified if COMBINED, 2 branches if SPLIT)
-    for idx_h, anchor in enumerate(counters + [k for k in kitchens if k not in counters]):
-        hw = max(anchor.w_mm * 0.7, 900.0) / 2.0
-        hd = max(anchor.d_mm * 0.6, 700.0) / 2.0
+    # 4. Small ceiling fans in kitchen & serving zone (PDF Page 4)
+    if hot_items:
+        kx_mid = 0.5 * (min(i.cx for i in hot_items) + max(i.cx for i in hot_items))
+        ky_mid = min(i.cy for i in hot_items) - 850.0
+        msp.add_blockref(sym_fan_ceil, (kx_mid + dx, ky_mid + dy), dxfattribs={"layer": ceil_layer})
+        mep_counts["FAN_CEILING"] += 1
+    for cnt in counters:
+        msp.add_blockref(sym_fan_ceil, (cnt.cx + dx, cnt.cy + dy + 200.0), dxfattribs={"layer": ceil_layer})
+        mep_counts["FAN_CEILING"] += 1
+
+    # 5. Industrial Exhaust Hoods (cao trên 2m) over [Gas Stove + Bone Pot] and Serving Counter
+    if hot_items:
+        hx1 = min(i.cx - i.w_mm / 2.0 for i in hot_items) + dx - 40.0
+        hx2 = max(i.cx + i.w_mm / 2.0 for i in hot_items) + dx + 40.0
+        hy1 = min(i.cy - i.d_mm / 2.0 for i in hot_items) + dy - 60.0
+        hy2 = max(i.cy + i.d_mm / 2.0 for i in hot_items) + dy + 40.0
+        msp.add_lwpolyline([(hx1, hy1), (hx2, hy1), (hx2, hy2), (hx1, hy2)], close=True, dxfattribs={"layer": "HVAC_EXHAUST"})
+        mep_counts["EXHAUST_HOOD"] += 1
+        _add_external_leader(
+            msp,
+            (0.5 * (hx1 + hx2), hy2),
+            (0.5 * (hx1 + hx2), site_max_y + dy + 650.0),
+            (0.5 * (hx1 + hx2) + 550.0, site_max_y + dy + 650.0),
+            "Quạt hút mùi công nghiệp cao trên 2m\n(Phủ trọn Bếp ga CN + Nồi xương)",
+            char_h=125.0,
+            layer="HVAC_EXHAUST",
+            text_layer=text_layer,
+        )
+    for cnt in counters:
+        hw = max(cnt.w_mm * 0.75, 900.0) / 2.0
+        hd = max(cnt.d_mm * 0.75, 650.0) / 2.0
         msp.add_lwpolyline(
             [
-                (anchor.cx + dx - hw, anchor.cy + dy - hd),
-                (anchor.cx + dx + hw, anchor.cy + dy - hd),
-                (anchor.cx + dx + hw, anchor.cy + dy + hd),
-                (anchor.cx + dx - hw, anchor.cy + dy + hd),
+                (cnt.cx + dx - hw, cnt.cy + dy - hd),
+                (cnt.cx + dx + hw, cnt.cy + dy - hd),
+                (cnt.cx + dx + hw, cnt.cy + dy + hd),
+                (cnt.cx + dx - hw, cnt.cy + dy + hd),
             ],
             close=True,
             dxfattribs={"layer": "HVAC_EXHAUST"},
         )
-        # Suggested exhaust duct centerline to rear wall
-        msp.add_lwpolyline(
-            [(anchor.cx + dx, anchor.cy + dy), (anchor.cx + dx, site_max_y + dy - 200.0)],
-            dxfattribs={"layer": "HVAC_EXHAUST"},
-        )
         mep_counts["EXHAUST_HOOD"] += 1
+
+    # =========================================================================
+    # SHEET 6: KT-06 — MẶT BẰNG ĐIỆN Ổ CẮM (Tách riêng + Tự tính MCCB tổng + Leader!)
+    # =========================================================================
+    fx, fy, dx, dy = sheet_origin(5)
+    draw_frame(5, "KT-06", "MẶT BẰNG ĐIỆN Ổ CẮM")
+    draw_shell(dx, dy)
+    draw_bg_equipment(dx, dy, layer_override="BG_EQUIP")
+
+    # Dynamically compute main kitchen electrical load from ACTUAL placed equipment!
+    elec_equip_counts: Dict[str, int] = {
+        "NOI_CHAN": len(counters),
+        "NOI_CHAN_NOI": len(counters),
+        "BONE_POT": len(bone_pots) + sum(1 for c in counters if c.role == "COMBINED_KITCHEN_COUNTER"),
+        "RICE_COOKER": len(rice_cookers),
+        "DISHWASHER_POSEIDON": sum(1 for d in dishwashes if "POSEIDON" in d.block_name.upper() or d.role == "DISHWASHER_POSEIDON"),
+        "DISHWASHER_ULTRA18": sum(1 for d in dishwashes if "ULTRA18" in d.block_name.upper() or d.role == "DISHWASHER_ULTRA18"),
+        "DRYER_CABINET": len(dryers),
+        "EXHAUST_FAN": max(1, mep_counts.get("EXHAUST_HOOD", 0)) if (hot_items or counters) else 0,
+        "FREEZER": len(freezers),
+        "FRIDGE_KITCHEN": len(kitchen_fridges),
+        "DRINK_FRIDGE": len(drink_fridges),
+    }
+    elec_summary = calculate_kitchen_electrical_load(elec_equip_counts)
+
+    # 1. Main Kitchen Electrical Panel (auto-sized MCCB & cable!) with External Leader to RIGHT (upper)
+    if counters or hot_items:
+        panel_x = site_max_x + dx - 120.0
+        panel_y = site_max_y + dy - 550.0
+        msp.add_blockref(sym_panel_main, (panel_x, panel_y), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["MEP_PANEL_MAIN"] += 1
+        _add_external_leader(
+            msp,
+            (panel_x, panel_y),
+            (site_max_x + dx + 450.0, panel_y + 250.0),
+            (site_max_x + dx + 850.0, panel_y + 250.0),
+            elec_summary.panel_label,
+            char_h=120.0,
+            layer=mep_elec_layer,
+            text_layer=text_layer,
+        )
+
+    # 2. Serving Counter 2x 3P-32A (Nồi Chan + Nồi Chần)
+    for cnt in counters:
+        msp.add_blockref(sym_3phase_32a, (cnt.cx + dx - 220, cnt.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        msp.add_blockref(sym_3phase_32a, (cnt.cx + dx + 220, cnt.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["MEP_3PHASE_32A"] += 2
+        if cnt.role == "COMBINED_KITCHEN_COUNTER":
+            msp.add_blockref(sym_3phase_40a, (cnt.cx + dx, cnt.cy + dy - 260), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["MEP_3PHASE_40A"] += 1
+        _add_external_leader(
+            msp,
+            (cnt.cx + dx, cnt.cy + dy),
+            (site_min_x + dx - 420.0, cnt.cy + dy),
+            (site_min_x + dx - 800.0, cnt.cy + dy),
+            "ĐẦU CHỜ NỒI CHAN & NỒI CHẦN\nMỗi nồi: AT 3P 32A - DÂY 4x6",
+            char_h=120.0,
+            layer=mep_elec_layer,
+            text_layer=text_layer,
+            align_right=True,
+        )
+
+    # 3. Bone Pot 3P-40A dây 4x10
+    for bp in bone_pots:
+        msp.add_blockref(sym_3phase_40a, (bp.cx + dx, bp.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["MEP_3PHASE_40A"] += 1
+        _add_external_leader(
+            msp,
+            (bp.cx + dx, bp.cy + dy),
+            (bp.cx + dx, site_max_y + dy + 650.0),
+            (bp.cx + dx + 450.0, site_max_y + dy + 650.0),
+            "ĐẦU CHỜ CHO NỒI XƯƠNG\nAT 3P 40A - DÂY 4x10",
+            char_h=120.0,
+            layer=mep_elec_layer,
+            text_layer=text_layer,
+        )
+
+    # 4. Optional Rice Cooker 3P-50A dây 4x10
+    for rc in rice_cookers:
+        msp.add_blockref(sym_3phase_50a, (rc.cx + dx, rc.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["MEP_3PHASE_50A"] += 1
+        _add_external_leader(
+            msp,
+            (rc.cx + dx, rc.cy + dy),
+            (rc.cx + dx, site_max_y + dy + 1100.0),
+            (rc.cx + dx + 450.0, site_max_y + dy + 1100.0),
+            "ĐẦU CHỜ CHO TỦ CƠM\nAT 3P 50A - DÂY 4x10",
+            char_h=120.0,
+            layer=mep_elec_layer,
+            text_layer=text_layer,
+        )
+
+    # 5. Exhaust Fan 1100W power point
+    if hot_items:
+        gs0 = hot_items[0]
+        _add_external_leader(
+            msp,
+            (gs0.cx + dx, gs0.cy + dy + 220.0),
+            (gs0.cx + dx - 150.0, site_max_y + dy + 650.0),
+            (gs0.cx + dx - 550.0, site_max_y + dy + 650.0),
+            "ĐẦU CHỜ QUẠT HÚT MÙI LY TÂM 1100W\nAT 2P 16A - DÂY Cu 3x2.5mm2 - CÓ TIẾP ĐỊA",
+            char_h=115.0,
+            layer=mep_elec_layer,
+            text_layer=text_layer,
+            align_right=True,
+        )
+
+    # 6. Dishwash electrical points (POSEIDON 2P-40A 3x6 vs ULTRA18+Dryer 2 sources vs FLOOR_WASH 0 elec)
+    for dw in dishwashes:
+        bn_up = dw.block_name.upper()
+        is_poseidon = "POSEIDON" in bn_up or dw.role == "DISHWASHER_POSEIDON"
+        is_ultra18 = ("ULTRA18" in bn_up) or ("M18" in bn_up) or dw.role == "DISHWASHER_ULTRA18"
+        if is_poseidon:
+            msp.add_blockref(sym_2phase_40a, (dw.cx + dx, dw.cy + dy), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["MEP_POSEIDON_CB"] += 1
+            _add_external_leader(
+                msp,
+                (dw.cx + dx, dw.cy + dy),
+                (site_max_x + dx + 450.0, dw.cy + dy - 420.0),
+                (site_max_x + dx + 850.0, dw.cy + dy - 420.0),
+                "ĐẦU CHỜ CHO MÁY RỬA BÁT POSEIDON\nAT 2P 40A - DÂY 3x6",
+                char_h=120.0,
+                layer=mep_elec_layer,
+                text_layer=text_layer,
+            )
+        elif is_ultra18:
+            msp.add_blockref(sym_outlet, (dw.cx + dx - 180, dw.cy + dy), dxfattribs={"layer": mep_elec_layer})
+            msp.add_blockref(sym_outlet, (dw.cx + dx + 180, dw.cy + dy), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["OUTLET"] += 2
+            _add_external_leader(
+                msp,
+                (dw.cx + dx, dw.cy + dy),
+                (site_max_x + dx + 450.0, dw.cy + dy),
+                (site_max_x + dx + 850.0, dw.cy + dy),
+                "2 NGUỒN RIÊNG: MÁY SIÊU ÂM 1M8 + TỦ SẤY 1M2\n(AT 2P 32A / 20A)",
+                char_h=118.0,
+                layer=mep_elec_layer,
+                text_layer=text_layer,
+            )
+
+    # 7. Dedicated OC H400 outlets at Freezer, Kitchen Fridge, Cashier, Drink Fridge, Thần Tài, Logo Wall
+    for ap in freezers + kitchen_fridges + cashiers + drink_fridges + than_tais + logo_walls:
+        msp.add_blockref(sym_outlet, (ap.cx + dx, ap.cy + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["OUTLET"] += 1
+        if ap.role in ("FREEZER", "FRIDGE_KITCHEN"):
+            msp.add_mtext(
+                "OC H400",
+                dxfattribs={"layer": mep_elec_layer, "char_height": 85.0, "attachment_point": 5, "insert": (ap.cx + dx, ap.cy + dy + ap.d_mm * 0.5 + 110.0)},
+            )
+
+    target_wall_outlets = max(4, round(total_seats / 5))
+    y_step = max(2200.0, site_h / (target_wall_outlets / 2 + 1))
+    cur_y = site_min_y + 1500.0
+    while cur_y < site_max_y - 1000.0 and mep_counts["OUTLET"] < target_wall_outlets + 2:
+        msp.add_blockref(sym_outlet, (site_min_x + dx + 120.0, cur_y + dy), dxfattribs={"layer": mep_elec_layer})
+        msp.add_blockref(sym_outlet, (site_max_x + dx - 120.0, cur_y + dy), dxfattribs={"layer": mep_elec_layer})
+        mep_counts["OUTLET"] += 2
+        cur_y += y_step
+
+    # =========================================================================
+    # SHEETS 7..10: KT-07..KT-10 — 4 PARAMETRIC FABRICATION DETAIL SHEETS
+    # =========================================================================
+    det_counter_len = max((max(c.w_mm, c.d_mm) for c in counters), default=3600.0)
+    det_counter_d = min((min(c.w_mm, c.d_mm) for c in counters), default=900.0)
+    det_counter_d = max(800.0, min(1000.0, det_counter_d))
+    det_chop_w = max((max(c.w_mm, c.d_mm) for c in chopping_tables), default=1200.0)
+    det_chop_d = min((min(c.w_mm, c.d_mm) for c in chopping_tables), default=600.0)
+    det_rack_w = max((max(r.w_mm, r.d_mm) for r in dish_racks), default=1500.0)
+    det_rack_d = min((min(r.w_mm, r.d_mm) for r in dish_racks), default=600.0)
+
+    # KT-07: MẶT CHÍNH QUẦY RA ĐỒ
+    _, _, zx0, zy0, zw, zh = sheet_zone(6)
+    draw_frame(6, "KT-07", "MẶT CHÍNH QUẦY RA ĐỒ")
+    draw_detail_counter_front(msp, zx0, zy0, zw, zh, counter_len_mm=det_counter_len, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
+
+    # KT-08: BÀN RA ĐỒ
+    _, _, zx0, zy0, zw, zh = sheet_zone(7)
+    draw_frame(7, "KT-08", "BÀN RA ĐỒ")
+    draw_detail_serve_table(msp, zx0, zy0, zw, zh, counter_len_mm=det_counter_len, counter_d_mm=det_counter_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
+
+    # KT-09: BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ
+    _, _, zx0, zy0, zw, zh = sheet_zone(8)
+    draw_frame(8, "KT-09", "BÀN CHẶT XƯƠNG, BÀN SƠ CHẾ")
+    draw_detail_chopping_prep_table(msp, zx0, zy0, zw, zh, table_w_mm=det_chop_w, table_d_mm=det_chop_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
+
+    # KT-10: KỆ BÁT
+    _, _, zx0, zy0, zw, zh = sheet_zone(9)
+    draw_frame(9, "KT-10", "KỆ BÁT")
+    draw_detail_dish_rack(msp, zx0, zy0, zw, zh, rack_w_mm=det_rack_w, rack_d_mm=det_rack_d, layer_main=furn_layer, dim_layer=dim_layer, text_layer=text_layer)
 
     # =========================================================================
     # AUTO-PATCH (REAL DXF + BOQ INSERTION) BEFORE SAVING DXF & AUDITING
     # =========================================================================
     applied_patches: List[str] = []
 
-    # Auto-Patch 1: Ensure minimum wall fans on MB-04 match seat scale
     required_min_fans = max(2, round(total_seats / 10))
     if mep_counts["FAN_WALL"] < required_min_fans:
         missing_fans = required_min_fans - mep_counts["FAN_WALL"]
@@ -937,39 +1172,38 @@ def generate_technical_drawings(
             frac = (idx_f + 1) / (missing_fans + 1)
             py = site_min_y + 800.0 + frac * y_span
             px = (site_min_x + 180.0) if (idx_f % 2 == 0) else (site_max_x - 180.0)
-            msp.add_blockref(sym_fan, (px + mb04_dx, py + mb04_dy), dxfattribs={"layer": ceil_layer})
+            msp.add_blockref(sym_fan, (px + kt05_dx, py + kt05_dy), dxfattribs={"layer": ceil_layer})
         mep_counts["FAN_WALL"] += missing_fans
         applied_patches.append(
-            f"Auto-Patch MB-04: Đã chèn bổ sung {missing_fans} quạt ({sym_fan}) đạt tối thiểu {required_min_fans} cái cho {total_seats} ghế."
+            f"Auto-Patch KT-05: Đã chèn bổ sung {missing_fans} quạt ({sym_fan}) đạt tối thiểu {required_min_fans} cái cho {total_seats} ghế."
         )
 
-    # Auto-Patch 2: Ensure Grease Trap on MB-03 whenever counter/kitchen/dishwash exists
-    if (counters or kitchens or dishwashes) and mep_counts["GREASE_TRAP"] == 0:
-        gx_trap = site_min_x + 450.0 + mb03_dx
-        gy_trap = site_max_y - 450.0 + mb03_dy
+    if (counters or hot_items or dishwashes) and mep_counts["GREASE_TRAP"] == 0:
+        gx_trap = site_min_x + 450.0 + kt03_dx
+        gy_trap = site_max_y - 450.0 + kt03_dy
         msp.add_blockref(sym_grease, (gx_trap, gy_trap), dxfattribs={"layer": mep_plumb_layer})
         mep_counts["GREASE_TRAP"] += 1
         has_grease_trap = True
         applied_patches.append(
-            f"Auto-Patch MB-03: Đã chèn bổ sung 1 Hố ga tách mỡ ({sym_grease}) tại góc thoát nước cuối nhà."
+            f"Auto-Patch KT-03: Đã chèn bổ sung 1 Hố ga tách mỡ ({sym_grease}) tại góc thoát nước cuối nhà."
         )
 
-    # Save combined 4-sheet DXF
+    # Save combined 10-sheet DXF
     safe_proj = re.sub(r"[^A-Za-z0-9_\-]+", "_", project_name).strip("_") or "project"
     prefix = standards.brand_overrides.file_prefix
-    out_dxf = output_dir / f"{prefix}_{safe_proj}_MB01_MB04.dxf"
+    out_dxf = output_dir / f"{prefix}_{safe_proj}_KT01_KT10.dxf"
     doc.saveas(str(out_dxf))
 
-    # Render PNG preview of MB-01..MB-04 alongside DXF (safe fallback on error)
-    out_preview_png = output_dir / f"{prefix}_{safe_proj}_MB01_MB04_preview.png"
-    _render_dxf_preview_png(out_dxf, out_preview_png, dpi=160)
+    # Render PNG overview of KT-01..KT-10
+    out_preview_png = output_dir / f"{prefix}_{safe_proj}_KT01_KT10_preview.png"
+    _render_dxf_preview_png(out_dxf, out_preview_png, dpi=130)
 
-    # Export 4-page A3 PDF (MB-01..MB-04) via AutoCAD accoreconsole.exe with PdfPages fallback
+    # Export 10-page A3 PDF (KT-01..KT-10)
     sheet_windows = [
         (idx * sheet_pitch_x, 0.0, idx * sheet_pitch_x + frame_w, frame_h)
-        for idx in range(4)
+        for idx in range(10)
     ]
-    out_pdf = output_dir / f"{prefix}_{safe_proj}_MB01_MB04.pdf"
+    out_pdf = output_dir / f"{prefix}_{safe_proj}_KT01_KT10.pdf"
     plot_dxf_sheets_to_pdf(out_dxf, out_pdf, sheet_windows)
 
     # Phase 3 Reference Benchmark Audit
@@ -978,13 +1212,13 @@ def generate_technical_drawings(
         total_seats=total_seats,
         kitchen_mode=data.kitchen_mode,
         mep_counts=dict(mep_counts),
-        has_grease_trap=has_grease_trap or (len(counters) == 0 and len(kitchens) == 0 and len(dishwashes) == 0),
+        has_grease_trap=has_grease_trap or (len(counters) == 0 and len(hot_items) == 0 and len(dishwashes) == 0),
         has_mandatory_notes=True,
         brand_dir=ref_dir,
         applied_patches=applied_patches,
     )
 
-    # Build exact 100%-matching BOQ rows
+    # Build exact 100%-matching BOQ rows (including dynamically calculated main electrical panel!)
     role_counts = Counter(it.role for it in data.items)
     dw_names = " ".join(dw.block_name.upper() for dw in dishwashes)
     dishwash_is_poseidon = "POSEIDON" in dw_names or role_counts.get("DISHWASHER_POSEIDON", 0) > 0
@@ -1001,37 +1235,46 @@ def generate_technical_drawings(
         dw_boq_spec = "650x700xH1800 mm (AT 2P-40A dây 3x6 mm2)"
     elif dishwash_is_ultra18:
         dw_boq_name = "Máy rửa bát siêu âm 2 bồn 1m8 + Tủ sấy bát Newsun 1m2"
-        dw_boq_spec = "Máy 1800x800 + Tủ sấy 1270x600 (2 nguồn 1P-20A/32A)"
+        dw_boq_spec = "Máy 1800x800 + Tủ sấy 1270x600 (2 nguồn 2P-32A/20A)"
     else:
         dw_boq_name = "Khu Rửa bệt (2 vòi cấp nước + thoát sàn)"
-        dw_boq_spec = "(1200-1500)x600 mm (0 điện, nối bể tách mỡ)"
+        dw_boq_spec = "1200x600 mm (0 điện, nối bể tách mỡ)"
+
     boq_items: List[Dict[str, Any]] = [
-        {"category": "Nội thất", "name": "Bàn ăn 4 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_4").block_name if "TABLE_4" in standards.blocks_catalog else "TABLE_4", "unit": "Bộ", "qty": role_counts.get("TABLE_4", 0), "note": "Khớp 100% MB-01"},
-        {"category": "Nội thất", "name": "Bàn ăn 2 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_2").block_name if "TABLE_2" in standards.blocks_catalog else "TABLE_2", "unit": "Bộ", "qty": role_counts.get("TABLE_2", 0), "note": "Khớp 100% MB-01"},
+        {"category": "Nội thất", "name": "Bàn ăn 4 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_4").block_name if "TABLE_4" in standards.blocks_catalog else "TABLE_4", "unit": "Bộ", "qty": role_counts.get("TABLE_4", 0), "note": "Khớp 100% KT-01"},
+        {"category": "Nội thất", "name": "Bàn ăn 2 chỗ (kèm ghế)", "spec": standards.blocks_catalog.get("TABLE_2").block_name if "TABLE_2" in standards.blocks_catalog else "TABLE_2", "unit": "Bộ", "qty": role_counts.get("TABLE_2", 0), "note": "Khớp 100% KT-01"},
         {"category": "Nội thất", "name": "Tổng số chỗ ngồi", "spec": "KPI mặt bằng", "unit": "Ghế", "qty": total_seats, "note": data.kitchen_mode},
-        {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": "1000x700 mm (gần lối vào)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "MB-01"},
-        {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (tách tủ bếp)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "MB-01"},
-        {"category": "Nội thất", "name": "Bàn Thần Tài góc cửa", "spec": "500x500 mm", "unit": "Bộ", "qty": role_counts.get("THAN_TAI", 0), "note": "MB-01"},
-        {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": dw_qty, "note": "KT-01 / KT-02"},
-        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": "1500x600xH1700 mm (4 tầng)", "unit": "Chiếc", "qty": dish_rack_qty, "note": "Dùng chung cả 3 PA rửa bát"},
-        {"category": "Xây dựng & Quầy", "name": "Chiều dài hệ Quầy / Bếp", "spec": data.kitchen_mode, "unit": "md", "qty": round(counter_linear_m, 2), "note": "Đo trực tiếp từ MB-02"},
-        {"category": "Xây dựng & Quầy", "name": "Vách Logo thương hiệu (gỗ nan + bảng hộp đèn)", "spec": standards.brand_overrides.logo_wall_text, "unit": "Bộ", "qty": role_counts.get("LOGO_WALL", 0), "note": "MB-02 (đối diện lối đi vào)"},
-        {"category": "Xây dựng & Quầy", "name": "Vách kính & Biển Menu mặt Quầy Bếp", "spec": f"Khung thép đen + Alu cam + Biển Menu {standards.brand_overrides.title_block_brand_text}", "unit": "Hệ", "qty": len(counters), "note": "MB-02 (theo chuẩn 3D)"},
-        {"category": "Xây dựng & Quầy", "name": "Khu WC (Bồn cầu + Lavabo)", "spec": "Tường 110 + cửa 700 + TBVS", "unit": "Phòng", "qty": role_counts.get("WC_ZONE", 0), "note": "MB-01 / MB-02"},
-        {"category": "Xây dựng & Quầy", "name": "Tường xây mới (WALL_NEW)", "spec": "Gạch / vách xây", "unit": "md", "qty": round(wall_len_m, 2), "note": "MB-02"},
-        {"category": "Xây dựng & Quầy", "name": "Vách ngăn (PARTITION_NEW)", "spec": "Thạch cao / kính", "unit": "md", "qty": round(partition_len_m, 2), "note": "MB-02"},
-        {"category": "Điện (MEP)", "name": "Tủ điện tổng khu Bếp", "spec": "AT 3P-60A, dây 4x10 mm2", "unit": "Tủ", "qty": mep_counts.get("MEP_PANEL_60A", 0), "note": "MB-03"},
-        {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Chan / Nồi Chần", "spec": "AT 3P-32A riêng/nồi, dây 4x6 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_32A", 0), "note": "MB-03"},
-        {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Xương", "spec": "AT 3P-40A, dây 4x8 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_40A", 0), "note": "MB-03"},
-        {"category": "Điện (MEP)", "name": "Điểm nguồn CB riêng Máy rửa bát POSEIDON", "spec": "AT 3P-32A hoặc 1P-32A tùy model", "unit": "Điểm", "qty": mep_counts.get("MEP_POSEIDON_CB", 0), "note": "MB-03 (PA3 POSEIDON)"},
-        {"category": "Điện (MEP)", "name": "Ổ cắm đôi thiết bị & khu khách", "spec": sym_outlet, "unit": "Bộ", "qty": mep_counts.get("OUTLET", 0), "note": "MB-03 (H=+400mm)"},
-        {"category": "Nước (MEP)", "name": "Đầu cấp nước thiết bị / vòi", "spec": sym_faucet, "unit": "Điểm", "qty": mep_counts.get("FAUCET_SINK", 0), "note": "MB-03 (Nồi xương H=+1500mm)"},
-        {"category": "Nước (MEP)", "name": "Phễu thoát sàn", "spec": sym_drain, "unit": "Bộ", "qty": mep_counts.get("FLOOR_DRAIN", 0), "note": "MB-03"},
-        {"category": "Nước (MEP)", "name": "Hố ga tách mỡ (Grease Trap)", "spec": "Inox 304 (nối rãnh 250x200)", "unit": "Bộ", "qty": mep_counts.get("GREASE_TRAP", 0), "note": "MB-03"},
-        {"category": "Trần – Đèn – HVAC", "name": "Đèn thả tâm bàn ăn", "spec": sym_pendant, "unit": "Bộ", "qty": mep_counts.get("LIGHT_PENDANT", 0), "note": "1 bộ / bàn (MB-04)"},
-        {"category": "Trần – Đèn – HVAC", "name": "Đèn lon / Downlight", "spec": sym_downlight, "unit": "Bộ", "qty": mep_counts.get("LIGHT_DOWNLIGHT", 0), "note": "Lưới trần MB-04"},
-        {"category": "Trần – Đèn – HVAC", "name": "Quạt treo tường / trần", "spec": sym_fan, "unit": "Cái", "qty": mep_counts.get("FAN_WALL", 0), "note": "MB-04"},
-        {"category": "Trần – Đèn – HVAC", "name": "Chụp hút mùi bếp/quầy", "spec": "Inox + quạt ly tâm 400W (H>=2000mm)", "unit": "Hệ", "qty": mep_counts.get("EXHAUST_HOOD", 0), "note": "MB-04"},
+        {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": "900-1000x700 mm (gần lối vào)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "KT-01"},
+        {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (tách tủ bếp)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "KT-01"},
+        {"category": "Nội thất", "name": "Bàn Thần Tài góc cửa", "spec": "500x500 mm", "unit": "Bộ", "qty": role_counts.get("THAN_TAI", 0), "note": "KT-01"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Bếp ga công nghiệp 2 họng", "spec": "1200/1800x700 mm", "unit": "Bộ", "qty": role_counts.get("GAS_STOVE", 0), "note": "KT-01 / KT-03"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Nồi Xương hầm điện", "spec": "750x750 mm (AT 3P-40A dây 4x10)", "unit": "Bộ", "qty": role_counts.get("BONE_POT", 0), "note": "KT-01 / KT-06"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Tủ cơm công nghiệp", "spec": "1400x700 mm (AT 3P-50A dây 4x10)", "unit": "Chiếc", "qty": role_counts.get("RICE_COOKER", 0), "note": "KT-01 / KT-06"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Bàn chặt xương / Bàn sơ chế", "spec": f"{int(det_chop_w)}x{int(det_chop_d)}xH800 mm (Mặt đá 40)", "unit": "Chiếc", "qty": len(chopping_tables), "note": "KT-09"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Tủ đông bếp", "spec": "1200x650 mm (OC H400)", "unit": "Chiếc", "qty": len(freezers), "note": "KT-01 / KT-06"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Tủ mát bếp", "spec": "650x650 mm (OC H400)", "unit": "Chiếc", "qty": len(kitchen_fridges), "note": "KT-01 / KT-06"},
+        {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": dw_qty, "note": "KT-01 / KT-03 / KT-06"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": f"{int(det_rack_w)}x{int(det_rack_d)}xH1700 mm (4 tầng)", "unit": "Chiếc", "qty": dish_rack_qty, "note": "KT-10"},
+        {"category": "Xây dựng & Quầy", "name": "Chiều dài hệ Quầy / Bếp", "spec": f"L={int(det_counter_len)}mm ({data.kitchen_mode})", "unit": "md", "qty": round(counter_linear_m, 2), "note": "KT-02 / KT-07 / KT-08"},
+        {"category": "Xây dựng & Quầy", "name": "Vách Logo thương hiệu (gỗ nan + bảng hộp đèn)", "spec": standards.brand_overrides.logo_wall_text, "unit": "Bộ", "qty": role_counts.get("LOGO_WALL", 0), "note": "KT-02"},
+        {"category": "Xây dựng & Quầy", "name": "Vách kính & Biển Menu mặt Quầy Bếp", "spec": f"L={int(det_counter_len)}xH3500 (Thép 50x50 + Kính)", "unit": "Hệ", "qty": len(counters), "note": "KT-07"},
+        {"category": "Xây dựng & Quầy", "name": "Khu WC (Bồn cầu + Lavabo + Cửa D1)", "spec": "Tường 110 + cửa mở 700 + TBVS", "unit": "Phòng", "qty": role_counts.get("WC_ZONE", 0), "note": "KT-01 / KT-02"},
+        {"category": "Xây dựng & Quầy", "name": "Tường xây mới (WALL_NEW)", "spec": "Gạch / vách xây", "unit": "md", "qty": round(wall_len_m, 2), "note": "KT-02"},
+        {"category": "Xây dựng & Quầy", "name": "Vách ngăn (PARTITION_NEW)", "spec": "Vách kính / thạch cao + cửa lùa", "unit": "md", "qty": round(partition_len_m, 2), "note": "KT-02"},
+        {"category": "Điện (MEP)", "name": "Tủ điện tổng khu Bếp", "spec": f"MCCB 3P {elec_summary.mccb_rating_a}A - CÁP {elec_summary.feeder_cable_spec}", "unit": "Tủ", "qty": mep_counts.get("MEP_PANEL_MAIN", 0), "note": f"Tự tính: Pđặt={elec_summary.total_installed_kw:.1f}kW, Itt={elec_summary.design_current_a:.1f}A (KT-06)"},
+        {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Chan / Nồi Chần", "spec": "AT 3P-32A riêng/nồi, dây 4x6 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_32A", 0), "note": "KT-06"},
+        {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Nồi Xương", "spec": "AT 3P-40A, dây 4x10 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_40A", 0), "note": "KT-06"},
+        {"category": "Điện (MEP)", "name": "Điểm nguồn 3 pha Tủ cơm", "spec": "AT 3P-50A, dây 4x10 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_3PHASE_50A", 0), "note": "KT-06"},
+        {"category": "Điện (MEP)", "name": "Điểm nguồn CB riêng Máy rửa bát POSEIDON", "spec": "AT 2P-40A, dây 3x6 mm2", "unit": "Điểm", "qty": mep_counts.get("MEP_POSEIDON_CB", 0), "note": "KT-06"},
+        {"category": "Điện (MEP)", "name": "Ổ cắm đôi thiết bị & khu khách", "spec": sym_outlet, "unit": "Bộ", "qty": mep_counts.get("OUTLET", 0), "note": "KT-06 (OC H400)"},
+        {"category": "Nước (MEP)", "name": "Đầu cấp nước 2 vòi (kèm vòi xịt 8m)", "spec": sym_faucet, "unit": "Điểm", "qty": mep_counts.get("FAUCET_SINK", 0), "note": "KT-03"},
+        {"category": "Nước (MEP)", "name": "Phễu thoát sàn & Rãnh 250x200", "spec": sym_drain, "unit": "Bộ", "qty": mep_counts.get("FLOOR_DRAIN", 0), "note": "KT-03 / KT-04"},
+        {"category": "Nước (MEP)", "name": "Hố ga tách mỡ (Grease Trap)", "spec": "Inox 304 (nối rãnh 250x200 ống phi 200)", "unit": "Bộ", "qty": mep_counts.get("GREASE_TRAP", 0), "note": "KT-03"},
+        {"category": "Trần – Đèn – HVAC", "name": "Đèn thả tâm bàn ăn", "spec": sym_pendant, "unit": "Bộ", "qty": mep_counts.get("LIGHT_PENDANT", 0), "note": "1 bộ / bàn (KT-05)"},
+        {"category": "Trần – Đèn – HVAC", "name": "Đèn lon / Downlight", "spec": sym_downlight, "unit": "Bộ", "qty": mep_counts.get("LIGHT_DOWNLIGHT", 0), "note": "Lưới trần KT-05"},
+        {"category": "Trần – Đèn – HVAC", "name": "Quạt treo tường / trần", "spec": sym_fan, "unit": "Cái", "qty": mep_counts.get("FAN_WALL", 0), "note": "KT-05"},
+        {"category": "Trần – Đèn – HVAC", "name": "Quạt trần nhỏ khu bếp / ra đồ", "spec": sym_fan_ceil, "unit": "Cái", "qty": mep_counts.get("FAN_CEILING", 0), "note": "KT-05"},
+        {"category": "Trần – Đèn – HVAC", "name": "Chụp hút mùi bếp/quầy", "spec": "Quạt ly tâm 1100W, AT 2P-16A dây Cu 3x2.5 (H>2000mm)", "unit": "Hệ", "qty": mep_counts.get("EXHAUST_HOOD", 0), "note": "KT-05 / KT-06"},
     ]
     boq_items = [row for row in boq_items if row["qty"] > 0 or row["category"] == "Nội thất"]
 
@@ -1050,7 +1293,7 @@ def generate_technical_drawings(
         brand_name=standards.brand_name,
         output_dxf_path=str(out_dxf),
         boq_xlsx_path=str(out_xlsx),
-        sheets=["MB-01", "MB-02", "MB-03", "MB-04"],
+        sheets=list(SHEET_CODES_V2),
         warnings=data.warnings,
     )
     return result, scorecard

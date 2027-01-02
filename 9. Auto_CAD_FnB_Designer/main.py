@@ -22,6 +22,7 @@ from core.reference_auditor import (
     promote_project_to_reference,
 )
 from core.schemas import (
+    BrandStandards,
     CombinedZonePosition,
     CounterFacing,
     DishwashType,
@@ -86,6 +87,45 @@ def _summarize_site(site) -> Dict[str, int]:
         "obstacles": len(site.obstacles),
         "mep_points": len(site.existing_mep),
     }
+
+
+_DEFAULT_EDITOR_PALETTE = (
+    ("TABLE_4", "Bàn 4 (4 ghế)", 1200.0, 1487.0, 4, "DINING", 90.0),
+    ("TABLE_2", "Bàn 2 (2 ghế)", 1487.0, 700.0, 2, "DINING", 0.0),
+    ("TABLE_6", "Bàn 6 (6 ghế)", 1800.0, 1487.0, 6, "DINING", 90.0),
+    ("CASHIER", "Bàn Thu Ngân", 1000.0, 700.0, 0, "FRONT_SERVICE", 0.0),
+    ("DRINK_FRIDGE", "Tủ Mát Bán Nước", 700.0, 650.0, 0, "DINING_SERVICE", 0.0),
+    ("THAN_TAI", "Bàn Thần Tài", 500.0, 500.0, 0, "FRONT_DECOR", 0.0),
+)
+
+
+def _build_editor_palette(standards: BrandStandards) -> List[dict]:
+    """Return the 6 standard equipment templates for the 2D interactive editor palette."""
+    catalog = standards.blocks_catalog or {}
+    palette: List[dict] = []
+    for role, label, def_w, def_d, seats, zone, rot_deg in _DEFAULT_EDITOR_PALETTE:
+        spec = catalog.get(role)
+        use_catalog = spec is not None and spec.w_mm > 0 and spec.d_mm > 0
+        block_name = (
+            spec.block_name
+            if (spec is not None and (spec.block_name or "").strip())
+            else role
+        )
+        w_mm = round(float(spec.w_mm), 1) if use_catalog else def_w
+        d_mm = round(float(spec.d_mm), 1) if use_catalog else def_d
+        palette.append(
+            {
+                "role": role,
+                "label": label,
+                "block_name": block_name,
+                "w_mm": w_mm,
+                "d_mm": d_mm,
+                "seats": seats,
+                "zone": zone,
+                "rotation_deg": rot_deg,
+            }
+        )
+    return palette
 
 
 app = FastAPI(title="Auto CAD FnB Designer", version="1.3.0")
@@ -359,6 +399,7 @@ async def api_generate_plans(
         "site": site.model_dump(),
         "summary": _summarize_site(site),
         "plans": plan_payloads,
+        "palette": _build_editor_palette(standards),
     }
 
 

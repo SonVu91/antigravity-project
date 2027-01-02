@@ -51,7 +51,11 @@ def test_generate_3_plans_medium_rect_split_and_combined(tmp_path: Path) -> None
         )
         reloaded = ezdxf.readfile(str(out_dxf))
         inserts = list(reloaded.modelspace().query("INSERT"))
-        assert len(inserts) == len(plan.placed_blocks)
+        non_door_inserts = [i for i in inserts if i.dxf.layer != "AP_CUA"]
+        door_inserts = [i for i in inserts if i.dxf.layer == "AP_CUA"]
+        assert len(non_door_inserts) == len(plan.placed_blocks)
+        if master_blocks.is_file():
+            assert len(door_inserts) >= 1, "Expected real LQS sliding door / glass partition INSERTs on AP_CUA"
 
 
 def test_narrow_tube_shop_and_upper_floor_mode(tmp_path: Path) -> None:

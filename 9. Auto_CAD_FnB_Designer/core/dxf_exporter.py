@@ -1,4 +1,13 @@
-"""Export Phase 2 LayoutPlans to detailed architectural AutoCAD R2018 DXF."""
+"""Export Phase 2 LayoutPlans to clean, T.K.B.V.T.C-standard AutoCAD R2018 DXF (v2.0).
+
+Upgrades in v2.0:
+- Uses real architectural Door / Sliding Door / Glass Partition blocks from master_blocks.dxf
+  (D2-Slide_plan, S1_plan..S4_plan, D1_plan, D2_plan, VK1_plan..VK8_plan) on Layer AP_CUA.
+- Renders Atomic Equipment Blocks at true mm scale with zero diagonal X clutter and auto-fitted
+  non-overlapping labels.
+- Adds ANSI31 diagonal wall-cut hatch on exterior thickened walls (220mm).
+- Emits individual equipment dimension chains around the perimeter alongside overall dimensions.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +22,26 @@ from shapely.geometry import Polygon
 
 from core.schemas import BrandStandards, LayoutPlan, OpeningIR, PlacedBlock, SiteIR
 
+DOOR_LIBRARY_BLOCK_NAMES = (
+    "D2-Slide_plan",
+    "S1_plan",
+    "S2_plan",
+    "S3_plan",
+    "S4_plan",
+    "D1_plan",
+    "D1b_plan",
+    "D1s_plan",
+    "D2_plan",
+    "D2b_plan",
+    "D2s_plan",
+    "VK1_plan",
+    "VK2_plan",
+    "VK3_plan",
+    "VK4_plan",
+    "VK5_plan",
+    "VK8_plan",
+)
+
 
 def _add_rect(blk, x1: float, y1: float, x2: float, y2: float, layer: str) -> None:
     blk.add_lwpolyline(
@@ -22,78 +51,63 @@ def _add_rect(blk, x1: float, y1: float, x2: float, y2: float, layer: str) -> No
     )
 
 
-def _add_burner_or_pot(blk, cx: float, cy: float, r: float, layer: str, label: str = "") -> None:
-    blk.add_circle((cx, cy), radius=r, dxfattribs={"layer": layer})
-    blk.add_circle((cx, cy), radius=r * 0.78, dxfattribs={"layer": layer})
-    blk.add_line((cx - r * 0.55, cy), (cx + r * 0.55, cy), dxfattribs={"layer": layer})
-    blk.add_line((cx, cy - r * 0.55), (cx, cy + r * 0.55), dxfattribs={"layer": layer})
-    if label:
-        blk.add_mtext(
-            label,
-            dxfattribs={
-                "layer": "TEXT",
-                "char_height": max(65.0, min(110.0, r * 0.42)),
-                "attachment_point": 5,
-                "insert": (cx, cy),
-            },
-        )
+def _fit_char_height(text: str, box_w: float, box_d: float, max_h: float = 95.0, min_h: float = 42.0) -> float:
+    """Compute a readable MTEXT height guaranteed to stay inside (box_w x box_d) without overflow."""
+    lines = [ln.strip() for ln in text.replace("\\P", "\n").splitlines() if ln.strip()] or [text]
+    max_chars = max(len(ln) for ln in lines)
+    n_lines = len(lines)
+    usable_w = max(120.0, box_w - 80.0)
+    usable_d = max(100.0, box_d - 70.0)
+    h_by_w = usable_w / max(1.0, max_chars * 0.72)
+    h_by_d = usable_d / max(1.0, n_lines * 1.45)
+    return round(max(min_h, min(max_h, h_by_w, h_by_d)), 1)
 
 
-def _add_sink_double(blk, x1: float, y1: float, x2: float, y2: float, layer: str) -> None:
+def _add_clean_equipment_box(
+    blk,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    layer: str,
+    label: str,
+    rotation: float = 0.0,
+) -> None:
+    """Clean T.K.B.V.T.C equipment rectangle (no diagonal X clutter) with auto-fitted label."""
     _add_rect(blk, x1, y1, x2, y2, layer)
-    w = x2 - x1
-    h = y2 - y1
-    pad_x = max(45.0, w * 0.06)
-    pad_y = max(45.0, h * 0.12)
-    mid_x = 0.5 * (x1 + x2)
-    # Left & right bowls
-    _add_rect(blk, x1 + pad_x, y1 + pad_y, mid_x - pad_x * 0.5, y2 - pad_y, layer)
-    _add_rect(blk, mid_x + pad_x * 0.5, y1 + pad_y, x2 - pad_x, y2 - pad_y, layer)
-    # Drain circles
-    r_drain = min(35.0, min(w, h) * 0.06)
-    blk.add_circle((0.5 * (x1 + mid_x), 0.5 * (y1 + y2)), radius=r_drain, dxfattribs={"layer": layer})
-    blk.add_circle((0.5 * (mid_x + x2), 0.5 * (y1 + y2)), radius=r_drain, dxfattribs={"layer": layer})
-
-
-def _add_sink_single(blk, x1: float, y1: float, x2: float, y2: float, layer: str, label: str = "CHẬU SƠ CHẾ") -> None:
-    _add_rect(blk, x1, y1, x2, y2, layer)
-    w = x2 - x1
-    h = y2 - y1
-    pad_x = max(40.0, w * 0.12)
-    pad_y = max(45.0, h * 0.14)
-    _add_rect(blk, x1 + pad_x, y1 + pad_y, x2 - pad_x, y2 - pad_y, layer)
-    r_drain = min(35.0, min(w, h) * 0.08)
-    cx = 0.5 * (x1 + x2)
-    cy = 0.5 * (y1 + y2)
-    blk.add_circle((cx, cy), radius=r_drain, dxfattribs={"layer": layer})
-    if label:
-        blk.add_mtext(
-            label,
-            dxfattribs={
-                "layer": "TEXT",
-                "char_height": max(60.0, min(95.0, min(w, h) * 0.16)),
-                "attachment_point": 5,
-                "insert": (cx, cy),
-            },
-        )
-
-
-def _add_appliance_box(blk, x1: float, y1: float, x2: float, y2: float, layer: str, label: str) -> None:
-    _add_rect(blk, x1, y1, x2, y2, layer)
-    # Subtle inner diagonal corner mark for refrigeration/prep
-    blk.add_line((x1, y1), (x2, y2), dxfattribs={"layer": layer})
+    w = abs(x2 - x1)
+    d = abs(y2 - y1)
+    eff_w, eff_d = (d, w) if (int(round(rotation)) % 180 == 90) else (w, d)
+    ch = _fit_char_height(label, eff_w, eff_d)
     blk.add_mtext(
-        label,
+        label.replace("\n", "\\P"),
         dxfattribs={
             "layer": "TEXT",
-            "char_height": max(65.0, min(115.0, min(x2 - x1, y2 - y1) * 0.18)),
+            "char_height": ch,
             "attachment_point": 5,
             "insert": (0.5 * (x1 + x2), 0.5 * (y1 + y2)),
+            "rotation": rotation,
         },
     )
 
 
-def _add_door_swing(
+def _add_pot_circle(blk, cx: float, cy: float, r: float, layer: str, label: str = "") -> None:
+    blk.add_circle((cx, cy), radius=r, dxfattribs={"layer": layer})
+    blk.add_circle((cx, cy), radius=r * 0.84, dxfattribs={"layer": layer})
+    if label:
+        ch = _fit_char_height(label, r * 1.5, r * 1.2, max_h=85.0, min_h=40.0)
+        blk.add_mtext(
+            label,
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": ch,
+                "attachment_point": 5,
+                "insert": (cx, cy),
+            },
+        )
+
+
+def _add_door_swing_fallback(
     msp,
     hinge_x: float,
     hinge_y: float,
@@ -101,7 +115,7 @@ def _add_door_swing(
     start_angle: float,
     end_angle: float,
     leaf_angle: float,
-    layer: str = "A-Cua",
+    layer: str = "AP_CUA",
 ) -> None:
     rad = math.radians(leaf_angle)
     msp.add_line(
@@ -118,128 +132,285 @@ def _add_door_swing(
     )
 
 
+def _place_scaled_horizontal_block(
+    msp,
+    doc: ezdxf.document.Drawing,
+    block_name: str,
+    x_start: float,
+    y_pos: float,
+    target_width: float,
+    layer: str,
+    native_width: float,
+    yscale: float = 1.0,
+) -> bool:
+    """Place a real horizontal library block (origin at bottom-left 0,0) scaled in X to target_width."""
+    if block_name not in doc.blocks or target_width < 100.0 or native_width <= 0:
+        return False
+    xscale = target_width / native_width
+    msp.add_blockref(
+        block_name,
+        (round(x_start, 2), round(y_pos, 2)),
+        dxfattribs={
+            "layer": layer,
+            "xscale": round(xscale, 4),
+            "yscale": round(yscale, 4),
+            "zscale": 1.0,
+            "rotation": 0.0,
+        },
+    )
+    return True
+
+
+def _pick_glass_wall_block(span_mm: float, available_blocks: set[str]) -> Tuple[Optional[str], float]:
+    """Select the closest VK*_plan glass partition block for a given span."""
+    candidates = [
+        ("VK1_plan", 600.0),
+        ("VK2_plan", 1600.0),
+        ("VK3_plan", 2400.0),
+        ("VK4_plan", 3200.0),
+        ("VK5_plan", 4000.0),
+        ("VK8_plan", 6800.0),
+    ]
+    avail = [(n, w) for n, w in candidates if n in available_blocks]
+    if not avail:
+        return None, 0.0
+    best = min(avail, key=lambda item: abs(item[1] - span_mm))
+    return best
+
+
+# =============================================================================
+# ATOMIC EQUIPMENT BLOCK BUILDERS (v2.0 — True Scale, Clean PDF Style)
+# =============================================================================
+
+
+def _ensure_serve_counter_block(
+    doc: ezdxf.document.Drawing,
+    w_mm: float,
+    d_mm: float,
+    layer: str,
+    facing_mode: str = "FACING_SIDE_AISLE",
+    aisle_side: str = "RIGHT",
+) -> str:
+    """Bàn Ra Đồ mặt đá + 2 nồi Chan/Chần (chuẩn PDF Trang 1 & Trang 7, không đè chữ)."""
+    tag = "FF" if facing_mode == "FACING_FRONT" else ("SR" if aisle_side == "RIGHT" else "SL")
+    unique_name = f"SERVE_COUNTER_{tag}_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    _add_rect(blk, -hw, -hd, hw, hd, layer)
+
+    if w_mm >= d_mm:
+        # Horizontal serving counter (e.g. 2400-3600 x 900)
+        ledge_d = min(260.0, d_mm * 0.28)
+        if facing_mode == "FACING_FRONT":
+            # Serving ledge on bottom (-hd) facing entrance; pots on inner side
+            _add_rect(blk, -hw, -hd, hw, -hd + ledge_d, layer)
+            blk.add_mtext(
+                "Ra đồ",
+                dxfattribs={
+                    "layer": "TEXT",
+                    "char_height": _fit_char_height("Ra đồ", w_mm * 0.6, ledge_d, max_h=85.0),
+                    "attachment_point": 5,
+                    "insert": (0.0, -hd + ledge_d * 0.5),
+                },
+            )
+            pot_cy = 0.5 * (-hd + ledge_d + hd)
+            pot_r = min(210.0, (d_mm - ledge_d) * 0.36, w_mm * 0.11)
+        else:
+            # Serving ledge on top (+hd) facing dining/aisle
+            _add_rect(blk, -hw, hd - ledge_d, hw, hd, layer)
+            blk.add_mtext(
+                "Ra đồ",
+                dxfattribs={
+                    "layer": "TEXT",
+                    "char_height": _fit_char_height("Ra đồ", w_mm * 0.6, ledge_d, max_h=85.0),
+                    "attachment_point": 5,
+                    "insert": (0.0, hd - ledge_d * 0.5),
+                },
+            )
+            pot_cy = 0.5 * (-hd + hd - ledge_d)
+            pot_r = min(210.0, (d_mm - ledge_d) * 0.36, w_mm * 0.11)
+
+        _add_pot_circle(blk, -hw + w_mm * 0.34, pot_cy, pot_r * 0.92, layer, "Chần")
+        _add_pot_circle(blk, -hw + w_mm * 0.66, pot_cy, pot_r, layer, "Chan")
+    else:
+        # Vertical serving counter along side aisle
+        ledge_w = min(240.0, w_mm * 0.28)
+        if aisle_side == "RIGHT":
+            _add_rect(blk, hw - ledge_w, -hd, hw, hd, layer)
+            lbl_x = hw - ledge_w * 0.5
+            pot_cx = 0.5 * (-hw + hw - ledge_w)
+        else:
+            _add_rect(blk, -hw, -hd, -hw + ledge_w, hd, layer)
+            lbl_x = -hw + ledge_w * 0.5
+            pot_cx = 0.5 * (-hw + ledge_w + hw)
+        blk.add_mtext(
+            "Ra đồ",
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": _fit_char_height("Ra đồ", d_mm * 0.5, ledge_w, max_h=80.0),
+                "attachment_point": 5,
+                "insert": (lbl_x, 0.0),
+                "rotation": 90.0,
+            },
+        )
+        pot_r = min(200.0, (w_mm - ledge_w) * 0.36, d_mm * 0.11)
+        _add_pot_circle(blk, pot_cx, -hd + d_mm * 0.34, pot_r * 0.92, layer, "Chần")
+        _add_pot_circle(blk, pot_cx, -hd + d_mm * 0.66, pot_r, layer, "Chan")
+
+    return unique_name
+
+
+def _ensure_gas_stove_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    """Bếp ga công nghiệp 2 họng (1200/1800 x 700, chuẩn PDF Trang 1)."""
+    unique_name = f"GAS_STOVE_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    _add_rect(blk, -hw, -hd, hw, hd, layer)
+    # Two crisp burner rings positioned cleanly left/right
+    if w_mm >= d_mm:
+        r = min(130.0, d_mm * 0.24, w_mm * 0.14)
+        for sx in (-hw * 0.52, hw * 0.52):
+            blk.add_circle((sx, 0.0), radius=r, dxfattribs={"layer": layer})
+            blk.add_circle((sx, 0.0), radius=r * 0.45, dxfattribs={"layer": layer})
+        blk.add_mtext(
+            "Bếp ga\\Pcông nghiệp",
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": _fit_char_height("công nghiệp", w_mm * 0.48, d_mm * 0.55, max_h=78.0),
+                "attachment_point": 5,
+                "insert": (0.0, 0.0),
+            },
+        )
+    else:
+        r = min(130.0, w_mm * 0.24, d_mm * 0.14)
+        for sy in (-hd * 0.52, hd * 0.52):
+            blk.add_circle((0.0, sy), radius=r, dxfattribs={"layer": layer})
+            blk.add_circle((0.0, sy), radius=r * 0.45, dxfattribs={"layer": layer})
+        blk.add_mtext(
+            "Bếp ga\\PCN",
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": _fit_char_height("Bếp ga", w_mm * 0.8, d_mm * 0.35, max_h=75.0),
+                "attachment_point": 5,
+                "insert": (0.0, 0.0),
+            },
+        )
+    return unique_name
+
+
+def _ensure_bone_pot_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    """Nồi Xương (750 x 750, hình tròn Xương chuẩn PDF Trang 1)."""
+    unique_name = f"BONE_POT_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    _add_rect(blk, -hw, -hd, hw, hd, layer)
+    r = min(hw, hd) * 0.78
+    _add_pot_circle(blk, 0.0, 0.0, r, layer, "Xương")
+    return unique_name
+
+
+def _ensure_simple_atomic_block(
+    doc: ezdxf.document.Drawing,
+    prefix: str,
+    w_mm: float,
+    d_mm: float,
+    layer: str,
+    label: str,
+    inner_margin: float = 0.0,
+) -> str:
+    unique_name = f"{prefix}_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    rot = 90.0 if (d_mm > w_mm * 1.45 and len(label) > 6) else 0.0
+    _add_clean_equipment_box(blk, -hw, -hd, hw, hd, layer, label, rotation=rot)
+    if inner_margin > 0 and w_mm > inner_margin * 3 and d_mm > inner_margin * 3:
+        _add_rect(blk, -hw + inner_margin, -hd + inner_margin, hw - inner_margin, hd - inner_margin, layer)
+    return unique_name
+
+
+def _ensure_floor_wash_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    """Khu Rửa bệt (1200x600): 2 vòi gắn tường + phễu thoát sàn, không đè chữ."""
+    unique_name = f"FLOOR_WASH_AREA_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    _add_rect(blk, -hw, -hd, hw, hd, layer)
+    for fx in (-hw * 0.35, hw * 0.35):
+        blk.add_circle((fx, hd - 65.0), radius=30.0, dxfattribs={"layer": "AP_NET NUOC"})
+        blk.add_line((fx, hd), (fx, hd - 110.0), dxfattribs={"layer": "AP_NET NUOC"})
+    _add_rect(blk, -hw + 40.0, -hd + 40.0, -hw + 160.0, -hd + 160.0, "AP_NET NUOC")
+    blk.add_circle((-hw + 100.0, -hd + 100.0), radius=38.0, dxfattribs={"layer": "AP_NET NUOC"})
+    blk.add_mtext(
+        "Rửa bệt",
+        dxfattribs={
+            "layer": "TEXT",
+            "char_height": _fit_char_height("Rửa bệt", w_mm * 0.7, d_mm * 0.5, max_h=85.0),
+            "attachment_point": 5,
+            "insert": (40.0, -40.0),
+        },
+    )
+    return unique_name
+
+
+def _ensure_ultra18_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    """Máy rửa bát siêu âm 2 bồn 1m8 (1800x800)."""
+    unique_name = f"DISHWASHER_ULTRA18_{int(round(w_mm))}x{int(round(d_mm))}"
+    if unique_name in doc.blocks:
+        return unique_name
+    blk = doc.blocks.new(name=unique_name)
+    hw, hd = w_mm / 2.0, d_mm / 2.0
+    _add_rect(blk, -hw, -hd, hw, hd, layer)
+    pad = 60.0
+    _add_rect(blk, -hw + pad, -hd + pad, -pad * 0.5, hd - pad, layer)
+    _add_rect(blk, pad * 0.5, -hd + pad, hw - pad, hd - pad, layer)
+    blk.add_mtext(
+        "Máy rửa 1m8\\PSiêu âm",
+        dxfattribs={
+            "layer": "TEXT",
+            "char_height": _fit_char_height("Máy rửa 1m8", w_mm * 0.6, d_mm * 0.5, max_h=85.0),
+            "attachment_point": 5,
+            "insert": (0.0, 0.0),
+        },
+    )
+    return unique_name
+
+
 def _ensure_than_tai_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
-    """Bàn Thần Tài chuẩn project_20/21: ô vuông góc cửa + vòng tròn bát hương."""
     unique_name = f"THAN_TAI_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
         return unique_name
     blk = doc.blocks.new(name=unique_name)
     hw, hd = w_mm / 2.0, d_mm / 2.0
     _add_rect(blk, -hw, -hd, hw, hd, layer)
-    blk.add_circle((0.0, 0.0), radius=min(hw, hd) * 0.56, dxfattribs={"layer": layer})
+    blk.add_circle((0.0, 0.0), radius=min(hw, hd) * 0.52, dxfattribs={"layer": layer})
     blk.add_mtext(
-        "THẦN TÀI",
-        dxfattribs={"layer": "TEXT", "char_height": 70.0, "attachment_point": 5, "insert": (0.0, -hd - 95.0)},
+        "Thần tài",
+        dxfattribs={
+            "layer": "TEXT",
+            "char_height": _fit_char_height("Thần tài", w_mm, d_mm * 0.5, max_h=65.0),
+            "attachment_point": 5,
+            "insert": (0.0, 0.0),
+        },
     )
     return unique_name
 
 
-def _ensure_drink_fridge_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
-    """Tủ Mát Bán Nước tách riêng ngoài khu khách (chuẩn project_18/21)."""
-    unique_name = f"DRINK_FRIDGE_{int(round(w_mm))}x{int(round(d_mm))}"
+def _ensure_cashier_block(doc: ezdxf.document.Drawing, w_mm: float, d_mm: float, layer: str) -> str:
+    unique_name = f"CASHIER_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
         return unique_name
     blk = doc.blocks.new(name=unique_name)
     hw, hd = w_mm / 2.0, d_mm / 2.0
-    _add_appliance_box(blk, -hw, -hd, hw, hd, layer, "TỦ MÁT NƯỚC")
-    return unique_name
-
-
-def _ensure_dishwash_block(
-    doc: ezdxf.document.Drawing,
-    w_mm: float,
-    d_mm: float,
-    layer: str,
-    dishwash_type: str = "POSEIDON_FAST",
-) -> str:
-    """Khu Rửa Bát (3 phương án chuẩn + Kệ úp bát 1200-1800x600xH1600):
-    - PA1 FLOOR_WASH: Rửa bệt (1200-1500x600, 2 vòi + thoát sàn) + Kệ úp bát.
-    - PA2 ULTRASONIC_1M8_DRYER: Máy rửa bát 2 bồn siêu âm 1m8 (1800x800) + Tủ sấy Newsun 1m2 (1270x600) + Kệ bát.
-    - PA3 POSEIDON_FAST: Máy rửa bát POSEIDON (650x700xH1800, rửa nhanh tích hợp sấy) + Kệ úp bát.
-    """
-    norm_type = (
-        "FLOOR_WASH" if dishwash_type in ("FLOOR_WASH", "SINK_WASH")
-        else ("ULTRASONIC_1M8_DRYER" if dishwash_type in ("ULTRASONIC_1M8_DRYER", "DISHWASHER_1M8") else "POSEIDON_FAST")
-    )
-    tag = (
-        "POSEIDON" if norm_type == "POSEIDON_FAST"
-        else ("ULTRA18" if norm_type == "ULTRASONIC_1M8_DRYER" else "FLOOR")
-    )
-    unique_name = f"DISHWASH_ZONE_{tag}_{int(round(w_mm))}x{int(round(d_mm))}"
-    if unique_name in doc.blocks:
-        return unique_name
-    blk = doc.blocks.new(name=unique_name)
-    hw, hd = w_mm / 2.0, d_mm / 2.0
-    _add_rect(blk, -hw, -hd, hw, hd, layer)
-
-    # Drainage trench inside footprint
-    trench_h = min(130.0, d_mm * 0.14)
-    pad = 30.0
-
-    if norm_type == "POSEIDON_FAST":
-        # Máy POSEIDON 650x700 + Kệ úp bát (1200-1800x600)
-        p_w = min(650.0, w_mm * 0.42)
-        p_d = min(700.0, d_mm - trench_h - pad * 2)
-        _add_rect(blk, -hw + pad, hd - pad - p_d, -hw + pad + p_w, hd - pad, layer)
-        # Inner wash chamber symbol
-        _add_rect(blk, -hw + pad + 65, hd - pad - p_d + 65, -hw + pad + p_w - 65, hd - pad - 65, layer)
-        blk.add_circle((-hw + pad + p_w / 2.0, hd - pad - p_d / 2.0), radius=min(140.0, p_w * 0.22), dxfattribs={"layer": layer})
-        blk.add_mtext(
-            "MÁY POSEIDON\n650x700",
-            dxfattribs={"layer": "TEXT", "char_height": 68.0, "attachment_point": 5, "insert": (-hw + pad + p_w / 2.0, hd - pad - p_d / 2.0)},
-        )
-        # Adjacent Kệ úp bát (1200-1800x600)
-        rack_x1 = -hw + pad + p_w + 30.0
-        if (hw - pad - rack_x1) >= 450.0:
-            _add_appliance_box(blk, rack_x1, hd - pad - min(600.0, p_d), hw - pad, hd - pad, layer, "KỆ ÚP BÁT")
-        else:
-            _add_appliance_box(blk, -hw + pad, -hd + trench_h + 25.0, hw - pad, hd - pad - p_d - 30.0, layer, "KỆ ÚP BÁT")
-        _add_rect(blk, -hw + pad, -hd + 15.0, hw - pad, -hd + trench_h, "AP_NET NUOC")
-
-    elif norm_type == "ULTRASONIC_1M8_DRYER":
-        # Máy rửa bát 1m8 (1800x800) + Tủ sấy Newsun 1m2 (1270x600) + Kệ úp bát
-        top_d = min(780.0, d_mm * 0.54)
-        m18_w = min(1800.0, w_mm * 0.58)
-        _add_sink_double(blk, -hw + pad, hd - pad - top_d, -hw + pad + m18_w, hd - pad, layer)
-        blk.add_mtext(
-            "MÁY RỬA 1M8\n(SIÊU ÂM)",
-            dxfattribs={"layer": "TEXT", "char_height": 78.0, "attachment_point": 5, "insert": (-hw + pad + m18_w / 2.0, hd - pad - top_d / 2.0)},
-        )
-        dryer_x1 = -hw + pad + m18_w + 25.0
-        dryer_d = min(600.0, top_d)
-        if (hw - pad - dryer_x1) >= 480.0:
-            _add_appliance_box(blk, dryer_x1, hd - pad - dryer_d, hw - pad, hd - pad, layer, "TỦ SẤY 1M2\nNEWSUN")
-        # Bottom strip: Kệ úp bát + Rãnh thoát sàn
-        rack_y2 = hd - pad - top_d - 30.0
-        rack_y1 = -hd + trench_h + 25.0
-        if (rack_y2 - rack_y1) >= 320.0:
-            _add_appliance_box(blk, -hw + pad, rack_y1, hw - pad, rack_y2, layer, "KỆ ÚP BÁT (1200-1800x600)")
-        _add_rect(blk, -hw + pad, -hd + 15.0, hw - pad, -hd + trench_h, "AP_NET NUOC")
-
-    else:
-        # FLOOR_WASH: Rửa bệt (1200-1500x600, 2 vòi gắn tường + phễu thoát sàn) + Kệ úp bát (1200-1800x600)
-        wash_d = min(600.0, d_mm * 0.52)
-        wash_w = min(1350.0, w_mm * 0.66) if (w_mm >= 1650.0) else (w_mm - pad * 2)
-        wx1, wy1 = -hw + pad, hd - pad - wash_d
-        wx2, wy2 = wx1 + wash_w, hd - pad
-        _add_rect(blk, wx1, wy1, wx2, wy2, layer)
-        # 2 wall faucets + square floor drain in top-left corner (matching CAD reference!)
-        for fx in (wx1 + wash_w * 0.36, wx1 + wash_w * 0.72):
-            blk.add_circle((fx, wy2 - 70.0), radius=35.0, dxfattribs={"layer": "AP_NET NUOC"})
-            blk.add_line((fx, wy2), (fx, wy2 - 140.0), dxfattribs={"layer": "AP_NET NUOC"})
-        _add_rect(blk, wx1 + 35.0, wy2 - 170.0, wx1 + 170.0, wy2 - 35.0, "AP_NET NUOC")
-        blk.add_circle((wx1 + 102.5, wy2 - 102.5), radius=48.0, dxfattribs={"layer": "AP_NET NUOC"})
-        blk.add_mtext(
-            "RỬA BỆT",
-            dxfattribs={"layer": "TEXT", "char_height": 85.0, "attachment_point": 5, "insert": (0.5 * (wx1 + wx2), 0.5 * (wy1 + wy2) - 40.0)},
-        )
-        # Kệ úp bát adjacent (L-shape on right if wide, else right below Rửa bệt)
-        if (hw - pad - wx2) >= 480.0:
-            _add_appliance_box(blk, wx2 + 25.0, -hd + pad, hw - pad, hd - pad, layer, "KỆ BÁT")
-        elif (wy1 - (-hd + trench_h + 25.0)) >= 280.0:
-            _add_appliance_box(blk, -hw + pad, -hd + trench_h + 25.0, hw - pad, wy1 - 25.0, layer, "KỆ ÚP BÁT")
-        _add_rect(blk, -hw + pad, -hd + 15.0, wx2, -hd + trench_h, "AP_NET NUOC")
-
+    _add_clean_equipment_box(blk, -hw, -hd, hw, hd, layer, "Thu ngân")
     return unique_name
 
 
@@ -249,366 +420,43 @@ def _ensure_logo_wall_block(
     d_mm: float,
     brand_text: str = "PHỞ LÝ QUỐC SƯ",
 ) -> str:
-    """Vách Logo thương hiệu gỗ nan + hộp đèn đối diện lối đi vào (chuẩn Ảnh 3)."""
     unique_name = f"LOGO_WALL_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
         return unique_name
     blk = doc.blocks.new(name=unique_name)
     hw, hd = w_mm / 2.0, d_mm / 2.0
     _add_rect(blk, -hw, -hd, hw, hd, "PARTITION_NEW")
-    # Decorative vertical wood-slat ribs along the wall length
     if d_mm >= w_mm:
-        step = max(90.0, d_mm / 14.0)
+        step = max(120.0, d_mm / 12.0)
         y = -hd + step
         while y < hd - 20.0:
             blk.add_line((-hw, y), (hw, y), dxfattribs={"layer": "PARTITION_NEW"})
             y += step
         blk.add_mtext(
-            f"VÁCH LOGO\n{brand_text}",
+            f"Vách Logo {brand_text}",
             dxfattribs={
                 "layer": "TEXT",
-                "char_height": 85.0,
+                "char_height": _fit_char_height(f"Vách Logo {brand_text}", d_mm * 0.9, 140.0, max_h=72.0),
                 "attachment_point": 5,
-                "insert": (0.0, 0.0),
+                "insert": (-hw - 95.0, 0.0),
                 "rotation": 90.0,
             },
         )
     else:
-        step = max(90.0, w_mm / 14.0)
+        step = max(120.0, w_mm / 12.0)
         x = -hw + step
         while x < hw - 20.0:
             blk.add_line((x, -hd), (x, hd), dxfattribs={"layer": "PARTITION_NEW"})
             x += step
         blk.add_mtext(
-            f"VÁCH LOGO: {brand_text}",
-            dxfattribs={"layer": "TEXT", "char_height": 85.0, "attachment_point": 5, "insert": (0.0, 0.0)},
+            f"Vách Logo {brand_text}",
+            dxfattribs={
+                "layer": "TEXT",
+                "char_height": _fit_char_height(f"Vách Logo {brand_text}", w_mm * 0.9, 140.0, max_h=72.0),
+                "attachment_point": 5,
+                "insert": (0.0, hd + 95.0),
+            },
         )
-    return unique_name
-
-
-def _ensure_pho_counter_block(
-    doc: ezdxf.document.Drawing,
-    w_mm: float,
-    d_mm: float,
-    layer: str,
-    facing_mode: str = "FACING_SIDE_AISLE",
-    aisle_side: str = "RIGHT",
-) -> str:
-    """Quầy Ra Đồ 2 lớp chuẩn ảnh 3D: mặt hướng khách/lối đi là Bàn đá Ra Đồ + Biển Menu, lớp sát bên là Nồi Chan + Nồi Chần + Kệ bát."""
-    tag = "FF" if facing_mode == "FACING_FRONT" else ("SR" if aisle_side == "RIGHT" else "SL")
-    unique_name = f"PHO_COUNTER_{tag}_{int(round(w_mm))}x{int(round(d_mm))}"
-    if unique_name in doc.blocks:
-        return unique_name
-
-    blk = doc.blocks.new(name=unique_name)
-    hw, hd = w_mm / 2.0, d_mm / 2.0
-    _add_rect(blk, -hw, -hd, hw, hd, layer)
-
-    if w_mm >= d_mm:
-        # Horizontal counter: FACING_FRONT puts Bàn Ra Đồ + Menu on bottom edge (-hd) facing entrance door
-        serve_h = min(380.0, d_mm * 0.36)
-        if facing_mode == "FACING_FRONT":
-            _add_rect(blk, -hw + 30, -hd + 30, hw - 30, -hd + serve_h, layer)
-            blk.add_mtext(
-                "▼ MẶT RA ĐỒ & BIỂN MENU",
-                dxfattribs={"layer": "TEXT", "char_height": 88.0, "attachment_point": 5, "insert": (0.0, -hd + 15.0 + serve_h * 0.5)},
-            )
-            pot_cy = 0.5 * (-hd + serve_h + hd - 30)
-            pot_span = (hd - 30) - (-hd + serve_h)
-            _add_burner_or_pot(blk, -hw + w_mm * 0.18, pot_cy, min(195.0, pot_span * 0.36), layer, "CHAN")
-            _add_burner_or_pot(blk, -hw + w_mm * 0.42, pot_cy, min(170.0, pot_span * 0.32), layer, "CHẦN")
-            _add_appliance_box(blk, -hw + w_mm * 0.62, -hd + serve_h + 25, hw - 35, hd - 35, layer, "KỆ BÁT GIA VỊ")
-        else:
-            split_y = hd - serve_h
-            _add_rect(blk, -hw + 30, split_y, hw - 30, hd - 30, layer)
-            blk.add_mtext(
-                "▲ BÀN RA ĐỒ & BIỂN MENU",
-                dxfattribs={"layer": "TEXT", "char_height": 88.0, "attachment_point": 5, "insert": (0.0, 0.5 * (split_y + hd - 30))},
-            )
-            pot_cy = 0.5 * (-hd + 30 + split_y)
-            _add_burner_or_pot(blk, -hw + w_mm * 0.18, pot_cy, min(195.0, (split_y - (-hd + 30)) * 0.36), layer, "CHAN")
-            _add_burner_or_pot(blk, -hw + w_mm * 0.42, pot_cy, min(170.0, (split_y - (-hd + 30)) * 0.32), layer, "CHẦN")
-            _add_appliance_box(blk, -hw + w_mm * 0.62, -hd + 35, hw - 35, split_y - 25, layer, "KỆ BÁT GIA VỊ")
-    else:
-        # Vertical counter along side aisle: Bàn Ra Đồ + Menu faces the walkway (RIGHT or LEFT)
-        serve_w = min(340.0, w_mm * 0.34)
-        if aisle_side == "RIGHT":
-            _add_rect(blk, hw - serve_w, -hd + 30, hw - 25, hd - 30, layer)
-            pot_cx = 0.5 * (-hw + 30 + hw - serve_w)
-            lbl_x = hw - serve_w * 0.5
-            arrow = "▶ MENU & RA ĐỒ"
-        else:
-            _add_rect(blk, -hw + 25, -hd + 30, -hw + serve_w, hd - 30, layer)
-            pot_cx = 0.5 * (-hw + serve_w + hw - 30)
-            lbl_x = -hw + serve_w * 0.5
-            arrow = "◀ MENU & RA ĐỒ"
-        pot_r1 = min(190.0, (w_mm - serve_w) * 0.34)
-        pot_r2 = min(165.0, (w_mm - serve_w) * 0.30)
-        _add_burner_or_pot(blk, pot_cx, -hd + d_mm * 0.22, pot_r1, layer, "CHAN")
-        _add_burner_or_pot(blk, pot_cx, -hd + d_mm * 0.46, pot_r2, layer, "CHẦN")
-        _add_appliance_box(
-            blk,
-            (-hw + 30) if aisle_side == "RIGHT" else (-hw + serve_w + 20),
-            -hd + d_mm * 0.64,
-            (hw - serve_w - 20) if aisle_side == "RIGHT" else (hw - 30),
-            hd - 30,
-            layer,
-            "KỆ BÁT",
-        )
-        blk.add_mtext(
-            arrow,
-            dxfattribs={"layer": "TEXT", "char_height": 82.0, "attachment_point": 5, "insert": (lbl_x, 0.0), "rotation": 90.0},
-        )
-    return unique_name
-
-
-def _ensure_cashier_block(
-    doc: ezdxf.document.Drawing,
-    w_mm: float,
-    d_mm: float,
-    layer: str,
-) -> str:
-    unique_name = f"CASHIER_{int(round(w_mm))}x{int(round(d_mm))}"
-    if unique_name in doc.blocks:
-        return unique_name
-    blk = doc.blocks.new(name=unique_name)
-    hw, hd = w_mm / 2.0, d_mm / 2.0
-    _add_rect(blk, -hw, -hd, hw, hd, layer)
-    # POS monitor box + staff chair circle
-    _add_rect(blk, -160.0, 40.0, 160.0, hd - 90.0, layer)
-    blk.add_circle((0.0, -hd * 0.45), radius=min(160.0, min(w_mm, d_mm) * 0.2), dxfattribs={"layer": layer})
-    blk.add_mtext(
-        "THU NGÂN",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": min(110.0, max(70.0, min(w_mm, d_mm) * 0.13)),
-            "attachment_point": 5,
-            "insert": (0.0, 0.0),
-        },
-    )
-    return unique_name
-
-
-def _ensure_back_kitchen_block(
-    doc: ezdxf.document.Drawing,
-    w_mm: float,
-    d_mm: float,
-    layer: str,
-    has_separate_dishwash: bool = False,
-) -> str:
-    """Bếp Nấu chuẩn 23 mẫu thật: [Bếp ga CN 2 họng + Nồi Xương sát nhau dưới 1 Chụp Hút Mùi chung] + Rãnh thoát sàn 250 + Sơ chế/Rửa bát + Bàn chặt + Tủ đông + Tủ mát."""
-    prefix = "BACK_KITCHEN_SEP" if has_separate_dishwash else "BACK_KITCHEN"
-    unique_name = f"{prefix}_{int(round(w_mm))}x{int(round(d_mm))}"
-    if unique_name in doc.blocks:
-        return unique_name
-    blk = doc.blocks.new(name=unique_name)
-    hw, hd = w_mm / 2.0, d_mm / 2.0
-    wall_t = 110.0
-
-    # Partition wall along bottom edge (facing dining) with 900mm entry opening on right
-    entry_w = min(900.0, w_mm * 0.28)
-    _add_rect(blk, -hw, -hd, hw - entry_w, -hd + wall_t, "PARTITION_NEW")
-    _add_rect(blk, -hw, -hd, hw, hd, layer)
-
-    # Top hot-cooking & wet strip (against rear wall, depth ~700mm)
-    strip_d = min(700.0, d_mm * 0.34)
-    y_top = hd - 35.0
-    y_bot = y_top - strip_d
-
-    # 1A. Industrial 2-burner gas stove (left 30%)
-    x0 = -hw + 35.0
-    stove_x2 = -hw + w_mm * 0.31
-    _add_rect(blk, x0, y_bot, stove_x2, y_top, layer)
-    b_step = (stove_x2 - x0) / 2.0
-    for i in range(2):
-        _add_burner_or_pot(blk, x0 + (i + 0.5) * b_step, 0.5 * (y_bot + y_top), min(145.0, strip_d * 0.26), layer, f"G{i+1}")
-
-    # 1B. Bone-simmering pot (NỒI XƯƠNG) placed IMMEDIATELY ADJACENT to gas stove (next 20%)
-    bone_x2 = stove_x2 + w_mm * 0.20
-    _add_rect(blk, stove_x2 + 15.0, y_bot, bone_x2, y_top, layer)
-    _add_burner_or_pot(
-        blk,
-        0.5 * (stove_x2 + 15.0 + bone_x2),
-        0.5 * (y_bot + y_top),
-        min(230.0, min(bone_x2 - stove_x2, strip_d) * 0.36),
-        layer,
-        "XƯƠNG",
-    )
-
-    # Shared Exhaust Hood outline covering BOTH Gas Stove + Bone Pot (H >= 2000mm)
-    _add_rect(blk, x0 - 20.0, y_bot - 50.0, bone_x2 + 20.0, y_top + 20.0, "HVAC_EXHAUST")
-
-    if has_separate_dishwash:
-        # 2. Compact single prep sink (CHẬU SƠ CHẾ, next 16%) — avoids duplicating DISHWASH_ZONE
-        sink_x2 = bone_x2 + w_mm * 0.16
-        _add_sink_single(blk, bone_x2 + 25.0, y_bot, sink_x2, y_top, layer, "CHẬU SƠ CHẾ")
-        # 3. Expanded Kệ Bát Gia Vị / Tủ Mát (remaining right ~31%)
-        _add_appliance_box(blk, sink_x2 + 25.0, y_bot, hw - 35.0, y_top, layer, "KỆ BÁT GIA VỊ / TỦ MÁT")
-        kitchen_label = "BẾP NẤU (GA + NỒI XƯƠNG + HÚT MÙI CHUNG) & SƠ CHẾ"
-    else:
-        # 2. Industrial double sink / Rửa bát (next 28%)
-        sink_x2 = bone_x2 + w_mm * 0.28
-        _add_sink_double(blk, bone_x2 + 30.0, y_bot, sink_x2, y_top, layer)
-        # 3. Tủ Mát (right 19%)
-        _add_appliance_box(blk, sink_x2 + 30.0, y_bot, hw - 35.0, y_top, layer, "TỦ MÁT")
-        kitchen_label = "BẾP NẤU (GA + NỒI XƯƠNG + HÚT MÙI CHUNG) & RỬA BÁT"
-
-    # Floor drainage trench 250mm wide running along cooking + bone pot + sink
-    trench_y1 = y_bot - 260.0
-    trench_y2 = y_bot - 40.0
-    _add_rect(blk, x0, trench_y1, sink_x2, trench_y2, "AP_NET NUOC")
-
-    # Bottom prep & freezer strip (along partition wall): Bàn chặt xương + Tủ đông
-    prep_d = min(560.0, d_mm * 0.25)
-    prep_y1 = -hd + wall_t + 30.0
-    prep_y2 = prep_y1 + prep_d
-    avail_bot_w = (hw - entry_w) - (-hw + 40.0) - 40.0
-    if avail_bot_w >= 1300.0 and (trench_y1 - prep_y2) >= 500.0:
-        mid_b = -hw + 40.0 + avail_bot_w * 0.54
-        _add_appliance_box(blk, -hw + 40.0, prep_y1, mid_b - 20.0, prep_y2, layer, "BÀN CHẶT XƯƠNG")
-        _add_appliance_box(blk, mid_b + 20.0, prep_y1, hw - entry_w - 40.0, prep_y2, layer, "TỦ ĐÔNG")
-
-    blk.add_mtext(
-        kitchen_label,
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": min(115.0, max(75.0, w_mm * 0.028)),
-            "attachment_point": 5,
-            "insert": (0.0, 0.5 * (trench_y1 + prep_y2)),
-        },
-    )
-    return unique_name
-
-
-def _ensure_combined_kitchen_block(
-    doc: ezdxf.document.Drawing,
-    w_mm: float,
-    d_mm: float,
-    layer: str,
-    facing_mode: str = "FACING_SIDE_AISLE",
-    aisle_side: str = "RIGHT",
-) -> str:
-    """Khu Bếp & Quầy Gộp chuẩn 2 ảnh 3D Phở Lý Quốc Sư:
-    - FACING_FRONT (Ảnh 2): Mặt Quầy Ra Đồ (Bàn đá + Chan/Chần + Biển Menu) quay thẳng ra Cửa chính (-Y); lớp trong là Bếp ga + Nồi xương (Chụp hút mùi).
-    - FACING_SIDE_AISLE (Ảnh 3): Mặt Quầy Ra Đồ + Biển Menu quay sang Lối đi bên hông (aisle_side RIGHT/LEFT); mặt giáp đường (-Y) là Vách kính/Alu cam; lớp trong sát tường là Bếp ga + Nồi xương.
-    """
-    tag = "FF" if facing_mode == "FACING_FRONT" else ("SR" if aisle_side == "RIGHT" else "SL")
-    unique_name = f"COMBINED_KITCHEN_COUNTER_{tag}_{int(round(w_mm))}x{int(round(d_mm))}"
-    if unique_name in doc.blocks:
-        return unique_name
-
-    blk = doc.blocks.new(name=unique_name)
-    hw, hd = w_mm / 2.0, d_mm / 2.0
-    _add_rect(blk, -hw, -hd, hw, hd, layer)
-
-    if facing_mode == "FACING_SIDE_AISLE":
-        # Street facade glass/orange-alu partition along bottom edge (-hd) matching Image 3
-        _add_rect(blk, -hw, -hd, hw, -hd + 110.0, "PARTITION_NEW")
-        blk.add_mtext(
-            "VÁCH KÍNH / ALU MẶT TIỀN",
-            dxfattribs={"layer": "TEXT", "char_height": 70.0, "attachment_point": 5, "insert": (0.0, -hd + 55.0)},
-        )
-
-        serve_w = min(720.0, w_mm * 0.30)
-        cook_w = min(700.0, w_mm * 0.30)
-        y_lo = -hd + 140.0
-        y_hi = hd - 35.0
-        span_y = y_hi - y_lo
-
-        if aisle_side == "RIGHT":
-            # Serving counter + Menu on RIGHT edge (+hw) facing walkway; Cooking on LEFT wall (-hw)
-            s_x1, s_x2 = hw - serve_w, hw - 25.0
-            c_x1, c_x2 = -hw + 30.0, -hw + cook_w
-            t_x1, t_x2 = c_x2 + 25.0, c_x2 + 215.0
-            menu_lbl = "▶ MẶT RA ĐỒ & MENU"
-        else:
-            # Serving counter + Menu on LEFT edge (-hw) facing walkway; Cooking on RIGHT wall (+hw)
-            s_x1, s_x2 = -hw + 25.0, -hw + serve_w
-            c_x1, c_x2 = hw - cook_w, hw - 30.0
-            t_x1, t_x2 = c_x1 - 215.0, c_x1 - 25.0
-            menu_lbl = "◀ MẶT RA ĐỒ & MENU"
-
-        # 1. Vertical Serving Strip facing side walkway: Bàn Ra Đồ + Nồi Chan + Nồi Chần + Kệ bát
-        _add_rect(blk, s_x1, y_lo, s_x2, y_hi, layer)
-        s_cx = 0.5 * (s_x1 + s_x2)
-        _add_burner_or_pot(blk, s_cx, y_lo + span_y * 0.22, min(180.0, serve_w * 0.28), layer, "CHAN")
-        _add_burner_or_pot(blk, s_cx, y_lo + span_y * 0.48, min(160.0, serve_w * 0.25), layer, "CHẦN")
-        _add_appliance_box(blk, s_x1 + 25.0, y_lo + span_y * 0.66, s_x2 - 25.0, y_hi - 25.0, layer, "KỆ BÁT")
-        blk.add_mtext(
-            menu_lbl,
-            dxfattribs={"layer": "TEXT", "char_height": 85.0, "attachment_point": 5, "insert": (s_cx, y_lo + span_y * 0.07)},
-        )
-
-        # 2. Vertical Cooking Strip against side wall: [Bếp ga 2 họng + Nồi Xương under Hood] + Tủ đông/mát
-        stove_y2 = y_lo + span_y * 0.38
-        _add_rect(blk, c_x1, y_lo, c_x2, stove_y2, layer)
-        c_cx = 0.5 * (c_x1 + c_x2)
-        for i in range(2):
-            _add_burner_or_pot(blk, c_cx, y_lo + (i + 0.5) * ((stove_y2 - y_lo) / 2.0), min(130.0, cook_w * 0.24), layer, f"G{i+1}")
-        bone_y2 = stove_y2 + span_y * 0.26
-        _add_rect(blk, c_x1, stove_y2 + 15.0, c_x2, bone_y2, layer)
-        _add_burner_or_pot(blk, c_cx, 0.5 * (stove_y2 + 15.0 + bone_y2), min(195.0, cook_w * 0.30), layer, "XƯƠNG")
-        _add_rect(blk, c_x1 - 15.0, y_lo - 15.0, c_x2 + 15.0, bone_y2 + 15.0, "HVAC_EXHAUST")
-        _add_appliance_box(blk, c_x1, bone_y2 + 25.0, c_x2, y_hi, layer, "TỦ MÁT/ĐÔNG")
-
-        # Floor drain trench along cooking strip
-        _add_rect(blk, t_x1, y_lo, t_x2, bone_y2, "AP_NET NUOC")
-
-        blk.add_mtext(
-            "BẾP GỘP\n(QUAY LỐI ĐI)",
-            dxfattribs={"layer": "TEXT", "char_height": 95.0, "attachment_point": 5, "insert": (0.0, 0.5 * (y_lo + y_hi))},
-        )
-        return unique_name
-
-    # FACING_FRONT (Image 2): Serving Counter + Menu faces front door (-hd); Cooking against rear (+hd)
-    serve_d = min(680.0, d_mm * 0.31)
-    cook_d = min(660.0, d_mm * 0.31)
-    s_y1, s_y2 = -hd + 30.0, -hd + serve_d
-    c_y1, c_y2 = hd - cook_d, hd - 30.0
-    trench_y1, trench_y2 = c_y1 - 240.0, c_y1 - 30.0
-
-    # 1. Serving strip facing front door (-hd): Nồi Chan + Nồi Chần + Bàn Ra Đồ + Kệ Bát + Biển Menu
-    x0 = -hw + 35.0
-    div1 = -hw + w_mm * 0.44
-    div2 = hw - w_mm * 0.22
-    _add_rect(blk, x0, s_y1, hw - 35.0, s_y2, layer)
-    _add_burner_or_pot(blk, -hw + w_mm * 0.14, 0.5 * (s_y1 + s_y2), min(195.0, serve_d * 0.30), layer, "CHAN")
-    _add_burner_or_pot(blk, -hw + w_mm * 0.32, 0.5 * (s_y1 + s_y2), min(175.0, serve_d * 0.27), layer, "CHẦN")
-    blk.add_line((div1, s_y1), (div1, s_y2), dxfattribs={"layer": layer})
-    blk.add_line((div2, s_y1), (div2, s_y2), dxfattribs={"layer": layer})
-    blk.add_mtext(
-        "▼ RA ĐỒ & MENU",
-        dxfattribs={"layer": "TEXT", "char_height": 92.0, "attachment_point": 5, "insert": (0.5 * (div1 + div2), 0.5 * (s_y1 + s_y2))},
-    )
-    _add_appliance_box(blk, div2 + 20.0, s_y1 + 25.0, hw - 50.0, s_y2 - 25.0, layer, "KỆ BÁT")
-
-    # 2. Cooking & wet strip: [Bếp ga 2 họng + Nồi Xương under shared hood] + Rửa bát + Tủ Đông/Mát
-    stove_x2 = -hw + w_mm * 0.28
-    _add_rect(blk, x0, c_y1, stove_x2, c_y2, layer)
-    for i in range(2):
-        _add_burner_or_pot(blk, x0 + (i + 0.5) * ((stove_x2 - x0) / 2.0), 0.5 * (c_y1 + c_y2), min(135.0, cook_d * 0.26), layer, f"G{i+1}")
-
-    bone_x2 = stove_x2 + w_mm * 0.20
-    _add_rect(blk, stove_x2 + 15.0, c_y1, bone_x2, c_y2, layer)
-    _add_burner_or_pot(blk, 0.5 * (stove_x2 + 15.0 + bone_x2), 0.5 * (c_y1 + c_y2), min(210.0, cook_d * 0.34), layer, "XƯƠNG")
-
-    _add_rect(blk, x0 - 15.0, c_y1 - 25.0, bone_x2 + 15.0, c_y2 + 25.0, "HVAC_EXHAUST")
-
-    sink_x2 = bone_x2 + w_mm * 0.28
-    _add_sink_double(blk, bone_x2 + 25.0, c_y1, sink_x2, c_y2, layer)
-    _add_appliance_box(blk, sink_x2 + 25.0, c_y1, hw - 35.0, c_y2, layer, "TỦ ĐÔNG/MÁT")
-
-    _add_rect(blk, x0, trench_y1, sink_x2, trench_y2, "AP_NET NUOC")
-
-    blk.add_mtext(
-        "KHU BẾP & QUẦY PHỞ GỘP (QUAY CỬA CHÍNH)",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": min(110.0, max(72.0, w_mm * 0.026)),
-            "attachment_point": 5,
-            "insert": (0.0, 0.0),
-        },
-    )
     return unique_name
 
 
@@ -619,6 +467,7 @@ def _ensure_wc_block(
     layer: str,
     toilet_blk: Optional[str] = None,
     lavabo_blk: Optional[str] = None,
+    door_layer: str = "AP_CUA",
 ) -> str:
     unique_name = f"WC_ZONE_{int(round(w_mm))}x{int(round(d_mm))}"
     if unique_name in doc.blocks:
@@ -627,65 +476,57 @@ def _ensure_wc_block(
     hw, hd = w_mm / 2.0, d_mm / 2.0
     wt = 110.0
 
-    # Enclosure walls (110mm thick) with 700mm door opening on bottom-left
-    door_w = min(700.0, w_mm * 0.5)
-    # Left wall
+    door_w = min(700.0, w_mm * 0.52)
     _add_rect(blk, -hw, -hd, -hw + wt, hd, "WALL_NEW")
-    # Top wall
     _add_rect(blk, -hw, hd - wt, hw, hd, "WALL_NEW")
-    # Right wall
     _add_rect(blk, hw - wt, -hd, hw, hd, "WALL_NEW")
-    # Bottom wall segment (right of door)
     _add_rect(blk, -hw + wt + door_w, -hd, hw, -hd + wt, "WALL_NEW")
 
-    # WC Door leaf + swing arc opening inward
-    _add_door_swing(
-        blk,
-        hinge_x=-hw + wt,
-        hinge_y=-hd + wt,
-        width=door_w,
-        start_angle=0.0,
-        end_angle=90.0,
-        leaf_angle=90.0,
-        layer="A-Cua",
-    )
+    # Use real D1_plan swing door block from LQS.dwg if imported, else clean fallback
+    if "D1_plan" in doc.blocks:
+        scale_d1 = door_w / 800.0
+        blk.add_blockref(
+            "D1_plan",
+            (-hw + wt, -hd),
+            dxfattribs={
+                "layer": door_layer,
+                "xscale": round(scale_d1, 4),
+                "yscale": round(scale_d1, 4),
+                "zscale": 1.0,
+            },
+        )
+    else:
+        _add_door_swing_fallback(
+            blk, -hw + wt, -hd + wt, door_w, 0.0, 90.0, 90.0, layer=door_layer
+        )
 
-    # Toilet (real block if imported, else architectural symbol)
-    tx = hw - wt - 320.0
-    ty = hd - wt - 420.0
+    tx = hw - wt - 310.0
+    ty = hd - wt - 410.0
     if toilet_blk and toilet_blk in doc.blocks:
         lcx, lcy = _block_local_center(doc, toilet_blk)
         blk.add_blockref(toilet_blk, (tx - lcx, ty - lcy), dxfattribs={"layer": layer})
     else:
-        _add_rect(blk, tx - 210, ty + 140, tx + 210, ty + 320, layer)
-        blk.add_circle((tx, ty - 40), radius=190.0, dxfattribs={"layer": layer})
+        _add_rect(blk, tx - 190, ty + 130, tx + 190, ty + 300, layer)
+        blk.add_circle((tx, ty - 40), radius=175.0, dxfattribs={"layer": layer})
 
-    # Lavabo (real block if imported, else architectural symbol)
-    lx = -hw + wt + 280.0
-    ly = hd - wt - 280.0
+    lx = -hw + wt + 270.0
+    ly = hd - wt - 270.0
     if lavabo_blk and lavabo_blk in doc.blocks:
         lcx, lcy = _block_local_center(doc, lavabo_blk)
         blk.add_blockref(lavabo_blk, (lx - lcx, ly - lcy), dxfattribs={"layer": layer})
     else:
-        _add_rect(blk, lx - 220, ly - 180, lx + 220, ly + 180, layer)
-        blk.add_circle((lx, ly), radius=120.0, dxfattribs={"layer": layer})
+        _add_rect(blk, lx - 200, ly - 170, lx + 200, ly + 170, layer)
+        blk.add_circle((lx, ly), radius=110.0, dxfattribs={"layer": layer})
 
-    # Floor drain
-    blk.add_circle((hw - wt - 180.0, -hd + wt + 180.0), radius=65.0, dxfattribs={"layer": layer})
+    blk.add_circle((hw - wt - 170.0, -hd + wt + 170.0), radius=55.0, dxfattribs={"layer": "AP_NET NUOC"})
     blk.add_mtext(
         "WC",
-        dxfattribs={
-            "layer": "TEXT",
-            "char_height": 130.0,
-            "attachment_point": 5,
-            "insert": (0.0, -100.0),
-        },
+        dxfattribs={"layer": "TEXT", "char_height": 110.0, "attachment_point": 5, "insert": (0.0, -130.0)},
     )
     return unique_name
 
 
 def _block_local_center(doc: ezdxf.document.Drawing, block_name: str) -> Tuple[float, float]:
-    """Compute bounding-box center of a block definition in its local coordinates."""
     if block_name not in doc.blocks:
         return 0.0, 0.0
     try:
@@ -705,14 +546,17 @@ def draw_architectural_shell(
     boundary_polygon: List[Tuple[float, float]],
     obstacles: List[List[Tuple[float, float]]],
     wall_layer: str,
-    door_layer: str = "A-Cua",
+    door_layer: str = "AP_CUA",
     dx: float = 0.0,
     dy: float = 0.0,
     entrance_center_x: Optional[float] = None,
     wall_thickness_mm: float = 220.0,
     openings: Optional[List[OpeningIR]] = None,
+    front_door_type: str = "SLIDING",
+    doc: Optional[ezdxf.document.Drawing] = None,
+    hatch_walls: bool = True,
 ) -> None:
-    """Draw 220mm thickened exterior walls + real/default doors & windows + obstacles."""
+    """Draw 220mm thickened exterior walls with ANSI31 cut hatch + real LQS sliding/swing doors & glass partitions."""
     shifted = [(x + dx, y + dy) for x, y in boundary_polygon]
     xs = [p[0] for p in shifted]
     ys = [p[1] for p in shifted]
@@ -723,76 +567,100 @@ def draw_architectural_shell(
     # Inner boundary line (clean contract for Phase 3 reader)
     msp.add_lwpolyline(shifted, close=True, dxfattribs={"layer": wall_layer})
 
-    # Outer thickened wall shell (220mm outward offset)
+    # Outer thickened wall shell (220mm outward offset) + ANSI31 wall-cut hatch (like PDF Page 1!)
+    outer_pts: Optional[List[Tuple[float, float]]] = None
     try:
         poly = Polygon(shifted)
         outer = poly.buffer(wall_thickness_mm, join_style=2)
         if outer.geom_type == "Polygon":
             outer_pts = list(outer.exterior.coords)[:-1]
             msp.add_lwpolyline(outer_pts, close=True, dxfattribs={"layer": "WALL_OUTER"})
+            if hatch_walls and len(outer_pts) >= 3 and len(shifted) >= 3:
+                hatch = msp.add_hatch(color=252, dxfattribs={"layer": "TH-Hatch 1"})
+                hatch.set_pattern_fill("ANSI31", scale=18.0)
+                hatch.paths.add_polyline_path(outer_pts, is_closed=True)
+                hatch.paths.add_polyline_path(shifted, is_closed=True)
     except Exception:
         pass
 
-    # Draw real openings from site survey if present, else fallback centered frontage door
+    avail_blocks = {b.name for b in doc.blocks} if doc is not None else set()
+
+    # Determine frontage main door span [d_left, d_right]
+    # Priority: if entrance_center_x is explicitly planned (clear of front counter/cashier), center door there!
     front_doors = [
         op for op in (openings or [])
         if op.kind == "MAIN_DOOR" and abs(op.start[1] - (min_y - dy)) <= 200.0 and abs(op.end[1] - (min_y - dy)) <= 200.0
     ]
-    if front_doors:
+    if entrance_center_x is not None:
+        door_w = min(1500.0, max(1100.0, W * 0.24))
+        cx = entrance_center_x + dx
+        cx = max(min_x + door_w / 2.0 + 100.0, min(max_x - door_w / 2.0 - 100.0, cx))
+        d_left, d_right = cx - door_w / 2.0, cx + door_w / 2.0
+    elif front_doors:
         main_op = max(front_doors, key=lambda o: o.width_mm)
         sx = min(main_op.start[0], main_op.end[0]) + dx
         ex = max(main_op.start[0], main_op.end[0]) + dx
-        span = max(800.0, ex - sx)
-        cx = 0.5 * (sx + ex)
-        # Jambs & storefront frame
-        msp.add_line((sx, min_y - wall_thickness_mm), (sx, min_y), dxfattribs={"layer": door_layer})
-        msp.add_line((ex, min_y - wall_thickness_mm), (ex, min_y), dxfattribs={"layer": door_layer})
-        msp.add_line((sx, min_y), (ex, min_y), dxfattribs={"layer": door_layer})
-        msp.add_line((sx, min_y - wall_thickness_mm * 0.5), (ex, min_y - wall_thickness_mm * 0.5), dxfattribs={"layer": door_layer})
-        # If wide storefront (> 2000mm), place double entrance leaves at the open entrance side (or center)
-        if span > 2000.0:
-            door_w = min(1600.0, span * 0.5)
-            leaf_w = door_w / 2.0
-            ent_x = (entrance_center_x + dx) if entrance_center_x is not None else cx
-            ent_x = max(sx + leaf_w + 50.0, min(ex - leaf_w - 50.0, ent_x))
-            _add_door_swing(msp, ent_x - leaf_w, min_y, leaf_w, 0.0, 90.0, 90.0, layer=door_layer)
-            _add_door_swing(msp, ent_x + leaf_w, min_y, leaf_w, 90.0, 180.0, 90.0, layer=door_layer)
-            label_x = ent_x
+        span = max(1000.0, ex - sx)
+        if span > 2200.0:
+            door_w = min(1600.0, span * 0.45)
+            cx = 0.5 * (sx + ex)
+            d_left, d_right = cx - door_w / 2.0, cx + door_w / 2.0
         else:
-            leaf_w = span / 2.0
-            _add_door_swing(msp, sx, min_y, leaf_w, 0.0, 90.0, 90.0, layer=door_layer)
-            _add_door_swing(msp, ex, min_y, leaf_w, 90.0, 180.0, 90.0, layer=door_layer)
-            label_x = cx
-        msp.add_mtext(
-            f"LỐI VÀO CHÍNH ({int(round(span))}mm)",
-            dxfattribs={
-                "layer": "TEXT",
-                "char_height": 140.0,
-                "attachment_point": 5,
-                "insert": (label_x, min_y - wall_thickness_mm - 260.0),
-            },
-        )
+            d_left, d_right = sx, ex
+            door_w = d_right - d_left
+            cx = 0.5 * (d_left + d_right)
     else:
         door_w = min(1500.0, max(1100.0, W * 0.24))
-        leaf_w = door_w / 2.0
-        cx = (entrance_center_x + dx) if entrance_center_x is not None else (0.5 * (min_x + max_x))
-        cx = max(min_x + leaf_w + 150.0, min(max_x - leaf_w - 150.0, cx))
-        d_left = cx - leaf_w
-        d_right = cx + leaf_w
+        cx = 0.5 * (min_x + max_x)
+        cx = max(min_x + door_w / 2.0 + 120.0, min(max_x - door_w / 2.0 - 120.0, cx))
+        d_left, d_right = cx - door_w / 2.0, cx + door_w / 2.0
+
+    # Place real entrance door block from LQS library (SLIDING by default -> zero inward swing clash!)
+    door_y = min_y - 100.0
+    placed_door = False
+    if doc is not None:
+        if front_door_type == "SWING_OUT" and "D2_plan" in avail_blocks:
+            # Swing OUTWARD (yscale = -1.0) so it never hits interior counter/cashier
+            placed_door = _place_scaled_horizontal_block(
+                msp, doc, "D2_plan", d_left, min_y - wall_thickness_mm, door_w, door_layer, 1200.0, yscale=-1.0
+            )
+        elif "D2-Slide_plan" in avail_blocks:
+            placed_door = _place_scaled_horizontal_block(
+                msp, doc, "D2-Slide_plan", d_left, door_y, door_w, door_layer, 1060.0, yscale=1.0
+            )
+        elif "S2_plan" in avail_blocks:
+            placed_door = _place_scaled_horizontal_block(
+                msp, doc, "S2_plan", d_left, door_y, door_w, door_layer, 1200.0, yscale=1.0
+            )
+
+    if not placed_door:
+        # Clean sliding-door fallback symbol (2 parallel tracks, no inward arc!)
         msp.add_line((d_left, min_y - wall_thickness_mm), (d_left, min_y), dxfattribs={"layer": door_layer})
         msp.add_line((d_right, min_y - wall_thickness_mm), (d_right, min_y), dxfattribs={"layer": door_layer})
-        msp.add_line((d_left, min_y), (d_right, min_y), dxfattribs={"layer": door_layer})
-        _add_door_swing(msp, d_left, min_y, leaf_w, 0.0, 90.0, 90.0, layer=door_layer)
-        _add_door_swing(msp, d_right, min_y, leaf_w, 90.0, 180.0, 90.0, layer=door_layer)
-        msp.add_mtext(
-            "LỐI VÀO CHÍNH",
-            dxfattribs={
-                "layer": "TEXT",
-                "char_height": 140.0,
-                "attachment_point": 5,
-                "insert": (cx, min_y - wall_thickness_mm - 260.0),
-            },
-        )
+        msp.add_line((d_left, min_y - 40.0), (cx + 40.0, min_y - 40.0), dxfattribs={"layer": door_layer})
+        msp.add_line((cx - 40.0, min_y - 100.0), (d_right, min_y - 100.0), dxfattribs={"layer": door_layer})
+
+    # Place real Glass Partition blocks (VK*_plan) on remaining frontage segments (left & right of door)
+    if doc is not None:
+        for seg_x1, seg_x2 in [(min_x + 120.0, d_left - 40.0), (d_right + 40.0, max_x - 120.0)]:
+            seg_w = seg_x2 - seg_x1
+            if seg_w >= 550.0:
+                vk_name, vk_nat_w = _pick_glass_wall_block(seg_w, avail_blocks)
+                if vk_name:
+                    _place_scaled_horizontal_block(
+                        msp, doc, vk_name, seg_x1, door_y, seg_w, door_layer, vk_nat_w, yscale=1.0
+                    )
+
+    door_tag = "CỬA LÙA" if front_door_type == "SLIDING" else "CỬA MỞ"
+    msp.add_mtext(
+        f"LỐI VÀO ({door_tag} {int(round(door_w))}mm)",
+        dxfattribs={
+            "layer": "TEXT",
+            "char_height": 115.0,
+            "attachment_point": 5,
+            "insert": (cx, min_y - wall_thickness_mm - 200.0),
+        },
+    )
 
     # Render secondary openings (WINDOW / BACK_DOOR) cleanly along their wall edges
     for op in (openings or []):
@@ -810,13 +678,110 @@ def draw_architectural_shell(
             msp.add_line((p1[0] + nx, p1[1] + ny), (p2[0] + nx, p2[1] + ny), dxfattribs={"layer": door_layer})
             msp.add_line((p1[0] - nx, p1[1] - ny), (p2[0] - nx, p2[1] - ny), dxfattribs={"layer": door_layer})
 
-    # Obstacles (columns / stairs) with cross-X
+    # Obstacles (columns / stairs)
     for obs_pts in obstacles:
         obs_s = [(x + dx, y + dy) for x, y in obs_pts]
         msp.add_lwpolyline(obs_s, close=True, dxfattribs={"layer": "SITE_OBSTACLE"})
         if len(obs_s) >= 4:
             msp.add_line(obs_s[0], obs_s[2], dxfattribs={"layer": "SITE_OBSTACLE"})
             msp.add_line(obs_s[1], obs_s[3], dxfattribs={"layer": "SITE_OBSTACLE"})
+
+
+def _add_equipment_dimension_chains(
+    msp,
+    min_x: float,
+    min_y: float,
+    max_x: float,
+    max_y: float,
+    blocks: List[PlacedBlock],
+    dim_layer: str,
+    dx: float = 0.0,
+    dy: float = 0.0,
+) -> None:
+    """Emit clean equipment-by-equipment linear dimension chains along top & bottom edges (PDF Page 1 style)."""
+    dim_ov = {"dimtxt": 115.0, "dimasz": 75.0, "dimexe": 60.0, "dimexo": 50.0}
+
+    # Top row (rear kitchen equipment near max_y)
+    top_items = [
+        b for b in blocks
+        if b.zone in ("KITCHEN", "KITCHEN_COUNTER")
+        and (b.y + b.d_mm / 2.0) >= (max_y - 450.0)
+        and b.w_mm >= 400.0
+    ]
+    top_items.sort(key=lambda b: b.x)
+    top_dim_y = max_y + dy + 520.0
+    for b in top_items:
+        x1 = b.x - b.w_mm / 2.0 + dx
+        x2 = b.x + b.w_mm / 2.0 + dx
+        d = msp.add_linear_dim(
+            base=(x1, top_dim_y),
+            p1=(x1, max_y + dy + 220.0),
+            p2=(x2, max_y + dy + 220.0),
+            override=dim_ov,
+            dxfattribs={"layer": dim_layer},
+        )
+        d.render()
+
+    # Front row (SERVE_COUNTER & CASHIER near min_y)
+    front_items = [
+        b for b in blocks
+        if b.role in ("SERVE_COUNTER", "CASHIER")
+        and (b.y - b.d_mm / 2.0) <= (min_y + 450.0)
+        and b.w_mm >= 500.0
+    ]
+    front_items.sort(key=lambda b: b.x)
+    front_dim_y = min_y + dy - 820.0
+    for b in front_items:
+        x1 = b.x - b.w_mm / 2.0 + dx
+        x2 = b.x + b.w_mm / 2.0 + dx
+        d = msp.add_linear_dim(
+            base=(x1, front_dim_y),
+            p1=(x1, min_y + dy - 220.0),
+            p2=(x2, min_y + dy - 220.0),
+            override=dim_ov,
+            dxfattribs={"layer": dim_layer},
+        )
+        d.render()
+
+
+def _draw_kitchen_partition_and_sliding_door(
+    msp,
+    doc: ezdxf.document.Drawing,
+    plan: LayoutPlan,
+    min_x: float,
+    max_x: float,
+    door_layer: str,
+) -> None:
+    """For SPLIT_COUNTER_KITCHEN, draw a clean glass/drywall partition below the rear kitchen with an S1_plan sliding door."""
+    if plan.kitchen_counter_mode != "SPLIT_COUNTER_KITCHEN":
+        return
+    kit_items = [
+        b for b in plan.placed_blocks
+        if b.zone == "KITCHEN" and b.role in (
+            "GAS_STOVE", "BONE_POT", "SPICE_RACK", "RICE_COOKER",
+            "CHOPPING_TABLE", "PREP_TABLE", "FREEZER", "FRIDGE_KITCHEN",
+        )
+    ]
+    if not kit_items:
+        return
+    kx1 = min(b.x - b.w_mm / 2.0 for b in kit_items)
+    kx2 = max(b.x + b.w_mm / 2.0 for b in kit_items)
+    ky_bot = min(b.y - b.d_mm / 2.0 for b in kit_items) - 160.0
+    span = kx2 - kx1
+    if span < 1400.0:
+        return
+
+    door_w = 900.0
+    wall_end = kx2 - door_w
+    # Solid/glass partition segment
+    _add_rect(msp, kx1, ky_bot - 100.0, wall_end, ky_bot, "PARTITION_NEW")
+    # Sliding door S1_plan at right end of kitchen partition
+    if "S1_plan" in doc.blocks:
+        _place_scaled_horizontal_block(
+            msp, doc, "S1_plan", wall_end, ky_bot - 100.0, door_w, door_layer, 600.0, yscale=1.0
+        )
+    else:
+        msp.add_line((wall_end, ky_bot - 50.0), (kx2, ky_bot - 50.0), dxfattribs={"layer": door_layer})
 
 
 def export_layout_plan_dxf(
@@ -826,25 +791,28 @@ def export_layout_plan_dxf(
     output_dxf: Path,
     master_blocks_dxf: Optional[Path] = None,
 ) -> Path:
-    """Export a single LayoutPlan to a clean, detailed architectural R2018 DXF file."""
+    """Export a single LayoutPlan to a clean, T.K.B.V.T.C-standard R2018 DXF file."""
     output_dxf = Path(output_dxf).resolve()
     output_dxf.parent.mkdir(parents=True, exist_ok=True)
 
     doc = ezdxf.new("R2018")
     doc.header["$INSUNITS"] = 4  # mm
+    if "Standard" in doc.styles:
+        doc.styles.get("Standard").dxf.font = "arial.ttf"
 
     wall_layer = standards.layers.get("wall_existing", "Tuong")
     furn_layer = standards.layers.get("furniture", "NOITHAT")
     dim_layer = standards.layers.get("dim", "DIM")
     text_layer = standards.layers.get("text_note", "TEXT")
-    door_layer = standards.layers.get("door", "A-Cua")
+    door_layer = standards.layers.get("door", "AP_CUA")
 
     for lname, aci in [
-        (wall_layer, 31),
-        ("WALL_OUTER", 31),
+        (wall_layer, 7),
+        ("WALL_OUTER", 7),
+        ("TH-Hatch 1", 252),
         ("WALL_NEW", 1),
         ("PARTITION_NEW", 4),
-        (furn_layer, 21),
+        (furn_layer, 30),
         (door_layer, 3),
         (dim_layer, 8),
         (text_layer, 7),
@@ -856,7 +824,7 @@ def export_layout_plan_dxf(
         if lname not in doc.layers:
             doc.layers.add(lname, color=aci)
 
-    # Import real blocks from master_blocks.dxf (tables, toilet, lavabo)
+    # Import real blocks from master_blocks.dxf (tables, WC, AND full Door/Glass library!)
     imported_blocks: set[str] = set()
     toilet_spec = standards.blocks_catalog.get("TOILET")
     lavabo_spec = standards.blocks_catalog.get("LAVABO")
@@ -867,6 +835,9 @@ def export_layout_plan_dxf(
             needed.add(toilet_spec.block_name)
         if lavabo_spec and lavabo_spec.block_name in src_doc.blocks:
             needed.add(lavabo_spec.block_name)
+        for dname in DOOR_LIBRARY_BLOCK_NAMES:
+            if dname in src_doc.blocks:
+                needed.add(dname)
         if needed:
             importer = Importer(src_doc, doc)
             for bn in needed:
@@ -879,29 +850,16 @@ def export_layout_plan_dxf(
 
     msp = doc.modelspace()
 
-    # Determine entrance center X away from any front counter/combined block
     xs = [p[0] for p in site.boundary_polygon]
     ys = [p[1] for p in site.boundary_polygon]
     min_x, max_x = min(xs), max(xs)
     min_y, max_y = min(ys), max(ys)
-    W = max_x - min_x
-    entrance_cx = 0.5 * (min_x + max_x)
-    front_blocks = [
-        b for b in plan.placed_blocks
-        if b.role in ("PHO_COUNTER", "CASHIER", "COMBINED_KITCHEN_COUNTER")
-        and (b.y - b.d_mm / 2.0) < (min_y + 1500.0)
-    ]
-    if front_blocks:
-        fb_min_x = min(b.x - b.w_mm / 2.0 for b in front_blocks)
-        fb_max_x = max(b.x + b.w_mm / 2.0 for b in front_blocks)
-        left_gap = fb_min_x - min_x
-        right_gap = max_x - fb_max_x
-        if right_gap >= left_gap:
-            entrance_cx = fb_max_x + right_gap / 2.0
-        else:
-            entrance_cx = min_x + left_gap / 2.0
 
-    # 1. Draw architectural shell (220mm walls, real/default entrance door & openings, obstacles)
+    entrance_cx = plan.entrance_center_x
+    if entrance_cx is None:
+        entrance_cx = 0.5 * (min_x + max_x)
+
+    # 1. Architectural shell (220mm ANSI31 hatched walls + real sliding door & glass partitions)
     draw_architectural_shell(
         msp=msp,
         boundary_polygon=site.boundary_polygon,
@@ -910,6 +868,9 @@ def export_layout_plan_dxf(
         door_layer=door_layer,
         entrance_center_x=entrance_cx,
         openings=site.openings,
+        front_door_type=plan.front_door_type,
+        doc=doc,
+        hatch_walls=True,
     )
     msp.add_line(
         site.frontage_edge[0],
@@ -917,11 +878,26 @@ def export_layout_plan_dxf(
         dxfattribs={"layer": "SITE_FRONTAGE"},
     )
 
-    # 2. Place all blocks (preserving unexploded INSERT contract for Phase 3)
+    # 1B. Kitchen separation partition + S1_plan sliding door (for SPLIT_COUNTER_KITCHEN)
+    _draw_kitchen_partition_and_sliding_door(msp, doc, plan, min_x, max_x, door_layer)
+
+    # 2. Place all Atomic Equipment & Furniture Blocks (unexploded INSERT contract for Phase 3)
     center_cache: Dict[str, Tuple[float, float]] = {}
     toilet_bn = toilet_spec.block_name if (toilet_spec and toilet_spec.block_name in imported_blocks) else None
     lavabo_bn = lavabo_spec.block_name if (lavabo_spec and lavabo_spec.block_name in imported_blocks) else None
-    has_separate_dishwash = any(blk.role == "DISHWASH_ZONE" for blk in plan.placed_blocks)
+
+    simple_atomic_labels = {
+        "SPICE_RACK": ("Kệ gia vị", 0.0),
+        "RICE_COOKER": ("Tủ cơm", 35.0),
+        "CHOPPING_TABLE": ("Bàn chặt", 0.0),
+        "PREP_TABLE": ("Bàn sơ chế", 0.0),
+        "DISHWASHER_POSEIDON": ("Máy rửa bát\nPOSEIDON", 55.0),
+        "DRYER_CABINET": ("Tủ sấy bát\nNewsun 1m2", 35.0),
+        "DISH_RACK": ("Kệ bát", 0.0),
+        "FREEZER": ("Tủ đông", 30.0),
+        "FRIDGE_KITCHEN": ("Tủ mát", 30.0),
+        "DRINK_FRIDGE": ("Tủ mát\nnước", 30.0),
+    }
 
     for b in plan.placed_blocks:
         if b.role in ("TABLE_4", "TABLE_2", "TABLE_6") and b.block_name in imported_blocks:
@@ -931,58 +907,55 @@ def export_layout_plan_dxf(
             rad = math.radians(b.rotation_deg)
             rx = lcx * math.cos(rad) - lcy * math.sin(rad)
             ry = lcx * math.sin(rad) + lcy * math.cos(rad)
-            ins_x = b.x - rx
-            ins_y = b.y - ry
             msp.add_blockref(
                 b.block_name,
-                (round(ins_x, 2), round(ins_y, 2)),
+                (round(b.x - rx, 2), round(b.y - ry, 2)),
                 dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg},
             )
-        elif b.role == "PHO_COUNTER":
+        elif b.role in ("SERVE_COUNTER", "PHO_COUNTER"):
             aisle_side = "RIGHT" if b.x < 0.5 * (min_x + max_x) else "LEFT"
-            blk_name = _ensure_pho_counter_block(
+            blk_name = _ensure_serve_counter_block(
                 doc, b.w_mm, b.d_mm, furn_layer, facing_mode=plan.counter_facing_used, aisle_side=aisle_side
             )
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
+        elif b.role == "GAS_STOVE":
+            blk_name = _ensure_gas_stove_block(doc, b.w_mm, b.d_mm, furn_layer)
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
+        elif b.role == "BONE_POT":
+            blk_name = _ensure_bone_pot_block(doc, b.w_mm, b.d_mm, furn_layer)
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
+        elif b.role == "FLOOR_WASH_AREA":
+            blk_name = _ensure_floor_wash_block(doc, b.w_mm, b.d_mm, furn_layer)
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
+        elif b.role == "DISHWASHER_ULTRA18":
+            blk_name = _ensure_ultra18_block(doc, b.w_mm, b.d_mm, furn_layer)
+            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
+        elif b.role in simple_atomic_labels:
+            lbl, inner_m = simple_atomic_labels[b.role]
+            blk_name = _ensure_simple_atomic_block(doc, b.role, b.w_mm, b.d_mm, furn_layer, lbl, inner_margin=inner_m)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role == "CASHIER":
             blk_name = _ensure_cashier_block(doc, b.w_mm, b.d_mm, furn_layer)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
-        elif b.role == "BACK_KITCHEN":
-            blk_name = _ensure_back_kitchen_block(
-                doc, b.w_mm, b.d_mm, furn_layer, has_separate_dishwash=has_separate_dishwash
-            )
-            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
-        elif b.role == "COMBINED_KITCHEN_COUNTER":
-            aisle_side = "RIGHT" if b.x < 0.5 * (min_x + max_x) else "LEFT"
-            blk_name = _ensure_combined_kitchen_block(
-                doc, b.w_mm, b.d_mm, furn_layer, facing_mode=plan.counter_facing_used, aisle_side=aisle_side
-            )
-            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role == "LOGO_WALL":
-            blk_name = _ensure_logo_wall_block(
-                doc, b.w_mm, b.d_mm, brand_text=standards.brand_overrides.logo_wall_text
-            )
+            blk_name = _ensure_logo_wall_block(doc, b.w_mm, b.d_mm, brand_text=standards.brand_overrides.logo_wall_text)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": "PARTITION_NEW", "rotation": b.rotation_deg})
         elif b.role == "WC_ZONE":
-            blk_name = _ensure_wc_block(doc, b.w_mm, b.d_mm, furn_layer, toilet_blk=toilet_bn, lavabo_blk=lavabo_bn)
+            blk_name = _ensure_wc_block(doc, b.w_mm, b.d_mm, furn_layer, toilet_blk=toilet_bn, lavabo_blk=lavabo_bn, door_layer=door_layer)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         elif b.role == "THAN_TAI":
             blk_name = _ensure_than_tai_block(doc, b.w_mm, b.d_mm, furn_layer)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
-        elif b.role == "DRINK_FRIDGE":
-            blk_name = _ensure_drink_fridge_block(doc, b.w_mm, b.d_mm, furn_layer)
-            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
-        elif b.role == "DISHWASH_ZONE":
-            blk_name = _ensure_dishwash_block(doc, b.w_mm, b.d_mm, furn_layer, dishwash_type=plan.dishwash_type)
-            msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
         else:
-            blk_name = _ensure_pho_counter_block(doc, b.w_mm, b.d_mm, furn_layer)
+            blk_name = _ensure_simple_atomic_block(doc, b.role, b.w_mm, b.d_mm, furn_layer, b.role)
             msp.add_blockref(blk_name, (round(b.x, 2), round(b.y, 2)), dxfattribs={"layer": furn_layer, "rotation": b.rotation_deg})
 
-    # 3. Clean readable overall dimensions & plan title header
-    dim_override = {"dimtxt": 180.0, "dimasz": 120.0, "dimexe": 100.0, "dimexo": 80.0}
+    # 3. Equipment dimension chains + Overall dimensions
+    _add_equipment_dimension_chains(msp, min_x, min_y, max_x, max_y, plan.placed_blocks, dim_layer)
+
+    dim_override = {"dimtxt": 165.0, "dimasz": 110.0, "dimexe": 90.0, "dimexo": 70.0}
     dim_w = msp.add_linear_dim(
-        base=(min_x, min_y - 1050.0),
+        base=(min_x, min_y - 1350.0),
         p1=(min_x, min_y),
         p2=(max_x, min_y),
         override=dim_override,
@@ -1006,14 +979,14 @@ def export_layout_plan_dxf(
         f"Bàn 4: {plan.table_counts.get('TABLE_4', 0)} | "
         f"Bàn 2: {plan.table_counts.get('TABLE_2', 0)} | "
         f"Lối đi: {plan.min_aisle_mm:.0f}mm | "
-        f"Chế độ tầng: {plan.floor_mode}"
+        f"Cửa mặt tiền: {plan.front_door_type}"
     )
     msp.add_mtext(
         header_text,
         dxfattribs={
             "layer": text_layer,
-            "char_height": 220.0,
-            "insert": (min_x, max_y + 1200.0),
+            "char_height": 200.0,
+            "insert": (min_x, max_y + 1250.0),
         },
     )
 

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "2.0",
   "brand_id": "pho_ly_quoc_su",
   "base_brand_id": null,
   "brand_name": "Phở Lý Quốc Sư",
@@ -23,7 +23,7 @@
     "dim": "DIM",
     "text_note": "TEXT",
     "hatch": "TH-Hatch 1",
-    "door": "A-Cua",
+    "door": "AP_CUA",
     "mep_electric": "Dây điên 1.5",
     "mep_plumbing": "AP_NET NUOC",
     "ceiling_lighting": "CEILING_LIGHTING"
@@ -209,11 +209,227 @@
         "toilets",
         "D-WC_elevation"
       ]
+    },
+    "DOOR_SLIDE_2": {
+      "role": "DOOR_SLIDE_2",
+      "block_name": "D2-Slide_plan",
+      "w_mm": 1060.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D2-Slide_plan"
+      ]
+    },
+    "DOOR_SLIDE_1": {
+      "role": "DOOR_SLIDE_1",
+      "block_name": "S1_plan",
+      "w_mm": 600.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "S1_plan"
+      ]
+    },
+    "DOOR_SLIDE_2_ALT": {
+      "role": "DOOR_SLIDE_2_ALT",
+      "block_name": "S2_plan",
+      "w_mm": 1200.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "S2_plan"
+      ]
+    },
+    "DOOR_SLIDE_3": {
+      "role": "DOOR_SLIDE_3",
+      "block_name": "S3_plan",
+      "w_mm": 1800.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "S3_plan"
+      ]
+    },
+    "DOOR_SLIDE_4": {
+      "role": "DOOR_SLIDE_4",
+      "block_name": "S4_plan",
+      "w_mm": 2400.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "S4_plan"
+      ]
+    },
+    "DOOR_SWING_1": {
+      "role": "DOOR_SWING_1",
+      "block_name": "D1_plan",
+      "w_mm": 800.0,
+      "d_mm": 820.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D1_plan"
+      ]
+    },
+    "DOOR_SWING_1B": {
+      "role": "DOOR_SWING_1B",
+      "block_name": "D1b_plan",
+      "w_mm": 830.2,
+      "d_mm": 769.5,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D1b_plan"
+      ]
+    },
+    "DOOR_SWING_1S": {
+      "role": "DOOR_SWING_1S",
+      "block_name": "D1s_plan",
+      "w_mm": 1200.0,
+      "d_mm": 245.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D1s_plan"
+      ]
+    },
+    "DOOR_SWING_2": {
+      "role": "DOOR_SWING_2",
+      "block_name": "D2_plan",
+      "w_mm": 1200.0,
+      "d_mm": 660.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D2_plan"
+      ]
+    },
+    "DOOR_SWING_2B": {
+      "role": "DOOR_SWING_2B",
+      "block_name": "D2b_plan",
+      "w_mm": 1300.0,
+      "d_mm": 1010.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D2b_plan"
+      ]
+    },
+    "DOOR_SWING_2S": {
+      "role": "DOOR_SWING_2S",
+      "block_name": "D2s_plan",
+      "w_mm": 2400.0,
+      "d_mm": 245.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "D2s_plan"
+      ]
+    },
+    "GLASS_WALL_1": {
+      "role": "GLASS_WALL_1",
+      "block_name": "VK1_plan",
+      "w_mm": 600.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK1_plan"
+      ]
+    },
+    "GLASS_WALL_2": {
+      "role": "GLASS_WALL_2",
+      "block_name": "VK2_plan",
+      "w_mm": 1600.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK2_plan"
+      ]
+    },
+    "GLASS_WALL_3": {
+      "role": "GLASS_WALL_3",
+      "block_name": "VK3_plan",
+      "w_mm": 2400.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK3_plan"
+      ]
+    },
+    "GLASS_WALL_4": {
+      "role": "GLASS_WALL_4",
+      "block_name": "VK4_plan",
+      "w_mm": 3200.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK4_plan"
+      ]
+    },
+    "GLASS_WALL_5": {
+      "role": "GLASS_WALL_5",
+      "block_name": "VK5_plan",
+      "w_mm": 4000.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK5_plan"
+      ]
+    },
+    "GLASS_WALL_8": {
+      "role": "GLASS_WALL_8",
+      "block_name": "VK8_plan",
+      "w_mm": 6800.0,
+      "d_mm": 100.0,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "AP_CUA",
+      "source_blocks": [
+        "VK8_plan"
+      ]
+    },
+    "URINAL": {
+      "role": "URINAL",
+      "block_name": "bontieu",
+      "w_mm": 374.1,
+      "d_mm": 469.7,
+      "seats": 0,
+      "occurrences": 1,
+      "layer_hint": "NOITHAT",
+      "source_blocks": [
+        "bontieu"
+      ]
     }
   },
   "mep_rules": {
     "pho_pot_power": "3-phase",
-    "pho_pot_cable_spec": "Nồi Chan/Chần: AT 3P-32A, dây 4x6mm2 | Nồi Xương: AT 3P-40A, dây 4x8mm2 | Tủ bếp: AT 3P-60A, dây 4x10mm2",
+    "pho_pot_cable_spec": "Nồi Chan/Chần: AT 3P-32A, dây 4x6mm2 | Nồi Xương: AT 3P-40A, dây 4x10mm2 | Tủ cơm: AT 3P-50A, dây 4x10mm2 | Máy rửa bát POSEIDON: AT 2P-40A, dây 3x6mm2 | Quạt hút mùi 1100W: AT 2P-16A, dây Cu 3x2.5mm2 có tiếp địa | Tủ bếp: tự tính MCCB theo tải thực",
     "pho_pot_elevation_z_mm": 600.0,
     "outlet_elevation_z_mm": 400.0,
     "grease_trap_required": true,

@@ -387,6 +387,21 @@
       display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #cbd5e1;
     }
     .edit-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .edit-palette {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: rgba(15,23,42,.9); border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px;
+    }
+    .edit-palette-label {
+      font-size: 12px; font-weight: 700; color: var(--accent); margin-right: 2px; white-space: nowrap;
+    }
+    .palette-btn {
+      padding: 5px 9px; font-size: 12px; font-weight: 600;
+      background: #16233a; border: 1px solid #3c4f6e; color: #e0f2fe; border-radius: 7px;
+    }
+    .palette-btn:hover { background: #1e3a5f; border-color: var(--accent); color: #fff; }
+    .edit-shortcut-hint {
+      font-size: 11.5px; color: #94a3b8; padding: 0 2px;
+    }
     .edit-banner {
       display: none; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; line-height: 1.45;
     }
@@ -789,6 +804,17 @@
         </div>
       </div>
 
+      <div class="edit-palette">
+        <span class="edit-palette-label">➕ Thêm thiết bị:</span>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('TABLE_4')">+ Bàn 4</button>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('TABLE_2')">+ Bàn 2</button>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('TABLE_6')">+ Bàn 6</button>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('CASHIER')">+ Thu Ngân</button>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('DRINK_FRIDGE')">+ Tủ Mát</button>
+        <button type="button" class="palette-btn" onclick="addBlockFromPalette('THAN_TAI')">+ Thần Tài</button>
+      </div>
+      <div class="edit-shortcut-hint">Kéo thả lưới 50mm · R: Xoay 90° · Mũi tên: Dịch tinh 50mm · Del: Xóa · Ctrl+Z: Hoàn tác</div>
+
       <div id="editCollisionBanner" class="edit-banner"></div>
       <div id="editSvgContainer"></div>
     </div>
@@ -820,6 +846,15 @@
     let currentSessionId = null;
     let currentSite = null;
     let currentPlanItems = {};
+    const DEFAULT_PALETTE = [
+      { role: 'TABLE_4', label: 'Bàn 4 (4 ghế)', block_name: 'TABLE_4', w_mm: 1200.0, d_mm: 1487.0, seats: 4, zone: 'DINING', rotation_deg: 90.0 },
+      { role: 'TABLE_2', label: 'Bàn 2 (2 ghế)', block_name: 'TABLE_2', w_mm: 1487.0, d_mm: 700.0, seats: 2, zone: 'DINING', rotation_deg: 0.0 },
+      { role: 'TABLE_6', label: 'Bàn 6 (6 ghế)', block_name: 'TABLE_6', w_mm: 1800.0, d_mm: 1487.0, seats: 6, zone: 'DINING', rotation_deg: 90.0 },
+      { role: 'CASHIER', label: 'Bàn Thu Ngân', block_name: 'CASHIER', w_mm: 1000.0, d_mm: 700.0, seats: 0, zone: 'FRONT_SERVICE', rotation_deg: 0.0 },
+      { role: 'DRINK_FRIDGE', label: 'Tủ Mát Bán Nước', block_name: 'DRINK_FRIDGE', w_mm: 700.0, d_mm: 650.0, seats: 0, zone: 'DINING_SERVICE', rotation_deg: 0.0 },
+      { role: 'THAN_TAI', label: 'Bàn Thần Tài', block_name: 'THAN_TAI', w_mm: 500.0, d_mm: 500.0, seats: 0, zone: 'FRONT_DECOR', rotation_deg: 0.0 },
+    ];
+    let currentPalette = DEFAULT_PALETTE;
     let editState = {
       open: false,
       planId: null,
@@ -1400,7 +1435,8 @@
         const cx = b.x, cy = toY(b.y);
         const blockParts = [];
 
-        if (b.role === 'TABLE_4' || b.role === 'TABLE_2') {
+        if (b.role === 'TABLE_4' || b.role === 'TABLE_2' || b.role === 'TABLE_6') {
+          const isT6 = b.role === 'TABLE_6';
           const isT4 = b.role === 'TABLE_4';
           const chairsHoriz = w >= h;
           const tw = chairsHoriz ? w * 0.50 : w * 0.94;
@@ -1408,21 +1444,21 @@
           const tx = cx - tw / 2, ty = cy - th / 2;
           blockParts.push(`<rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="25" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="32" />`);
           if (chairsHoriz) {
-            const cw = Math.min(260, (w - tw) * 0.42), ch = Math.min(340, th * (isT4 ? 0.38 : 0.58));
-            const offs = isT4 ? [-th * 0.25, th * 0.25] : [0];
+            const cw = Math.min(260, (w - tw) * 0.42), ch = Math.min(340, th * (isT6 ? 0.25 : isT4 ? 0.38 : 0.58));
+            const offs = isT6 ? [-th * 0.33, 0, th * 0.33] : isT4 ? [-th * 0.25, th * 0.25] : [0];
             for (const sy of offs) {
               blockParts.push(`<rect x="${tx - cw - 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
               blockParts.push(`<rect x="${tx + tw + 25}" y="${cy + sy - ch/2}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
             }
           } else {
-            const ch = Math.min(260, (h - th) * 0.42), cw = Math.min(340, tw * (isT4 ? 0.38 : 0.58));
-            const offs = isT4 ? [-tw * 0.25, tw * 0.25] : [0];
+            const ch = Math.min(260, (h - th) * 0.42), cw = Math.min(340, tw * (isT6 ? 0.25 : isT4 ? 0.38 : 0.58));
+            const offs = isT6 ? [-tw * 0.33, 0, tw * 0.33] : isT4 ? [-tw * 0.25, tw * 0.25] : [0];
             for (const sx of offs) {
               blockParts.push(`<rect x="${cx + sx - cw/2}" y="${ty - ch - 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
               blockParts.push(`<rect x="${cx + sx - cw/2}" y="${ty + th + 25}" width="${cw}" height="${ch}" rx="30" fill="#1e3a5f" stroke="#7dd3fc" stroke-width="22" />`);
             }
           }
-          blockParts.push(`<text x="${cx}" y="${cy + 60}" fill="#e0f2fe" font-size="165" font-weight="700" text-anchor="middle">${isT4 ? 'B4' : 'B2'}</text>`);
+          blockParts.push(`<text x="${cx}" y="${cy + 60}" fill="#e0f2fe" font-size="165" font-weight="700" text-anchor="middle">${isT6 ? 'B6' : isT4 ? 'B4' : 'B2'}</text>`);
         }
         else if (b.role === 'PHO_COUNTER') {
           blockParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" stroke-width="45" />`);
@@ -1644,6 +1680,7 @@
         currentSessionId = data.session_id;
         currentSite = data.site;
         currentPlanItems = {};
+        currentPalette = (Array.isArray(data.palette) && data.palette.length) ? data.palette : DEFAULT_PALETTE;
 
         for (const item of data.plans) {
           currentPlanItems[item.plan.plan_id] = item;
@@ -1689,7 +1726,7 @@
           <span class="zoom-hint">🔍 Phóng to</span>
         </div>
         <div class="kpi">
-          🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0})<br/>
+          🪑 <strong>${p.total_seats} ghế</strong> (Bàn 4: ${p.table_counts.TABLE_4 || 0}, Bàn 2: ${p.table_counts.TABLE_2 || 0}${p.table_counts.TABLE_6 ? `, Bàn 6: ${p.table_counts.TABLE_6}` : ''})<br/>
           📏 Lối đi chính: ${p.min_aisle_mm} mm | Va chạm: ${p.collision_free ? '0 lỗi ✅' : 'Cần kiểm tra ⚠'}<br/>
           📚 Đối chiếu Top 3 mẫu: ${refs || 'N/A'}
         </div>
@@ -1926,6 +1963,78 @@
       renderEditModal();
     }
 
+    function snap50(val) {
+      return Math.round(val / 50) * 50;
+    }
+
+    function addBlockFromPalette(role) {
+      if (!editState.open || !editState.plan || !editState.bounds) return;
+      const tpl =
+        currentPalette.find(item => item.role === role) ||
+        DEFAULT_PALETTE.find(item => item.role === role);
+      if (!tpl) return;
+
+      const blocks = editState.plan.placed_blocks;
+      pushUndoSnapshot(clonePlacedBlocks(blocks));
+
+      const b = editState.bounds;
+      const minX = snap50(b.minX);
+      const maxX = snap50(b.maxX);
+      const minY = snap50(b.minY);
+      const maxY = snap50(b.maxY);
+      const clampX = v => Math.max(minX, Math.min(maxX, snap50(v)));
+      const clampY = v => Math.max(minY, Math.min(maxY, snap50(v)));
+
+      let cx = clampX((b.minX + b.maxX) / 2);
+      let cy = clampY((b.minY + b.maxY) / 2);
+
+      const isCrowded = (px, py) =>
+        blocks.some(blk => Math.hypot((blk.x || 0) - px, (blk.y || 0) - py) < 250);
+
+      for (let attempt = 0; attempt < 40 && isCrowded(cx, cy); attempt++) {
+        let nextX = cx + 200;
+        let nextY = cy;
+        if (nextX > maxX) {
+          nextX = clampX(b.minX + 400);
+          nextY = cy + 200;
+          if (nextY > maxY) {
+            nextY = clampY(b.minY + 400);
+          }
+        }
+        cx = clampX(nextX);
+        cy = clampY(nextY);
+      }
+
+      blocks.push({
+        role: tpl.role,
+        block_name: tpl.block_name || tpl.role,
+        x: cx,
+        y: cy,
+        rotation_deg: Number(tpl.rotation_deg) || 0,
+        w_mm: Number(tpl.w_mm),
+        d_mm: Number(tpl.d_mm),
+        seats: Number(tpl.seats) || 0,
+        zone: tpl.zone || 'DINING',
+      });
+      editState.selectedIdx = blocks.length - 1;
+      editState.errorIndices.clear();
+      renderEditModal();
+    }
+
+    function editNudgeSelected(dx, dy) {
+      if (!editState.open || editState.selectedIdx < 0 || !editState.bounds) return;
+      const blk = editState.plan.placed_blocks[editState.selectedIdx];
+      if (!blk) return;
+      const b = editState.bounds;
+      const nextX = Math.max(b.minX, Math.min(b.maxX, snap50(blk.x + dx)));
+      const nextY = Math.max(b.minY, Math.min(b.maxY, snap50(blk.y + dy)));
+      if (nextX === blk.x && nextY === blk.y) return;
+      pushUndoSnapshot(clonePlacedBlocks(editState.plan.placed_blocks));
+      blk.x = nextX;
+      blk.y = nextY;
+      renderEditModal();
+    }
+
     async function saveEditedPlan() {
       if (!serverOnline) return setOfflineUI();
       if (!editState.open || !currentSessionId || !editState.plan) return;
@@ -2151,6 +2260,34 @@
       if (e.key === 'Escape') {
         closeZoom();
         closeEditModal();
+        return;
+      }
+      if (!editState.open) return;
+      const active = document.activeElement;
+      const tag = active ? active.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active && active.isContentEditable)) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        editUndo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        editRotateSelected();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        editDeleteSelected();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (editState.selectedIdx < 0) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 100 : 50;
+        if (e.key === 'ArrowUp') editNudgeSelected(0, step);
+        else if (e.key === 'ArrowDown') editNudgeSelected(0, -step);
+        else if (e.key === 'ArrowLeft') editNudgeSelected(-step, 0);
+        else if (e.key === 'ArrowRight') editNudgeSelected(step, 0);
       }
     });
 

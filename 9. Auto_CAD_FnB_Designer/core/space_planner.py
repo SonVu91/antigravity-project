@@ -1,19 +1,16 @@
-"""Space Planning Auto-Solver generating 3 collision-free layouts (PA1, PA2, PA3).
+"""Space Planning Auto-Solver v2.0 — Atomic Equipment Blocks & Collision-Free Layouts (PA1, PA2, PA3).
 
-Learned directly from the 8 newest high-finish Pho Ly Quoc Su projects (project_16..23):
-- Optional Bàn Thần Tài (500x500) at front entrance corner facing doorway.
-- Optional Tủ Mát Bán Nước (700x650) separated in customer zone near counter/entrance.
-- Dedicated Khu Rửa Bát (SINK_WASH or DISHWASHER_1M8) at rear wet zone beside WC.
-- Bàn Thu Ngân ALWAYS near main entrance (even when Combined Kitchen+Counter is at rear).
-- Dining layouts follow newest 8 projects (NEVER an unbroken 6-table wall!):
-  * SPACED_SINGLE: spaced single TABLE_4 (comfortable gap between every table, project_20/21).
-  * PAIRED_8_SEATS: paired 2×TABLE_4 clusters (8 seats) with walkthrough gaps between pairs (project_17/18/21).
-  * TABLE_2 fills narrower strips.
+Upgraded to v2.0 per T.K.B.V.T.C reference PDF & 8 newest Pho Ly Quoc Su projects (project_16..23):
+- Every kitchen, counter, and dishwash item is an independent Atomic Equipment Block at real mm dimensions
+  (NO percentage-squeezed mega-blocks -> zero text overlap, true-scale CAD editing & auto-dimensioning).
+- Entrance door clearance zone is reserved BEFORE placing front counter/cashier -> zero door collisions.
+- Supports Sliding Doors + Glass Partitions (AP_CUA) by default, optional Rice Cooker & Prep Table.
+- Dining layouts follow newest 8 projects (SPACED_SINGLE / PAIRED_8_SEATS / TABLE_2).
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from shapely.geometry import Polygon, box
 
@@ -23,7 +20,6 @@ from core.schemas import (
     CombinedZonePosition,
     LayoutPlan,
     PlacedBlock,
-    SeatingStyle,
     SiteIR,
 )
 
@@ -49,7 +45,6 @@ def _resolve_dishwash_type(
         return "ULTRASONIC_1M8_DRYER"
     if raw in ("POSEIDON_FAST", "FLOOR_WASH", "ULTRASONIC_1M8_DRYER"):
         return raw
-    # AUTO priority: PA3 POSEIDON for medium/large shops, PA1 Rửa bệt for small/narrow shops
     if site.area_m2 >= 50.0 and site.frontage_w_mm >= 4800.0:
         return "POSEIDON_FAST"
     return "FLOOR_WASH"
@@ -60,10 +55,6 @@ def _resolve_counter_facing(
     kitchen_mode: Literal["SPLIT_COUNTER_KITCHEN", "COMBINED_KITCHEN_COUNTER"],
     combined_pos: CombinedZonePosition,
 ) -> Literal["FACING_FRONT", "FACING_SIDE_AISLE"]:
-    """Resolve serving counter & menu facing direction:
-    - Rear kitchen/counter -> FACING_FRONT (Image 2: faces main entrance directly).
-    - Front kitchen/counter -> FACING_SIDE_AISLE (Image 3: faces side walkway with Logo Wall opposite).
-    """
     if site.counter_facing in ("FACING_FRONT", "FACING_SIDE_AISLE"):
         return site.counter_facing
     if kitchen_mode == "COMBINED_KITCHEN_COUNTER" and combined_pos == "REAR":
@@ -83,6 +74,7 @@ def _can_place(
     site_poly_tol: Polygon,
     obstacle_polys: List[Polygon],
     placed_polys: List[Polygon],
+    forbidden_polys: Optional[List[Polygon]] = None,
     margin_mm: float = 0.0,
 ) -> bool:
     fp = block_footprint_polygon(cand)
@@ -94,6 +86,9 @@ def _can_place(
             return False
     for pp in placed_polys:
         if check_fp.intersection(pp).area > 100.0:
+            return False
+    for fb in (forbidden_polys or []):
+        if fp.intersection(fb).area > 100.0:
             return False
     return True
 
@@ -119,19 +114,42 @@ def _build_single_plan(
     placed: List[PlacedBlock] = []
     placed_polys: List[Polygon] = []
 
-    def try_add(blk: PlacedBlock, margin_mm: float = 0.0) -> bool:
-        if _can_place(blk, site_poly_tol, obstacle_polys, placed_polys, margin_mm=margin_mm):
+    wall_pad = 100.0
+    gap = 30.0
+    dining_y_start = min_y + 500.0
+    left_y_end = max_y - 250.0
+    right_y_end = max_y - 250.0
+
+    # --- 0. Determine Entrance Door X & Reserved Vestibule BEFORE placing front furniture ---
+    ent_door_w = min(1500.0, max(1100.0, W * 0.24))
+    than_tai_reserve = 560.0 if (site.floor_mode == "GROUND_FULL" and site.include_than_tai and W >= 5200.0) else 80.0
+    if site.floor_mode == "GROUND_FULL":
+        # Place entrance on the open side opposite the front counter/kitchen, leaving corner for Thần Tài
+        if not mirror_side:
+            entrance_cx = max_x - wall_pad - than_tai_reserve - ent_door_w * 0.5
+            entrance_cx = max(min_x + W * 0.55, min(max_x - wall_pad - ent_door_w * 0.5 - 80.0, entrance_cx))
+        else:
+            entrance_cx = min_x + wall_pad + than_tai_reserve + ent_door_w * 0.5
+            entrance_cx = min(min_x + W * 0.45, max(min_x + wall_pad + ent_door_w * 0.5 + 80.0, entrance_cx))
+    else:
+        entrance_cx = 0.5 * (min_x + max_x)
+
+    door_vestibule = box(
+        entrance_cx - ent_door_w * 0.45,
+        min_y,
+        entrance_cx + ent_door_w * 0.45,
+        min_y + 920.0,
+    )
+
+    def try_add(blk: PlacedBlock, margin_mm: float = 0.0, allow_door_zone: bool = False) -> bool:
+        forb = [] if allow_door_zone else [door_vestibule]
+        if _can_place(blk, site_poly_tol, obstacle_polys, placed_polys, forbidden_polys=forb, margin_mm=margin_mm):
             placed.append(blk)
             placed_polys.append(block_footprint_polygon(blk))
             return True
         return False
 
-    wall_pad = 120.0
-    dining_y_start = min_y + 500.0
-    left_y_end = max_y - 250.0
-    right_y_end = max_y - 250.0
-
-    # --- 1. Utility (WC) at rear corner (with fallback for L-shaped / irregular polygons) ---
+    # --- 1. Utility (WC) at rear corner ---
     wc_w = min(1350.0, W * 0.28)
     wc_d = min(1550.0, D * 0.16)
     toilet_spec = standards.blocks_catalog.get("TOILET")
@@ -174,39 +192,225 @@ def _build_single_plan(
     resolved_dishwash = _resolve_dishwash_type(site)
     resolved_facing = _resolve_counter_facing(site, kitchen_mode, combined_pos)
 
-    # --- 2. Ground Floor: Kitchen, Counter, Dishwash, Cashier, Thần Tài, Drink Fridge ---
-    if site.floor_mode == "GROUND_FULL":
-        # 2A. Counter & Kitchen (SPLIT vs COMBINED) — ALWAYS placed before Dishwash so Back Kitchen is never evicted!
-        if kitchen_mode == "SPLIT_COUNTER_KITCHEN":
-            preset = standards.kitchen_counter_presets["SPLIT_COUNTER_KITCHEN"]
-            counter_d = min(1150.0, max(950.0, W * 0.19))  # 2-layer Ra Đồ + Chan/Chần counter
-            if W >= 5200.0:
-                counter_len = min(preset.counter_w_mm, max(2200.0, W - 2850.0))
-                cx = (min_x + wall_pad + counter_len / 2.0) if not mirror_side else (max_x - wall_pad - counter_len / 2.0)
-                cy = min_y + 380.0 + counter_d / 2.0
+    def _place_atomic_kitchen_strip(
+        kx1: float,
+        kx2: float,
+        ky_top: float,
+        max_depth: float,
+        kitchen_side: str,
+    ) -> float:
+        """Place atomic kitchen equipment at true mm dimensions along rear wall + lower prep/cold row.
+        Returns the lowest Y coordinate occupied by kitchen equipment.
+        """
+        kw = kx2 - kx1
+        if kw < 1600.0:
+            return ky_top
+
+        lowest_y = ky_top
+        # Row 1 (Rear hot cooking strip along ky_top, depth 700mm): Gas Stove + Bone Pot (adjacent!) + Spice Rack / Rice Cooker
+        stove_w = 1800.0 if kw >= 4600.0 else 1200.0
+        stove_d = 700.0
+        bone_w, bone_d = 750.0, 750.0
+        cur_x = kx1
+
+        # 1. Industrial Gas Stove (2 burners)
+        if try_add(
+            PlacedBlock(
+                role="GAS_STOVE",
+                block_name="GAS_STOVE",
+                x=round(cur_x + stove_w / 2.0, 1),
+                y=round(ky_top - stove_d / 2.0, 1),
+                w_mm=stove_w,
+                d_mm=stove_d,
+                zone="KITCHEN",
+            )
+        ):
+            cur_x += stove_w + gap
+            lowest_y = min(lowest_y, ky_top - stove_d)
+
+        # 2. Bone Simmering Pot (immediately adjacent to Gas Stove under shared exhaust hood!)
+        if cur_x + bone_w <= kx2 + 10.0:
+            if try_add(
+                PlacedBlock(
+                    role="BONE_POT",
+                    block_name="BONE_POT",
+                    x=round(cur_x + bone_w / 2.0, 1),
+                    y=round(ky_top - bone_d / 2.0, 1),
+                    w_mm=bone_w,
+                    d_mm=bone_d,
+                    zone="KITCHEN",
+                )
+            ):
+                cur_x += bone_w + gap
+                lowest_y = min(lowest_y, ky_top - bone_d)
+
+        # 3. Spice Rack (700x700) if room permits
+        if cur_x + 700.0 <= kx2 + 10.0:
+            if try_add(
+                PlacedBlock(
+                    role="SPICE_RACK",
+                    block_name="SPICE_RACK",
+                    x=round(cur_x + 350.0, 1),
+                    y=round(ky_top - 350.0, 1),
+                    w_mm=700.0,
+                    d_mm=700.0,
+                    zone="KITCHEN",
+                )
+            ):
+                cur_x += 700.0 + gap
+
+        # 4. Optional Rice Cooker (1400x700) if YES or AUTO on wide kitchen
+        want_rice = (site.include_rice_cooker == "YES") or (
+            site.include_rice_cooker == "AUTO" and kw >= 4300.0
+        )
+        if want_rice and cur_x + 1400.0 <= kx2 + 10.0:
+            if try_add(
+                PlacedBlock(
+                    role="RICE_COOKER",
+                    block_name="RICE_COOKER",
+                    x=round(cur_x + 700.0, 1),
+                    y=round(ky_top - 350.0, 1),
+                    w_mm=1400.0,
+                    d_mm=700.0,
+                    zone="KITCHEN",
+                )
+            ):
+                cur_x += 1400.0 + gap
+
+        # 5. Kitchen Fridge (650x650) on rear row if still room
+        fridge_placed = False
+        if cur_x + 650.0 <= kx2 + 10.0:
+            if try_add(
+                PlacedBlock(
+                    role="FRIDGE_KITCHEN",
+                    block_name="FRIDGE_KITCHEN",
+                    x=round(cur_x + 325.0, 1),
+                    y=round(ky_top - 325.0, 1),
+                    w_mm=650.0,
+                    d_mm=650.0,
+                    zone="KITCHEN",
+                )
+            ):
+                cur_x += 650.0 + gap
+                fridge_placed = True
+
+        # Row 2 (Prep & Cold Storage strip separated by 1000mm staff aisle + 250mm floor trench)
+        row2_y_top = ky_top - max(stove_d, bone_d) - 1000.0
+        if (ky_top - (row2_y_top - 650.0)) <= max_depth:
+            rx = kx1
+            # Chopping Table (1200x600)
+            chop_w = 1200.0 if kw >= 2500.0 else 1000.0
+            if rx + chop_w <= kx2 - 600.0:
                 if try_add(
                     PlacedBlock(
-                        role="PHO_COUNTER",
-                        block_name="PHO_COUNTER",
+                        role="CHOPPING_TABLE",
+                        block_name="CHOPPING_TABLE",
+                        x=round(rx + chop_w / 2.0, 1),
+                        y=round(row2_y_top - 300.0, 1),
+                        w_mm=chop_w,
+                        d_mm=600.0,
+                        zone="KITCHEN",
+                    )
+                ):
+                    rx += chop_w + gap
+                    lowest_y = min(lowest_y, row2_y_top - 600.0)
+
+            # Freezer (1200x650)
+            if rx + 1200.0 <= kx2 - 500.0:
+                if try_add(
+                    PlacedBlock(
+                        role="FREEZER",
+                        block_name="FREEZER",
+                        x=round(rx + 600.0, 1),
+                        y=round(row2_y_top - 325.0, 1),
+                        w_mm=1200.0,
+                        d_mm=650.0,
+                        zone="KITCHEN",
+                    )
+                ):
+                    rx += 1200.0 + gap
+                    lowest_y = min(lowest_y, row2_y_top - 650.0)
+
+            # Kitchen Fridge (650x650) if not placed on Row 1
+            if not fridge_placed and rx + 650.0 <= kx2 - 350.0:
+                if try_add(
+                    PlacedBlock(
+                        role="FRIDGE_KITCHEN",
+                        block_name="FRIDGE_KITCHEN",
+                        x=round(rx + 325.0, 1),
+                        y=round(row2_y_top - 325.0, 1),
+                        w_mm=650.0,
+                        d_mm=650.0,
+                        zone="KITCHEN",
+                    )
+                ):
+                    rx += 650.0 + gap
+                    lowest_y = min(lowest_y, row2_y_top - 650.0)
+
+            # Optional Prep Table (1500x600) if wide/deep kitchen
+            want_prep = (site.include_prep_island == "YES") or (
+                site.include_prep_island == "AUTO" and kw >= 4200.0 and D >= 12000.0
+            )
+            if want_prep and rx + 1500.0 <= kx2 - 350.0:
+                if try_add(
+                    PlacedBlock(
+                        role="PREP_TABLE",
+                        block_name="PREP_TABLE",
+                        x=round(rx + 750.0, 1),
+                        y=round(row2_y_top - 300.0, 1),
+                        w_mm=1500.0,
+                        d_mm=600.0,
+                        zone="KITCHEN",
+                    )
+                ):
+                    lowest_y = min(lowest_y, row2_y_top - 600.0)
+
+        if kitchen_side == "LEFT":
+            nonlocal left_y_end
+            left_y_end = min(left_y_end, lowest_y - 350.0)
+        else:
+            nonlocal right_y_end
+            right_y_end = min(right_y_end, lowest_y - 350.0)
+        return lowest_y
+
+    # --- 2. Ground Floor: Serving Counter, Atomic Kitchen, Dishwash, Cashier ---
+    if site.floor_mode == "GROUND_FULL":
+        if kitchen_mode == "SPLIT_COUNTER_KITCHEN":
+            # 2A-1. Front Serving Counter (Bàn ra đồ mặt đá + 2 nồi Chan/Chần) + Cashier clear of Entrance!
+            counter_d = 900.0
+            if W >= 5200.0:
+                avail_front_w = (
+                    (entrance_cx - ent_door_w * 0.5 - 120.0) - (min_x + wall_pad)
+                    if not mirror_side
+                    else (max_x - wall_pad) - (entrance_cx + ent_door_w * 0.5 + 120.0)
+                )
+                cash_w, cash_d = 900.0, 700.0
+                counter_len = min(3200.0, max(2000.0, avail_front_w - cash_w - 60.0))
+                if not mirror_side:
+                    cx = min_x + wall_pad + counter_len / 2.0
+                    cash_x = cx + counter_len / 2.0 + gap + cash_w / 2.0
+                else:
+                    cx = max_x - wall_pad - counter_len / 2.0
+                    cash_x = cx - counter_len / 2.0 - gap - cash_w / 2.0
+                cy = min_y + 200.0 + counter_d / 2.0
+
+                if try_add(
+                    PlacedBlock(
+                        role="SERVE_COUNTER",
+                        block_name="SERVE_COUNTER",
                         x=round(cx, 1),
                         y=round(cy, 1),
                         w_mm=round(counter_len, 1),
-                        d_mm=round(counter_d, 1),
+                        d_mm=counter_d,
                         zone="COUNTER",
                     )
                 ):
-                    cash_w, cash_d = 850.0, min(counter_d, 850.0)
-                    cash_x = (
-                        (cx + counter_len / 2.0 + cash_w / 2.0 + 40.0)
-                        if not mirror_side
-                        else (cx - counter_len / 2.0 - cash_w / 2.0 - 40.0)
-                    )
                     try_add(
                         PlacedBlock(
                             role="CASHIER",
                             block_name="CASHIER",
                             x=round(cash_x, 1),
-                            y=round(cy, 1),
+                            y=round(min_y + 200.0 + cash_d / 2.0, 1),
                             w_mm=cash_w,
                             d_mm=cash_d,
                             zone="COUNTER",
@@ -214,91 +418,142 @@ def _build_single_plan(
                     )
                     dining_y_start = max(dining_y_start, cy + counter_d / 2.0 + max(aisle_mm * 0.8, 900.0))
             else:
-                counter_len = min(preset.counter_w_mm, max(2200.0, D * 0.25))
+                # Narrow shop (<5.2m): vertical counter along side wall + cashier near entrance
+                counter_len = min(2800.0, max(2000.0, D * 0.22))
                 cx = (min_x + wall_pad + counter_d / 2.0) if not mirror_side else (max_x - wall_pad - counter_d / 2.0)
-                cy = min_y + 1150.0 + counter_len / 2.0
+                cy = min_y + 1050.0 + counter_len / 2.0
                 try_add(
                     PlacedBlock(
                         role="CASHIER",
                         block_name="CASHIER",
                         x=round(cx, 1),
-                        y=round(min_y + 300.0 + 400.0, 1),
-                        w_mm=round(counter_d, 1),
-                        d_mm=800.0,
+                        y=round(min_y + 200.0 + 350.0, 1),
+                        w_mm=counter_d,
+                        d_mm=700.0,
                         zone="COUNTER",
                     )
                 )
                 try_add(
                     PlacedBlock(
-                        role="PHO_COUNTER",
-                        block_name="PHO_COUNTER",
+                        role="SERVE_COUNTER",
+                        block_name="SERVE_COUNTER",
                         x=round(cx, 1),
                         y=round(cy, 1),
-                        w_mm=round(counter_d, 1),
+                        w_mm=counter_d,
                         d_mm=round(counter_len, 1),
                         zone="COUNTER",
                     )
                 )
 
-            # Back Kitchen (project_21 style: Gas+Bone hood + L-drain + Center Chopping Island + Kệ bát + Tủ đông/mát)
-            bk_w = min(max(preset.back_kitchen_min_w_mm, W - wc_w - 500.0), W - wc_w - 320.0)
-            bk_d = min(max(preset.back_kitchen_min_d_mm, 2500.0), max(2100.0, D * 0.24))
-            if bk_w >= 1600.0:
-                bk_candidates = (
-                    [
-                        (min_x + wall_pad + bk_w / 2.0, max_y - wall_pad - bk_d / 2.0, "LEFT"),
-                        (max_x - wall_pad - bk_w / 2.0, max_y - wall_pad - bk_d / 2.0, "RIGHT"),
-                    ]
-                    if not mirror_side
-                    else [
-                        (max_x - wall_pad - bk_w / 2.0, max_y - wall_pad - bk_d / 2.0, "RIGHT"),
-                        (min_x + wall_pad + bk_w / 2.0, max_y - wall_pad - bk_d / 2.0, "LEFT"),
-                    ]
-                )
-                for bk_x, bk_y, bk_side in bk_candidates:
-                    if try_add(
-                        PlacedBlock(
-                            role="BACK_KITCHEN",
-                            block_name="BACK_KITCHEN",
-                            x=round(bk_x, 1),
-                            y=round(bk_y, 1),
-                            w_mm=round(bk_w, 1),
-                            d_mm=round(bk_d, 1),
-                            zone="KITCHEN",
-                        )
-                    ):
-                        if bk_side == "LEFT":
-                            left_y_end = min(left_y_end, bk_y - bk_d / 2.0 - 350.0)
-                        else:
-                            right_y_end = min(right_y_end, bk_y - bk_d / 2.0 - 350.0)
-                        break
+            # 2A-2. Rear Atomic Back Kitchen (beside WC)
+            if wc_side == "RIGHT":
+                kx1 = min_x + wall_pad
+                kx2 = (wc_x - wc_w / 2.0 - 200.0) if wc_placed else (max_x - wall_pad)
+                _place_atomic_kitchen_strip(kx1, kx2, max_y - wall_pad, max_depth=min(2800.0, D * 0.26), kitchen_side="LEFT")
+            else:
+                kx1 = (wc_x + wc_w / 2.0 + 200.0) if wc_placed else (min_x + wall_pad)
+                kx2 = max_x - wall_pad
+                _place_atomic_kitchen_strip(kx1, kx2, max_y - wall_pad, max_depth=min(2800.0, D * 0.26), kitchen_side="RIGHT")
 
         else:
-            # COMBINED_KITCHEN_COUNTER (FRONT or REAR) + Cashier ALWAYS near entrance!
-            preset = standards.kitchen_counter_presets["COMBINED_KITCHEN_COUNTER"]
+            # COMBINED_KITCHEN_COUNTER (FRONT or REAR) using Atomic Equipment Blocks!
             if combined_pos == "FRONT":
-                cash_w, cash_d = 850.0, 700.0
-                reserve_opposite = (cash_w + aisle_mm + 80.0) if W >= 5600.0 else max(aisle_mm + 450.0, 1650.0)
-                max_front_w = max(2400.0, W - reserve_opposite - wall_pad * 2)
-                comb_w = min(preset.counter_w_mm, max_front_w)
-                comb_d = min(max(preset.counter_d_mm, 2400.0), max(2100.0, D * 0.25))
-                comb_x = (min_x + wall_pad + comb_w / 2.0) if not mirror_side else (max_x - wall_pad - comb_w / 2.0)
-                comb_y = min_y + 350.0 + comb_d / 2.0
-                if try_add(
-                    PlacedBlock(
-                        role="COMBINED_KITCHEN_COUNTER",
-                        block_name="COMBINED_KITCHEN_COUNTER",
-                        x=round(comb_x, 1),
-                        y=round(comb_y, 1),
-                        w_mm=round(comb_w, 1),
-                        d_mm=round(comb_d, 1),
-                        zone="KITCHEN_COUNTER",
+                avail_front_w = (
+                    (entrance_cx - ent_door_w * 0.5 - 120.0) - (min_x + wall_pad)
+                    if not mirror_side
+                    else (max_x - wall_pad) - (entrance_cx + ent_door_w * 0.5 + 120.0)
+                )
+                comb_w = max(2200.0, min(3800.0, avail_front_w))
+                comb_d = min(2600.0, max(2200.0, D * 0.23))
+                fx1 = (min_x + wall_pad) if not mirror_side else (max_x - wall_pad - comb_w)
+                fx2 = fx1 + comb_w
+
+                if resolved_facing == "FACING_SIDE_AISLE":
+                    # Vertical Serving Counter facing side walkway; Gas Stove + Bone Pot against side wall
+                    s_w, s_d = 850.0, comb_d
+                    sx = (fx2 - s_w / 2.0) if not mirror_side else (fx1 + s_w / 2.0)
+                    sy = min_y + 200.0 + s_d / 2.0
+                    try_add(
+                        PlacedBlock(
+                            role="SERVE_COUNTER",
+                            block_name="SERVE_COUNTER",
+                            x=round(sx, 1),
+                            y=round(sy, 1),
+                            w_mm=s_w,
+                            d_mm=round(s_d, 1),
+                            zone="KITCHEN_COUNTER",
+                        )
                     )
-                ):
-                    dining_y_start = max(dining_y_start, comb_y + comb_d / 2.0 + max(aisle_mm * 0.75, 850.0))
+                    # Cooking strip along outer wall inside combined zone (vertical 700x1200, rot=0!)
+                    cook_x = (fx1 + 350.0) if not mirror_side else (fx2 - 350.0)
+                    try_add(
+                        PlacedBlock(
+                            role="GAS_STOVE",
+                            block_name="GAS_STOVE",
+                            x=round(cook_x, 1),
+                            y=round(min_y + 250.0 + 600.0, 1),
+                            w_mm=700.0,
+                            d_mm=1200.0,
+                            rotation_deg=0.0,
+                            zone="KITCHEN_COUNTER",
+                        )
+                    )
+                    try_add(
+                        PlacedBlock(
+                            role="BONE_POT",
+                            block_name="BONE_POT",
+                            x=round(cook_x, 1),
+                            y=round(min_y + 250.0 + 1200.0 + gap + 375.0, 1),
+                            w_mm=700.0,
+                            d_mm=750.0,
+                            zone="KITCHEN_COUNTER",
+                        )
+                    )
+                    dining_y_start = max(dining_y_start, min_y + 200.0 + comb_d + max(aisle_mm * 0.75, 850.0))
+                else:
+                    # FACING_FRONT: Horizontal Serving Counter + Cooking strip behind it
+                    try_add(
+                        PlacedBlock(
+                            role="SERVE_COUNTER",
+                            block_name="SERVE_COUNTER",
+                            x=round(0.5 * (fx1 + fx2), 1),
+                            y=round(min_y + 200.0 + 450.0, 1),
+                            w_mm=round(comb_w, 1),
+                            d_mm=900.0,
+                            zone="KITCHEN_COUNTER",
+                        )
+                    )
+                    cook_y = min_y + 200.0 + 900.0 + 850.0 + 350.0
+                    try_add(
+                        PlacedBlock(
+                            role="GAS_STOVE",
+                            block_name="GAS_STOVE",
+                            x=round(fx1 + 600.0, 1),
+                            y=round(cook_y, 1),
+                            w_mm=1200.0,
+                            d_mm=700.0,
+                            zone="KITCHEN_COUNTER",
+                        )
+                    )
+                    if fx1 + 1200.0 + gap + 750.0 <= fx2:
+                        try_add(
+                            PlacedBlock(
+                                role="BONE_POT",
+                                block_name="BONE_POT",
+                                x=round(fx1 + 1200.0 + gap + 375.0, 1),
+                                y=round(cook_y, 1),
+                                w_mm=750.0,
+                                d_mm=750.0,
+                                zone="KITCHEN_COUNTER",
+                            )
+                        )
+                    dining_y_start = max(dining_y_start, cook_y + 375.0 + max(aisle_mm * 0.75, 850.0))
+
+                # Cashier on opposite side near entrance (clear of door vestibule!)
+                cash_w, cash_d = 850.0, 700.0
                 cash_x = (max_x - wall_pad - cash_w / 2.0) if not mirror_side else (min_x + wall_pad + cash_w / 2.0)
-                cash_y = min_y + 1450.0 + cash_d / 2.0
-                if W >= 5600.0:
+                cash_y = min_y + 1250.0 + cash_d / 2.0
+                if W >= 5400.0:
                     try_add(
                         PlacedBlock(
                             role="CASHIER",
@@ -311,41 +566,41 @@ def _build_single_plan(
                         )
                     )
             else:
-                # REAR: Unified Kitchen+Counter (project_21) at rear beside WC; Cashier right at front door!
-                comb_w = min(preset.counter_w_mm, max(2400.0, W - wc_w - 400.0))
-                comb_d = min(max(preset.counter_d_mm, 2500.0), max(2200.0, D * 0.25))
-                comb_candidates = (
-                    [
-                        (min_x + wall_pad + comb_w / 2.0, max_y - wall_pad - comb_d / 2.0, "LEFT"),
-                        (max_x - wall_pad - comb_w / 2.0, max_y - wall_pad - comb_d / 2.0, "RIGHT"),
-                    ]
-                    if not mirror_side
-                    else [
-                        (max_x - wall_pad - comb_w / 2.0, max_y - wall_pad - comb_d / 2.0, "RIGHT"),
-                        (min_x + wall_pad + comb_w / 2.0, max_y - wall_pad - comb_d / 2.0, "LEFT"),
-                    ]
-                )
-                for comb_x, comb_y, comb_side in comb_candidates:
-                    if try_add(
-                        PlacedBlock(
-                            role="COMBINED_KITCHEN_COUNTER",
-                            block_name="COMBINED_KITCHEN_COUNTER",
-                            x=round(comb_x, 1),
-                            y=round(comb_y, 1),
-                            w_mm=round(comb_w, 1),
-                            d_mm=round(comb_d, 1),
-                            zone="KITCHEN_COUNTER",
-                        )
-                    ):
-                        if comb_side == "LEFT":
-                            left_y_end = min(left_y_end, comb_y - comb_d / 2.0 - 400.0)
-                        else:
-                            right_y_end = min(right_y_end, comb_y - comb_d / 2.0 - 400.0)
-                        break
+                # REAR Combined Kitchen+Counter: Atomic kitchen along rear wall + Serving Counter in front facing entrance!
+                if wc_side == "RIGHT":
+                    kx1 = min_x + wall_pad
+                    kx2 = (wc_x - wc_w / 2.0 - 200.0) if wc_placed else (max_x - wall_pad)
+                    k_side = "LEFT"
+                else:
+                    kx1 = (wc_x + wc_w / 2.0 + 200.0) if wc_placed else (min_x + wall_pad)
+                    kx2 = max_x - wall_pad
+                    k_side = "RIGHT"
 
-                cash_w, cash_d = 1050.0, 720.0
+                # Rear hot strip
+                _place_atomic_kitchen_strip(kx1, kx2, max_y - wall_pad, max_depth=900.0, kitchen_side=k_side)
+                # Serving counter facing front entrance (separated by 950mm staff aisle)
+                sc_w = min(3600.0, max(2000.0, (kx2 - kx1) - 200.0))
+                sc_y = max_y - wall_pad - 750.0 - 950.0 - 450.0
+                if try_add(
+                    PlacedBlock(
+                        role="SERVE_COUNTER",
+                        block_name="SERVE_COUNTER",
+                        x=round(kx1 + sc_w / 2.0, 1),
+                        y=round(sc_y, 1),
+                        w_mm=round(sc_w, 1),
+                        d_mm=900.0,
+                        zone="KITCHEN_COUNTER",
+                    )
+                ):
+                    if k_side == "LEFT":
+                        left_y_end = min(left_y_end, sc_y - 450.0 - 400.0)
+                    else:
+                        right_y_end = min(right_y_end, sc_y - 450.0 - 400.0)
+
+                # Cashier near front entrance (clear of door vestibule!)
+                cash_w, cash_d = 1000.0, 700.0
                 cash_x = (min_x + wall_pad + cash_w / 2.0) if not mirror_side else (max_x - wall_pad - cash_w / 2.0)
-                cash_y = min_y + 380.0 + cash_d / 2.0
+                cash_y = min_y + 250.0 + cash_d / 2.0
                 try_add(
                     PlacedBlock(
                         role="CASHIER",
@@ -358,55 +613,140 @@ def _build_single_plan(
                     )
                 )
 
-        # 2B. Dedicated Dishwash Zone (PA1 Rửa bệt / PA2 Siêu âm 1m8 + Tủ sấy 1m2 / PA3 POSEIDON) + Kệ úp bát (1200-1800x600)
-        if resolved_dishwash == "POSEIDON_FAST":
-            dw_candidates = [
-                (min(2100.0, max(1850.0, W * 0.34)), 750.0),
-                (min(1350.0, wc_w), 1300.0),
-                (min(1350.0, wc_w), 800.0),
-            ]
-        elif resolved_dishwash == "ULTRASONIC_1M8_DRYER":
-            dw_candidates = [
-                (min(3070.0, max(2400.0, W * 0.44)), 1400.0),
-                (min(2200.0, max(1800.0, W * 0.38)), 1400.0),
-                (min(1350.0, wc_w), 1400.0),
-            ]
-        else:
-            # FLOOR_WASH: Ô rửa bệt (1200-1500x600) + Kệ úp bát (1200-1800x600)
-            dw_candidates = [
-                (min(1900.0, max(1350.0, wc_w + 450.0)), 1250.0),
-                (min(1350.0, wc_w), 1250.0),
-                (min(1350.0, wc_w), 900.0),
-            ]
-
+        # 2B. Atomic Dishwash Zone (below WC on wet side): Machine/Floor-Wash + Dish Rack
         if D >= 9000.0:
-            for cand_w, cand_d in dw_candidates:
-                dw_x = (max_x - wall_pad - cand_w / 2.0) if wc_side == "RIGHT" else (min_x + wall_pad + cand_w / 2.0)
-                dw_y = (wc_y - wc_d / 2.0 - 100.0 - cand_d / 2.0) if wc_placed else (max_y - wall_pad - cand_d / 2.0)
+            dw_top_y = (wc_y - wc_d / 2.0 - 120.0) if wc_placed else (max_y - wall_pad)
+            dw_wall_x = (max_x - wall_pad) if wc_side == "RIGHT" else (min_x + wall_pad)
+            dw_dir = -1.0 if wc_side == "RIGHT" else 1.0  # grow inward from side wall
+            dw_lowest_y = dw_top_y
+
+            if resolved_dishwash == "POSEIDON_FAST":
+                # Máy rửa bát POSEIDON (650x700) + Kệ bát (1200x600 or 1500x600)
+                p_w, p_d = 650.0, 700.0
+                px = dw_wall_x + dw_dir * (p_w / 2.0)
+                py = dw_top_y - p_d / 2.0
                 if try_add(
                     PlacedBlock(
-                        role="DISHWASH_ZONE",
-                        block_name="DISHWASH_ZONE",
-                        x=round(dw_x, 1),
-                        y=round(dw_y, 1),
-                        w_mm=round(cand_w, 1),
-                        d_mm=round(cand_d, 1),
+                        role="DISHWASHER_POSEIDON",
+                        block_name="DISHWASHER_POSEIDON",
+                        x=round(px, 1),
+                        y=round(py, 1),
+                        w_mm=p_w,
+                        d_mm=p_d,
                         zone="KITCHEN",
                     )
                 ):
-                    if wc_side == "RIGHT":
-                        right_y_end = min(right_y_end, dw_y - cand_d / 2.0 - 250.0)
-                    else:
-                        left_y_end = min(left_y_end, dw_y - cand_d / 2.0 - 250.0)
-                    break
+                    dw_lowest_y = min(dw_lowest_y, py - p_d / 2.0)
+                    # Place Dish Rack (600x1200 vertical along side wall below POSEIDON, or 1200x600 beside it)
+                    rack_placed = False
+                    for rw, rd, rx, ry in [
+                        (1200.0, 600.0, dw_wall_x + dw_dir * (p_w + gap + 600.0), dw_top_y - 300.0),
+                        (600.0, 1200.0, dw_wall_x + dw_dir * 300.0, py - p_d / 2.0 - gap - 600.0),
+                    ]:
+                        if try_add(
+                            PlacedBlock(
+                                role="DISH_RACK",
+                                block_name="DISH_RACK",
+                                x=round(rx, 1),
+                                y=round(ry, 1),
+                                w_mm=rw,
+                                d_mm=rd,
+                                zone="KITCHEN",
+                            )
+                        ):
+                            dw_lowest_y = min(dw_lowest_y, ry - rd / 2.0)
+                            rack_placed = True
+                            break
 
-        # 2C. Brand Logo Wall (Vách Logo gỗ nan + bảng hộp đèn) on wall opposite side entrance aisle (Image 3)
+            elif resolved_dishwash == "ULTRASONIC_1M8_DRYER":
+                # Máy siêu âm 1m8 (1800x800) + Tủ sấy Newsun 1m2 (1270x600) + Kệ bát (1200x600)
+                m_w, m_d = 1800.0, 800.0
+                mx = dw_wall_x + dw_dir * (m_w / 2.0)
+                my = dw_top_y - m_d / 2.0
+                if try_add(
+                    PlacedBlock(
+                        role="DISHWASHER_ULTRA18",
+                        block_name="DISHWASHER_ULTRA18",
+                        x=round(mx, 1),
+                        y=round(my, 1),
+                        w_mm=m_w,
+                        d_mm=m_d,
+                        zone="KITCHEN",
+                    )
+                ):
+                    dw_lowest_y = min(dw_lowest_y, my - m_d / 2.0)
+                    # Tủ sấy Newsun 1m2 (1270x600) below it
+                    dy_pos = my - m_d / 2.0 - gap - 300.0
+                    if try_add(
+                        PlacedBlock(
+                            role="DRYER_CABINET",
+                            block_name="DRYER_CABINET",
+                            x=round(dw_wall_x + dw_dir * 635.0, 1),
+                            y=round(dy_pos, 1),
+                            w_mm=1270.0,
+                            d_mm=600.0,
+                            zone="KITCHEN",
+                        )
+                    ):
+                        dw_lowest_y = min(dw_lowest_y, dy_pos - 300.0)
+                    # Kệ bát (1200x600)
+                    ry_pos = dw_lowest_y - gap - 300.0
+                    if try_add(
+                        PlacedBlock(
+                            role="DISH_RACK",
+                            block_name="DISH_RACK",
+                            x=round(dw_wall_x + dw_dir * 600.0, 1),
+                            y=round(ry_pos, 1),
+                            w_mm=1200.0,
+                            d_mm=600.0,
+                            zone="KITCHEN",
+                        )
+                    ):
+                        dw_lowest_y = min(dw_lowest_y, ry_pos - 300.0)
+            else:
+                # FLOOR_WASH: Rửa bệt (1200x600) + Kệ bát (1200x600)
+                fw_w, fw_d = 1200.0, 600.0
+                fx = dw_wall_x + dw_dir * (fw_w / 2.0)
+                fy = dw_top_y - fw_d / 2.0
+                if try_add(
+                    PlacedBlock(
+                        role="FLOOR_WASH_AREA",
+                        block_name="FLOOR_WASH_AREA",
+                        x=round(fx, 1),
+                        y=round(fy, 1),
+                        w_mm=fw_w,
+                        d_mm=fw_d,
+                        zone="KITCHEN",
+                    )
+                ):
+                    dw_lowest_y = min(dw_lowest_y, fy - fw_d / 2.0)
+                    ry = fy - fw_d / 2.0 - gap - 300.0
+                    if try_add(
+                        PlacedBlock(
+                            role="DISH_RACK",
+                            block_name="DISH_RACK",
+                            x=round(dw_wall_x + dw_dir * 600.0, 1),
+                            y=round(ry, 1),
+                            w_mm=1200.0,
+                            d_mm=600.0,
+                            zone="KITCHEN",
+                        )
+                    ):
+                        dw_lowest_y = min(dw_lowest_y, ry - 300.0)
+
+            if dw_lowest_y < dw_top_y:
+                if wc_side == "RIGHT":
+                    right_y_end = min(right_y_end, dw_lowest_y - 280.0)
+                else:
+                    left_y_end = min(left_y_end, dw_lowest_y - 280.0)
+
+        # 2C. Brand Logo Wall on wall opposite side entrance aisle
         if resolved_facing == "FACING_SIDE_AISLE":
             front_kitchen_on_left = not mirror_side
             lw_w = 130.0
-            lw_d = min(2000.0, max(1400.0, D * 0.16))
+            lw_d = min(1800.0, max(1200.0, D * 0.14))
             lw_x = (max_x - wall_pad - lw_w / 2.0) if front_kitchen_on_left else (min_x + wall_pad + lw_w / 2.0)
-            lw_y = min_y + 650.0 + lw_d / 2.0
+            lw_y = min_y + 850.0 + lw_d / 2.0
             try_add(
                 PlacedBlock(
                     role="LOGO_WALL",
@@ -432,7 +772,7 @@ def _build_single_plan(
         max_y,
     )
 
-    # --- 3B. Optional Bàn Thần Tài & Tủ Mát Bán Nước (placed clear of main aisle_corridor) ---
+    # --- 3B. Optional Bàn Thần Tài & Tủ Mát Bán Nước (clear of door vestibule & aisle) ---
     if site.floor_mode == "GROUND_FULL":
         if site.include_than_tai:
             tt_s = 500.0
@@ -475,9 +815,6 @@ def _build_single_plan(
                     break
 
     # --- 4. Pack Dining Zone per NEWEST 8 PROJECTS (project_16..23) ---
-    # NEVER glue 6 tables into a continuous wall!
-    # - SPACED_SINGLE: comfortable spacing between every table (gap ~480-550mm, pitch ~1700-1900mm)
-    # - PAIRED_8_SEATS: clusters of 2 joined tables (8 seats) separated by 600mm walkthrough aisles!
     t4_name, t4_raw_w, t4_raw_d = _get_table_dims(standards, "TABLE_4", 1200.0, 1487.0)
     t2_name, t2_raw_w, t2_raw_d = _get_table_dims(standards, "TABLE_2", 1487.0, 700.0)
 
@@ -503,9 +840,6 @@ def _build_single_plan(
         if (x_end - x_start) < fp_w or (y_end - y_start) < fp_d:
             return
 
-        # For rot=90 (table length 1200 along Y, chairs 1487 along X):
-        # - SPACED_SINGLE: gap_y = 500mm between tables (comfortable walkway between every table!)
-        # - PAIRED_8_SEATS: 2 tables joined along Y (gap 10mm), then 620mm walkthrough gap before next pair!
         step_x = fp_w + chair_aisle_gap
         cur_x = x_start + fp_w / 2.0
         while cur_x + fp_w / 2.0 <= x_end + 1.0:
@@ -530,19 +864,17 @@ def _build_single_plan(
 
                 if style == "PAIRED_8_SEATS" and role == "TABLE_4":
                     if pair_idx % 2 == 0 and placed_ok:
-                        cur_y += fp_d + 10.0  # Join 2nd table of the 8-seat pair
+                        cur_y += fp_d + 10.0
                     else:
-                        cur_y += fp_d + 620.0  # Wide walkthrough gap after each pair
+                        cur_y += fp_d + 620.0
                     pair_idx += 1
                 else:
-                    # SPACED_SINGLE: clean uniform gap between every single table
                     gap_y = 520.0 if (aisle_mm >= 1100.0) else 420.0
                     cur_y += fp_d + gap_y
             cur_x += step_x
 
-    # Pass 1: TABLE_4 rotated 90° (chairs facing main aisle)
+    # Pass 1: TABLE_4 rotated 90°
     for b_idx, (bx1, bx2, by_end) in enumerate(bands):
-        # On wide shops (W >= 7.2m) in AUTO/PAIRED, mix 1 wing PAIRED_8_SEATS + 1 wing SPACED_SINGLE (like project_18/21!)
         wing_style = seating_style
         if W >= 7200.0 and seating_style == "PAIRED_8_SEATS" and b_idx == 1:
             wing_style = "SPACED_SINGLE"
@@ -553,7 +885,7 @@ def _build_single_plan(
             style=wing_style, seats=4,
         )
 
-    # Pass 2: Fallback unrotated TABLE_4 (0°) in narrower bands (width 1200..1480mm)
+    # Pass 2: Fallback unrotated TABLE_4 (0°)
     for bx1, bx2, by_end in bands:
         pack_spaced_or_paired(
             bx1, bx2, dining_y_start, by_end,
@@ -562,7 +894,7 @@ def _build_single_plan(
             style="SPACED_SINGLE", seats=4,
         )
 
-    # Pass 3: TABLE_2 spaced cleanly along remaining narrow wall strips (like project_20)
+    # Pass 3: TABLE_2 along remaining narrow strips
     for bx1, bx2, by_end in bands:
         pack_spaced_or_paired(
             bx1, bx2, dining_y_start, by_end,
@@ -584,6 +916,29 @@ def _build_single_plan(
             table_counts[b.role] = table_counts.get(b.role, 0) + 1
             total_seats += b.seats
 
+    # Refine entrance_cx to sit strictly centered in the unobstructed frontage gap (excluding corner Thần Tài)
+    front_obs = [
+        b for b in placed
+        if (b.y - b.d_mm / 2.0) < (min_y + 1100.0) and b.role not in ("THAN_TAI", "LOGO_WALL")
+    ]
+    if front_obs:
+        fb_min_x = min(b.x - b.w_mm / 2.0 for b in front_obs)
+        fb_max_x = max(b.x + b.w_mm / 2.0 for b in front_obs)
+        tt_blocks = [b for b in placed if b.role == "THAN_TAI"]
+        right_limit = max_x - wall_pad
+        left_limit = min_x + wall_pad
+        for tt in tt_blocks:
+            if tt.x > 0.5 * (min_x + max_x):
+                right_limit = min(right_limit, tt.x - tt.w_mm / 2.0 - 40.0)
+            else:
+                left_limit = max(left_limit, tt.x + tt.w_mm / 2.0 + 40.0)
+        left_gap = fb_min_x - left_limit
+        right_gap = right_limit - fb_max_x
+        if right_gap >= left_gap and right_gap >= 900.0:
+            entrance_cx = fb_max_x + right_gap / 2.0
+        elif left_gap >= 900.0:
+            entrance_cx = left_limit + left_gap / 2.0
+
     plan = LayoutPlan(
         plan_id=plan_id,
         label=label,
@@ -592,6 +947,8 @@ def _build_single_plan(
         counter_facing_used=resolved_facing,
         seating_style_used=seating_style,
         dishwash_type=resolved_dishwash,
+        front_door_type=site.front_door_type,
+        entrance_center_x=round(entrance_cx, 1),
         floor_mode=site.floor_mode,
         placed_blocks=placed,
         total_seats=total_seats,
@@ -625,13 +982,11 @@ def generate_layout_options(
     min_aisle = standards.ergonomics.main_aisle_min_mm
     comb_pos = site.combined_zone_position
 
-    # Resolve seating styles for PA1, PA2, PA3
     if site.seating_style == "SPACED_SINGLE":
         s1, s2, s3 = "SPACED_SINGLE", "SPACED_SINGLE", "PAIRED_8_SEATS"
     elif site.seating_style == "PAIRED_8_SEATS":
         s1, s2, s3 = "PAIRED_8_SEATS", "PAIRED_8_SEATS", "SPACED_SINGLE"
     else:
-        # AUTO: PA1 = Spaced Single (clean & airy like project_20/21), PA2 = Paired 8-seat clusters (project_17/18/21)
         s1, s2, s3 = "SPACED_SINGLE", "PAIRED_8_SEATS", "SPACED_SINGLE"
 
     def _mode_vi(m: str, pos: str) -> str:

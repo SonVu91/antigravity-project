@@ -297,3 +297,90 @@ def test_api_plan_update_edited_blocks_recomputes_seats_collision_and_dxf(tmp_pa
         },
     )
     assert evil_res.status_code == 400
+
+
+def test_api_plan_palette_and_add_new_blocks_via_update(tmp_path: Path) -> None:
+    # 1. Generate plans and verify palette contains all 6 standard roles with positive dimensions
+    plan_res = client.post(
+        "/api/plan",
+        data={
+            "brand_id": "pho_ly_quoc_su",
+            "project_name": "palette_e2e_shop",
+            "floor_mode": "GROUND_FULL",
+            "kitchen_counter_mode": "SPLIT_COUNTER_KITCHEN",
+            "width_mm": "6000",
+            "depth_mm": "13000",
+        },
+    )
+    assert plan_res.status_code == 200
+    pdata = plan_res.json()
+    palette = pdata.get("palette")
+    assert isinstance(palette, list)
+
+    expected_roles = {"TABLE_4", "TABLE_2", "TABLE_6", "CASHIER", "DRINK_FRIDGE", "THAN_TAI"}
+    palette_by_role = {item["role"]: item for item in palette}
+    assert set(palette_by_role.keys()) == expected_roles
+    for role in expected_roles:
+        item = palette_by_role[role]
+        assert float(item["w_mm"]) > 0.0
+        assert float(item["d_mm"]) > 0.0
+        assert bool(item.get("block_name"))
+
+    # 2. Add TABLE_6 (seats=6) and DRINK_FRIDGE (seats=0) from palette into placed_blocks
+    session_id = pdata["session_id"]
+    pa1 = pdata["plans"][0]["plan"]
+    old_seats = int(pa1["total_seats"])
+    edited_blocks = [dict(b) for b in pa1["placed_blocks"]]
+
+    t6 = palette_by_role["TABLE_6"]
+    fridge = palette_by_role["DRINK_FRIDGE"]
+    assert int(t6["seats"]) == 6
+    assert int(fridge["seats"]) == 0
+
+    edited_blocks.append(
+        {
+            "role": t6["role"],
+            "block_name": t6["block_name"],
+            "x": 3000.0,
+            "y": 6500.0,
+            "rotation_deg": float(t6["rotation_deg"]),
+            "w_mm": float(t6["w_mm"]),
+            "d_mm": float(t6["d_mm"]),
+            "seats": int(t6["seats"]),
+            "zone": t6["zone"],
+        }
+    )
+    edited_blocks.append(
+        {
+            "role": fridge["role"],
+            "block_name": fridge["block_name"],
+            "x": 5200.0,
+            "y": 2000.0,
+            "rotation_deg": float(fridge["rotation_deg"]),
+            "w_mm": float(fridge["w_mm"]),
+            "d_mm": float(fridge["d_mm"]),
+            "seats": int(fridge["seats"]),
+            "zone": fridge["zone"],
+        }
+    )
+
+    # 3. Call POST /api/plan/update and verify updated seats, table_counts, and valid DXF
+    upd_res = client.post(
+        "/api/plan/update",
+        json={
+            "session_id": session_id,
+            "plan_id": pa1["plan_id"],
+            "placed_blocks": edited_blocks,
+        },
+    )
+    assert upd_res.status_code == 200
+    udata = upd_res.json()
+    assert udata["plan"]["total_seats"] == old_seats + 6
+    assert udata["plan"]["table_counts"].get("TABLE_6") == 1
+
+    dl_dxf = client.get(udata["download_url"])
+    assert dl_dxf.status_code == 200
+    saved_dxf = tmp_path / udata["dxf_filename"]
+    saved_dxf.write_bytes(dl_dxf.content)
+    doc = ezdxf.readfile(str(saved_dxf))
+    assert len(list(doc.modelspace())) > 10

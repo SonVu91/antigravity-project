@@ -18,6 +18,7 @@ class CollisionReport:
     out_of_bounds_indices: List[int] = field(default_factory=list)
     overlapping_pairs: List[Tuple[int, int]] = field(default_factory=list)
     obstacle_collisions: List[int] = field(default_factory=list)
+    door_collisions: List[int] = field(default_factory=list)
     aisle_connected: bool = True
     min_aisle_mm: float = 0.0
 
@@ -134,23 +135,54 @@ def validate_layout(
             if block_polys[i].intersection(block_polys[j]).area > 100.0:
                 overlaps.append((i, j))
 
-    # Entrance midpoint
-    if site.openings:
+    # Entrance midpoint & door clearance zone (prevents counter/cashier from blocking entrance door!)
+    min_x, min_y, max_x, max_y = site_poly.bounds
+    if plan.entrance_center_x is not None:
+        ent_x = plan.entrance_center_x
+        ent_y = min_y
+        ent_w = min(1500.0, max(1100.0, (max_x - min_x) * 0.24))
+    elif site.openings:
         op0 = site.openings[0]
-        ent_pt = (0.5 * (op0.start[0] + op0.end[0]), 0.5 * (op0.start[1] + op0.end[1]))
+        ent_x = 0.5 * (op0.start[0] + op0.end[0])
+        ent_y = 0.5 * (op0.start[1] + op0.end[1])
+        ent_w = min(1600.0, max(1000.0, op0.width_mm))
     else:
-        ent_pt = (site.frontage_w_mm / 2.0, 200.0)
+        ent_x = 0.5 * (min_x + max_x)
+        ent_y = min_y
+        ent_w = min(1500.0, max(1100.0, (max_x - min_x) * 0.24))
+    ent_pt = (ent_x, ent_y + 200.0)
+
+    # Clear entry vestibule directly inside the entrance door (depth 900mm for sliding/swing-out)
+    door_clear_depth = 850.0
+    door_clear_half_w = min(ent_w * 0.42, 620.0)
+    door_zone = box(
+        ent_x - door_clear_half_w,
+        min_y + 20.0,
+        ent_x + door_clear_half_w,
+        min_y + door_clear_depth,
+    )
+    door_hits: List[int] = []
+    for i, bp in enumerate(block_polys):
+        if bp.intersection(door_zone).area > 2500.0:
+            door_hits.append(i)
 
     connected = _check_aisle_connectivity(
         site_poly, obstacle_polys, block_polys, ent_pt, min_aisle_mm=min_aisle_mm
     )
 
-    passed = (len(oob) == 0) and (len(obs_hits) == 0) and (len(overlaps) == 0) and connected
+    passed = (
+        (len(oob) == 0)
+        and (len(obs_hits) == 0)
+        and (len(overlaps) == 0)
+        and (len(door_hits) == 0)
+        and connected
+    )
     return CollisionReport(
         passed=passed,
         out_of_bounds_indices=oob,
         overlapping_pairs=overlaps,
         obstacle_collisions=obs_hits,
+        door_collisions=door_hits,
         aisle_connected=connected,
         min_aisle_mm=plan.min_aisle_mm or min_aisle_mm,
     )

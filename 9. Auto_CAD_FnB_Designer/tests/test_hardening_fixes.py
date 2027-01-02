@@ -75,7 +75,7 @@ def test_irregular_l_shape_site_and_full_mep_boq(tmp_path: Path) -> None:
     plan = generate_layout_options(site, standards)[0]
     assert plan.collision_free is True
     roles = {b.role for b in plan.placed_blocks}
-    assert {"PHO_COUNTER", "BACK_KITCHEN", "DISHWASH_ZONE", "DRINK_FRIDGE", "THAN_TAI"} <= roles
+    assert {"SERVE_COUNTER", "GAS_STOVE", "BONE_POT", "DISHWASHER_ULTRA18", "DRINK_FRIDGE", "THAN_TAI"} <= roles
 
     approved_dxf = tmp_path / "split_approved.dxf"
     export_layout_plan_dxf(site, plan, standards, approved_dxf, master_blocks_dxf=master_blocks)

@@ -63,8 +63,22 @@ def _classify_approved_block(block_name: str, standards: BrandStandards) -> Opti
     upper = block_name.upper()
     for prefix in (
         "COMBINED_KITCHEN_COUNTER",
+        "SERVE_COUNTER",
         "PHO_COUNTER",
         "BACK_KITCHEN",
+        "GAS_STOVE",
+        "BONE_POT",
+        "SPICE_RACK",
+        "RICE_COOKER",
+        "CHOPPING_TABLE",
+        "PREP_TABLE",
+        "DISHWASHER_POSEIDON",
+        "DISHWASHER_ULTRA18",
+        "DRYER_CABINET",
+        "FLOOR_WASH_AREA",
+        "DISH_RACK",
+        "FREEZER",
+        "FRIDGE_KITCHEN",
         "CASHIER",
         "WC_ZONE",
         "THAN_TAI",
@@ -74,6 +88,13 @@ def _classify_approved_block(block_name: str, standards: BrandStandards) -> Opti
     ):
         if upper.startswith(prefix):
             return prefix
+
+    # Architectural door / sliding door / glass partition library blocks (AP_CUA)
+    if (
+        upper.startswith(("D1", "D2", "S1_", "S2_", "S3_", "S4_", "VK"))
+        and ("_PLAN" in upper or "SLIDE" in upper)
+    ):
+        return "ARCH_DOOR_GLASS"
 
     return classify_block_role(block_name)
 
@@ -583,9 +604,9 @@ def generate_technical_drawings(
         return max(2200.0, (fx + frame_w - 400.0) - note_x)
 
     tables = [it for it in data.items if it.role in ("TABLE_4", "TABLE_2", "TABLE_6")]
-    counters = [it for it in data.items if it.role in ("PHO_COUNTER", "COMBINED_KITCHEN_COUNTER")]
-    kitchens = [it for it in data.items if it.role in ("BACK_KITCHEN", "COMBINED_KITCHEN_COUNTER")]
-    dishwashes = [it for it in data.items if it.role == "DISHWASH_ZONE"]
+    counters = [it for it in data.items if it.role in ("SERVE_COUNTER", "PHO_COUNTER", "COMBINED_KITCHEN_COUNTER")]
+    kitchens = [it for it in data.items if it.role in ("BACK_KITCHEN", "COMBINED_KITCHEN_COUNTER", "GAS_STOVE", "BONE_POT")]
+    dishwashes = [it for it in data.items if it.role in ("DISHWASH_ZONE", "DISHWASHER_POSEIDON", "DISHWASHER_ULTRA18", "FLOOR_WASH_AREA")]
     logo_walls = [it for it in data.items if it.role == "LOGO_WALL"]
     drink_fridges = [it for it in data.items if it.role == "DRINK_FRIDGE"]
     than_tais = [it for it in data.items if it.role == "THAN_TAI"]
@@ -740,18 +761,19 @@ def generate_technical_drawings(
         )
 
     for kit in kitchens:
-        if kit not in counters:
-            # Dedicated 3P-40A for Nồi Xương + water supply (H=+1500mm) + floor drain in BACK_KITCHEN
+        if kit not in counters and kit.role in ("BONE_POT", "BACK_KITCHEN"):
+            # Dedicated 3P-40A for Nồi Xương + water supply (H=+1500mm) + floor drain
             msp.add_blockref(sym_3phase_40a, (kit.cx + dx, kit.cy + dy), dxfattribs={"layer": mep_elec_layer})
             mep_counts["MEP_3PHASE_40A"] += 1
             msp.add_blockref(sym_faucet, (kit.cx + dx - 300, kit.cy + dy), dxfattribs={"layer": mep_plumb_layer})
             mep_counts["FAUCET_SINK"] += 1
             msp.add_blockref(sym_drain, (kit.cx + dx + 300, kit.cy + dy), dxfattribs={"layer": mep_plumb_layer})
             mep_counts["FLOOR_DRAIN"] += 1
-        # Dedicated outlets for Tủ Đông & Tủ Mát bếp
-        msp.add_blockref(sym_outlet, (kit.cx + dx - 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
-        msp.add_blockref(sym_outlet, (kit.cx + dx + 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
-        mep_counts["OUTLET"] += 2
+        elif kit.role == "BACK_KITCHEN":
+            # Dedicated outlets for legacy BACK_KITCHEN
+            msp.add_blockref(sym_outlet, (kit.cx + dx - 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
+            msp.add_blockref(sym_outlet, (kit.cx + dx + 250, kit.cy + dy + 250), dxfattribs={"layer": mep_elec_layer})
+            mep_counts["OUTLET"] += 2
 
     # Dedicated MEP for Khu Rửa Bát (DISHWASH_ZONE: PA1 FLOOR_WASH / PA2 ULTRA18 + Tủ sấy 1m2 / PA3 POSEIDON)
     for dw in dishwashes:
@@ -965,11 +987,18 @@ def generate_technical_drawings(
     # Build exact 100%-matching BOQ rows
     role_counts = Counter(it.role for it in data.items)
     dw_names = " ".join(dw.block_name.upper() for dw in dishwashes)
-    dishwash_is_poseidon = "POSEIDON" in dw_names
-    dishwash_is_ultra18 = ("ULTRA18" in dw_names) or ("M18" in dw_names)
+    dishwash_is_poseidon = "POSEIDON" in dw_names or role_counts.get("DISHWASHER_POSEIDON", 0) > 0
+    dishwash_is_ultra18 = ("ULTRA18" in dw_names) or ("M18" in dw_names) or role_counts.get("DISHWASHER_ULTRA18", 0) > 0
+    dw_qty = (
+        role_counts.get("DISHWASH_ZONE", 0)
+        + role_counts.get("DISHWASHER_POSEIDON", 0)
+        + role_counts.get("DISHWASHER_ULTRA18", 0)
+        + role_counts.get("FLOOR_WASH_AREA", 0)
+    )
+    dish_rack_qty = role_counts.get("DISH_RACK", 0) or role_counts.get("DISHWASH_ZONE", 0)
     if dishwash_is_poseidon:
         dw_boq_name = "Máy rửa bát công nghiệp POSEIDON (rửa nhanh có sấy)"
-        dw_boq_spec = "650x700xH1800 mm (AT 3P-32A / 1P-32A riêng)"
+        dw_boq_spec = "650x700xH1800 mm (AT 2P-40A dây 3x6 mm2)"
     elif dishwash_is_ultra18:
         dw_boq_name = "Máy rửa bát siêu âm 2 bồn 1m8 + Tủ sấy bát Newsun 1m2"
         dw_boq_spec = "Máy 1800x800 + Tủ sấy 1270x600 (2 nguồn 1P-20A/32A)"
@@ -983,8 +1012,8 @@ def generate_technical_drawings(
         {"category": "Nội thất", "name": "Bàn Thu Ngân", "spec": "1000x700 mm (gần lối vào)", "unit": "Bộ", "qty": role_counts.get("CASHIER", 0), "note": "MB-01"},
         {"category": "Nội thất", "name": "Tủ Mát Bán Nước (khu khách)", "spec": "700x650 mm (tách tủ bếp)", "unit": "Chiếc", "qty": role_counts.get("DRINK_FRIDGE", 0), "note": "MB-01"},
         {"category": "Nội thất", "name": "Bàn Thần Tài góc cửa", "spec": "500x500 mm", "unit": "Bộ", "qty": role_counts.get("THAN_TAI", 0), "note": "MB-01"},
-        {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": role_counts.get("DISHWASH_ZONE", 0), "note": "MB-01 / MB-02"},
-        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": "(1200-1800)x600xH1600 mm", "unit": "Chiếc", "qty": role_counts.get("DISHWASH_ZONE", 0), "note": "Dùng chung cả 3 PA rửa bát"},
+        {"category": "Thiết bị Bếp & Rửa", "name": dw_boq_name, "spec": dw_boq_spec, "unit": "Khu", "qty": dw_qty, "note": "KT-01 / KT-02"},
+        {"category": "Thiết bị Bếp & Rửa", "name": "Kệ úp bát inox (gần khu rửa bát)", "spec": "1500x600xH1700 mm (4 tầng)", "unit": "Chiếc", "qty": dish_rack_qty, "note": "Dùng chung cả 3 PA rửa bát"},
         {"category": "Xây dựng & Quầy", "name": "Chiều dài hệ Quầy / Bếp", "spec": data.kitchen_mode, "unit": "md", "qty": round(counter_linear_m, 2), "note": "Đo trực tiếp từ MB-02"},
         {"category": "Xây dựng & Quầy", "name": "Vách Logo thương hiệu (gỗ nan + bảng hộp đèn)", "spec": standards.brand_overrides.logo_wall_text, "unit": "Bộ", "qty": role_counts.get("LOGO_WALL", 0), "note": "MB-02 (đối diện lối đi vào)"},
         {"category": "Xây dựng & Quầy", "name": "Vách kính & Biển Menu mặt Quầy Bếp", "spec": f"Khung thép đen + Alu cam + Biển Menu {standards.brand_overrides.title_block_brand_text}", "unit": "Hệ", "qty": len(counters), "note": "MB-02 (theo chuẩn 3D)"},

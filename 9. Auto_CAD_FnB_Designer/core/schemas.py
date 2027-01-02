@@ -18,6 +18,8 @@ DishwashType = Literal[
     "SINK_WASH",
     "DISHWASHER_1M8",
 ]
+FrontDoorType = Literal["SLIDING", "SWING_OUT"]
+TriStateOption = Literal["AUTO", "YES", "NO"]
 SiteArchetype = Literal[
     "TUBE_NARROW",
     "MEDIUM_RECT",
@@ -177,6 +179,9 @@ class SiteIR(BaseModel):
     seating_style: SeatingStyle = "AUTO"
     include_than_tai: bool = True
     include_drink_fridge: bool = True
+    include_rice_cooker: TriStateOption = "AUTO"
+    include_prep_island: TriStateOption = "AUTO"
+    front_door_type: FrontDoorType = "SLIDING"
     dishwash_type: DishwashType = "AUTO"
 
 
@@ -200,6 +205,8 @@ class LayoutPlan(BaseModel):
     counter_facing_used: Literal["FACING_FRONT", "FACING_SIDE_AISLE"] = "FACING_SIDE_AISLE"
     seating_style_used: str = "SPACED_SINGLE"
     dishwash_type: DishwashType = "POSEIDON_FAST"
+    front_door_type: FrontDoorType = "SLIDING"
+    entrance_center_x: Optional[float] = None
     floor_mode: FloorMode = "GROUND_FULL"
     placed_blocks: List[PlacedBlock] = Field(default_factory=list)
     total_seats: int = 0

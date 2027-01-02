@@ -1,9 +1,9 @@
-# TÀI LIỆU ĐẶC TẢ KỸ THUẬT CHUẨN — DỰ ÁN `9. Auto_CAD_FnB_Designer` (v1.1)
+# TÀI LIỆU ĐẶC TẢ KỸ THUẬT CHUẨN — DỰ ÁN `9. Auto_CAD_FnB_Designer` (v2.0)
 
-> **Ngày lập:** 31/12/2026 (Cập nhật chốt kiến trúc v1.1)  
-> **Vị trí dự kiến trong Monorepo:** `E:\Antigravity\9. Auto_CAD_FnB_Designer`  
-> **Thương hiệu khởi điểm & Kế thừa:** Bộ quy chuẩn gốc học từ kho công trình **Phở Lý Quốc Sư** (`thu vien cad/LQS.dwg`), hỗ trợ **đổi tên thương hiệu / kế thừa nhanh** (VD: *Phở Bát Đàn*, *Phở Thìn*...) và mở rộng đa chuỗi F&B.  
-> **Triết lý cốt lõi:** **Hybrid (Python DXF-First Core + AutoCAD COM/MCP Bridge) · Brand-Driven · Human-in-the-Loop** — Tự động bóc tách tri thức từ kho bản vẽ CAD cũ thành bộ quy chuẩn dữ liệu số → Tự sinh phương án mặt bằng công năng `.dxf` (hỗ trợ cả mô hình **Bếp–Quầy tách 2 khu** và **Bếp–Quầy gộp 1 khu chung**, cả tầng trệt lẫn tầng bổ sung) → Đọc lại mặt bằng đã chốt để tự động triển khai 70–85% bộ bản vẽ kỹ thuật 2D (`MB-01`..`MB-04` dàn ngang Model Space + `BOQ`).
+> **Ngày lập:** 31/12/2026 · **Cập nhật v2.0:** 02/01/2027 (Chuẩn hóa theo bộ hồ sơ T.K.B.V.T.C 10 tờ `KT-01` → `KT-10` & Kiến trúc Block thiết bị rời)
+> **Vị trí dự kiến trong Monorepo:** `E:\Antigravity\9. Auto_CAD_FnB_Designer`
+> **Thương hiệu khởi điểm & Kế thừa:** Bộ quy chuẩn gốc học từ kho công trình **Phở Lý Quốc Sư** (`thu vien cad/LQS.dwg` + bộ hồ sơ hoàn thiện 9 trang T.K.B.V.T.C), hỗ trợ **đổi tên thương hiệu / kế thừa nhanh** (VD: *Phở Bát Đàn*, *Phở Thìn*...) và mở rộng đa chuỗi F&B.
+> **Triết lý cốt lõi:** **Hybrid (Python DXF-First Core + AutoCAD COM/MCP Bridge) · Brand-Driven · Atomic Equipment Blocks · Human-in-the-Loop** — Tự động bóc tách tri thức từ kho bản vẽ CAD cũ thành bộ quy chuẩn dữ liệu số → Tự sinh phương án mặt bằng công năng `.dxf` dùng **Block thiết bị rời đúng kích thước thực** (0 va chạm cửa/chữ/thiết bị) → Đọc lại mặt bằng đã chốt để tự động triển khai trọn bộ **10 tờ bản vẽ kỹ thuật 2D (`KT-01` → `KT-10`)** dàn ngang Model Space + tự tính công suất Tủ điện tổng + `BOQ.xlsx`.
 
 ---
 
@@ -157,32 +157,45 @@ E:\Antigravity\9. Auto_CAD_FnB_Designer\
   - `PA1_BALANCED`: Cân bằng giữa số chỗ ngồi và lối đi phục vụ thoáng (theo `kitchen_counter_mode` đã chọn hoặc mặc định phù hợp archetype mặt bằng).
   - `PA2_MAX_SEATS`: Tối đa hóa số ghế (phù hợp mặt bằng nhỏ / tiền thuê cao), giữ đúng ngưỡng lối đi tối thiểu an toàn.
   - `PA3_ALT_LAYOUT`: Phương án đối chứng — **so sánh đổi kiểu Bếp–Quầy (`SPLIT` ↔ `COMBINED`)** hoặc đảo cánh đặt quầy sang tường đối diện (trái ↔ phải) để chủ đầu tư so sánh trực quan.
+- **Kiến trúc Block Thiết bị rời đúng kích thước thực (v2.0 — Atomic Equipment Blocks):**
+  - **Loại bỏ hoàn toàn mega-block chia `%` (`BACK_KITCHEN`, `PHO_COUNTER`, `DISHWASH_ZONE`).** Mọi thiết bị bếp, quầy, rửa bát và khu khách đều là Block độc lập theo đúng kích thước thực tế (`mm`): Bếp ga CN (`1200/1800×700`), Nồi xương (`Ø700`), Kệ gia vị (`700×700`), Tủ cơm (`1400×700` — tự bật khi bếp rộng hoặc chọn trên UI), Bàn chặt xương (`1200×600`), Bàn sơ chế (`1500×600`), Máy rửa bát POSEIDON (`650×700`), Kệ bát (`1500×600`), Tủ đông (`1200×650`), Tủ mát (`600/700×650`), Bàn ra đồ mặt đá + 2 nồi Chan/Chần, Bàn thu ngân, Tủ mát nước, Bàn Thần Tài, Vách Logo.
+  - **Trình bày sạch chuẩn T.K.B.V.T.C:** Tường cắt có hatch gạch chéo `ANSI31`, bỏ đường gạch chéo `X` thừa trên bàn/tủ, phân cấp độ dày nét (tường cắt đậm / thiết bị trung bình / dim & hatch mảnh), tự động đánh chuỗi Dim kích thước từng thiết bị bao quanh 4 phía.
+  - **Thư viện Cửa lùa, Cửa mở quay & Vách kính thật từ `LQS.dwg` (`THƯ VIỆN VẬT DỤNG CƠ BẢN` — Layer `AP_CUA`):**
+    - Trích xuất toàn bộ nhóm block mặt bằng (`*_plan`) từ khu `THƯ VIỆN VẬT DỤNG CƠ BẢN` của `LQS.dwg` vào `master_blocks.dxf`: **Cửa lùa** (`D2-Slide_plan`, `S1_plan`..`S4_plan`), **Cửa mở quay** (`D1_plan`, `D1b_plan`, `D1s_plan`, `D2_plan`, `D2b_plan`, `D2s_plan`), **Vách kính** (`VK1_plan`..`VK8_plan`) cùng các block vệ sinh/cây cơ bản để hệ thống tự chèn đúng loại và KTS có sẵn trong file DXF khi chỉnh tay.
+    - **Quy ước mặc định theo vị trí (có nút đổi trên UI):** Mặt tiền dùng **Cửa lùa 2 cánh** (`D2-Slide_plan` / `S2_plan`) + **Vách kính** (`VK*_plan`) phần mặt tiền còn lại; ngăn Bếp/Quầy dùng **Vách kính** (`VK*_plan`) + **Cửa lùa 1 cánh** (`S1_plan`); phòng WC dùng **Cửa mở quay 1 cánh** `700–750mm` (`D1_plan`). Không vẽ cửa bằng nét `LINE + ARC` thủ công.
 - **Cổng Chống Va Chạm 2D (`collision_gate.py` — dùng `shapely`):**
   - Mọi block đặt ra đều có 2 vùng hình học: `footprint` (thân vật thể) và `clearance_zone` (vùng kéo ghế / mở cửa / thao tác nhân viên).
+  - **Bắt buộc đưa vùng quét cánh cửa (Door Swing Arc Polygon)** của cửa chính, cửa bếp và cửa WC vào `collision_gate.py` để **cấm tuyệt đối cánh cửa mở đâm vào Quầy ra đồ, Bàn thu ngân hay Bàn ăn**.
   - Kiểm tra bắt buộc:
-    - `0` chồng lấn `footprint` với tường bao, cột, cầu thang, và giữa các block với nhau.
+    - `0` chồng lấn `footprint` với tường bao, cột, cầu thang, vùng quét cánh cửa và giữa các block với nhau.
     - `100%` lối đi chính liên thông từ cửa chính → mọi bàn ăn → quầy phở → bếp phụ → WC (kiểm tra đường đi rộng tối thiểu bằng phép co đa giác / grid pathfinding).
   - Tính KPI cho từng phương án: **Tổng số ghế**, **Số bàn theo loại (2/4/6)**, **Diện tích khu khách vs khu bếp (%)**, **Chiều rộng lối đi hẹp nhất**.
 
-### 4.4. Module 4 — Technical Drawing Auto-Deployer (`tech_drawing_generator.py` + `boq_exporter.py`)
-**Mục tiêu:** Nhận file `.dxf` **mặt bằng công năng đã chốt** (người dùng có thể đã dịch bàn, xoay quầy, sửa vách bằng AutoCAD) → tự động triển khai đồng bộ toàn bộ hồ sơ kỹ thuật 2D.
+### 4.4. Module 4 — Technical Drawing Auto-Deployer v2.0 (`tech_drawing_generator.py` + `boq_exporter.py`)
+**Mục tiêu:** Nhận file `.dxf` **mặt bằng công năng đã chốt** (người dùng có thể tự do di chuyển, xoay, thêm/bớt từng Block thiết bị rời trên AutoCAD) → tự động triển khai đồng bộ trọn bộ **10 tờ hồ sơ T.K.B.V.T.C (`KT-01` → `KT-10`)** + bảng `BOQ.xlsx`.
 
 - **Cơ chế nhận diện mặt bằng đã chốt (Hợp đồng Human-in-the-Loop):**
-  - Đọc tất cả `INSERT` trong file `.dxf` đã chốt theo tên Block chuẩn từ `master_blocks.dxf` (**không Explode Block chuẩn** khi di chuyển/xoay/copy thêm trên AutoCAD); tường xây mới và vách ngăn vẽ trên 2 Layer quy ước (`WALL_NEW`, `PARTITION_NEW`).
-  - Nếu phát hiện đối tượng lạ chưa map được trong danh mục Block chuẩn, hệ thống **báo cảnh báo rõ ràng** (tọa độ & tên layer/block) để KTS kiểm tra, không bỏ sót âm thầm.
-- **Bố cục file `.dxf` đầu ra & Thương hiệu động:**
-  - Xuất **1 file `.dxf` duy nhất**, dàn hàng ngang `MB-01` → `MB-04` trong **Model Space**, mỗi bản vẽ lồng trong Khung tên chuẩn (trích từ `LQS.dwg`) cùng tỷ lệ in để dễ chỉnh sửa và in hàng loạt.
-  - Tự động điền thông tin thương hiệu từ `BrandProfile` (ví dụ đổi tên sang **Phở Bát Đàn** sẽ tự cập nhật tiêu đề Khung tên, text Vách Logo, đầu mục ghi chú kỹ thuật và tên file đầu ra).
-  - Riêng `MB-03` (MEP) và `MB-04` (Trần – Đèn – Hút mùi) ở v1: rải chính xác toàn bộ điểm thiết bị + nhãn cao độ/quy cách chuẩn + tuyến gợi ý ống hút mùi & thoát nước (chưa tự đi nét dây cong nối công tắc để bản vẽ sạch, dễ chỉnh tay).
-- **Bộ 5 đầu ra tự động sinh ra:**
+  - Đọc tất cả `INSERT` trong file `.dxf` đã chốt theo danh mục Block thiết bị rời chuẩn (**không Explode Block chuẩn** khi di chuyển/xoay/copy trên AutoCAD); tường xây mới và vách ngăn vẽ trên `WALL_NEW`, `PARTITION_NEW`.
+  - Nếu phát hiện đối tượng lạ chưa map được, hệ thống **báo cảnh báo rõ ràng** (tọa độ & tên layer/block) để KTS kiểm tra.
+- **Bố cục file `.dxf` & `.pdf` đầu ra, Khung tên & Quy chuẩn ghi chú Leader:**
+  - Xuất **1 file `.dxf` duy nhất** dàn hàng ngang `KT-01` → `KT-10` trong **Model Space** + **1 file `.pdf` 10 trang A3**, mỗi tờ lồng trong Khung tên chuẩn `T.K.B.V.T.C` (tự động điền Thương hiệu, Tên bản vẽ, Số hiệu tự tăng `KT-01`..`KT-10`, Ngày phát hành, Chủ trì thiết kế).
+  - **Cơ chế Leader kéo ghi chú ra ngoài tường:** Trên các mặt bằng MEP (`KT-03`, `KT-05`, `KT-06`), toàn bộ chú thích đầu cấp nước, quạt hút mùi, đầu chờ điện 3P/2P kéo bằng **đường dẫn mũi tên (Leader) thẳng ra ngoài khung tường bao** (phía trên / dưới / phải), tuyệt đối không đè lên thiết bị.
+  - **Tự động tính toán Tủ điện tổng khu Bếp (`KT-06` & `BOQ`):** Cộng tổng công suất/dòng điện thực tế từ danh sách thiết bị đang có trong bếp (Nồi chan, Nồi chần, Nồi xương, Tủ cơm, Máy rửa bát POSEIDON, Hút mùi 1100W, Tủ đông, Tủ mát...) × hệ số đồng thời $K_{dt}$ + dự phòng an toàn 20–25% → tự chọn cấp `MCCB 3P` chuẩn (`63A / 80A / 100A / 125A / 160A`) và tiết diện cáp trục tương ứng (`4×10`, `4×16`, `4×25`, `3×35+1×25 + E16`).
+- **Bộ 10 bản vẽ kỹ thuật (`KT-01` → `KT-10`) + `BOQ.xlsx` tự động sinh ra:**
 
-| Mã bản vẽ | Nội dung tự động triển khai | Quy tắc tự động hóa cốt lõi |
+| Số hiệu | Tên bản vẽ | Quy tắc tự động hóa & Tham số hóa (Parametric) |
 |---|---|---|
-| **`MB-01`** | **Mặt bằng Bố trí Nội thất & Kích thước** | Giữ nguyên layout đã chốt + tự động đánh chuỗi Dim tổng thể, Dim tim cột, Dim lối đi chính, ghi chú mã từng khu vực & tổng số ghế. |
-| **`MB-02`** | **Mặt bằng Xây Tường, Vách Ngăn & Định Vị Quầy** | Lọc riêng tường xây mới, vách ngăn bếp, vách logo thương hiệu, khung quầy phở; tô Hatch tường xây/vách thạch cao; đánh Dim định vị quầy & vách từ mép tường chuẩn. |
-| **`MB-03`** | **Mặt bằng Điện – Nước (MEP)** | Tự động bám theo tọa độ từng thiết bị đã chốt: điểm nguồn **3 pha / CB riêng** cho cụm nồi phở điện, ổ cắm đôi cho thu ngân/tủ mát/tủ đông/quạt/điều hòa, đầu **cấp nước + thoát sàn + vị trí hố ga tách mỡ** cho quầy phở & khu rửa bát, kèm bảng ghi chú tiết diện dây & đường kính ống chuẩn của chuỗi. |
-| **`MB-04`** | **Mặt bằng Trần – Đèn – Hút Mùi** | Tự động rải **đèn thả đúng tâm từng bàn ăn**, đèn rọi vách logo/quầy phở, đèn downlight lối đi/bếp/WC theo bước lưới chuẩn; vẽ tuyến gợi ý chụp hút mùi & ống thoát mùi bếp. |
-| **`BOQ`** | **Bảng Thống Kê Khối Lượng (`.xlsx`)** | Tự động đếm số lượng từng loại Block (bàn 2/4/6, ghế, nồi phở, tủ mát, chậu rửa, đèn thả, đèn downlight, ổ cắm, CB, cấp/thoát nước), tính mét dài quầy & diện tích vách ngăn. |
+| **`KT-01`** | **Mặt bằng Công năng tổng thể** | Giữ nguyên layout thiết bị rời đã chốt + tường hatch `ANSI31` + chuỗi Dim kích thước từng thiết bị 4 phía + Dim tổng thể + KPI số ghế. |
+| **`KT-02`** | **Mặt bằng Xây tường, Vách ngăn & Định vị Quầy** | Lọc tường xây mới, vách ngăn bếp, vách logo thương hiệu, khung quầy phở; tô Hatch tường xây; đánh Dim định vị quầy & vách từ mép tường chuẩn. |
+| **`KT-03`** | **Mặt bằng Cấp thoát nước** *(tách riêng)* | Trên nền MB công năng làm nhạt: vẽ rõ **Rãnh thoát sàn rộng 250 sâu 200** (hatch kẻ sọc + chuỗi Dim định vị tim/mép rãnh, đấu nối ống thoát `Ø200` qua bể tách mỡ) + các **đầu cấp nước 2 vòi** (1 cho thiết bị + 1 vòi dài `8m` xịt rửa) kéo Leader ra ngoài tường. |
+| **`KT-04`** | **Chi tiết Máng thoát nước** | Bản vẽ chi tiết kỹ thuật 3 hình chiếu: (1) Mặt bằng vị trí ống thoát, (2) Mặt bằng vỉ lót sàn rộng `250`, (3) Mặt cắt hoàn thiện sau khi ốp gạch (`250 = 20 + 210 + 20`, sâu `200`, ghi chú ốp & lót gạch men). |
+| **`KT-05`** | **Mặt bằng Thiết bị (Trần – Đèn – Quạt – Hút mùi)** | Rải **Quạt hút mùi CN cao trên 2m** trên cụm Bếp ga & Nồi xương/quầy, **Quạt trần nhỏ** trong bếp & khu ra đồ, **đèn thả đúng tâm từng bàn ăn**, lưới downlight & quạt treo khu khách; ghi chú kéo Leader ra ngoài tường. |
+| **`KT-06`** | **Mặt bằng Điện ổ cắm** *(tách riêng)* | Rải đầu chờ điện đúng theo từng thiết bị thực tế trên MB: **Tủ điện tổng bếp** (MCCB & cáp tự tính theo tải thực), Hút mùi `1100W` (`AT 2P 16A, dây Cu 3×2.5 có tiếp địa`), Nồi Chan/Chần (`AT 3P 32A, dây 4×6`), Nồi Xương (`AT 3P 40A, dây 4×10`), Tủ cơm (`AT 3P 50A, dây 4×10`), Máy rửa bát POSEIDON (`AT 2P 40A, dây 3×6`), ổ cắm `OC H400` cho Tủ mát/Tủ đông/Thu ngân/khu khách; kéo Leader ra ngoài tường. |
+| **`KT-07`** | **Mặt chính Quầy ra đồ** *(Parametric)* | Mặt đứng chi tiết tự lấy chiều dài thực tế từ MB (`VD: 2800 / 3200 / 3600 × H3500`): khung thép hộp `50×50`, tầng **LOGO BIỂN HIỆU** (`H850`), **Menu tranh ảnh**, **vách kính** (hatch kính), **ô Ra đồ** tự chia cân đối ở giữa, chân quầy `H800`, full chuỗi Dim ngang & dọc. |
+| **`KT-08`** | **Bàn ra đồ** *(Parametric)* | Mặt đứng + Mặt bằng tự lấy chiều dài thực tế từ MB (`× 900 × H800`): Mặt đá dày `40`, khung **sắt hộp 40×40**, **sắt hộp 20×20 gắn tấm alu mặt**, mặt bằng thể hiện 2 lỗ **khoét đá vừa 2 nồi phở theo kích thước thực tế**, full Dim. |
+| **`KT-09`** | **Bàn chặt xương, Bàn sơ chế** *(Parametric)* | Mặt đứng + Mặt bằng bám kích thước thực tế từ MB (mặc định `1200×600×H800` / `1500×600×H800`): Mặt đá dày `40`, khung sắt hộp `40×40`, đợt dưới `200`, full Dim. |
+| **`KT-10`** | **Kệ bát** *(Parametric)* | Mặt đứng + Mặt bằng bám kích thước thực tế từ MB (mặc định `1500×600×H1700`): 4 tầng, khung hộp `30` & nan `20` bước `100`, full Dim. |
+| **`BOQ`** | **Bảng Thống Kê Khối Lượng (`.xlsx`)** | Khớp 100% số lượng từng Block thiết bị rời, mét dài quầy/vách, bảng tính phụ tải & chọn MCCB tổng khu bếp, điểm MEP, đèn, quạt. |
 
 ### 4.5. Module 5 — Reference Benchmark Auditor & Continuous Learning (`reference_auditor.py`)
 **Mục tiêu:** Đảm bảo mỗi dự án mới sinh ra không chỉ đúng hình học (0 va chạm) mà còn **khớp thực tế thi công** với kho 23+ công trình mẫu của chuỗi.

@@ -1,3 +1,26 @@
+[project]
+name = "auto-cad-fnb-designer"
+version = "2.0.0"
+description = "Auto CAD FnB Designer — Multi-Brand 2D Studio & T.K.B.V.T.C 10-Sheet Generator"
+requires-python = ">=3.11"
+dependencies = [
+    "ezdxf>=1.3.0",
+    "shapely>=2.0.0",
+    "pydantic>=2.6.0",
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "python-multipart>=0.0.9",
+    "openpyxl>=3.1.0",
+    "matplotlib>=3.8.0",
+    "pypdf>=4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "httpx>=0.27.0",
+    "pytest>=8.0.0",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

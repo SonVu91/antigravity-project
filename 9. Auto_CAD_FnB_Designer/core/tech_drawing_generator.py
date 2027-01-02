@@ -451,14 +451,41 @@ def generate_technical_drawings(
     designer_name: str = "KTS. NGUYỄN VŨ SƠN",
     issue_date: Optional[str] = None,
     ceiling_height_mm: float = 3100.0,
+    preserve_original_base: bool = False,
+    overrides: Optional[Dict[str, float]] = None,
 ) -> Tuple[TechDrawingSet, BenchmarkScorecard]:
-    """Generate 1 combined Model Space DXF (KT-01..KT-12) + 12-page A3 PDF + BOQ.xlsx + Scorecard."""
+    """Generate 1 combined Model Space DXF (KT-01..KT-12) + 12-page A3 PDF + BOQ.xlsx + Scorecard.
+
+    When `preserve_original_base=True` (architect-drawn .dwg/.dxf floorplan), preserves 100% of the
+    original CAD geometry intact on KT-01 and uses a light-grey dimmed clone as the base for
+    KT-02, KT-03, KT-05, KT-06 so slanted walls, custom columns, hatches, and doors are never lost.
+    """
     approved_layout_dxf = Path(approved_layout_dxf).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     data = read_approved_layout_dxf(approved_layout_dxf, standards)
-    src_layout_doc = ezdxf.readfile(str(approved_layout_dxf))
+    src_layout_doc, _ = read_dxf_lenient(approved_layout_dxf)
+
+    # When preserving an architect's freehand floorplan, also merge hybrid Vietnamese text+box detections
+    if preserve_original_base:
+        from core.floorplan_inspector import detect_items_hybrid
+
+        hybrid_items, hybrid_warns, _ = detect_items_hybrid(src_layout_doc, standards)
+        if hybrid_items:
+            data.items = hybrid_items
+            data.warnings = hybrid_warns
+        try:
+            ext_src = ezdxf_bbox.extents(src_layout_doc.modelspace(), fast=True)
+            if ext_src.has_data:
+                data.boundary_pts = [
+                    (float(ext_src.extmin.x), float(ext_src.extmin.y)),
+                    (float(ext_src.extmax.x), float(ext_src.extmin.y)),
+                    (float(ext_src.extmax.x), float(ext_src.extmax.y)),
+                    (float(ext_src.extmin.x), float(ext_src.extmax.y)),
+                ]
+        except Exception:
+            pass
 
     doc = ezdxf.new("R2018")
     doc.header["$INSUNITS"] = 4  # mm
@@ -496,16 +523,38 @@ def generate_technical_drawings(
         if lname not in doc.layers:
             doc.layers.add(lname, color=aci)
 
-    # Import all blocks used in approved layout DXF
-    used_layout_blocks = {it.block_name for it in data.items if it.block_name in src_layout_doc.blocks}
-    if used_layout_blocks:
-        imp_layout = Importer(src_layout_doc, doc)
-        for bn in used_layout_blocks:
-            try:
-                imp_layout.import_block(bn)
-            except Exception:
-                pass
-        imp_layout.finalize()
+    # Import blocks & optionally build 1:1 passthrough base blocks from architect's original floorplan
+    has_passthrough_base = False
+    if preserve_original_base:
+        try:
+            imp_all = Importer(src_layout_doc, doc)
+            src_ents = [e for e in src_layout_doc.modelspace() if e.dxftype() not in ("VIEWPORT",)]
+            if src_ents:
+                orig_blk = doc.blocks.new(name="ARCHITECT_BASE_ORIG")
+                imp_all.import_entities(src_ents, target_layout=orig_blk)
+                dim_blk = doc.blocks.new(name="ARCHITECT_BASE_DIMMED")
+                imp_all.import_entities(src_ents, target_layout=dim_blk)
+                imp_all.finalize()
+                for e in dim_blk:
+                    try:
+                        e.dxf.layer = "BG_EQUIP"
+                        e.dxf.color = 9
+                    except Exception:
+                        pass
+                has_passthrough_base = True
+        except Exception:
+            has_passthrough_base = False
+
+    if not has_passthrough_base:
+        used_layout_blocks = {it.block_name for it in data.items if it.block_name in src_layout_doc.blocks}
+        if used_layout_blocks:
+            imp_layout = Importer(src_layout_doc, doc)
+            for bn in used_layout_blocks:
+                try:
+                    imp_layout.import_block(bn)
+                except Exception:
+                    pass
+            imp_layout.finalize()
 
     # Import MEP / Lighting / Fan / Door / TitleBlock blocks from master_blocks.dxf
     mep_block_map: Dict[str, str] = {}
@@ -653,7 +702,11 @@ def generate_technical_drawings(
     entrance_cx = _compute_entrance_center_x(data)
     dim_override = {"dimtxt": 145.0, "dimasz": 95.0, "dimexe": 75.0, "dimexo": 55.0}
 
-    def draw_shell(dx: float, dy: float) -> None:
+    def draw_shell(dx: float, dy: float, original_full_color: bool = False) -> None:
+        if has_passthrough_base:
+            blk_ref = "ARCHITECT_BASE_ORIG" if original_full_color else "ARCHITECT_BASE_DIMMED"
+            msp.add_blockref(blk_ref, (round(dx, 2), round(dy, 2)), dxfattribs={"layer": "BG_EQUIP" if not original_full_color else wall_layer})
+            return
         draw_architectural_shell(
             msp=msp,
             boundary_polygon=data.boundary_pts,
@@ -668,6 +721,8 @@ def generate_technical_drawings(
         )
 
     def draw_bg_equipment(dx: float, dy: float, layer_override: str = "BG_EQUIP") -> None:
+        if has_passthrough_base:
+            return  # Already included 1:1 inside ARCHITECT_BASE_ORIG / ARCHITECT_BASE_DIMMED
         for it in data.items:
             if it.block_name in doc.blocks:
                 msp.add_blockref(
@@ -681,7 +736,7 @@ def generate_technical_drawings(
     # =========================================================================
     fx, fy, dx, dy = sheet_origin(0)
     draw_frame(0, "KT-01", "MẶT BẰNG CÔNG NĂNG")
-    draw_shell(dx, dy)
+    draw_shell(dx, dy, original_full_color=True)
     draw_bg_equipment(dx, dy, layer_override=furn_layer)
     # Overall dims + top-row equipment dim chain
     dw = msp.add_linear_dim(
@@ -1140,32 +1195,35 @@ def generate_technical_drawings(
     # =========================================================================
     # SHEETS 7..12: KT-07..KT-12 — 6 PARAMETRIC FABRICATION DETAIL SHEETS
     # =========================================================================
-    ceil_h = max(2600.0, min(4500.0, float(ceiling_height_mm or 3100.0)))
-    det_counter_len = max((max(c.w_mm, c.d_mm) for c in counters), default=3600.0)
-    det_counter_d = min((min(c.w_mm, c.d_mm) for c in counters), default=900.0)
-    det_counter_d = max(800.0, min(1000.0, det_counter_d))
-    det_chop_w = max((max(c.w_mm, c.d_mm) for c in chopping_tables), default=1200.0)
-    det_chop_d = min((min(c.w_mm, c.d_mm) for c in chopping_tables), default=600.0)
-    det_rack_w = max((max(r.w_mm, r.d_mm) for r in dish_racks), default=1500.0)
-    det_rack_d = min((min(r.w_mm, r.d_mm) for r in dish_racks), default=600.0)
-    det_cash_w = max((max(c.w_mm, c.d_mm) for c in cashiers), default=1000.0)
-    det_cash_d = min((min(c.w_mm, c.d_mm) for c in cashiers), default=600.0)
+    ov = overrides or {}
+    ceil_h = max(2600.0, min(4500.0, float(ov.get("ceiling_height_mm") or ceiling_height_mm or 3100.0)))
+    det_counter_len = float(ov.get("counter_len_mm") or max((max(c.w_mm, c.d_mm) for c in counters), default=3600.0))
+    det_counter_d = float(ov.get("counter_depth_mm") or min((min(c.w_mm, c.d_mm) for c in counters), default=900.0))
+    det_counter_d = max(750.0, min(1100.0, det_counter_d))
+    det_chop_w = float(ov.get("chopping_w_mm") or max((max(c.w_mm, c.d_mm) for c in chopping_tables), default=1200.0))
+    det_chop_d = float(ov.get("chopping_d_mm") or min((min(c.w_mm, c.d_mm) for c in chopping_tables), default=600.0))
+    det_rack_w = float(ov.get("dish_rack_w_mm") or max((max(r.w_mm, r.d_mm) for r in dish_racks), default=1500.0))
+    det_rack_d = float(ov.get("dish_rack_d_mm") or min((min(r.w_mm, r.d_mm) for r in dish_racks), default=600.0))
+    det_cash_w = float(ov.get("cashier_w_mm") or max((max(c.w_mm, c.d_mm) for c in cashiers), default=1000.0))
+    det_cash_d = float(ov.get("cashier_d_mm") or min((min(c.w_mm, c.d_mm) for c in cashiers), default=600.0))
 
-    # Derive actual side-face enclosure length from PARTITION_NEW bbox or kitchen/counter depth
-    kit_enc_items = counters + gas_stoves + bone_pots
-    if kit_enc_items:
-        enc_x1 = min(it.cx - it.w_mm / 2.0 for it in kit_enc_items)
-        enc_x2 = max(it.cx + it.w_mm / 2.0 for it in kit_enc_items)
-        enc_y1 = min(it.cy - it.d_mm / 2.0 for it in kit_enc_items)
-        enc_y2 = max(it.cy + it.d_mm / 2.0 for it in kit_enc_items)
-        # Side face is the perpendicular dimension to det_counter_len
-        span_x = enc_x2 - enc_x1 + 100.0
-        span_y = enc_y2 - enc_y1 + 100.0
-        det_side_len = span_x if abs(span_y - det_counter_len) < abs(span_x - det_counter_len) else span_y
-        det_side_len = max(1800.0, min(5000.0, round(det_side_len, 0)))
+    # Derive actual side-face enclosure length from override or kitchen/counter bbox
+    if ov.get("side_len_mm"):
+        det_side_len = max(1800.0, min(5500.0, float(ov["side_len_mm"])))
     else:
-        det_side_len = 3200.0
-    det_door_w = 1200.0 if det_side_len >= 2200.0 else 900.0
+        kit_enc_items = counters + gas_stoves + bone_pots
+        if kit_enc_items:
+            enc_x1 = min(it.cx - it.w_mm / 2.0 for it in kit_enc_items)
+            enc_x2 = max(it.cx + it.w_mm / 2.0 for it in kit_enc_items)
+            enc_y1 = min(it.cy - it.d_mm / 2.0 for it in kit_enc_items)
+            enc_y2 = max(it.cy + it.d_mm / 2.0 for it in kit_enc_items)
+            span_x = enc_x2 - enc_x1 + 100.0
+            span_y = enc_y2 - enc_y1 + 100.0
+            det_side_len = span_x if abs(span_y - det_counter_len) < abs(span_x - det_counter_len) else span_y
+            det_side_len = max(1800.0, min(5000.0, round(det_side_len, 0)))
+        else:
+            det_side_len = 3200.0
+    det_door_w = float(ov.get("kitchen_door_w_mm") or (1200.0 if det_side_len >= 2200.0 else 900.0))
 
     # KT-07: MẶT CHÍNH QUẦY BẾP (3 tiers, default H=3100 / ceiling_height_mm)
     _, _, zx0, zy0, zw, zh = sheet_zone(6)

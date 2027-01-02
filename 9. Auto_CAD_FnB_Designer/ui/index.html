@@ -451,32 +451,33 @@
     </div>
     <div class="header-right">
       <span id="refCountPill" class="info-pill">📚 Kho mẫu: --</span>
-      <a href="/api/site-template" class="header-link">⬇ Tải Template Hiện Trạng (.dxf)</a>
+      <a href="/api/template-floorplan" class="header-link" style="border-color:#38bdf8;color:#7dd3fc;">⬇ Tải Template Block Chuẩn (.dxf)</a>
+      <a href="/api/site-template" class="header-link">⬇ Template Hiện Trạng</a>
     </div>
   </header>
 
   <!-- 3-Step Interactive Progress Bar -->
   <nav class="stepper-bar" aria-label="Tiến trình thiết kế">
     <div class="stepper-inner">
-      <button type="button" id="stepBtn1" class="step-item active" onclick="switchWorkspaceTab('site')">
+      <button type="button" id="stepBtn3" class="step-item active" onclick="switchWorkspaceTab('deploy')">
         <span class="step-num">1</span>
         <span class="step-meta">
-          <span class="step-title">Nạp & Kiểm Tra Hiện Trạng</span>
-          <span id="stepSub1" class="step-sub">Kéo thả file App Đo Hiện Trạng / CAD hoặc nhập W×D</span>
+          <span class="step-title">Triển Khai Từ Mặt Bằng CAD (Chính)</span>
+          <span id="stepSub3" class="step-sub">Nạp .dwg/.dxf tự vẽ → Soát nhanh 10s → Xuất 12 tờ KT-01..12 + BOQ</span>
+        </span>
+      </button>
+      <button type="button" id="stepBtn1" class="step-item" onclick="switchWorkspaceTab('site')">
+        <span class="step-num">2</span>
+        <span class="step-meta">
+          <span class="step-title">Gợi Ý Hiện Trạng 2D (Phụ)</span>
+          <span id="stepSub1" class="step-sub">Kéo thả file App Đo Hiện Trạng hoặc nhập W×D</span>
         </span>
       </button>
       <button type="button" id="stepBtn2" class="step-item" onclick="switchWorkspaceTab('plans')">
-        <span class="step-num">2</span>
-        <span class="step-meta">
-          <span class="step-title">So Sánh 3 Phương Án 2D</span>
-          <span id="stepSub2" class="step-sub">PA1 Cân bằng · PA2 Tối ưu ghế · PA3 Đối chứng</span>
-        </span>
-      </button>
-      <button type="button" id="stepBtn3" class="step-item" onclick="switchWorkspaceTab('deploy')">
         <span class="step-num">3</span>
         <span class="step-meta">
-          <span class="step-title">Hồ Sơ KT-01..12 & Kho Mẫu</span>
-          <span id="stepSub3" class="step-sub">Xuất bản vẽ kỹ thuật, BOQ.xlsx hoặc nạp layout_chot.dxf</span>
+          <span class="step-title">So Sánh 3 Phương Án (Phụ)</span>
+          <span id="stepSub2" class="step-sub">PA1 Cân bằng · PA2 Tối ưu ghế · PA3 Đối chứng</span>
         </span>
       </button>
     </div>
@@ -702,22 +703,22 @@
     <!-- RIGHT WORKSPACE: 3 Synchronized Tabs -->
     <section class="workspace-card">
       <div class="ws-tabs" role="tablist">
-        <button type="button" id="wsTabSite" class="ws-tab active" onclick="switchWorkspaceTab('site')">
-          🗺 1. Hiện Trạng 2D <span id="badgeSiteTab" class="tab-badge">6.0×13.0m</span>
+        <button type="button" id="wsTabDeploy" class="ws-tab active" onclick="switchWorkspaceTab('deploy')">
+          📐 1. Triển Khai Từ Mặt Bằng CAD <span id="badgeDeployTab" class="tab-badge">Chính</span>
+        </button>
+        <button type="button" id="wsTabSite" class="ws-tab" onclick="switchWorkspaceTab('site')">
+          🗺 2. Hiện Trạng 2D (Phụ) <span id="badgeSiteTab" class="tab-badge">6.0×13.0m</span>
         </button>
         <button type="button" id="wsTabPlans" class="ws-tab" onclick="switchWorkspaceTab('plans')">
-          ⚡ 2. So Sánh 3 Phương Án <span id="badgePlansTab" class="tab-badge">Chưa sinh</span>
-        </button>
-        <button type="button" id="wsTabDeploy" class="ws-tab" onclick="switchWorkspaceTab('deploy')">
-          📐 3. Hồ Sơ KT-01..12 & Kho Mẫu <span id="badgeDeployTab" class="tab-badge">Sẵn sàng</span>
+          ⚡ 3. Gợi Ý 3 Phương Án (Phụ) <span id="badgePlansTab" class="tab-badge">Chưa sinh</span>
         </button>
       </div>
 
       <div class="ws-body">
         <div id="globalAlert"></div>
 
-        <!-- TAB 1: LIVE 2D SITE PREVIEW -->
-        <div id="paneSite" class="tab-pane active">
+        <!-- TAB 2 (SECONDARY): LIVE 2D SITE PREVIEW -->
+        <div id="paneSite" class="tab-pane">
           <div class="preview-toolbar">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong id="sitePreviewTitle" style="font-size:13.5px;color:#e2e8f0;">Hiện trạng: Nhập nhanh 6.0m × 13.0m</strong>
@@ -774,24 +775,39 @@
           </div>
         </div>
 
-        <!-- TAB 3: TECHNICAL DRAWINGS MB-01..04 & REFERENCE LIBRARY -->
-        <div id="paneDeploy" class="tab-pane">
-          <div id="deployResultWrap">
-            <div class="empty-state">
-              <div style="font-size:28px;margin-bottom:8px;">📐</div>
-              <div>Chọn <b>"Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ"</b> từ một phương án ở Tab 2, hoặc nạp trực tiếp file <code>layout_chot.dxf</code> đã chỉnh tay bên dưới.</div>
-            </div>
-          </div>
-
-          <div class="stage3-grid">
-            <div class="sub-card">
-              <h3>📐 Nạp <code>layout_chot.dxf</code> Đã Chỉnh Tay Trên AutoCAD</h3>
-              <input type="file" id="approvedFile" accept=".dxf" style="display:none;" onchange="onApprovedFileSelected(this.files[0])" />
-              <div id="approvedDropzone" class="dropzone" style="padding:12px;" onclick="document.getElementById('approvedFile').click()">
-                <div class="dz-title" id="approvedFileLabel">📂 Kéo thả hoặc chọn file layout_chot.dxf</div>
-                <div class="dz-sub">Giữ nguyên vị trí bàn ghế / quầy bạn vừa tinh chỉnh trên AutoCAD</div>
+        <!-- TAB 1 (PRIMARY): CAD FLOORPLAN -> 12-SHEET TECHNICAL DRAWINGS & BOQ -->
+        <div id="paneDeploy" class="tab-pane active">
+          <div class="stage3-grid" style="margin-top:0;margin-bottom:14px;">
+            <div class="sub-card" style="border-color:rgba(56,189,248,0.45);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <h3 style="margin:0;">📐 Bước 1: Nạp Mặt Bằng Công Năng (<code>.dwg</code> / <code>.dxf</code>)</h3>
+                <a href="/api/template-floorplan" style="font-size:11.5px;color:#38bdf8;text-decoration:none;font-weight:700;">⬇ Tải File Block Chuẩn (.dxf)</a>
               </div>
-              <button type="button" style="width:100%;margin-top:10px;" onclick="deployFromUpload()">📐 Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ.xlsx</button>
+              <input type="file" id="approvedFile" accept=".dxf,.dwg" style="display:none;" onchange="onApprovedFileSelected(this.files[0])" />
+              <div id="approvedDropzone" class="dropzone" style="padding:14px;" onclick="document.getElementById('approvedFile').click()">
+                <div class="dz-title" id="approvedFileLabel">📂 Kéo thả hoặc chọn file Mặt Bằng AutoCAD (.dwg / .dxf)</div>
+                <div class="dz-sub">Giữ nguyên 100% tường xéo, cột, cửa, dim gốc · Tự nhận Block chuẩn & chữ tiếng Việt (Bàn 4, Bếp ga, Xương, Ra đồ, Thu ngân...)</div>
+              </div>
+              <div id="cadInspectSummary" style="display:none;margin-top:10px;padding:10px;border-radius:8px;background:#0b1324;border:1px solid #334155;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong style="font-size:12.5px;color:#38bdf8;">✅ Bước 2: Soát nhanh thông số tự đo (10 giây)</strong>
+                  <span id="cadInspectMeta" style="font-size:11px;color:#94a3b8;"></span>
+                </div>
+                <div id="cadInspectPreviewWrap" style="margin-bottom:8px;"></div>
+                <div id="cadDetectedChips" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>
+                <div class="row2" style="gap:6px;">
+                  <div><label style="margin-top:2px;font-size:11px;">Dài Mặt chính Quầy (mm)</label><input type="number" id="ovCounterLen" value="3600" min="1800" max="6000" step="10" /></div>
+                  <div><label style="margin-top:2px;font-size:11px;">Dài Mặt bên Quầy (mm)</label><input type="number" id="ovSideLen" value="3600" min="1800" max="5500" step="10" /></div>
+                  <div><label style="margin-top:2px;font-size:11px;">Rộng Cửa vào bếp (mm)</label><input type="number" id="ovDoorW" value="1200" min="750" max="1500" step="50" /></div>
+                  <div><label style="margin-top:2px;font-size:11px;">Cao trần / Khung quầy (mm)</label><input type="number" id="ovCeilH" value="3100" min="2600" max="4500" step="50" /></div>
+                  <div><label style="margin-top:2px;font-size:11px;">Bàn chặt xương (mm)</label><input type="number" id="ovChopW" value="1200" min="800" max="2400" step="50" /></div>
+                  <div><label style="margin-top:2px;font-size:11px;">Kệ úp bát (mm)</label><input type="number" id="ovRackW" value="1600" min="1000" max="2400" step="50" /></div>
+                </div>
+                <label class="chk-line" style="margin-top:8px;">
+                  <input type="checkbox" id="chkPreserveBase" checked /> Giữ nguyên 100% nét vẽ mặt bằng gốc của anh làm nền (chấp mọi tường xéo/dị hình)
+                </label>
+              </div>
+              <button type="button" id="btnDeployUpload" style="width:100%;margin-top:10px;" onclick="deployFromUpload()">📐 Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ.xlsx</button>
             </div>
 
             <div class="sub-card">
@@ -803,6 +819,13 @@
                 Đang tải thống kê kho mẫu...
               </div>
               <button type="button" class="secondary" style="width:100%;" onclick="promoteRef()">⭐ Lưu File .dxf Đã Chọn Vào Kho Mẫu</button>
+            </div>
+          </div>
+
+          <div id="deployResultWrap">
+            <div class="empty-state">
+              <div style="font-size:28px;margin-bottom:8px;">📐</div>
+              <div>Thả file mặt bằng AutoCAD (<code>.dwg</code> / <code>.dxf</code>) của anh ở khung trên để soát nhanh 10 giây rồi bấm <b>"Xuất Trọn Bộ 12 Tờ KT-01..12 + BOQ"</b>.</div>
             </div>
           </div>
         </div>
@@ -2311,25 +2334,88 @@
       }
     }
 
-    function onApprovedFileSelected(file) {
+    let inspectedFloorplanSession = null;
+
+    async function onApprovedFileSelected(file) {
       if (!file) return;
       approvedDxfFile = file;
-      document.getElementById('approvedFileLabel').textContent = `✅ Đã chọn: ${file.name}`;
-      showToast(`Đã chọn file "${file.name}" cho Bước 3.`, 'info');
+      inspectedFloorplanSession = null;
+      document.getElementById('approvedFileLabel').textContent = `⏳ Đang quét mặt bằng: ${file.name}...`;
+      if (!serverOnline) return setOfflineUI();
+      try {
+        const fd = new FormData();
+        fd.append('brand_id', selectedBrandId);
+        fd.append('floorplan_file', file);
+        const res = await fetch('/api/inspect-floorplan', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+        const data = await res.json();
+        inspectedFloorplanSession = { session_id: data.session_id, dxf_filename: data.dxf_filename };
+        document.getElementById('approvedFileLabel').textContent = `✅ Đã nạp: ${file.name} (${data.source_format})`;
+
+        const box = document.getElementById('cadInspectSummary');
+        box.style.display = 'block';
+        const bd = data.detection_breakdown || {};
+        document.getElementById('cadInspectMeta').textContent =
+          `${data.total_seats || 0} ghế · Block: ${bd.from_blocks || 0} · Text: ${bd.from_text || 0}`;
+
+        const pWrap = document.getElementById('cadInspectPreviewWrap');
+        if (data.preview_png_url) {
+          const safeUrl = data.preview_png_url.replace(/'/g, '%27');
+          pWrap.innerHTML = `<img src="${data.preview_png_url}" alt="Preview mặt bằng gốc" onclick="openZoomImage('${safeUrl}', 'Mặt bằng gốc: ${file.name.replace(/'/g, '')}')" style="width:100%;max-height:200px;object-fit:contain;cursor:zoom-in;background:#040915;border:1px solid #334155;border-radius:6px;display:block;" />`;
+        } else {
+          pWrap.innerHTML = '';
+        }
+
+        const roleLabels = {
+          TABLE_4: 'Bàn 4', TABLE_2: 'Bàn 2', TABLE_6: 'Bàn 6',
+          SERVE_COUNTER: 'Quầy ra đồ', GAS_STOVE: 'Bếp ga', BONE_POT: 'Nồi xương',
+          CHOPPING_TABLE: 'Bàn chặt', DISH_RACK: 'Kệ bát', CASHIER: 'Thu ngân',
+          FREEZER: 'Tủ đông', FRIDGE_KITCHEN: 'Tủ mát bếp', DRINK_FRIDGE: 'Tủ mát nước',
+          WC_ZONE: 'WC', RICE_COOKER: 'Tủ cơm', DISHWASHER_POSEIDON: 'POSEIDON',
+          FLOOR_WASH_AREA: 'Rửa bệt', LOGO_WALL: 'Vách Logo', THAN_TAI: 'Thần Tài',
+        };
+        const chips = Object.entries(data.role_counts || {}).map(([r, cnt]) =>
+          `<span class="format-chip" style="color:#bae6fd;border-color:#0284c7;">${roleLabels[r] || r}: <b>${cnt}</b></span>`
+        ).join('');
+        document.getElementById('cadDetectedChips').innerHTML = chips || '<span style="font-size:11px;color:#fbbf24;">Chưa thấy block/nhãn quen thuộc — bạn vẫn có thể nhập kích thước bên dưới và bấm Xuất.</span>';
+
+        const mp = data.measured_params || {};
+        if (mp.counter_len_mm) document.getElementById('ovCounterLen').value = Math.round(mp.counter_len_mm);
+        if (mp.side_len_mm) document.getElementById('ovSideLen').value = Math.round(mp.side_len_mm);
+        if (mp.kitchen_door_w_mm) document.getElementById('ovDoorW').value = Math.round(mp.kitchen_door_w_mm);
+        if (mp.ceiling_height_mm) document.getElementById('ovCeilH').value = Math.round(mp.ceiling_height_mm);
+        if (mp.chopping_w_mm) document.getElementById('ovChopW').value = Math.round(mp.chopping_w_mm);
+        if (mp.dish_rack_w_mm) document.getElementById('ovRackW').value = Math.round(mp.dish_rack_w_mm);
+        showToast(`Đã quét xong "${file.name}" (${data.total_seats || 0} ghế). Kiểm tra nhanh rồi bấm Xuất 12 tờ!`, 'success');
+      } catch (err) {
+        document.getElementById('approvedFileLabel').textContent = `⚠ Lỗi đọc file: ${file.name}`;
+        showToast('Lỗi quét mặt bằng: ' + err.message, 'error');
+      }
     }
 
     async function deployFromUpload() {
       if (!serverOnline) return setOfflineUI();
       const f = approvedDxfFile || document.getElementById('approvedFile').files[0];
-      if (!f) return showToast('Vui lòng kéo thả hoặc chọn file layout_chot.dxf trước.', 'warn');
+      if (!f && !inspectedFloorplanSession) return showToast('Vui lòng kéo thả hoặc chọn file mặt bằng .dwg / .dxf trước.', 'warn');
       showGlobalAlert('');
-      showToast('⏳ Đang triển khai 12 tờ KT-01..KT-12 từ file đã chỉnh tay...', 'info');
+      showToast('⏳ Đang triển khai trọn bộ 12 tờ KT-01..KT-12 + BOQ.xlsx (giữ nguyên nền gốc)...', 'info');
       const fd = new FormData();
       fd.append('brand_id', selectedBrandId);
       fd.append('project_name', document.getElementById('projectName').value.trim() || 'co_so_moi_01');
       fd.append('designer_name', (document.getElementById('designerName')?.value || 'KTS. NGUYỄN VŨ SƠN').trim());
-      fd.append('ceiling_height_mm', document.getElementById('ceilingHeightMm')?.value || '3100');
-      fd.append('approved_file', f);
+      fd.append('ceiling_height_mm', document.getElementById('ovCeilH')?.value || document.getElementById('ceilingHeightMm')?.value || '3100');
+      fd.append('preserve_original_base', document.getElementById('chkPreserveBase')?.checked ? 'true' : 'false');
+      if (document.getElementById('ovCounterLen')?.value) fd.append('counter_len_mm', document.getElementById('ovCounterLen').value);
+      if (document.getElementById('ovSideLen')?.value) fd.append('side_len_mm', document.getElementById('ovSideLen').value);
+      if (document.getElementById('ovDoorW')?.value) fd.append('kitchen_door_w_mm', document.getElementById('ovDoorW').value);
+      if (document.getElementById('ovChopW')?.value) fd.append('chopping_w_mm', document.getElementById('ovChopW').value);
+      if (document.getElementById('ovRackW')?.value) fd.append('dish_rack_w_mm', document.getElementById('ovRackW').value);
+      if (inspectedFloorplanSession) {
+        fd.append('session_id', inspectedFloorplanSession.session_id);
+        fd.append('dxf_filename', inspectedFloorplanSession.dxf_filename);
+      } else if (f) {
+        fd.append('approved_file', f);
+      }
       try {
         const res = await fetch('/api/deploy', { method: 'POST', body: fd });
         if (!res.ok) throw new Error(await extractErrorMessage(res));

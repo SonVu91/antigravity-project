@@ -17,10 +17,11 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from core.autocad_bridge import find_accoreconsole, open_in_autocad
+from core.autocad_bridge import convert_dwg_to_dxf, find_accoreconsole, open_in_autocad
 from core.brand_manager import create_derived_brand_profile, list_brands, load_brand_standards
 from core.collision_gate import validate_layout
 from core.dxf_exporter import export_layout_plan_dxf
+from core.floorplan_inspector import create_floorplan_template_dxf, inspect_architect_floorplan
 from core.reference_auditor import (
     audit_layout_against_references,
     promote_project_to_reference,
@@ -621,6 +622,78 @@ def api_update_plan(req: UpdatePlanRequest):
     }
 
 
+@app.get("/api/template-floorplan")
+def api_download_floorplan_template(brand_id: str = "pho_ly_quoc_su"):
+    """Download ready-to-use TEMPLATE_MAT_BANG_<PREFIX>.dxf containing all Atomic Equipment Blocks."""
+    try:
+        standards, master_blocks, _ = _load_brand_any(brand_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    prefix = standards.brand_overrides.file_prefix
+    tpl_path = SESSIONS_ROOT / f"TEMPLATE_MAT_BANG_{prefix}.dxf"
+    create_floorplan_template_dxf(
+        tpl_path,
+        standards=standards,
+        master_blocks_dxf=master_blocks if master_blocks.is_file() else None,
+    )
+    return FileResponse(path=str(tpl_path), filename=tpl_path.name)
+
+
+@app.post("/api/inspect-floorplan")
+async def api_inspect_architect_floorplan(
+    brand_id: str = Form("pho_ly_quoc_su"),
+    floorplan_file: UploadFile = File(...),
+):
+    """Inspect architect-drawn .dwg/.dxf floorplan -> return detected equipment, measured fabrication dims & preview PNG."""
+    if not floorplan_file.filename:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn file mặt bằng .dwg hoặc .dxf.")
+    raw_bytes = await floorplan_file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="File mặt bằng tải lên bị rỗng.")
+    try:
+        standards, _, _ = _load_brand_any(brand_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    _cleanup_old_sessions()
+    sid = uuid.uuid4().hex[:10]
+    session_dir = SESSIONS_ROOT / sid
+    session_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        res = inspect_architect_floorplan(
+            filename=floorplan_file.filename,
+            raw_bytes=raw_bytes,
+            standards=standards,
+            work_dir=session_dir,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Không thể đọc file mặt bằng '{floorplan_file.filename}': {exc}",
+        )
+
+    preview_url = (
+        f"/api/download/{sid}/{res.preview_png_path.name}"
+        if res.preview_png_path and res.preview_png_path.is_file()
+        else None
+    )
+    return {
+        "session_id": sid,
+        "dxf_filename": res.dxf_path.name,
+        "source_format": res.source_format,
+        "preview_png_url": preview_url,
+        "role_counts": res.role_counts,
+        "total_seats": res.total_seats,
+        "measured_params": res.measured_params,
+        "site_bbox_mm": res.site_bbox_mm,
+        "detection_breakdown": res.detection_breakdown,
+        "warnings": res.warnings,
+    }
+
+
 @app.post("/api/deploy")
 async def api_deploy_technical_drawings(
     brand_id: str = Form("pho_ly_quoc_su"),
@@ -628,6 +701,17 @@ async def api_deploy_technical_drawings(
     designer_name: str = Form("KTS. NGUYỄN VŨ SƠN"),
     issue_date: Optional[str] = Form(None),
     ceiling_height_mm: float = Form(3100.0),
+    preserve_original_base: bool = Form(False),
+    counter_len_mm: Optional[float] = Form(None),
+    counter_depth_mm: Optional[float] = Form(None),
+    side_len_mm: Optional[float] = Form(None),
+    kitchen_door_w_mm: Optional[float] = Form(None),
+    chopping_w_mm: Optional[float] = Form(None),
+    chopping_d_mm: Optional[float] = Form(None),
+    dish_rack_w_mm: Optional[float] = Form(None),
+    dish_rack_d_mm: Optional[float] = Form(None),
+    cashier_w_mm: Optional[float] = Form(None),
+    cashier_d_mm: Optional[float] = Form(None),
     session_id: Optional[str] = Form(None),
     dxf_filename: Optional[str] = Form(None),
     approved_file: Optional[UploadFile] = File(None),
@@ -651,19 +735,43 @@ async def api_deploy_technical_drawings(
     session_dir.mkdir(parents=True, exist_ok=True)
 
     if approved_file is not None and approved_file.filename:
-        if not approved_file.filename.lower().endswith(".dxf"):
-            raise HTTPException(status_code=400, detail="File mặt bằng đã chốt phải có định dạng .dxf.")
+        ext = Path(approved_file.filename).suffix.lower()
+        if ext not in (".dxf", ".dwg"):
+            raise HTTPException(status_code=400, detail="File mặt bằng đã chốt phải có định dạng .dxf hoặc .dwg.")
         raw_bytes = await approved_file.read()
         if not raw_bytes:
-            raise HTTPException(status_code=400, detail="File layout_chot.dxf bị rỗng.")
-        approved_path = session_dir / "layout_chot_uploaded.dxf"
-        approved_path.write_bytes(raw_bytes)
+            raise HTTPException(status_code=400, detail="File mặt bằng tải lên bị rỗng.")
+        if ext == ".dwg":
+            tmp_dwg = session_dir / "layout_chot_uploaded.dwg"
+            tmp_dwg.write_bytes(raw_bytes)
+            approved_path = session_dir / "layout_chot_uploaded.dxf"
+            convert_dwg_to_dxf(tmp_dwg, approved_path)
+        else:
+            approved_path = session_dir / "layout_chot_uploaded.dxf"
+            approved_path.write_bytes(raw_bytes)
     elif session_id and dxf_filename:
         approved_path = _safe_session_file(session_id, dxf_filename)
         if not approved_path.is_file():
             raise HTTPException(status_code=404, detail="Không tìm thấy file DXF của phương án trong phiên làm việc.")
     else:
-        raise HTTPException(status_code=400, detail="Vui lòng chọn phương án hoặc tải lên file layout_chot.dxf.")
+        raise HTTPException(status_code=400, detail="Vui lòng chọn phương án hoặc tải lên file mặt bằng .dwg / .dxf.")
+
+    overrides_map: Dict[str, float] = {}
+    for k, v in [
+        ("counter_len_mm", counter_len_mm),
+        ("counter_depth_mm", counter_depth_mm),
+        ("side_len_mm", side_len_mm),
+        ("kitchen_door_w_mm", kitchen_door_w_mm),
+        ("ceiling_height_mm", ceiling_height_mm),
+        ("chopping_w_mm", chopping_w_mm),
+        ("chopping_d_mm", chopping_d_mm),
+        ("dish_rack_w_mm", dish_rack_w_mm),
+        ("dish_rack_d_mm", dish_rack_d_mm),
+        ("cashier_w_mm", cashier_w_mm),
+        ("cashier_d_mm", cashier_d_mm),
+    ]:
+        if v is not None and v > 0:
+            overrides_map[k] = float(v)
 
     try:
         result, scorecard = generate_technical_drawings(
@@ -676,6 +784,8 @@ async def api_deploy_technical_drawings(
             designer_name=(designer_name or "KTS. NGUYỄN VŨ SƠN").strip(),
             issue_date=(issue_date or "").strip() or None,
             ceiling_height_mm=max(2600.0, min(4500.0, float(ceiling_height_mm or 3100.0))),
+            preserve_original_base=preserve_original_base,
+            overrides=overrides_map,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -10,6 +10,7 @@ import pandas as pd
 
 from src.core import sd_engine as sd
 from src.core.analysis import Analysis, analyze
+from src.core.macro_regime import MacroRegimeStatus, evaluate_macro_regime
 from src.core.models import Zone
 from src.core.range_engine import LOWER_TF
 from src.data.cex_feed import CexFeed, FeedResult
@@ -44,6 +45,7 @@ class LookupService:
         self.enabled_engines: Optional[Tuple[str, ...]] = tuple(str(e).upper() for e in raw_engines) if raw_engines else None
         raw_tfs = auto_cfg.get("timeframes")
         self.auto_timeframes: Tuple[str, ...] = tuple(str(tf) for tf in raw_tfs) if raw_tfs else ("4h",)
+        self.macro_cfg: dict = self.cfg.get("macro_regime", {}) or {}
 
     def pair_cfg(self, base: str, quote: str) -> dict:
         return self.watchlist.get(f"{base.upper()}/{quote.upper()}", {})
@@ -114,3 +116,19 @@ class LookupService:
             htf_zones = an.zones
             htf_trend = an.trend
         return results
+
+    async def macro_regime(self) -> Optional[MacroRegimeStatus]:
+        """Đánh giá trạng thái Chu kỳ Vĩ mô 2 Mùa (BULL/BEAR) từ BTC 1D EMA200 (3 ngày)."""
+        if not self.macro_cfg.get("enabled", True):
+            return None
+        anchor = str(self.macro_cfg.get("anchor_symbol", "BTC/USDT"))
+        tf = str(self.macro_cfg.get("timeframe", "1d"))
+        if "/" not in anchor:
+            return None
+        base, quote = anchor.split("/", 1)
+        try:
+            fr = await self.feed.fetch(base, quote, tf)
+            return await asyncio.to_thread(evaluate_macro_regime, fr.df, self.macro_cfg)
+        except Exception as exc:  # noqa: BLE001 - lỗi lấy BTC 1d không làm hỏng Radar chính
+            log.warning("Bỏ qua đánh giá Macro Regime (%s %s): %s", anchor, tf, exc)
+            return None

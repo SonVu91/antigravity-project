@@ -58,7 +58,11 @@ Bản đặc tả v4.4 hợp nhất toàn bộ nền tảng v4.0–v4.3 và khó
 ## 1. TỔNG QUAN & KIẾN TRÚC PHỤ THUỘC
 
 * **Nguyên tắc cốt lõi:** Dùng AI làm kỹ sư, toàn bộ quyết định giao dịch dựa trên toán học định lượng minh bạch.
-* **Kiến trúc Dual-Engine (`Regime Switch`):**
+* **Kiến trúc Dual-Engine (`Regime Switch`) + Chu kỳ Vĩ mô 2 Mùa (`macro_regime.py`):**
+  * **Bộ chuyển mạch Chu kỳ 4 năm (`BTC/USDT 1D EMA200`, xác nhận 3 ngày liên tiếp — kiểm định 8 năm `2019–2026`, `CAGR = +49.9%/năm`, `Calmar = 1.26`):**
+    * **Mùa `BULL`:** `60%` vốn → Trend Core Spot (`BTC, ETH, BNB, SOL`) + `40%` vốn → Bot S&D.
+    * **Mùa `BEAR / SIDEWAY`:** `0%` Trend Core (thoát sạch về USDT) + `80%` vốn → Bot S&D.
+    * Hiển thị trạng thái chu kỳ trên đầu Radar (`/plan`, `07:30`/`20:00`), lệnh `/regime`, và tự động đẩy cảnh báo đỏ sang Topic 2 ngay khi chính thức chuyển mùa.
   * **Engine 1 — Supply & Demand (`sd_engine.py`):** Chuyên trị thị trường có xu hướng ($\text{ADX}_{14} \ge 20$), săn kèo `R:R` lớn (`1:3` đến `1:7+`).
   * **Engine 2 — Range Box (`range_engine.py`):** Chuyên trị vùng giá đi ngang sau biến động mạnh ($\text{ADX}_{14} < 20$ hoặc ADX dốc xuống từ $> 30$).
   * **Chống trùng lệnh:** Khóa cứng tối đa **1 vị thế mở / 1 cặp coin** để 2 Engine không bắn lệnh chồng chéo.

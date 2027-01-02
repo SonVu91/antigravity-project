@@ -92,6 +92,7 @@ class BotHandlers:
         self.allowed: Set[int] = set(settings.allowed_user_id_list)
         self.started = time.time()
         self.last_radar: Optional[str] = None
+        self._last_macro_regime: Optional[str] = None
         self._last_candle: Dict[Tuple[str, str], object] = {}
         self._seen_zones: Dict[Tuple[str, str], Set[tuple]] = {}
         self._sem = asyncio.Semaphore(3)
@@ -102,6 +103,7 @@ class BotHandlers:
         app.add_handler(CommandHandler("help", self.cmd_help))
         app.add_handler(CommandHandler("start", self.cmd_help))
         app.add_handler(CommandHandler("plan", self.cmd_plan))
+        app.add_handler(CommandHandler("regime", self.cmd_regime))
         app.add_handler(CommandHandler("watchlist", self.cmd_watchlist))
         app.add_handler(CommandHandler("status", self.cmd_status))
         app.add_handler(MessageHandler(filters.TEXT & filters.Regex(r"^\s*\?"), self.on_query))
@@ -228,6 +230,7 @@ class BotHandlers:
             "Sàn đã nạp markets": ", ".join(res.loaded_exchanges()) or "chưa",
             "Cache nến": len(self.service.feed._cache),
             "Radar gần nhất": self.last_radar or "chưa chạy",
+            "Chu kỳ vĩ mô": self._last_macro_regime or "chưa quét (/regime)",
             "RAM": f"{ram:.0f} MB" if ram else "n/a",
         }
         if self.topic2 is not None:
@@ -239,11 +242,30 @@ class BotHandlers:
                 info["NewsGuard"] = f"BLOCKED ({ng.reason})" if ng.blocked else "OK"
         return info
 
+    async def cmd_regime(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await self._gate_or_hint(update, "any"):
+            return
+        st = await self.service.macro_regime()
+        if st is None:
+            await update.effective_message.reply_text("⚠️ Không lấy được dữ liệu Chu kỳ Vĩ mô (BTC 1D).")
+            return
+        self._last_macro_regime = st.regime
+        await update.effective_message.reply_text(
+            fm.macro_regime_report(st, capital_usdt=1000.0),
+            parse_mode=ParseMode.HTML,
+        )
+
     async def cmd_plan(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._gate_or_hint(update, "lookup"):
             return
         msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
         items, near_misses = await self.scan_watchlist_detailed()
+        fn = getattr(self.service, "macro_regime", None)
+        reg = await fn() if callable(fn) else None
+        reg_line = None
+        if reg is not None:
+            self._last_macro_regime = reg.regime
+            reg_line = fm.macro_regime_line(reg)
         await safe_edit_text(
             msg,
             fm.radar_text(
@@ -253,6 +275,7 @@ class BotHandlers:
                 min_rr=self.service.min_net_rr,
                 near_misses=near_misses,
                 tier2_enabled=self.service.tier2_enabled,
+                regime_line=reg_line,
             ),
             parse_mode=ParseMode.HTML,
         )
@@ -404,13 +427,29 @@ class BotHandlers:
             log.warning("Không thể gửi thẻ kèo sang Topic 2: %s", exc)
 
     async def radar_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-        """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1."""
+        """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1 + cảnh báo Chuyển Mùa -> Topic 2."""
         items, near_misses = await self.scan_watchlist_detailed()
+        fn = getattr(self.service, "macro_regime", None)
+        reg = await fn() if callable(fn) else None
+        reg_line = None
+        if reg is not None:
+            prev_reg = self._last_macro_regime
+            self._last_macro_regime = reg.regime
+            reg_line = fm.macro_regime_line(reg)
+            if (prev_reg is not None and prev_reg != reg.regime) or (prev_reg is None and reg.switched_today):
+                try:
+                    await self.post_admin(
+                        ctx.bot,
+                        fm.macro_regime_report(reg, is_switch_alert=True),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Không gửi được cảnh báo Chuyển Mùa Topic 2: %s", exc)
         self.last_radar = datetime.now().strftime("%d/%m %H:%M")
         log.info(
-            "Radar định kỳ hoàn tất: %d kèo đạt lọc, %d vùng sát nút",
+            "Radar định kỳ hoàn tất: %d kèo đạt lọc, %d vùng sát nút, regime=%s",
             len(items),
             len(near_misses),
+            self._last_macro_regime or "n/a",
         )
         await self._post_lookup_topic(
             ctx.bot,
@@ -421,6 +460,7 @@ class BotHandlers:
                 min_rr=self.service.min_net_rr,
                 near_misses=near_misses,
                 tier2_enabled=self.service.tier2_enabled,
+                regime_line=reg_line,
             ),
         )
         await self._maybe_publish_paper_cards(ctx.bot, items)

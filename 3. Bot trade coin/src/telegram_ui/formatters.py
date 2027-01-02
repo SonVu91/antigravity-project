@@ -5,6 +5,7 @@ import html
 from typing import Iterable, List, Optional
 
 from src.core.analysis import Analysis, zone_distance_pct
+from src.core.macro_regime import MacroRegimeStatus, build_trend_core_plan
 from src.core.models import Signal, Zone
 
 CAPTION_LIMIT = 950
@@ -126,6 +127,57 @@ def mtf_caption(symbol: str, exchange: str, analyses: List[Analysis]) -> str:
     return fit_caption(lines)
 
 
+def macro_regime_line(st: MacroRegimeStatus) -> str:
+    """1 dòng tóm tắt Chu kỳ Vĩ mô gắn lên đầu bản tin Radar."""
+    icon = "🟢 BULL" if st.regime == "BULL" else "🔴 BEAR"
+    cmp_sym = ">" if st.last_close >= st.ema200 else "<"
+    pend = f" · ⏳ Chờ đổi mùa {st.pending_days}/{st.confirm_days}" if st.pending_days > 0 else ""
+    trend_txt = f"Trend Core {st.trend_alloc_pct:.0f}%" if st.regime == "BULL" else "Trend Core 0% (USDT)"
+    return (
+        f"🌍 <b>Chu kỳ vĩ mô:</b> {icon} ({html.escape(st.anchor_symbol)} {fmt_price(st.last_close)} "
+        f"{cmp_sym} EMA200 {fmt_price(st.ema200)}, {st.dist_pct:+.1f}%){pend}\n"
+        f"   ↳ Phân bổ: <b>{trend_txt}</b> · <b>Bot S&amp;D {st.sd_alloc_pct:.0f}%</b>"
+    )
+
+
+def macro_regime_report(
+    st: MacroRegimeStatus,
+    *,
+    capital_usdt: Optional[float] = None,
+    is_switch_alert: bool = False,
+) -> str:
+    """Báo cáo chi tiết cho lệnh /regime và cảnh báo Chuyển Mùa gửi Topic 2."""
+    icon = "🟢 MÙA TĂNG (BULL)" if st.regime == "BULL" else "🔴 MÙA GIẢM / ĐI NGANG (BEAR)"
+    head = (
+        f"🚨 <b>CẢNH BÁO CHUYỂN MÙA VĨ MÔ → {icon}</b>"
+        if is_switch_alert
+        else f"🌍 <b>CHU KỲ VĨ MÔ 2 MÙA — {icon}</b>"
+    )
+    cmp_sym = ">" if st.last_close >= st.ema200 else "<"
+    lines = [
+        head,
+        f"• Neo chuẩn: <b>{html.escape(st.anchor_symbol)}</b> (1D · EMA200 · xác nhận {st.confirm_days} ngày)",
+        f"• Giá đóng cửa: <code>{fmt_price(st.last_close)}</code> {cmp_sym} EMA200 <code>{fmt_price(st.ema200)}</code> (<b>{st.dist_pct:+.1f}%</b>)",
+    ]
+    if st.pending_days > 0:
+        next_season = "BEAR" if st.regime == "BULL" else "BULL"
+        lines.append(f"• ⏳ Cảnh báo sớm: đã đóng <b>{st.pending_days}/{st.confirm_days}</b> ngày về phía <b>{next_season}</b>")
+    lines.append(
+        f"• Phân bổ chuẩn: <b>Trend Core Spot {st.trend_alloc_pct:.0f}%</b> · <b>Bot S&amp;D {st.sd_alloc_pct:.0f}%</b>"
+    )
+    if st.regime == "BULL":
+        coins_str = ", ".join(st.trend_core_coins)
+        lines.append(f"• Hành động Trend Core: <b>MUA &amp; GIỮ đều {st.trend_alloc_pct:.0f}% vốn</b> ({html.escape(coins_str)})")
+        if capital_usdt is not None and capital_usdt > 0:
+            plan = build_trend_core_plan(st, capital_usdt)
+            lines.append(f"• Phân bổ dự kiến trên <code>{capital_usdt:,.0f} USDT</code>:")
+            for sym, amt in plan:
+                lines.append(f"   – {html.escape(sym)}: <code>{amt:,.2f} USDT</code>")
+    else:
+        lines.append("• Hành động Trend Core: <b>GIỮ 100% USDT (0% Trend Core)</b> — né downtrend, tập trung Bot S&amp;D.")
+    return "\n".join(lines)[:4000]
+
+
 def radar_text(
     title: str,
     items: List[tuple],
@@ -134,9 +186,12 @@ def radar_text(
     min_rr: Optional[float] = None,
     near_misses: Optional[List[tuple]] = None,
     tier2_enabled: bool = False,
+    regime_line: Optional[str] = None,
 ) -> str:
     """items: (symbol, timeframe, Signal); near_misses: (symbol, timeframe, Zone, dist_pct, reason)."""
     lines = [f"<b>{html.escape(title)}</b>"]
+    if regime_line:
+        lines.append(regime_line)
     if not items:
         rr_val = 1.8 if min_rr is None else float(min_rr)
         scope_txt = "Tier 1 S/A · Tier 2 B+ tươi+BOS" if tier2_enabled else "hạng S/A"
@@ -176,6 +231,7 @@ def help_text(run_mode: str = "SCANNER_ONLY") -> str:
             "• <code>?kas,usdt,d1,mexc</code> — Ép sàn (binance/okx/bybit/mexc)\n"
             "• <code>?ada,mtf</code> · <code>?night,ada,mtf</code> — Ảnh ghép 1w+1d+4h\n"
             "• /plan — Quét tức thì Watchlist (đẩy thẻ kèo 4h SD sang Topic 2)\n"
+            "• /regime — Xem Chu kỳ Vĩ mô 2 Mùa (BULL/BEAR) &amp; phân bổ Trend Core 60%\n"
             "• /watchlist — Danh sách cặp &amp; khung theo dõi\n"
             "• /help — Bảng lệnh này\n"
             "<i>Khung hỗ trợ: 15m, 1h, 4h/h4, 1d/d1, 1w/w1 · Radar tự động 07:30 &amp; 20:00 (VN)</i>\n\n"

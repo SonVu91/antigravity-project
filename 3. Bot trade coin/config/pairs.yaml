@@ -8,6 +8,17 @@ sd:
 auto_trading:
   enabled_engines: [SD] # Tắt RANGE ở chế độ tự động & Radar; chỉ giữ vẽ tham khảo khi tra cứu tay
   timeframes: [4h]      # Khung giao dịch tự động (1h chỉ làm LTF & tra cứu tay)
+macro_regime:
+  enabled: true
+  anchor_symbol: BTC/USDT
+  timeframe: 1d
+  ema_period: 200
+  confirm_days: 3       # Xác nhận 3 ngày đóng nến liên tiếp trên/dưới EMA200 1D (chống nhiễu)
+  bull_trend_alloc_pct: 60.0
+  bull_sd_alloc_pct: 40.0
+  bear_trend_alloc_pct: 0.0
+  bear_sd_alloc_pct: 80.0
+  trend_core_coins: [BTC/USDT, ETH/USDT, BNB/USDT, SOL/USDT]
 watchlist:
   BTC/USDT:
     risk_pct: 1.5

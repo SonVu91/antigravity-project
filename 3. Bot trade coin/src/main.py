@@ -193,6 +193,7 @@ def build_application() -> Application:
 
         commands = [
             BotCommand("plan", "Quét tức thì Watchlist (Topic 1)"),
+            BotCommand("regime", "Chu kỳ Vĩ mô 2 Mùa & Trend Core 60%"),
             BotCommand("watchlist", "Danh sách cặp theo dõi (Topic 1)"),
             BotCommand("status", "Kiểm tra sức khỏe bot (Topic 2)"),
             BotCommand("help", "Xem bảng lệnh theo Topic"),

@@ -319,7 +319,8 @@ def test_api_plan_palette_and_add_new_blocks_via_update(tmp_path: Path) -> None:
 
     expected_roles = {"TABLE_4", "TABLE_2", "TABLE_6", "CASHIER", "DRINK_FRIDGE", "THAN_TAI"}
     palette_by_role = {item["role"]: item for item in palette}
-    assert set(palette_by_role.keys()) == expected_roles
+    assert expected_roles <= set(palette_by_role.keys())
+    assert {"GAS_STOVE", "BONE_POT", "RICE_COOKER", "CHOPPING_TABLE", "DISH_RACK"} <= set(palette_by_role.keys())
     for role in expected_roles:
         item = palette_by_role[role]
         assert float(item["w_mm"]) > 0.0

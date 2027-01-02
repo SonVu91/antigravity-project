@@ -229,7 +229,15 @@ def audit_layout_against_references(
     if site.floor_mode == "GROUND_FULL":
         roles_present = {b.role for b in plan.placed_blocks}
         has_kitchen_or_counter = bool(
-            roles_present & {"PHO_COUNTER", "COMBINED_KITCHEN_COUNTER", "BACK_KITCHEN"}
+            roles_present
+            & {
+                "SERVE_COUNTER",
+                "GAS_STOVE",
+                "BONE_POT",
+                "PHO_COUNTER",
+                "COMBINED_KITCHEN_COUNTER",
+                "BACK_KITCHEN",
+            }
         )
         if has_kitchen_or_counter:
             checks.append(

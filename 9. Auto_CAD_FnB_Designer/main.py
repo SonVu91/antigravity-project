@@ -27,11 +27,13 @@ from core.schemas import (
     CounterFacing,
     DishwashType,
     FloorMode,
+    FrontDoorType,
     KitchenCounterMode,
     LayoutPlan,
     PlacedBlock,
     SeatingStyle,
     SiteIR,
+    TriStateOption,
 )
 from core.site_parser import (
     create_site_template_dxf,
@@ -93,9 +95,17 @@ _DEFAULT_EDITOR_PALETTE = (
     ("TABLE_4", "Bàn 4 (4 ghế)", 1200.0, 1487.0, 4, "DINING", 90.0),
     ("TABLE_2", "Bàn 2 (2 ghế)", 1487.0, 700.0, 2, "DINING", 0.0),
     ("TABLE_6", "Bàn 6 (6 ghế)", 1800.0, 1487.0, 6, "DINING", 90.0),
-    ("CASHIER", "Bàn Thu Ngân", 1000.0, 700.0, 0, "FRONT_SERVICE", 0.0),
+    ("CASHIER", "Bàn Thu Ngân", 900.0, 700.0, 0, "COUNTER", 0.0),
     ("DRINK_FRIDGE", "Tủ Mát Bán Nước", 700.0, 650.0, 0, "DINING_SERVICE", 0.0),
     ("THAN_TAI", "Bàn Thần Tài", 500.0, 500.0, 0, "FRONT_DECOR", 0.0),
+    ("GAS_STOVE", "Bếp ga CN", 1200.0, 700.0, 0, "KITCHEN", 0.0),
+    ("BONE_POT", "Nồi Xương", 750.0, 750.0, 0, "KITCHEN", 0.0),
+    ("RICE_COOKER", "Tủ cơm", 1400.0, 700.0, 0, "KITCHEN", 0.0),
+    ("CHOPPING_TABLE", "Bàn chặt", 1200.0, 600.0, 0, "KITCHEN", 0.0),
+    ("PREP_TABLE", "Bàn sơ chế", 1500.0, 600.0, 0, "KITCHEN", 0.0),
+    ("DISH_RACK", "Kệ bát", 1200.0, 600.0, 0, "KITCHEN", 0.0),
+    ("FREEZER", "Tủ đông", 1200.0, 650.0, 0, "KITCHEN", 0.0),
+    ("FRIDGE_KITCHEN", "Tủ mát bếp", 650.0, 650.0, 0, "KITCHEN", 0.0),
 )
 
 
@@ -128,7 +138,7 @@ def _build_editor_palette(standards: BrandStandards) -> List[dict]:
     return palette
 
 
-app = FastAPI(title="Auto CAD FnB Designer", version="1.3.0")
+app = FastAPI(title="Auto CAD FnB Designer", version="2.0.0")
 
 
 class CreateBrandRequest(BaseModel):
@@ -157,7 +167,7 @@ def serve_ui() -> HTMLResponse:
 def api_health():
     return {
         "status": "ok",
-        "version": "1.3.0",
+        "version": "2.0.0",
         "autocad_console_available": find_accoreconsole() is not None,
     }
 
@@ -260,6 +270,9 @@ async def api_generate_plans(
     seating_style: SeatingStyle = Form("AUTO"),
     include_than_tai: bool = Form(True),
     include_drink_fridge: bool = Form(True),
+    include_rice_cooker: TriStateOption = Form("AUTO"),
+    include_prep_island: TriStateOption = Form("AUTO"),
+    front_door_type: FrontDoorType = Form("SLIDING"),
     dishwash_type: DishwashType = Form("AUTO"),
     width_mm: Optional[float] = Form(None),
     depth_mm: Optional[float] = Form(None),
@@ -349,6 +362,9 @@ async def api_generate_plans(
             "seating_style": seating_style,
             "include_than_tai": include_than_tai,
             "include_drink_fridge": include_drink_fridge,
+            "include_rice_cooker": include_rice_cooker,
+            "include_prep_island": include_prep_island,
+            "front_door_type": front_door_type,
             "dishwash_type": dishwash_type,
         }
     )
@@ -491,6 +507,8 @@ def api_update_plan(req: UpdatePlanRequest):
 async def api_deploy_technical_drawings(
     brand_id: str = Form("pho_ly_quoc_su"),
     project_name: str = Form("du_an_moi"),
+    designer_name: str = Form("KTS. NGUYỄN VŨ SƠN"),
+    issue_date: Optional[str] = Form(None),
     session_id: Optional[str] = Form(None),
     dxf_filename: Optional[str] = Form(None),
     approved_file: Optional[UploadFile] = File(None),
@@ -527,6 +545,8 @@ async def api_deploy_technical_drawings(
             project_name=project_name,
             master_blocks_dxf=master_blocks if master_blocks.is_file() else None,
             reference_brand_dir=ref_dir,
+            designer_name=(designer_name or "KTS. NGUYỄN VŨ SƠN").strip(),
+            issue_date=(issue_date or "").strip() or None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -2,6 +2,9 @@
 sd:
   sl_buffer_atr: 0.35   # Đệm SL ngoài distal của vùng S&D (x ATR) — đã chốt qua WF 4h
   min_net_rr: 2.5       # Ngưỡng Net R:R tối thiểu cho Engine S&D
+  tier2_enabled: true   # Tier 2 Tactical: vùng tươi (touch=0) + BOS hạng B (>=58đ), rủi ro 0.35x (WF OOS PF=1.62)
+  tier2_min_score: 58
+  tier2_quality_multiplier: 0.35
 auto_trading:
   enabled_engines: [SD] # Tắt RANGE ở chế độ tự động & Radar; chỉ giữ vẽ tham khảo khi tra cứu tay
   timeframes: [4h]      # Khung giao dịch tự động (1h chỉ làm LTF & tra cứu tay)

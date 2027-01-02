@@ -338,5 +338,21 @@ def build_signal(zone: Zone, symbol: str, tp2: float, sl_buffer_atr: float = DEF
                   is_counter_trend=is_counter, expected_profit_pct=profit_pct)
 
 
-def passes_radar_filter(sig: Signal, min_rr: float = MIN_NET_RR) -> bool:
-    return sig.grade in ("S", "A") and sig.net_rr >= min_rr
+def is_tier2_zone(zone: Zone, min_score: int = 58) -> bool:
+    """Vùng Tier 2 Tactical: chưa chạm (touch=0) + phá cấu trúc (BOS) hạng B (>= min_score)."""
+    return zone.grade == "B" and zone.score >= min_score and zone.touch_count == 0 and zone.bos
+
+
+def passes_radar_filter(
+    sig: Signal,
+    min_rr: float = MIN_NET_RR,
+    allow_tier2: bool = False,
+    tier2_min_score: int = 58,
+) -> bool:
+    if sig.net_rr < min_rr:
+        return False
+    if sig.grade in ("S", "A"):
+        return True
+    if allow_tier2 and sig.grade == "B" and sig.score >= tier2_min_score and "TIER2" in (sig.note or ""):
+        return True
+    return False

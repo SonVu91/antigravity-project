@@ -54,7 +54,9 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
             htf_zones: Optional[List[Zone]] = None, sl_buffer_atr: float = sd.DEFAULT_SL_BUFFER_ATR,
             with_range: Optional[bool] = None, htf_trend: Optional[str] = None,
             is_cross: bool = False, ltf_df: Optional[pd.DataFrame] = None,
-            default_tp_mode: str = "SPLIT_TP", min_rr: float = sd.MIN_NET_RR) -> Analysis:
+            default_tp_mode: str = "SPLIT_TP", min_rr: float = sd.MIN_NET_RR,
+            enable_tier2: bool = False, tier2_min_score: int = 58,
+            tier2_quality_multiplier: float = 0.35) -> Analysis:
     coin = symbol.split("/")[0]
     last = float(df["close"].iloc[-1])
     ts = df.index[-1] if len(df) else None
@@ -69,7 +71,9 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
     an = Analysis(symbol, timeframe, last, trend, zones, last_ts=ts, ratio_metrics=ratio)
 
     for z in zones:
-        if z.grade not in ("S", "A") or not _is_valid_side(z, last):
+        is_core = z.grade in ("S", "A")
+        is_t2 = enable_tier2 and sd.is_tier2_zone(z, min_score=tier2_min_score)
+        if (not is_core and not is_t2) or not _is_valid_side(z, last):
             continue
         tp2 = sd.find_tp2(z, zones, df, sl_buffer_atr=sl_buffer_atr, min_rr=min_rr, swing_lookback=SWING_LOOKBACK)
         if tp2 is None:
@@ -78,7 +82,12 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
             z, symbol, tp2, sl_buffer_atr=sl_buffer_atr, b_zones=zones,
             htf_trend=eff_trend, tp_mode=default_tp_mode,
         )
-        sig.note = f"dist={zone_distance_pct(z, last):+.1f}%"
+        if is_t2:
+            sig.quality_multiplier = float(tier2_quality_multiplier)
+            sig.grade_label = f"Tier 2 · B+ ({z.score}đ)"
+            sig.note = f"TIER2 dist={zone_distance_pct(z, last):+.1f}%"
+        else:
+            sig.note = f"dist={zone_distance_pct(z, last):+.1f}%"
         an.signals.append(sig)
 
     if with_range is None:
@@ -105,8 +114,10 @@ def analyze(df: pd.DataFrame, timeframe: str, symbol: str,
 
 def radar_signals(an: Analysis, proximal_max_pct: Optional[float] = None,
                   min_rr: float = sd.MIN_NET_RR,
-                  allowed_engines: Optional[Sequence[str]] = None) -> List[Signal]:
-    """Bộ lọc Radar: S/A, Net R:R >= min_rr, Proximal cách giá trong [1.5%, max] (1h: 1–4%);
+                  allowed_engines: Optional[Sequence[str]] = None,
+                  allow_tier2: bool = False,
+                  tier2_min_score: int = 58) -> List[Signal]:
+    """Bộ lọc Radar: S/A (và Tier 2 B+ tươi+BOS nếu bật), Net R:R >= min_rr, Proximal cách giá trong [1.5%, max];
     Range Box: đã qua bộ lọc % lãi + Net R:R trong range_engine."""
     lo, hi = RADAR_DIST_PCT.get(an.timeframe, (DEFAULT_RADAR_RANGE[0], proximal_max_pct or DEFAULT_RADAR_RANGE[1]))
     out: List[Signal] = []
@@ -116,9 +127,65 @@ def radar_signals(an: Analysis, proximal_max_pct: Optional[float] = None,
         if s.engine == "RANGE":
             out.append(s)
             continue
-        if not sd.passes_radar_filter(s, min_rr=min_rr):
+        if not sd.passes_radar_filter(s, min_rr=min_rr, allow_tier2=allow_tier2, tier2_min_score=tier2_min_score):
             continue
         dist = abs(s.entry - an.last_close) / an.last_close * 100.0
         if lo <= dist <= hi:
             out.append(s)
     return out
+
+
+def near_miss_zones(
+    an: Analysis,
+    proximal_max_pct: Optional[float] = None,
+    min_rr: float = sd.MIN_NET_RR,
+    allowed_engines: Optional[Sequence[str]] = None,
+    allow_tier2: bool = False,
+    tier2_min_score: int = 58,
+    watch_min_score: int = 55,
+    max_items: int = 2,
+) -> List[Tuple[Zone, float, str]]:
+    """Tìm các vùng S&D tiềm năng sát nút (chỉ để quan sát ở Topic 1, không phát lệnh Topic 2).
+
+    Trả về danh sách (Zone, dist_pct_signed, reason) đã lọc trùng với kèo đã đạt Radar.
+    """
+    passed = radar_signals(
+        an, proximal_max_pct=proximal_max_pct, min_rr=min_rr,
+        allowed_engines=allowed_engines, allow_tier2=allow_tier2, tier2_min_score=tier2_min_score,
+    )
+    passed_entries = {(s.side, round(s.entry, 8)) for s in passed if s.engine == "SD"}
+    sig_by_entry = {
+        (s.side, round(s.entry, 8)): s
+        for s in an.signals
+        if s.engine == "SD"
+    }
+
+    lo, hi = RADAR_DIST_PCT.get(an.timeframe, (DEFAULT_RADAR_RANGE[0], proximal_max_pct or DEFAULT_RADAR_RANGE[1]))
+    hi_watch = hi * 1.5
+    candidates: List[Tuple[Zone, float, str]] = []
+    for z in an.zones:
+        if z.score < watch_min_score or z.touch_count > 1 or not _is_valid_side(z, an.last_close):
+            continue
+        side = "long" if z.kind == "demand" else "short"
+        key = (side, round(z.proximal, 8))
+        if key in passed_entries:
+            continue
+        d_signed = zone_distance_pct(z, an.last_close)
+        d_abs = abs(d_signed)
+        if d_abs > hi_watch:
+            continue
+        sig = sig_by_entry.get(key)
+        if sig is not None and sig.net_rr < min_rr:
+            reason = f"R:R {sig.net_rr:.1f} < {min_rr:.1f}"
+        elif d_abs < lo:
+            reason = f"sát giá ({d_abs:.1f}% < {lo:.1f}%)"
+        elif d_abs > hi:
+            reason = f"hơi xa ({d_abs:.1f}% > {hi:.1f}%)"
+        elif z.grade == "B":
+            reason = "hạng B sát nút"
+        else:
+            reason = "chưa đạt R:R"
+        candidates.append((z, d_signed, reason))
+
+    candidates.sort(key=lambda item: (-item[0].score, abs(item[1])))
+    return candidates[:max_items]

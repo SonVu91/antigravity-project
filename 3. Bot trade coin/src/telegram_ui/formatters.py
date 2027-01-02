@@ -132,14 +132,27 @@ def radar_text(
     *,
     run_mode: str = "SCANNER_ONLY",
     min_rr: Optional[float] = None,
+    near_misses: Optional[List[tuple]] = None,
+    tier2_enabled: bool = False,
 ) -> str:
-    """items: (symbol, timeframe, Signal)."""
+    """items: (symbol, timeframe, Signal); near_misses: (symbol, timeframe, Zone, dist_pct, reason)."""
     lines = [f"<b>{html.escape(title)}</b>"]
     if not items:
         rr_val = 1.8 if min_rr is None else float(min_rr)
-        lines.append(f"Không có kèo đạt bộ lọc (hạng S/A, Net R:R ≥ {rr_val:.1f}).")
+        scope_txt = "Tier 1 S/A · Tier 2 B+ tươi+BOS" if tier2_enabled else "hạng S/A"
+        lines.append(f"Không có kèo đạt bộ lọc ({scope_txt}, Net R:R ≥ {rr_val:.1f}).")
     for sym, tf, s in items:
         lines.append(f"• <b>{html.escape(sym)}</b> {tf} — {signal_line(s)}")
+    if near_misses:
+        lines.append("")
+        lines.append("<b>👀 Vùng tiềm năng sát nút (quan sát):</b>")
+        for sym, tf, z, dist_pct, reason in near_misses[:5]:
+            icon = "🟩" if z.kind == "demand" else "🟥"
+            kind = "Demand" if z.kind == "demand" else "Supply"
+            lines.append(
+                f"• <b>{html.escape(sym)}</b> {tf} — {icon} {kind} [{z.grade}·{z.score}] "
+                f"{fmt_price(z.low)}–{fmt_price(z.high)} ({dist_pct:+.1f}%) · <i>{html.escape(reason)}</i>"
+            )
     lines.append(f"<i>{html.escape(run_mode)}</i>")
     return "\n".join(lines)[:4000]
 

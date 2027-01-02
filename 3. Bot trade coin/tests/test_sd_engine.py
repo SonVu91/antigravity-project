@@ -197,6 +197,9 @@ def test_pairs_yaml_locked_sd_config():
     assert cfg["default_tp_mode"] == "SINGLE_TP"
     assert cfg["sd"]["sl_buffer_atr"] == pytest.approx(0.35)
     assert cfg["sd"]["min_net_rr"] == pytest.approx(2.5)
+    assert cfg["sd"]["tier2_enabled"] is True
+    assert cfg["sd"]["tier2_min_score"] == 58
+    assert cfg["sd"]["tier2_quality_multiplier"] == pytest.approx(0.35)
     assert cfg["auto_trading"]["enabled_engines"] == ["SD"]
     assert cfg["auto_trading"]["timeframes"] == ["4h"]
 
@@ -225,3 +228,57 @@ def test_radar_signals_filters_range_and_min_rr():
     )
     filtered = radar_signals(an, min_rr=2.5, allowed_engines=("SD",))
     assert filtered == [sig_sd_valid]
+
+
+def test_tier2_zone_and_near_miss_and_radar_text():
+    from src.core.analysis import Analysis, near_miss_zones, radar_signals
+    from src.telegram_ui import formatters as fm
+    from src.telegram_ui.topic2_handlers import format_signal_card
+
+    z_t2 = Zone("supply", "4h", 104.0, 106.0, 0, 1, 2, atr=1.0, bos=True, touch_count=0, score=64, grade="B")
+    z_touched = Zone("supply", "4h", 105.0, 107.0, 0, 1, 2, atr=1.0, bos=True, touch_count=1, score=60, grade="B")
+    assert sd.is_tier2_zone(z_t2, min_score=58) is True
+    assert sd.is_tier2_zone(z_touched, min_score=58) is False
+
+    sig_t2 = Signal(
+        symbol="BTC/USDT", timeframe="4h", engine="SD", side="short",
+        entry=104.0, sl=106.35, tp1=None, tp2=95.0, net_rr=3.2,
+        grade="B", score=64, grade_label="Tier 2 · B+ (64đ)",
+        tp_mode="SINGLE_TP", quality_multiplier=0.35, note="TIER2 dist=+4.0%",
+    )
+    an = Analysis(
+        symbol="BTC/USDT", timeframe="4h", last_close=100.0, trend="sideway",
+        zones=[z_t2, z_touched], signals=[sig_t2],
+    )
+    assert radar_signals(an, min_rr=2.5, allowed_engines=("SD",), allow_tier2=False) == []
+    assert radar_signals(an, min_rr=2.5, allowed_engines=("SD",), allow_tier2=True) == [sig_t2]
+
+    near = near_miss_zones(an, min_rr=2.5, allowed_engines=("SD",), allow_tier2=True)
+    assert len(near) == 1 and near[0][0] is z_touched
+
+    txt = fm.radar_text(
+        "🎯 Radar định kỳ", [], run_mode="PAPER", min_rr=2.5,
+        near_misses=[("BTC/USDT", "4h", z_touched, 5.0, "hạng B sát nút")],
+        tier2_enabled=True,
+    )
+    assert "Tier 2 B+ tươi+BOS" in txt
+    assert "Vùng tiềm năng sát nút" in txt
+
+    card = format_signal_card(7, "BTC/USDT", "4h", sig_t2)
+    assert "TIER 2 TACTICAL (0.35x)" in card
+
+
+def test_acquire_instance_lock_prevents_duplicate(tmp_path):
+    from src.main import acquire_instance_lock
+
+    lock_file = tmp_path / ".bot.lock"
+    h1 = acquire_instance_lock(lock_file)
+    assert h1 is not None
+    try:
+        h2 = acquire_instance_lock(lock_file)
+        assert h2 is None
+    finally:
+        h1.close()
+    h3 = acquire_instance_lock(lock_file)
+    assert h3 is not None
+    h3.close()

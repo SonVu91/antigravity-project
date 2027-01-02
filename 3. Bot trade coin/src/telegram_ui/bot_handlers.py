@@ -14,7 +14,7 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Con
                           MessageHandler, TypeHandler, filters)
 
 from config.settings import Settings
-from src.core.analysis import radar_signals
+from src.core.analysis import near_miss_zones, radar_signals
 from src.core.models import Signal
 from src.data.cex_feed import FeedError
 from src.data.symbol_resolver import SymbolNotFound
@@ -243,7 +243,7 @@ class BotHandlers:
         if not await self._gate_or_hint(update, "lookup"):
             return
         msg = await update.effective_message.reply_text("⏳ Đang quét Watchlist…")
-        items = await self.scan_watchlist()
+        items, near_misses = await self.scan_watchlist_detailed()
         await safe_edit_text(
             msg,
             fm.radar_text(
@@ -251,6 +251,8 @@ class BotHandlers:
                 items,
                 run_mode=self.s.run_mode,
                 min_rr=self.service.min_net_rr,
+                near_misses=near_misses,
+                tier2_enabled=self.service.tier2_enabled,
             ),
             parse_mode=ParseMode.HTML,
         )
@@ -321,27 +323,55 @@ class BotHandlers:
     def _pairs(self) -> List[Tuple[str, str]]:
         return [tuple(s.split("/")) for s in self.cfg.get("watchlist", {})]
 
-    async def _scan_one(self, base: str, quote: str, tf: str) -> List[Tuple[str, str, Signal]]:
+    async def _scan_one_detailed(self, base: str, quote: str, tf: str) -> Tuple[List[Tuple[str, str, Signal]], List[tuple]]:
         async with self._sem:
             try:
                 res = await self.service.lookup(base, quote, tf)
             except Exception as e:  # noqa: BLE001 - 1 cặp lỗi không làm hỏng cả vòng quét
                 log.warning("Radar bỏ qua %s/%s %s: %s", base, quote, tf, e)
-                return []
+                return [], []
+        pmax = self.service.proximal_max(base, quote, tf)
+        allow_t2 = self.service.tier2_enabled and tf in self.service.auto_timeframes
         sigs = radar_signals(
             res.analysis,
-            self.service.proximal_max(base, quote, tf),
+            pmax,
             min_rr=self.service.min_net_rr,
             allowed_engines=self.service.enabled_engines,
+            allow_tier2=allow_t2,
+            tier2_min_score=self.service.tier2_min_score,
         )
-        return [(res.analysis.symbol, tf, s) for s in sigs]
+        near = near_miss_zones(
+            res.analysis,
+            pmax,
+            min_rr=self.service.min_net_rr,
+            allowed_engines=self.service.enabled_engines,
+            allow_tier2=allow_t2,
+            tier2_min_score=self.service.tier2_min_score,
+        )
+        return (
+            [(res.analysis.symbol, tf, s) for s in sigs],
+            [(res.analysis.symbol, tf, z, d, reason) for z, d, reason in near],
+        )
+
+    async def _scan_one(self, base: str, quote: str, tf: str) -> List[Tuple[str, str, Signal]]:
+        sigs, _ = await self._scan_one_detailed(base, quote, tf)
+        return sigs
+
+    async def scan_watchlist_detailed(
+        self, timeframes: Tuple[str, ...] = RADAR_TIMEFRAMES
+    ) -> Tuple[List[Tuple[str, str, Signal]], List[tuple]]:
+        tasks = [self._scan_one_detailed(b, q, tf) for b, q in self._pairs() for tf in timeframes]
+        out_sigs: List[Tuple[str, str, Signal]] = []
+        out_near: List[tuple] = []
+        for sigs, near in await asyncio.gather(*tasks):
+            out_sigs += sigs
+            out_near += near
+        out_near.sort(key=lambda x: (-x[2].score, abs(x[3])))
+        return out_sigs, out_near[:5]
 
     async def scan_watchlist(self, timeframes: Tuple[str, ...] = RADAR_TIMEFRAMES) -> List[Tuple[str, str, Signal]]:
-        tasks = [self._scan_one(b, q, tf) for b, q in self._pairs() for tf in timeframes]
-        out: List[Tuple[str, str, Signal]] = []
-        for part in await asyncio.gather(*tasks):
-            out += part
-        return out
+        sigs, _ = await self.scan_watchlist_detailed(timeframes)
+        return sigs
 
     async def _post_lookup_topic(self, bot, text: str) -> None:
         if not self.s.telegram_chat_id:
@@ -375,8 +405,13 @@ class BotHandlers:
 
     async def radar_job(self, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         """Radar định kỳ 07:30 / 20:00 giờ VN -> Topic 1."""
-        items = await self.scan_watchlist()
+        items, near_misses = await self.scan_watchlist_detailed()
         self.last_radar = datetime.now().strftime("%d/%m %H:%M")
+        log.info(
+            "Radar định kỳ hoàn tất: %d kèo đạt lọc, %d vùng sát nút",
+            len(items),
+            len(near_misses),
+        )
         await self._post_lookup_topic(
             ctx.bot,
             fm.radar_text(
@@ -384,6 +419,8 @@ class BotHandlers:
                 items,
                 run_mode=self.s.run_mode,
                 min_rr=self.service.min_net_rr,
+                near_misses=near_misses,
+                tier2_enabled=self.service.tier2_enabled,
             ),
         )
         await self._maybe_publish_paper_cards(ctx.bot, items)
@@ -400,7 +437,12 @@ class BotHandlers:
         if self._last_candle.get(key) == an.last_ts:
             return
         self._last_candle[key] = an.last_ts
-        cur = {(z.kind, round(z.proximal, 8)) for z in an.zones if z.grade in ("S", "A")}
+        allow_t2 = self.service.tier2_enabled and tf in self.service.auto_timeframes
+        cur = {
+            (z.kind, round(z.proximal, 8))
+            for z in an.zones
+            if z.grade in ("S", "A") or (allow_t2 and z.grade == "B" and z.score >= self.service.tier2_min_score and z.touch_count == 0 and z.bos)
+        }
         prev = self._seen_zones.get(key)
         self._seen_zones[key] = cur
         if prev is None or not (cur - prev):  # lần đầu chỉ ghi nhận nền
@@ -410,6 +452,8 @@ class BotHandlers:
             self.service.proximal_max(base, quote, tf),
             min_rr=self.service.min_net_rr,
             allowed_engines=self.service.enabled_engines,
+            allow_tier2=allow_t2,
+            tier2_min_score=self.service.tier2_min_score,
         )
         if sigs:
             zone_items = [(an.symbol, tf, s) for s in sigs]
@@ -420,6 +464,7 @@ class BotHandlers:
                     zone_items,
                     run_mode=self.s.run_mode,
                     min_rr=self.service.min_net_rr,
+                    tier2_enabled=self.service.tier2_enabled,
                 ),
             )
             await self._maybe_publish_paper_cards(bot, zone_items)

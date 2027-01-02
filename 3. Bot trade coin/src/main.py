@@ -234,10 +234,43 @@ def build_application() -> Application:
     return app
 
 
+def acquire_instance_lock(lock_path: Optional[Path] = None):
+    """Khóa file chống chạy trùng nhiều instance bot trên cùng máy (tránh Telegram Conflict)."""
+    path = lock_path or (ROOT_DIR / "data" / ".bot.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(path, "a+", encoding="utf-8")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    fh.seek(0)
+    fh.truncate()
+    import os
+    fh.write(f"{os.getpid()}\n")
+    fh.flush()
+    return fh
+
+
 def main() -> None:
-    app = build_application()
-    log.info("Khởi động bot (polling)…")
-    app.run_polling(drop_pending_updates=True, allowed_updates=["message", "edited_message", "callback_query"])
+    lock_fh = acquire_instance_lock()
+    if lock_fh is None:
+        raise SystemExit("Bot đang chạy ở một cửa sổ/tiến trình khác (data/.bot.lock đang bị khóa).")
+    try:
+        app = build_application()
+        log.info("Khởi động bot (polling)…")
+        app.run_polling(drop_pending_updates=True, allowed_updates=["message", "edited_message", "callback_query"])
+    finally:
+        try:
+            lock_fh.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 if __name__ == "__main__":

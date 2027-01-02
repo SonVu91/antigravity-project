@@ -32,9 +32,13 @@ class LookupService:
         self.feed = feed
         self.cfg = pairs_cfg or {}
         self.watchlist: Dict[str, dict] = self.cfg.get("watchlist", {})
-        self.sl_buffer = float(self.cfg.get("sd", {}).get("sl_buffer_atr", sd.DEFAULT_SL_BUFFER_ATR))
+        sd_cfg = self.cfg.get("sd", {})
+        self.sl_buffer = float(sd_cfg.get("sl_buffer_atr", sd.DEFAULT_SL_BUFFER_ATR))
         self.default_tp_mode = str(self.cfg.get("default_tp_mode", "SPLIT_TP"))
-        self.min_net_rr = float(self.cfg.get("sd", {}).get("min_net_rr", sd.MIN_NET_RR))
+        self.min_net_rr = float(sd_cfg.get("min_net_rr", sd.MIN_NET_RR))
+        self.tier2_enabled = bool(sd_cfg.get("tier2_enabled", False))
+        self.tier2_min_score = int(sd_cfg.get("tier2_min_score", 58))
+        self.tier2_quality_multiplier = float(sd_cfg.get("tier2_quality_multiplier", 0.35))
         auto_cfg = self.cfg.get("auto_trading", {})
         raw_engines = auto_cfg.get("enabled_engines")
         self.enabled_engines: Optional[Tuple[str, ...]] = tuple(str(e).upper() for e in raw_engines) if raw_engines else None
@@ -78,10 +82,13 @@ class LookupService:
         htf_zones, htf_trend = await self._htf_context(base, quote, tf, exchange, feed_res.synthetic)
         ltf_df = await self._ltf_df(base, quote, tf, exchange, feed_res.synthetic)
         is_cross = feed_res.synthetic or (base.upper() == "NIGHT" and quote.upper() == "ADA")
+        enable_t2 = self.tier2_enabled and tf in self.auto_timeframes
         an = await asyncio.to_thread(
             analyze, feed_res.df, tf, feed_res.symbol, htf_zones, self.sl_buffer,
             htf_trend=htf_trend, is_cross=is_cross, ltf_df=ltf_df,
             default_tp_mode=self.default_tp_mode, min_rr=self.min_net_rr,
+            enable_tier2=enable_t2, tier2_min_score=self.tier2_min_score,
+            tier2_quality_multiplier=self.tier2_quality_multiplier,
         )
         return LookupResult(feed_res, an)
 
@@ -95,10 +102,13 @@ class LookupService:
             fr = await self.feed.fetch(base, quote, tf, exchange, force_synthetic=synthetic)
             ltf_df = await self._ltf_df(base, quote, tf, exchange, fr.synthetic)
             is_cross = fr.synthetic or (base.upper() == "NIGHT" and quote.upper() == "ADA")
+            enable_t2 = self.tier2_enabled and tf in self.auto_timeframes
             an = await asyncio.to_thread(
                 analyze, fr.df, tf, fr.symbol, htf_zones, self.sl_buffer,
                 htf_trend=htf_trend, is_cross=is_cross, ltf_df=ltf_df,
                 default_tp_mode=self.default_tp_mode, min_rr=self.min_net_rr,
+                enable_tier2=enable_t2, tier2_min_score=self.tier2_min_score,
+                tier2_quality_multiplier=self.tier2_quality_multiplier,
             )
             results.append(LookupResult(fr, an))
             htf_zones = an.zones

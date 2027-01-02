@@ -65,8 +65,15 @@ def signal_card_keyboard(signal_id: int) -> InlineKeyboardMarkup:
 def format_signal_card(signal_id: int, symbol: str, timeframe: str, sig: Signal) -> str:
     """Format nội dung thẻ kèo HTML gọn (<= 950 ký tự) gửi vào Topic 2."""
     side_label = "LONG SPOT" if sig.side.lower() == "long" else "SHORT FUTURES"
+    is_t2 = "TIER2" in (sig.note or "") or (sig.grade == "B")
+    tier_tag = (
+        f"TIER 2 TACTICAL ({sig.quality_multiplier:.2f}x)"
+        if is_t2
+        else f"TIER 1 CORE ({sig.quality_multiplier:.2f}x)"
+    )
     lines = [
         f"<b>🎯 THẺ KÈO #{signal_id} — {html.escape(symbol)} ({html.escape(timeframe)})</b>",
+        f"• Phân tầng: <b>{html.escape(tier_tag)}</b>",
         f"• Engine: <b>{html.escape(sig.engine)}</b> · Hướng: <b>{side_label}</b>",
         f"• Hạng: <b>{html.escape(sig.grade)}</b> (Điểm: <b>{int(sig.score)}</b>) · TP Mode: <code>{html.escape(sig.tp_mode)}</code>",
         f"• Entry: <code>{fm.fmt_price(sig.entry)}</code> · SL: <code>{fm.fmt_price(sig.sl)}</code>",

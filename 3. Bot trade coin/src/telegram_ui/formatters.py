@@ -68,7 +68,13 @@ def _zone_line(z: Zone, last: float) -> str:
     return f"{icon} {kind} [{z.grade}·{z.score}] {fmt_price(z.low)}–{fmt_price(z.high)} ({dist})"
 
 
-def lookup_caption(an: Analysis, exchange: str, synthetic: bool = False) -> str:
+def lookup_caption(
+    an: Analysis,
+    exchange: str,
+    synthetic: bool = False,
+    *,
+    run_mode: str = "SCANNER_ONLY",
+) -> str:
     esc = html.escape
     head = f"<b>{esc(an.symbol)}</b> · {an.timeframe} · {esc(exchange)}{' (chéo)' if synthetic else ''}"
     lines: List[str] = [head,
@@ -87,7 +93,7 @@ def lookup_caption(an: Analysis, exchange: str, synthetic: bool = False) -> str:
     best = sorted(an.signals, key=lambda s: s.net_rr, reverse=True)[:2]
     for s in best:
         lines.append(signal_line(s))
-    lines.append("<i>SCANNER_ONLY · không phải lời khuyên đầu tư</i>")
+    lines.append(f"<i>{esc(run_mode)} · không phải lời khuyên đầu tư</i>")
     return fit_caption(lines)
 
 
@@ -130,7 +136,7 @@ def mtf_caption(symbol: str, exchange: str, analyses: List[Analysis]) -> str:
 def macro_regime_line(st: MacroRegimeStatus) -> str:
     """1 dòng tóm tắt Chu kỳ Vĩ mô gắn lên đầu bản tin Radar."""
     icon = "🟢 BULL" if st.regime == "BULL" else "🔴 BEAR"
-    cmp_sym = ">" if st.last_close >= st.ema200 else "<"
+    cmp_sym = "&gt;" if st.last_close >= st.ema200 else "&lt;"
     pend = f" · ⏳ Chờ đổi mùa {st.pending_days}/{st.confirm_days}" if st.pending_days > 0 else ""
     trend_txt = f"Trend Core {st.trend_alloc_pct:.0f}%" if st.regime == "BULL" else "Trend Core 0% (USDT)"
     return (
@@ -153,7 +159,7 @@ def macro_regime_report(
         if is_switch_alert
         else f"🌍 <b>CHU KỲ VĨ MÔ 2 MÙA — {icon}</b>"
     )
-    cmp_sym = ">" if st.last_close >= st.ema200 else "<"
+    cmp_sym = "&gt;" if st.last_close >= st.ema200 else "&lt;"
     lines = [
         head,
         f"• Neo chuẩn: <b>{html.escape(st.anchor_symbol)}</b> (1D · EMA200 · xác nhận {st.confirm_days} ngày)",

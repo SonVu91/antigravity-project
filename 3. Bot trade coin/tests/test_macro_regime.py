@@ -104,7 +104,20 @@ def test_pairs_yaml_macro_regime_and_formatters():
     )
     line = fm.macro_regime_line(st)
     assert "BEAR" in line and "Trend Core 0% (USDT)" in line
+    assert "&lt; EMA200" in line and "< EMA200" not in line
     rep = fm.macro_regime_report(st, capital_usdt=1000.0, is_switch_alert=True)
     assert "CẢNH BÁO CHUYỂN MÙA VĨ MÔ" in rep
+    assert "&lt; EMA200" in rep and "< EMA200" not in rep
     rad = fm.radar_text("🎯 Radar định kỳ", [], run_mode="PAPER", min_rr=2.5, regime_line=line)
     assert "Chu kỳ vĩ mô" in rad
+
+    st_bull = MacroRegimeStatus(
+        regime="BULL", anchor_symbol="BTC/USDT", last_close=92000.0, ema200=70000.0,
+        dist_pct=31.4, pending_days=0, confirm_days=3, switched_today=False,
+        trend_alloc_pct=60.0, sd_alloc_pct=40.0,
+        trend_core_coins=("BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT"),
+    )
+    line_bull = fm.macro_regime_line(st_bull)
+    assert "&gt; EMA200" in line_bull and "> EMA200" not in line_bull
+    rep_bull = fm.macro_regime_report(st_bull, capital_usdt=1000.0)
+    assert "&gt; EMA200" in rep_bull and "> EMA200" not in rep_bull

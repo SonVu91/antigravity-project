@@ -84,7 +84,12 @@ def test_resolver_cache_priority_suggest_and_close():
 def test_caption_limit_and_callback():
     zones = [Zone("demand", "1d", 100 + i, 90 + i, 0, 0, 1, atr=2.0, score=90, grade="S") for i in range(6)]
     an = Analysis("BTC/USDT", "1d", 105.0, "bullish", zones)
-    assert len(fm.lookup_caption(an, "binance")) <= 950
+    cap_default = fm.lookup_caption(an, "binance")
+    assert len(cap_default) <= 950
+    assert "SCANNER_ONLY · không phải lời khuyên đầu tư" in cap_default
+    cap_paper = fm.lookup_caption(an, "binance", run_mode="PAPER")
+    assert "PAPER · không phải lời khuyên đầu tư" in cap_paper
+    assert "SCANNER_ONLY" not in cap_paper
     long_lines = ["x" * 400] * 5
     assert len(fm.fit_caption(long_lines)) <= 950
     assert len(fm.mtf_callback("NIGHT", "ADA", "mexc").encode()) <= 64

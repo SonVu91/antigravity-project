@@ -299,7 +299,12 @@ class BotHandlers:
                 return
             res = await self.service.lookup(q.base, q.quote, q.timeframe, q.exchange)
             png = await cr.render_lookup_chart(res.feed.df, res.analysis)
-            caption = fm.lookup_caption(res.analysis, res.feed.exchange, res.feed.synthetic)
+            caption = fm.lookup_caption(
+                res.analysis,
+                res.feed.exchange,
+                res.feed.synthetic,
+                run_mode=self.s.run_mode,
+            )
             await msg.reply_photo(png, caption=caption, parse_mode=ParseMode.HTML,
                                   reply_markup=scanner_keyboard(q.base, q.quote, q.exchange))
         except SymbolNotFound as e:
